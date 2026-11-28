@@ -24,6 +24,21 @@ class Qwenox < Formula
       odie("ROCm installation not found. Set HOMEBREW_ROCM_PATH to your ROCm SDK.")
   end
 
+  # ROCm SDK tarballs (TheRock) do not always use the /opt/rocm layout, so try
+  # the known locations and then fall back to a glob bounded to the SDK root.
+  def rocm_compiler(rocm)
+    compiler = [
+      "#{rocm}/bin/hipcc",
+      "#{rocm}/llvm/bin/clang++",
+      "#{rocm}/lib/llvm/bin/clang++",
+      "#{rocm}/bin/clang++",
+      "#{rocm}/bin/amdclang++",
+    ].find { |candidate| File.executable?(candidate) }
+    return compiler if compiler
+
+    Pathname.glob("#{rocm}/**/bin/clang++").find(&:executable?)&.to_s
+  end
+
   def install
     rocm = rocm_root
     ENV["ROCM_PATH"] = rocm
@@ -32,16 +47,45 @@ class Qwenox < Formula
     ENV.prepend_path "PATH", "#{rocm}/lib/llvm/bin"
     ENV.prepend_path "PATH", "#{rocm}/llvm/bin"
 
-    hipcc = [
-      "#{rocm}/bin/hipcc",
-      "#{rocm}/lib/llvm/bin/clang++",
-      "#{rocm}/llvm/bin/clang++",
-      "#{rocm}/bin/amdclang++",
-    ].find { |c| File.executable?(c) } || "#{rocm}/bin/hipcc"
+    hipcc = rocm_compiler(rocm) ||
+            odie("ROCm compiler not found under #{rocm}. Set HOMEBREW_ROCM_PATH to a complete ROCm SDK.")
 
+    # build.sh drives its GPU compiles as `"$HIPCC" ... --offload-arch=...
+    # <source>` with no `-x` flag, relying on the hipcc shim to select HIP
+    # language mode and the SDK include/lib dirs. When the SDK ships no
+    # hipcc shim, route those commands through a HIPCC-only wrapper so a
+    # raw clang++ still compiles the HIP sources (host compiles via CXX
+    # are untouched, and the hipcc path above is unchanged).
+    hipcc_real = hipcc
+    if File.basename(hipcc) != "hipcc"
+      wrapper = buildpath/"hipcc-homebrew-wrap"
+      wrapper.write <<~EOS
+        #!/bin/bash
+        exec "#{hipcc}" -x hip -I"#{rocm}/include" -L"#{rocm}/lib" "$@"
+      EOS
+      wrapper.chmod 0755
+      hipcc = wrapper.to_s
+    end
     ENV["HIPCC"] = hipcc
+    ENV["CXX"] = hipcc_real
+    ENV.prepend_path "PATH", File.dirname(hipcc)
+
     ENV["GPU_ARCH"] = "gfx1151"
+    ENV.prepend_path "LD_LIBRARY_PATH", "#{rocm}/lib"
     ENV.prepend "LDFLAGS", "-Wl,-rpath,#{formula_opt_lib("rocm-runtime")}"
+
+    # build.sh aborts when pgrep finds a running engine/API, but its pattern
+    # `(^|/)(qwenox...)` also matches Homebrew's own
+    # `build.rb .../Formula/qwenox.rb --build-bottle` invocation, so every
+    # bottled build self-aborts. Exclude the Homebrew wrapper processes; a
+    # real engine/server match (non-empty after filtering) still aborts.
+    old_guard = "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|" \
+                "flash_serve|serve_api\\.py)([[:space:]]|$)')\"; then"
+    new_guard = "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|" \
+                "flash_serve|serve_api\\.py)([[:space:]]|$)' " \
+                "| grep -v -e 'build\\.rb' -e 'qwenox\\.rb' || true)\"; " \
+                "[[ -n \"$processes\" ]]; then"
+    inreplace "build.sh", old_guard, new_guard
 
     # Compile engine, bench, and API server tools
     system "bash", "build.sh", "all"
@@ -56,7 +100,7 @@ class Qwenox < Formula
     end
 
     runtime_rpath = "#{formula_opt_lib("rocm-runtime")}:#{HOMEBREW_PREFIX}/lib"
-    Dir["#{bin}/qwenox-*"].each do |path|
+    Dir[bin/"qwenox-*"].each do |path|
       next if File.symlink?(path)
 
       system "patchelf", "--set-rpath", runtime_rpath, path
@@ -67,6 +111,7 @@ class Qwenox < Formula
       gpu_arch:         "gfx1151",
       rocm_root:        rocm,
       hipcc:            hipcc,
+      hipcc_real:       hipcc_real,
       cxx:              ENV.cxx,
       runtime_lib:      formula_opt_lib("rocm-runtime").to_s,
       rpath_limitation: "build.sh does not forward LDFLAGS; installed ELF RPATH is normalized with patchelf",
