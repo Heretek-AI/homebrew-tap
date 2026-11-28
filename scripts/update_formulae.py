@@ -60,10 +60,10 @@ def load_config_from_ledger():
             pass
 
     return {
-        "shimmy": {
+        "heretek-shimmy": {
             "type": "upstream_release",
             "repo": "Michael-A-Kuykendall/shimmy",
-            "formulae": ["shimmy.rb"],
+            "formulae": ["heretek-shimmy.rb"],
         },
         "stable-diffusion-cpp": {
             "type": "rolling_release",
