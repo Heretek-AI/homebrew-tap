@@ -83,7 +83,7 @@ class Qwenox < Formula
     end
 
     runtime_rpath = "#{formula_opt_lib("rocm-runtime")}:#{HOMEBREW_PREFIX}/lib"
-    Dir["#{bin}/qwenox-*"].each do |path|
+    Dir[bin/"qwenox-*"].each do |path|
       next if File.symlink?(path)
 
       system "patchelf", "--set-rpath", runtime_rpath, path
