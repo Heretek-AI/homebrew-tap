@@ -11,6 +11,13 @@ class RulithInference < Formula
     skip "Tracks rulith-dev/llama.cpp rulith branch aligned with rulith-inference releases"
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "410223b0db02af3e87ef629ce54435262547e9b267e4d4c480543487fdbf8591"
+    sha256 cellar: :any, x86_64_linux: "40d8def11bd137f01b09a7b978641a38351eeb39a76ec5daf022fea6d5d3e42e"
+  end
+
   depends_on "cmake" => :build
   depends_on "ninja" => :build
   depends_on "heretek-ai/tap/rocm-runtime"
