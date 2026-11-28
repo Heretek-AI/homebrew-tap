@@ -3,4 +3,4 @@ inheritance: true
 reviews:
   auto_review:
     ignore_title_keywords:
-      - "org-sync"
+      - "chore(org-sync)"
