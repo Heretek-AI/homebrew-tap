@@ -37,5 +37,5 @@ permissions:
 
 jobs:
   review:
-    uses: Heretek-AI/.github/.github/workflows/ocr-review.yml@eccd9605395fa6dc993a3e95bc2b92cc369daf6c # main
+    uses: Heretek-AI/.github/.github/workflows/ocr-review.yml@20dcb70d58eda458ac8b48721d184da2abe241f7 # main
     secrets: inherit # zizmor: ignore[secrets-inherit] org-owned reusable workflow needs the LLM secrets
