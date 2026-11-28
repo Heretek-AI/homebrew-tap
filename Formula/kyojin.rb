@@ -1,9 +1,9 @@
 class Kyojin < Formula
   desc "Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers"
   homepage "https://github.com/Yamz-Labs/kyojin"
-  url "https://github.com/Yamz-Labs/kyojin/archive/f52fb101598d93f5134ab7fb09a1aec8d8a9d918.tar.gz"
-  version "1.8.7"
-  sha256 "c74042168670e96474bf4a82bea99c02c58787c755219b8f614499fcc900cea3"
+  url "https://github.com/Yamz-Labs/kyojin/archive/116a883ff213a842619bf633089b7e0083aa86ff.tar.gz"
+  version "1.8.7.20261123155549-git116a883"
+  sha256 "5185d15b659c3ceabee6f6423118232197dcdfe54377c6cf0572b1da9f64c661"
   license "MIT"
   head "https://github.com/Yamz-Labs/kyojin.git", branch: "main"
 

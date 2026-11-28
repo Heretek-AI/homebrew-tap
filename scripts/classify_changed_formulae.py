@@ -54,6 +54,10 @@ CUDA_DEFAULT_FORMULAE = frozenset()
 # Runtime-only formula that downloads prebuilt CUDA libraries and needs no
 # toolkit, so it can be bottled on ordinary hosted Linux.
 HOSTED_LINUX_FORMULAE = frozenset({"cuda-runtime"})
+# Formulae whose ROCm markers are scoped to their Linux build but that still
+# publish a macOS artifact. The source-text marker scan cannot see that scoping,
+# so list them explicitly to keep their macOS bottle build.
+ROCM_LINUX_MACOS_FORMULAE = frozenset({"stable-diffusion-cpp"})
 
 
 def git_changed_formulae(base: str, head: str) -> list[str]:
@@ -171,7 +175,7 @@ def classify(
         elif runner == "hosted-macos":
             keep = (
                 not is_linux_only(source)
-                and not rocm
+                and (not rocm or name in ROCM_LINUX_MACOS_FORMULAE)
                 and not cuda
                 and not prebuilt_rocm
             )

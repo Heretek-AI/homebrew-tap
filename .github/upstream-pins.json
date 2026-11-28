@@ -114,7 +114,7 @@
       "repo": "jaedync/crucible-strix-halo",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "acae526baf108ceefe0f114b145027c1fbca00d5f7fe4cb94bdec5948e3da277",
+      "formula_sha256": "7962fb8cf6a1b366939d5f98b99371c22c809a12f6dba6fce99a23d70dcfaa86",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -193,7 +193,7 @@
       "repo": "gufo-org/gufo",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "8f19b047495e56a17ad0c92e6e8300d8e9aaf8bc27314d2756bf7c480a423027",
+      "formula_sha256": "27ca7fc9893bbd40a56d5be28e0468857d985d50ac53249493d25da831abe133",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -315,7 +315,7 @@
       "repo": "syv-ai/HyperQwen",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "d31663824c501324928949e5874939570516a213e4a04e6decc31bfee491e1c4",
+      "formula_sha256": "44ff4ad240ace18d5aa47ba392102b0117d86a48c10c20e81c5499be4c191d81",
       "variants": {
         "cuda": {
           "status": "enabled",
@@ -399,7 +399,7 @@
       "repo": "Yamz-Labs/kyojin",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "6ee58e93afc398fdfd48e678609ddb85fc66594b872b1e8e6f06dae45e634f4d",
+      "formula_sha256": "ab9e294227a3cf5d32ea386ae1cf981203d085df4b5b1be03b8bdf158443096e",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -489,7 +489,7 @@
       "branch": "main",
       "track": "multi_asset_release",
       "timeout_minutes": 30,
-      "formula_sha256": "aef3562bafe57513809b3e6b76b268b86a9a7909f0e88eaa179cb137e8983d5f",
+      "formula_sha256": "67a94c4c5d810e865687ad4a9f8dc75f76963ba24c9864085619911972988d57",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -743,8 +743,8 @@
       },
       "timeout_minutes": 90
     },
-    "shimmy": {
-      "formula": "shimmy",
+    "heretek-shimmy": {
+      "formula": "heretek-shimmy",
       "remote": "https://github.com/Michael-A-Kuykendall/shimmy.git",
       "repo": "Michael-A-Kuykendall/shimmy",
       "branch": "main",
@@ -835,18 +835,11 @@
       "branch": "master",
       "track": "rolling_release",
       "timeout_minutes": 180,
-      "formula_sha256": "53b4f096d712426bbf8c598bf370714b8fce43f1e042fb342596bbf720e2e403",
+      "formula_sha256": "e5cb7d90fb9f862b9ead69928abddd51b80ae75c46c7cc26c8c67ccabcd977b4",
       "variants": {
         "vulkan": {
-          "status": "enabled",
-          "backend": "vulkan",
-          "default": true,
-          "runner": "ubuntu-24.04",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "master-975-95b3090",
-          "last_rocm_stamp": null,
-          "last_success_at": null
+          "status": "excluded",
+          "reason": "Upstream only publishes Ubuntu 26.04 Vulkan assets, which require GLIBC_2.43; the default Linux build is ROCm."
         },
         "metal": {
           "status": "enabled",
@@ -862,7 +855,8 @@
         "rocm": {
           "status": "enabled",
           "backend": "rocm",
-          "default": false,
+          "default": true,
+          "note": "Upstream's only glibc-compatible Linux artifact is the Ubuntu 24.04 ROCm 10.1.0 build; it is the formula default.",
           "runner": "hosted-rocm",
           "bottle_tag": "x86_64_linux",
           "brew_flags": "--with-rocm",
@@ -873,7 +867,7 @@
         },
         "cuda": {
           "status": "excluded",
-          "reason": "Precompiled binaries tracked for Vulkan, Metal, and ROCm"
+          "reason": "Precompiled binaries tracked for Metal and ROCm"
         },
         "cpu": {
           "status": "enabled",
