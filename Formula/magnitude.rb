@@ -2,6 +2,7 @@ class Magnitude < Formula
   desc "Local inference runtime and agent harness"
   homepage "https://github.com/magnitudedev/magnitude"
   license "Apache-2.0"
+  version_scheme 1
 
   livecheck do
     url :stable
