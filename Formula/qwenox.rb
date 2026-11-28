@@ -62,9 +62,13 @@ class Qwenox < Formula
     # `build.rb .../Formula/qwenox.rb --build-bottle` invocation, so every
     # bottled build self-aborts. Exclude the Homebrew wrapper processes; a
     # real engine/server match (non-empty after filtering) still aborts.
-    inreplace "build.sh",
-              "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|flash_serve|serve_api\\.py)([[:space:]]|$)')\"; then",
-              "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|flash_serve|serve_api\\.py)([[:space:]]|$)' | grep -v -e 'build\\.rb' -e 'qwenox\\.rb' || true)\"; [[ -n \"\$processes\" ]]; then"
+    old_guard = "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|" \
+                "flash_serve|serve_api\\.py)([[:space:]]|$)')\"; then"
+    new_guard = "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|" \
+                "flash_serve|serve_api\\.py)([[:space:]]|$)'" \
+                " | grep -v -e 'build\\.rb' -e 'qwenox\\.rb' || true)\";" \
+                " [[ -n \"$processes\" ]]; then"
+    inreplace "build.sh", old_guard, new_guard
 
     # Compile engine, bench, and API server tools
     system "bash", "build.sh", "all"
