@@ -1,4 +1,4 @@
-class Shimmy < Formula
+class HeretekShimmy < Formula
   desc "Pure-Rust WebGPU & CUDA LLM inference engine"
   homepage "https://github.com/Michael-A-Kuykendall/shimmy"
   url "https://github.com/Michael-A-Kuykendall/shimmy/archive/refs/tags/v2.6.7.tar.gz"
@@ -13,7 +13,8 @@ class Shimmy < Formula
   depends_on "rust" => :build
 
   def install
-    system "cargo", "install", *std_cargo_args
+    system "cargo", "install", *std_cargo_args(root: libexec)
+    bin.install_symlink libexec/"bin/shimmy" => "heretek-shimmy"
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant: OS.mac? ? "metal" : "cpu",
@@ -22,24 +23,24 @@ class Shimmy < Formula
   end
 
   service do
-    run [opt_bin/"shimmy", "serve", "--port", "11434", "--host", "127.0.0.1"]
+    run [opt_bin/"heretek-shimmy", "serve", "--port", "11434", "--host", "127.0.0.1"]
     keep_alive true
-    log_path var/"log/shimmy.log"
-    error_log_path var/"log/shimmy.error.log"
+    log_path var/"log/heretek-shimmy.log"
+    error_log_path var/"log/heretek-shimmy.error.log"
   end
 
   test do
     # 1. Dynamic Linker & ABI Audit (Pure-Rust binary)
     if OS.linux?
-      out = shell_output("ldd #{bin}/shimmy")
+      out = shell_output("ldd #{bin}/heretek-shimmy")
       refute_match(/not found/, out)
     elsif OS.mac?
-      out = shell_output("otool -L #{bin}/shimmy")
+      out = shell_output("otool -L #{bin}/heretek-shimmy")
       refute_match(/not found/, out)
     end
 
     # 2. CLI Introspection
-    assert_match "shimmy", pipe_output("#{bin}/shimmy --version 2>&1")
-    assert_match(/usage|commands/i, pipe_output("#{bin}/shimmy --help 2>&1"))
+    assert_match "shimmy", pipe_output("#{bin}/heretek-shimmy --version 2>&1")
+    assert_match(/usage|commands/i, pipe_output("#{bin}/heretek-shimmy --help 2>&1"))
   end
 end

@@ -358,28 +358,28 @@
         "throughput_regex": "(?i)([0-9.]+)\\s*(tok/s|t/s|tokens/sec)"
       }
     },
-    "shimmy": {
+    "heretek-shimmy": {
       "binaries": [
-        "bin/shimmy"
+        "bin/heretek-shimmy"
       ],
       "cpu": {
         "required_libs": [],
         "version_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--version"
         ],
         "help_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--help"
         ],
         "device_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--version"
         ],
         "device_ok_regex": "(?i)(shimmy)",
         "no_device_ok_regex": "(?i)(shimmy)",
         "golden_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--version"
         ],
         "throughput_regex": "(?i)(shimmy)"
@@ -389,21 +389,21 @@
           "Metal.framework"
         ],
         "version_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--version"
         ],
         "help_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--help"
         ],
         "device_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--version"
         ],
         "device_ok_regex": "(?i)(shimmy)",
         "no_device_ok_regex": "(?i)(shimmy)",
         "golden_cmd": [
-          "bin/shimmy",
+          "bin/heretek-shimmy",
           "--version"
         ],
         "throughput_regex": "(?i)(shimmy)"

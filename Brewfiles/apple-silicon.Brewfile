@@ -6,7 +6,7 @@ tap "heretek-ai/tap", trusted: { formulae: [
   "infr",
   "magnitude",
   "project-maya",
-  "shimmy",
+  "heretek-shimmy",
   "stable-diffusion-cpp",
   "uzu",
 ] }
@@ -15,6 +15,6 @@ brew "colibri"
 brew "infr"
 brew "magnitude"
 brew "project-maya"
-brew "shimmy"
+brew "heretek-shimmy"
 brew "stable-diffusion-cpp"
 brew "uzu"

@@ -111,15 +111,29 @@ class TestClassifyChangedFormulae(unittest.TestCase):
             )
 
     def test_hosted_formulae(self) -> None:
-        self.assertEqual(classifier.classify(["shimmy"], "hosted-macos"), ["shimmy"])
         self.assertEqual(
-            classifier.classify(["stable-diffusion-cpp"], "hosted-linux"),
-            ["stable-diffusion-cpp"],
+            classifier.classify(["heretek-shimmy"], "hosted-macos"),
+            ["heretek-shimmy"],
         )
         self.assertEqual(
             classifier.classify(["cuda-runtime"], "hosted-linux"), ["cuda-runtime"]
         )
         self.assertEqual(classifier.classify(["cuda-runtime"], "hosted-cuda"), [])
+
+    def test_linux_rocm_formula_keeps_its_macos_bottle(self) -> None:
+        # stable-diffusion-cpp depends on rocm-runtime only inside its
+        # on_linux block and still ships a macOS artifact.
+        self.assertEqual(
+            classifier.classify(["stable-diffusion-cpp"], "hosted-linux"), []
+        )
+        self.assertEqual(
+            classifier.classify(["stable-diffusion-cpp"], "hosted-rocm"),
+            ["rocm-runtime", "stable-diffusion-cpp"],
+        )
+        self.assertEqual(
+            classifier.classify(["stable-diffusion-cpp"], "hosted-macos"),
+            ["stable-diffusion-cpp"],
+        )
 
     def test_skip_bottled_runtime_respects_bottle_block_and_direct_changes(
         self,
@@ -218,7 +232,9 @@ class TestClassifyChangedFormulae(unittest.TestCase):
             )
 
     def test_build_matrix_entries_includes_timeout_and_variant(self) -> None:
-        entries = classifier.build_matrix_entries(["project-maya", "gufo"], "hosted-rocm")
+        entries = classifier.build_matrix_entries(
+            ["project-maya", "gufo"], "hosted-rocm"
+        )
         self.assertEqual(len(entries), 2)
         by_name = {entry["formula"]: entry for entry in entries}
         self.assertEqual(by_name["project-maya"]["timeout_minutes"], 180)
