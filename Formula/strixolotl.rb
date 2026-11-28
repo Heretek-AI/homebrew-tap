@@ -13,6 +13,13 @@ class Strixolotl < Formula
     skip "Tracks upstream commit"
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "92f5f8e40e941c07c127d3fbaf24e48fe2eae772f31e8f08eaf1f3cfd3d341aa"
+    sha256 cellar: :any, x86_64_linux: "dc8ec66d11dc8aaed1b33452719d98802e7d9078fb05318c424aab82d4ccde80"
+  end
+
   depends_on "cmake" => :build
   depends_on "ninja" => :build
   depends_on "heretek-ai/tap/rocm-runtime"
