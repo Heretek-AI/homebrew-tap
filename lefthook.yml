@@ -1,5 +1,14 @@
 # Standardized Lefthook v2 configuration — Profile: universal (Docs, Skills, Docker, Config repos)
 # Managed by Heretek-AI/.github fleet-sync. Local overrides belong in lefthook-local.yml.
+#
+# Missing-tool policy (applies to every job in this profile):
+#   * When a tool is not installed, the job prints
+#     `WARN: <tool> not installed; skipping <check>` and that check is skipped, so a
+#     workstation without the full toolchain can still commit.
+#   * Export LEFTHOOK_STRICT=1 to turn every missing required tool into a hard failure.
+#     CI must set it, so a missing tool can never silently disable a gate.
+#   * An installed tool that fails always fails the job, except the checks explicitly
+#     documented below as advisory (fallow/tach findings on pre-push).
 min_version: 1.10.0
 
 pre-commit:
@@ -8,20 +17,52 @@ pre-commit:
     - name: no-local-paths
       run: |
         PATTERN='file:///(home|Users|root)/|/(home|Users)/[^/[:space:]"'"'"'`<>]+/(Projects|Documents|Desktop|Downloads|\.gemini|\.claude|\.codex|\.cursor)(/|[^A-Za-z0-9_-]|$)'
-        if git grep -nIE "$PATTERN" -- {staged_files}; then
+        # Scan the git index (--cached), not the working tree, so the staged bytes are what
+        # gets checked even when the file on disk has been edited again since staging.
+        if git grep --cached -nIE "$PATTERN" -- {staged_files}; then
           echo "ERROR: Machine-local paths found in staged files. Use repo-relative paths or owner/name."
+          exit 1
+        else
+          status=$?
+        fi
+        # grep exit 1 means "no match" (clean); anything above 1 is a real git grep failure.
+        if [ "$status" -gt 1 ]; then
+          echo "ERROR: git grep failed with exit code $status while scanning staged files."
           exit 1
         fi
 
     - name: gitleaks
       run: |
-        if command -v gitleaks >/dev/null 2>&1; then
-          gitleaks protect --staged --redact --no-banner
+        if ! command -v gitleaks >/dev/null 2>&1; then
+          echo "WARN: gitleaks not installed; skipping secret scan."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
         fi
+        gitleaks protect --staged --redact --no-banner
 
     - name: json-validate
       glob: "*.json"
-      run: jq empty {staged_files}
+      run: |
+        # Validate every staged file; prefer jq, fall back to the python3 standard library.
+        if command -v jq >/dev/null 2>&1; then
+          validator=jq
+        elif command -v python3 >/dev/null 2>&1; then
+          validator=python3
+        else
+          validator=
+        fi
+        if [ -z "$validator" ]; then
+          echo "WARN: neither jq nor python3 is installed; skipping JSON validation."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        for f in {staged_files}; do
+          if [ "$validator" = "jq" ]; then
+            jq empty "$f" || exit 1
+          else
+            python3 -m json.tool -- "$f" >/dev/null || exit 1
+          fi
+        done
 
     - name: shellcheck
       glob: "*.sh"
@@ -29,11 +70,28 @@ pre-commit:
         if command -v shellcheck >/dev/null 2>&1; then
           shellcheck {staged_files}
         else
-          bash -n {staged_files}
+          # `bash -n file1 file2` only parses the first file, so loop over all staged files.
+          echo "WARN: shellcheck not installed; falling back to bash -n (syntax only)."
+          for f in {staged_files}; do
+            bash -n "$f" || exit 1
+          done
         fi
 
     - name: workflow-audit
       glob: ".github/workflows/*.{yml,yaml}"
       run: |
-        if command -v actionlint >/dev/null 2>&1; then actionlint {staged_files}; fi
-        if command -v zizmor >/dev/null 2>&1; then zizmor --format=plain {staged_files}; fi
+        # Accumulate status: a passing zizmor must never mask a failing actionlint (or vice versa).
+        status=0
+        if command -v actionlint >/dev/null 2>&1; then
+          actionlint {staged_files} || status=1
+        else
+          echo "WARN: actionlint not installed; skipping workflow syntax validation."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then status=1; fi
+        fi
+        if command -v zizmor >/dev/null 2>&1; then
+          zizmor --format=plain {staged_files} || status=1
+        else
+          echo "WARN: zizmor not installed; skipping workflow security audit."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then status=1; fi
+        fi
+        if [ "$status" -ne 0 ]; then exit 1; fi

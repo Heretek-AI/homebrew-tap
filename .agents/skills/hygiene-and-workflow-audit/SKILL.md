@@ -26,7 +26,15 @@ Enforces `Heretek-AI` repository hygiene and GitHub Actions supply-chain hardeni
 
    ```bash
    PATTERN='file:///(home|Users|root)/|/(home|Users)/[^/[:space:]"'"'"'`<>]+/(Projects|Documents|Desktop|Downloads|\.gemini|\.claude|\.codex|\.cursor)(/|[^A-Za-z0-9_-]|$)'
-   ! git grep -nIE "$PATTERN" -- .
+   if git grep -nIE "$PATTERN" -- .; then
+     echo "ERROR: Machine-local paths found in tracked files." >&2
+     exit 1
+   else
+     grep_status=$?
+     # 0 = matches (fail), 1 = no matches (clean), >1 = scan error (bad regex, unreadable index).
+     # Never collapse this into a bare status check: an invalid regex must fail loudly, not pass.
+     [ "$grep_status" -eq 1 ] || exit "$grep_status"
+   fi
    ```
 
 2. **Enforce GitHub Actions security invariants.** Every workflow under `.github/workflows/` must satisfy:
@@ -52,5 +60,6 @@ Enforces `Heretek-AI` repository hygiene and GitHub Actions supply-chain hardeni
 
 ## Gotchas
 
+- `! git grep ...` is not a valid "must be absent" assertion: `!` maps both "no match" (1) and any scan error to success, so a broken pattern silently passes the audit. Always branch on the status and accept only 1 as clean.
 - `actionlint` skips input validation on SHA-pinned actions; verify action input names against upstream `action.yml` when pinning.
 - Never add `pull_request_target` workflows that check out or execute untrusted PR head code.
