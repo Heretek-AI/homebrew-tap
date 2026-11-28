@@ -32,13 +32,13 @@ class Magnitude < Formula
 
   on_linux do
     on_intel do
-      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.5/magnitude-cli-linux-x64-gnu.tar.gz"
-      sha256 "3bc741477ac72a9c415eede0246a7bcc2dcb308eb36050664bc03b6a60ba3ed6"
+      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.7/magnitude-cli-linux-x64-gnu.tar.gz"
+      sha256 "bc1f26d61fb691dcb53e8fe06a896a1e5fcf32ffb813049487a92a0278f63f11"
     end
 
     on_arm do
-      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.5/magnitude-cli-linux-arm64-gnu.tar.gz"
-      sha256 "848e55496b6655983b91c08e38777f72f91a255d51a22550007d2a99baeb668c"
+      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.7/magnitude-cli-linux-arm64-gnu.tar.gz"
+      sha256 "4b49d80a89ca3d9cacb0fcf04cbfe7b6ab885eff613fe596e9a08446ae11a6d9"
     end
   end
 

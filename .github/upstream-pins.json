@@ -489,7 +489,7 @@
       "branch": "main",
       "track": "multi_asset_release",
       "timeout_minutes": 30,
-      "formula_sha256": "aef3562bafe57513809b3e6b76b268b86a9a7909f0e88eaa179cb137e8983d5f",
+      "formula_sha256": "67a94c4c5d810e865687ad4a9f8dc75f76963ba24c9864085619911972988d57",
       "variants": {
         "cpu": {
           "status": "enabled",
