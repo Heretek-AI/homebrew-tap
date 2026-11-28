@@ -10,6 +10,13 @@ class GufoDs41 < Formula
     skip "Tracks ds41-gufo-extension release and its flake-pinned Gufo revision"
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "434781056a8e79f786690aa8528c7113d7daaad0523117d0877d0c4eaeda1124"
+    sha256 x86_64_linux: "28236c3590b299faba2efd70576c807fbf4f23f012673e66fcc796f5e2986e19"
+  end
+
   option "with-tools", "Build and install developer tools (simple_chat, bench_q8_1, tune_hipblaslt)"
   option "with-znver4", "Compile host code with -march=znver4 + AVX-512 instead of -march=znver5"
 
