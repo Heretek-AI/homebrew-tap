@@ -1,9 +1,9 @@
 class CrucibleStrixHalo < Formula
   desc "AMD Strix Halo (gfx1151) kernel harness and memory allocator tuners"
   homepage "https://github.com/jaedync/crucible-strix-halo"
-  url "https://github.com/jaedync/crucible-strix-halo/archive/98e9870a8efb96f1a7f026764ccd6309f1fde465.tar.gz"
-  version "0.33.1.20261126084636-git98e9870"
-  sha256 "597dd9aba9c036c37dc085ef384456a33281bf6c02e5440cff223d69871ff4e9"
+  url "https://github.com/jaedync/crucible-strix-halo/archive/c045f51af0504d6ab5d71c75abcd335572a13846.tar.gz"
+  version "0.33.1.20261128074419-gitc045f51"
+  sha256 "379a86621b59b7acf38c17196faecbb7f4dc3776124211da858e4859d705c0fc"
   license "Apache-2.0"
   head "https://github.com/jaedync/crucible-strix-halo.git", branch: "main"
 
