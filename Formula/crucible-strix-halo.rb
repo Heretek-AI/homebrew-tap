@@ -11,6 +11,12 @@ class CrucibleStrixHalo < Formula
     skip "Tracks upstream commit"
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "790f07455deba3d79b568013c50082f08b369842a7798d2a1070a4828b4fa62b"
+    sha256 cellar: :any, x86_64_linux: "ea1eaff292ea5242feb8dba14ff01a8f3ded1306060f6343112cf3edd59cc278"
+  end
+
   depends_on "patchelf" => :build
   depends_on "heretek-ai/tap/rocm-runtime"
   depends_on :linux
