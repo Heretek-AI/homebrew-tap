@@ -21,6 +21,11 @@ class StableDiffusionCpp < Formula
   end
 
   on_linux do
+    depends_on "patchelf" => :build
+    depends_on "libwebm"
+    depends_on "vulkan-loader"
+    depends_on "webp"
+
     on_intel do
       if build.with? "rocm"
         url "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1141-e637c7b/sd-master-e637c7b-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip"
@@ -46,6 +51,20 @@ class StableDiffusionCpp < Formula
     end
 
     chmod 0755, Dir[libexec/"*"]
+
+    # The upstream binaries declare `DT_RUNPATH=$ORIGIN`, which only resolves
+    # the bundled shared objects while they sit next to the executable. Make the
+    # search path explicit so it survives bottle pouring, and add the keg's own
+    # libexec plus Homebrew's lib so the bundled libraries resolve their
+    # declared homebrew-core dependencies (webp, libwebm, vulkan-loader).
+    if OS.linux?
+      runtime_rpath = ["$ORIGIN", opt_libexec.to_s, "#{HOMEBREW_PREFIX}/lib"].join(":")
+      libexec.children.each do |path|
+        next if path.symlink? || !path.file? || !path.elf?
+
+        system "patchelf", "--set-rpath", runtime_rpath, path
+      end
+    end
 
     %w[sd-cli sd-server].each do |cmd|
       next unless (libexec/cmd).exist?
