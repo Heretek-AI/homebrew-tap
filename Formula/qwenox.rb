@@ -109,6 +109,19 @@ class Qwenox < Formula
     EOS
     inreplace "build.sh", old_lock, new_lock
 
+    # Pinned build.sh calls tools/run_capped.sh which unconditionally uses
+    # `systemd-run --user --scope`. The brew-rocm container has no systemd,
+    # so the build aborts with `systemd-run: command not found` (seen in
+    # 46202839566). Upstream main already falls back to direct exec when
+    # systemd is absent; backport that guard to the pinned script.
+    inreplace "tools/run_capped.sh", 'UNIT="capped-$$"',
+              <<~EOS.strip
+                if ! command -v systemd-run >/dev/null 2>&1; then
+                  exec "$@"
+                fi
+                UNIT="capped-$$"
+              EOS
+
     # Compile engine, bench, and API server tools
     system "bash", "build.sh", "all"
 
