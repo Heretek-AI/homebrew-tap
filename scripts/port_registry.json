@@ -66,9 +66,9 @@
       "configurable": true,
       "notes": "Set with --host 127.0.0.1 --port 18014 in the service block. Serves the Linux ROCm gfx1151 llama-server endpoint."
     },
-    "shimmy": {
+    "heretek-shimmy": {
       "port": 11434,
-      "executable": "shimmy serve",
+      "executable": "heretek-shimmy serve",
       "configurable": true,
       "notes": "Set with --host 127.0.0.1 --port 11434 in the service block. Retained because 11434 is the upstream/Ollama-compatible default."
     },

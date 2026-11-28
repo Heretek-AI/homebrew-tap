@@ -44,7 +44,7 @@ module Homebrew
 
       CUDA_8_9_FORMULAE = %w[
         hyperqwen
-        shimmy
+        heretek-shimmy
       ].freeze
 
       APPLE_SILICON_FORMULAE = %w[
@@ -52,7 +52,7 @@ module Homebrew
         infr
         magnitude
         project-maya
-        shimmy
+        heretek-shimmy
         stable-diffusion-cpp
         uzu
       ].freeze
@@ -60,7 +60,7 @@ module Homebrew
       CPU_VULKAN_FORMULAE = %w[
         colibri
         infr
-        shimmy
+        heretek-shimmy
         stable-diffusion-cpp
         zinc
       ].freeze
@@ -338,7 +338,7 @@ module Homebrew
             puts "  #{command}"
           end
           if name == "NVIDIA CUDA 8.x/9.x"
-            puts "  Note: shimmy uses its CPU build on Linux in this tap; Metal is used on macOS."
+            puts "  Note: heretek-shimmy uses its CPU build on Linux in this tap; Metal is used on macOS."
           end
           if brewfile
             puts "  Brewfile: Brewfiles/#{brewfile}.Brewfile"

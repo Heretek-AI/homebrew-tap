@@ -342,7 +342,9 @@ class TestUpdateFormulae(unittest.TestCase):
                 "tag_name": "nightly-20261126",
                 "draft": False,
                 "prerelease": False,
-                "assets": [{"name": "shimmy-2.6.5.x86_64_linux.bottle.1.tar.gz"}],
+                "assets": [
+                    {"name": "heretek-shimmy-2.6.5.x86_64_linux.bottle.1.tar.gz"}
+                ],
             },
             {
                 "tag_name": "b1136",

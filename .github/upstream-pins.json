@@ -743,8 +743,8 @@
       },
       "timeout_minutes": 90
     },
-    "shimmy": {
-      "formula": "shimmy",
+    "heretek-shimmy": {
+      "formula": "heretek-shimmy",
       "remote": "https://github.com/Michael-A-Kuykendall/shimmy.git",
       "repo": "Michael-A-Kuykendall/shimmy",
       "branch": "main",

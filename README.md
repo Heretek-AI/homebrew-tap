@@ -167,6 +167,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`cuda-runtime`](#cuda-runtime) | [developer.nvidia.com/cuda-toolkit](https://developer.nvidia.com/cuda-toolkit) | Shared NVIDIA CUDA runtime libraries for GPU inference engines | Linux x86_64 + arm64, CUDA runtime |
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
+| [`heretek-shimmy`](#heretek-shimmy) | [Michael-A-Kuykendall/shimmy](https://github.com/Michael-A-Kuykendall/shimmy) | Pure-Rust WebGPU & CUDA LLM inference engine | Linux + macOS, Metal/CPU |
 | [`hipfire`](#hipfire) | [warpfront/hipfire](https://github.com/warpfront/hipfire) | Native LLM inference engine for AMD RDNA and CDNA GPUs | Linux x86_64, ROCm |
 | [`hyperqwen`](#hyperqwen) | [syv-ai/HyperQwen](https://github.com/syv-ai/HyperQwen) | NVIDIA CUDA 13.0 patched vLLM 0.32.0 appliance for Qwen3.8-27B-AWQ | Linux, CUDA |
 | [`infr`](#infr) | [kryptic-sh/infr](https://github.com/kryptic-sh/infr) | Vulkan-first and Metal-native LLM inference engine | Linux + macOS, Metal/Vulkan |
@@ -178,7 +179,6 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`qwenox`](#qwenox) | [IIIIIllllIIIIIlllll/Qwenox](https://github.com/IIIIIllllIIIIIlllll/Qwenox) | High-performance Qwen runtime and kernel primitives for Strix Halo | Linux, ROCm |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
 | [`rulith-inference`](#rulith-inference) | [rulith-dev/rulith-inference](https://github.com/rulith-dev/rulith-inference) | Rulith ROCm gfx1151 llama.cpp engine for Qwen3.8-Flash-Next EXL3/GGUF | Linux, ROCm |
-| [`shimmy`](#shimmy) | [Michael-A-Kuykendall/shimmy](https://github.com/Michael-A-Kuykendall/shimmy) | Pure-Rust WebGPU & CUDA LLM inference engine | Linux + macOS, Metal/CPU |
 | [`snowllm`](#snowllm) | [snowllm/snowllm](https://github.com/snowllm/snowllm) | Hand-written HIP kernels and embedded LLM runner for AMD Ryzen AI Max | Linux, ROCm |
 | [`stable-diffusion-cpp`](#stable-diffusion-cpp) | [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | Fast Stable Diffusion, SDXL, Flux, SD3 & Wan inference in C/C++ | Linux + macOS, ROCm/Metal/Vulkan/CPU |
 | [`strixite`](#strixite) | [shawnshekari/strixite](https://github.com/shawnshekari/strixite) | Zero-dependency C++20/HIP inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
@@ -206,6 +206,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `cuda-runtime` | None (keg-only; installs shared libraries only) | None |
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
+| `heretek-shimmy` | `heretek-shimmy` | None |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
 | `hyperqwen` | `hyperqwen`, `hyperqwen-serve`, `hyperqwen-server`, `hyperqwen-bench`, `hyperqwen-chat` | None |
 | `infr` | `infr` | None |
@@ -217,7 +218,6 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `qwenox` | `qwenox-engine`, `qwenox`, `qwenox-bench`, `qwenox-server`; when built: `qwenox-tok-cli`, `qwenox-tpl-cli`, `qwenox-eng-cli` | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
 | `rulith-inference` | `rulith-server`, `rulith-quantize`, `rulith-cli` | None |
-| `shimmy` | `shimmy` | None |
 | `snowllm` | `snowllm`; upstream also declares `snowllm-mineru` (optional MinerU dependencies are not installed by this formula) | None |
 | `stable-diffusion-cpp` | `sd-cli`, `sd-server`, `stable-diffusion` | `--with-rocm`, `--with-cpu` |
 | `strixite` | `strixite-server`, `strixite`, `strixite-convert-qwen4exp`, `strixite-convert-ngram-table`, `strixite-transcode-ngram-table`, `strixite-inspect-strixw`, `strixite-check-stream-calls` | `--with-portable-cpu` |
@@ -522,7 +522,7 @@ rulith-cli --help
 
 `rulith-server`, `rulith-quantize`, and `rulith-cli` are namespaced symlinks to the bundled binaries under `libexec/bin` so no bare `llama-*` commands are linked into `PATH`. The `brew services` endpoint listens on `127.0.0.1:18014`.
 
-### shimmy
+### heretek-shimmy
 
 **Upstream:** [Michael-A-Kuykendall/shimmy](https://github.com/Michael-A-Kuykendall/shimmy)
 **Purpose:** Pure-Rust local LLM inference server.
@@ -530,9 +530,9 @@ rulith-cli --help
 **Options:** None.
 
 ```bash
-shimmy --help
-shimmy --version
-shimmy serve --port 11434 --host 127.0.0.1
+heretek-shimmy --help
+heretek-shimmy --version
+heretek-shimmy serve --port 11434 --host 127.0.0.1
 ```
 
 ### snowllm
@@ -673,17 +673,17 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install heretek-ai/tap/basalt`<br>`brew install heretek-ai/tap/hyperqwen`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install heretek-ai/tap/hyperqwen`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/shimmy`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install heretek-ai/tap/uzu` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/shimmy`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install --with-vulkan heretek-ai/tap/zinc` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/heretek-shimmy`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install heretek-ai/tap/uzu` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/heretek-shimmy`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install --with-vulkan heretek-ai/tap/zinc` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
 
 - `gfx1151` is AMD Strix Halo / Ryzen AI Max. `gfx1150` is Strix Point. `gfx1100` and `gfx110X` are RDNA3 families; `gfx1200`, `gfx1201`, and `gfx120X` are RDNA4; `gfx103X` is RDNA2. `gfx908` is Instinct MI100 and `gfx90a` is Instinct MI210/MI250X.
 - `gfx906`, `gfx942`, and `gfx950` are available through Project Maya's `--with-wave64` option. `hipfire` also ships a `gfx906` kernel-pack option.
-- macOS support covers `colibri` (arm64 only), `infr` (arm64 and Intel), `magnitude` (arm64 and Intel), `project-maya`, `shimmy`, `stable-diffusion-cpp`, and `uzu` (arm64 and Intel); the two casks are macOS GUI applications. The other formulae declare Linux only. `colibri` declares an arm64 requirement on macOS because upstream publishes no Intel archive.
-- CUDA support covers `basalt`, `hyperqwen`, `kyojin --with-cuda`, and `project-maya --with-cuda`. `shimmy`'s pinned upstream CUDA feature is not enabled here.
-- Vulkan is supported by `colibri` (Linux archive), `infr` (Linux archive), `stable-diffusion-cpp` (default Linux artifact), and `zinc --with-vulkan`. The CPU-only paths are `shimmy` on Linux and `stable-diffusion-cpp --with-cpu`; `infr`, `colibri`, and `uzu` include a CPU fallback, and Project Maya compiles a CPU fallback into its GPU builds but does not offer a standalone CPU option.
+- macOS support covers `colibri` (arm64 only), `heretek-shimmy`, `infr` (arm64 and Intel), `magnitude` (arm64 and Intel), `project-maya`, `stable-diffusion-cpp`, and `uzu` (arm64 and Intel); the two casks are macOS GUI applications. The other formulae declare Linux only. `colibri` declares an arm64 requirement on macOS because upstream publishes no Intel archive.
+- CUDA support covers `basalt`, `hyperqwen`, `kyojin --with-cuda`, and `project-maya --with-cuda`. `heretek-shimmy`'s pinned upstream CUDA feature is not enabled here.
+- Vulkan is supported by `colibri` (Linux archive), `infr` (Linux archive), `stable-diffusion-cpp` (default Linux artifact), and `zinc --with-vulkan`. The CPU-only paths are `heretek-shimmy` on Linux and `stable-diffusion-cpp --with-cpu`; `infr`, `colibri`, and `uzu` include a CPU fallback, and Project Maya compiles a CPU fallback into its GPU builds but does not offer a standalone CPU option.
 - `basalt`, `colibri`, `infr`, and `magnitude` publish different archives per platform/architecture. `basalt` is the only one that pairs a prebuilt x86_64 archive with a source build on arm64; the other three install prebuilt archives for every supported target.
 
 ### Prebuilt artifacts and source builds
@@ -744,7 +744,7 @@ brew install --build-from-source heretek-ai/tap/hyperqwen
 
 ### macOS Metal
 
-Only `colibri`, `infr`, `magnitude`, `project-maya`, `shimmy`, `stable-diffusion-cpp`, and `uzu` support macOS in this tap, and the `kokon` and `hatchlight` casks install macOS GUI applications. There is no ROCm or CUDA path on macOS. Prebuilt CI bottles target `arm64_sonoma`. `colibri` installs an upstream arm64 Metal archive and requires `libomp`; `infr` installs arm64 or Intel archives; `magnitude` installs arm64 or Intel CLI archives; `uzu` installs the arm64 Metal or Intel CPU CLI archive. `project-maya` and `shimmy` can build from source on macOS; `stable-diffusion-cpp` currently declares only an arm64 macOS artifact.
+Only `colibri`, `heretek-shimmy`, `infr`, `magnitude`, `project-maya`, `stable-diffusion-cpp`, and `uzu` support macOS in this tap, and the `kokon` and `hatchlight` casks install macOS GUI applications. There is no ROCm or CUDA path on macOS. Prebuilt CI bottles target `arm64_sonoma`. `colibri` installs an upstream arm64 Metal archive and requires `libomp`; `infr` installs arm64 or Intel archives; `magnitude` installs arm64 or Intel CLI archives; `uzu` installs the arm64 Metal or Intel CPU CLI archive. `project-maya` and `heretek-shimmy` can build from source on macOS; `stable-diffusion-cpp` currently declares only an arm64 macOS artifact.
 
 ## CI and publishing pipeline
 
@@ -817,9 +817,9 @@ stable-diffusion --help
 sd-cli --help
 sd-server --host 127.0.0.1 --port 18008
 
-# Shimmy
-shimmy --help
-shimmy serve --port 11434 --host 127.0.0.1
+# heretek-shimmy
+heretek-shimmy --help
+heretek-shimmy serve --port 11434 --host 127.0.0.1
 ```
 
 ### RDNA, Vulkan, and Apple inference
@@ -906,7 +906,7 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
 | `rulith-inference` | `rulith-server` | `127.0.0.1:18014` | Linux ROCm `gfx1151` `llama-server` endpoint |
-| `shimmy` | `shimmy serve` | `127.0.0.1:11434` | Retains the upstream/Ollama-compatible port `11434` |
+| `heretek-shimmy` | `heretek-shimmy serve` | `127.0.0.1:11434` | Retains the upstream/Ollama-compatible port `11434` |
 | `stable-diffusion-cpp` | `sd-server` | `127.0.0.1:18008` | Diffusion HTTP server |
 | `strixite` | `strixite-server --config ...` | `127.0.0.1:18004` | Shipped config and service use port `18004` |
 | `zinc` | `zinc serve --port 18009` | all interfaces on port `18009` | Upstream has no `--host` flag; configure an active model first |
@@ -926,7 +926,7 @@ Service logs live under `$(brew --prefix)/var/log/`. Where a service block defin
 
 ## Service port registry
 
-[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18099` for its own services; `shimmy` keeps the upstream/Ollama-compatible `11434` and `hyperqwen` keeps `18020`. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
+[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18099` for its own services; `heretek-shimmy` keeps the upstream/Ollama-compatible `11434` and `hyperqwen` keeps `18020`. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
 
 The table between the generated markers is maintained from the registry. `zinc` is the documented exception: upstream exposes no `--host` flag and always binds `0.0.0.0`, so its service passes only `--port` and the registry records the limitation in its notes.
 
@@ -944,7 +944,7 @@ The table between the generated markers is maintained from the registry. `zinc` 
 | [`basalt`](#basalt) | `basalt serve` | `127.0.0.1:18012` | Configured by server.port in etc/basalt/basalt_config.json; the service also passes --host 127.0.0.1 --port 18012. Upstream default is 8080. |
 | [`rulith-inference`](#rulith-inference) | `rulith-server` | `127.0.0.1:18014` | Set with --host 127.0.0.1 --port 18014 in the service block. Serves the Linux ROCm gfx1151 llama-server endpoint. |
 | [`hyperqwen`](#hyperqwen) | `hyperqwen-serve` | `127.0.0.1:18020` | Set explicitly to 18020 through HYPERQWEN_PORT in the service block; the wrapper passes the value to vLLM with --host 127.0.0.1 --port. Upstream default is 18020. |
-| [`shimmy`](#shimmy) | `shimmy serve` | `127.0.0.1:11434` | Set with --host 127.0.0.1 --port 11434 in the service block. Retained because 11434 is the upstream/Ollama-compatible default. |
+| [`heretek-shimmy`](#heretek-shimmy) | `heretek-shimmy serve` | `127.0.0.1:11434` | Set with --host 127.0.0.1 --port 11434 in the service block. Retained because 11434 is the upstream/Ollama-compatible default. |
 <!-- END GENERATED: port-registry -->
 
 ## Updating
@@ -1068,7 +1068,7 @@ The tap's own code and automation are licensed under the [MIT License](LICENSE).
 
 | License | Formulae |
 | :--- | :--- |
-| `Apache-2.0` | `colibri`, `crucible-strix-halo`, `gufo`, `gufo-ds41`, `hipfire`, `magnitude`, `nib`, `shimmy`, `snowllm` |
+| `Apache-2.0` | `colibri`, `crucible-strix-halo`, `gufo`, `gufo-ds41`, `heretek-shimmy`, `hipfire`, `magnitude`, `nib`, `snowllm` |
 | `MIT` | `basalt`, `infr`, `kyojin`, `libosmos`, `rocm-runtime`, `rulith-inference`, `stable-diffusion-cpp`, `strixolotl`, `uzu`, `zinc` |
 | `AGPL-3.0-only` | `qwenox`, `strixite` |
 | `:cannot_represent` | `cuda-runtime`, `hyperqwen`, `project-maya` |
