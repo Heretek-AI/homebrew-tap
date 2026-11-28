@@ -1,0 +1,6 @@
+# Managed by Heretek-AI/.github fleet-sync. Local overrides belong in the CodeRabbit UI.
+inheritance: true
+reviews:
+  auto_review:
+    ignore_title_keywords:
+      - "org-sync"
