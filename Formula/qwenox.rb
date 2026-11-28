@@ -65,9 +65,9 @@ class Qwenox < Formula
     old_guard = "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|" \
                 "flash_serve|serve_api\\.py)([[:space:]]|$)')\"; then"
     new_guard = "if processes=\"$(pgrep -af '(^|/)(qwenox[^/[:space:]]*|" \
-                "flash_serve|serve_api\\.py)([[:space:]]|$)'" \
-                " | grep -v -e 'build\\.rb' -e 'qwenox\\.rb' || true)\";" \
-                " [[ -n \"$processes\" ]]; then"
+                "flash_serve|serve_api\\.py)([[:space:]]|$)' " \
+                "| grep -v -e 'build\\.rb' -e 'qwenox\\.rb' || true)\"; " \
+                "[[ -n \"$processes\" ]]; then"
     inreplace "build.sh", old_guard, new_guard
 
     # Compile engine, bench, and API server tools
