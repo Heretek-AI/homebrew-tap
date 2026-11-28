@@ -170,7 +170,44 @@ jobs:
         with:
           subject-path: "${{ steps.pull_bottles.outputs.bottle_path }}/*.tar.gz"
 
-      - name: Push commits
-        uses: Homebrew/actions/git-try-push@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
-        with:
-          branch: main
+      - name: Push bottle commit and open pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: publish/pr-${{ inputs.pull_request }}-${{ inputs.head_sha }}
+          SOURCE_PR: ${{ inputs.pull_request }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          tap_dir="$(brew --repository)/Library/Taps/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          if [[ ! -d "${tap_dir}/.git" ]]; then
+            echo "::error::Tap checkout not found at ${tap_dir}."
+            exit 1
+          fi
+          cd "${tap_dir}"
+          git checkout -B "${BRANCH}"
+          git push --force origin "${BRANCH}"
+
+          gh label create bottle-bootstrap \
+            --color 1d76db \
+            --description "Backfilled bottle publication" \
+            --force || true
+
+          body="Bottles for source autobump PR #${SOURCE_PR} (${HEAD_SHA}) were built, attested, and uploaded to GHCR.
+
+          This PR carries the formula version and generated \`bottle do\` commit. The source PR is closed; review and merge this bottle-bootstrap PR manually."
+
+          existing_pr="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${existing_pr}" ]]; then
+            gh pr edit "${existing_pr}" --body "${body}"
+          else
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore(bottles): publish from PR #${SOURCE_PR}" \
+              --label bottle-bootstrap \
+              --body "${body}"
+          fi
+
+          gh pr close "${SOURCE_PR}" \
+            --comment "Bottle publication moved to the bottle-bootstrap PR for branch \`${BRANCH}\`." || true
