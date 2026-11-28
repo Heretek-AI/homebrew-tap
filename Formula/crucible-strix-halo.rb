@@ -13,8 +13,9 @@ class CrucibleStrixHalo < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "790f07455deba3d79b568013c50082f08b369842a7798d2a1070a4828b4fa62b"
-    sha256 cellar: :any, x86_64_linux: "ea1eaff292ea5242feb8dba14ff01a8f3ded1306060f6343112cf3edd59cc278"
+    rebuild 1
+    manifest_sha256 "03cfa2f0eafbda574d4ca8e147dcddfd6a1666ec4f642bab049b123cf1c58183"
+    sha256 x86_64_linux: "c55e35916f40fd4e491b5643a6947f243d4a9c2493466d41a046f17e2c993e42"
   end
 
   depends_on "patchelf" => :build
