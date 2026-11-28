@@ -67,7 +67,7 @@ class Qwenox < Formula
       hipcc = wrapper.to_s
     end
     ENV["HIPCC"] = hipcc
-    ENV["CXX"] = hipcc
+    ENV["CXX"] = hipcc_real
     ENV.prepend_path "PATH", File.dirname(hipcc)
 
     ENV["GPU_ARCH"] = "gfx1151"
