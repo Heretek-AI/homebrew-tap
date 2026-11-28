@@ -111,7 +111,10 @@ class TestClassifyChangedFormulae(unittest.TestCase):
             )
 
     def test_hosted_formulae(self) -> None:
-        self.assertEqual(classifier.classify(["shimmy"], "hosted-macos"), ["shimmy"])
+        self.assertEqual(
+            classifier.classify(["heretek-shimmy"], "hosted-macos"),
+            ["heretek-shimmy"],
+        )
         self.assertEqual(
             classifier.classify(["stable-diffusion-cpp"], "hosted-linux"),
             ["stable-diffusion-cpp"],
@@ -218,7 +221,9 @@ class TestClassifyChangedFormulae(unittest.TestCase):
             )
 
     def test_build_matrix_entries_includes_timeout_and_variant(self) -> None:
-        entries = classifier.build_matrix_entries(["project-maya", "gufo"], "hosted-rocm")
+        entries = classifier.build_matrix_entries(
+            ["project-maya", "gufo"], "hosted-rocm"
+        )
         self.assertEqual(len(entries), 2)
         by_name = {entry["formula"]: entry for entry in entries}
         self.assertEqual(by_name["project-maya"]["timeout_minutes"], 180)
