@@ -87,6 +87,28 @@ class Qwenox < Formula
                 "[[ -n \"$processes\" ]]; then"
     inreplace "build.sh", old_guard, new_guard
 
+    # build.sh (pinned at dedb058) does
+    # `exec 8>"${XDG_RUNTIME_DIR:-/run/user/$UID}/hgn-work.lock"` with no
+    # mkdir. In the ROCm bottle container neither XDG_RUNTIME_DIR nor
+    # /run/user/$UID exists, so bash aborts with
+    # `/run/user/1000/hgn-work.lock: No such file or directory`.
+    # Redirect XDG_RUNTIME_DIR at a writable staged dir and patch
+    # build.sh to fall back to build/ when the runtime dir is missing
+    # or read-only (mirrors upstream main).
+    runtime_dir = buildpath/"homebrew-runtime"
+    runtime_dir.mkpath
+    ENV["XDG_RUNTIME_DIR"] = runtime_dir.to_s
+    old_lock = 'exec 8>"${XDG_RUNTIME_DIR:-/run/user/$UID}/hgn-work.lock"'
+    new_lock = <<~EOS.strip
+      RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+      if [[ ! -d "$RUNTIME_DIR" || ! -w "$RUNTIME_DIR" ]]; then
+        RUNTIME_DIR="$ROOT/build"
+      fi
+      mkdir -p "$RUNTIME_DIR"
+      exec 8>"$RUNTIME_DIR/hgn-work.lock"
+    EOS
+    inreplace "build.sh", old_lock, new_lock
+
     # Compile engine, bench, and API server tools
     system "bash", "build.sh", "all"
 

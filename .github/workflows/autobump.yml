@@ -91,7 +91,12 @@ jobs:
           # rocm-runtime and cuda-runtime pin several tarballs and SHA256s in
           # one formula. Multi-asset formulae with paired binary assets are
           # handled by the per-formula updater job below.
-          mapfile -t formulae < <(
+          # Portable: macOS /bin/bash is 3.2 (no mapfile), so build arrays
+          # with a while-read loop instead of `mapfile -t`.
+          formulae=()
+          while IFS= read -r line; do
+            formulae+=("$line")
+          done < <(
             find "${tap_dir}/Formula" -maxdepth 1 -name '*.rb' -printf '%f\n' \
               | sed 's/\.rb$//' \
               | grep -vxE 'rocm-runtime|cuda-runtime|basalt|colibri|hipfire|infr|magnitude|stable-diffusion-cpp|uzu|zinc' \
@@ -111,7 +116,11 @@ jobs:
           if [[ ! -f bump-output.txt ]]; then
             exit 0
           fi
-          mapfile -t pr_numbers < <(
+          pr_numbers=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            pr_numbers+=("$line")
+          done < <(
             awk 'match($0, /https:\/\/github\.com\/[^[:space:]]+\/pull\/[0-9]+/) {
               url = substr($0, RSTART, RLENGTH)
               sub(/.*\//, "", url)
@@ -183,13 +192,22 @@ jobs:
           if [[ ! -f cask-bump-output.txt ]]; then
             exit 0
           fi
-          mapfile -t pr_numbers < <(
+          pr_numbers=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            pr_numbers+=("$line")
+          done < <(
             awk 'match($0, /https:\/\/github\.com\/[^[:space:]]+\/pull\/[0-9]+/) {
               url = substr($0, RSTART, RLENGTH)
               sub(/.*\//, "", url)
               print url
             }' cask-bump-output.txt | sort -u
           )
+
+          if (( ${#pr_numbers[@]} == 0 )); then
+            echo "brew bump opened no cask pull requests; nothing to label."
+            exit 0
+          fi
 
           for pr in "${pr_numbers[@]}"; do
             echo "Adding 'autobump' label to cask pull request #${pr}"
@@ -284,7 +302,11 @@ jobs:
               --output-json /tmp/updated-formulae.json
           fi
 
-          mapfile -t updated_list < <(
+          updated_list=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            updated_list+=("$line")
+          done < <(
             python3 - <<'PY'
           import json
           from pathlib import Path
