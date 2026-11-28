@@ -247,11 +247,13 @@ class Gufo < Formula
       raise "gufo: expected installed SDK file missing: #{file}" unless file.exist?
     end
     shims = "#{HOMEBREW_SHIMS_PATH}/linux/super"
+    shim_tools = "#{shims}/bin"
     sdk_files.each do |file|
       content = file.read
       next unless content.include?(shims)
 
-      File.write(file, content.gsub(shims, "/usr/bin"))
+      normalized = content.gsub(shim_tools, "/usr/bin").gsub(shims, "/usr/bin")
+      File.write(file, normalized)
     end
 
     # CMake installs `tune_hipblaslt` directly into `bin`; expose it only as
