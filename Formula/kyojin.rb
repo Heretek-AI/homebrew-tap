@@ -42,14 +42,36 @@ class Kyojin < Formula
         "/opt/rocm",
       ].compact.find { |p| File.exist?("#{p}/include/hip/hip_runtime.h") } ||
                   odie("ROCm installation not found. Set HOMEBREW_ROCM_PATH to your ROCm SDK.")
-      rocm_include = " -I#{rocm_path}/include"
       ENV["ROCM_PATH"] = rocm_path
+      ENV["ROCM_HOME"] = rocm_path
       ENV["HIP_PATH"] = rocm_path
+
+      # torch's HIPExtension compiles .cu sources with $ROCM_HOME/bin/hipcc.
+      # Expose the same compiler to setup.py and any nested build helper.
+      hipcc = [
+        "#{rocm_path}/bin/hipcc",
+        "#{rocm_path}/llvm/bin/clang++",
+        "#{rocm_path}/bin/clang++",
+      ].find { |c| File.executable?(c) } || "#{rocm_path}/bin/hipcc"
+      ENV["HIPCC"] = hipcc
+      ENV["HIP_PLATFORM"] = "amd"
+
+      # ROCm >= 8 installs libhipcxx under include/hipccl. rocThrust (pulled in
+      # by torch's HIP headers) #errors out with "Could not find libhipcxx!"
+      # unless <hip/std/version> is reachable, and hipcc does not search that
+      # subtree by default.
+      hip_include_dirs = [
+        "#{rocm_path}/include",
+        "#{rocm_path}/include/hipccl",
+        *Dir.glob("#{rocm_path}/**/libhipcxx*/include"),
+      ].select { |dir| File.directory?(dir) }.uniq
+      hip_include_dirs.each { |dir| ENV.append_path "CPATH", dir }
+      rocm_include = hip_include_dirs.map { |dir| " -I#{dir}" }.join
+
       ENV["PYTORCH_ROCM_ARCH"] = build.with?("rdna4") ? "gfx1151;gfx1150;gfx1200;gfx1201" : "gfx1151"
       ENV.prepend_path "PATH", "#{rocm_path}/bin"
       ENV.prepend_path "PATH", "#{rocm_path}/lib/llvm/bin"
       ENV.prepend_path "PATH", "#{rocm_path}/llvm/bin"
-      ENV.append "CPATH", "#{rocm_path}/include"
       ENV.append "LDFLAGS", "-L#{rocm_path}/lib"
 
       torch_index = ENV.fetch("KYOJIN_TORCH_INDEX_URL", "https://download.pytorch.org/whl/nightly/rocm7.1")
