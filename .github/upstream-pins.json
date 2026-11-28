@@ -114,7 +114,7 @@
       "repo": "jaedync/crucible-strix-halo",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "acae526baf108ceefe0f114b145027c1fbca00d5f7fe4cb94bdec5948e3da277",
+      "formula_sha256": "7962fb8cf6a1b366939d5f98b99371c22c809a12f6dba6fce99a23d70dcfaa86",
       "variants": {
         "rocm": {
           "status": "enabled",
