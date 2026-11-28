@@ -21,6 +21,7 @@ class ProjectMaya < Formula
   depends_on "cmake" => :build
   depends_on "git" => :build
   depends_on "ninja" => :build
+  depends_on "patchelf" => :build
   depends_on "heretek-ai/tap/rocm-runtime"
   depends_on "jpeg-turbo"
   depends_on "libpng"
@@ -188,6 +189,19 @@ class ProjectMaya < Formula
       if maya_vision_linux
         (libexec/"build").install maya_vision_linux => "maya-vision"
         bin.install_symlink libexec/"build/maya-vision" => "maya-vision"
+      end
+    end
+
+    # The HIP build links its targets with an rpath pointing at the build-time
+    # ROCm SDK. Replace it with the shared runtime keg on every installed
+    # engine/tool binary (the bin/ entries are symlinks into libexec/build).
+    if OS.linux?
+      runtime_rpath = "#{formula_opt_lib("rocm-runtime")}:#{HOMEBREW_PREFIX}/lib"
+      Dir["#{libexec}/build/*", "#{libexec}/build/**/*.so*"].uniq.each do |path|
+        next if File.symlink?(path) || !File.file?(path)
+        next if File.binread(path, 4) != "\x7FELF"
+
+        system "patchelf", "--set-rpath", runtime_rpath, path
       end
     end
 

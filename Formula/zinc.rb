@@ -12,7 +12,9 @@ class Zinc < Formula
 
   option "with-vulkan", "Install the Vulkan build instead of the ROCm/HIP build"
 
+  depends_on "patchelf" => :build
   depends_on arch: :x86_64
+  depends_on "heretek-ai/tap/rocm-runtime"
   depends_on :linux
 
   on_linux do
@@ -33,6 +35,17 @@ class Zinc < Formula
 
     bin.install_symlink libexec/"bin/zinc"
     bin.install_symlink libexec/"bin/zinc-tokenize"
+
+    # The prebuilt ROCm tarball carries an upstream RUNPATH pointing at the
+    # build-time SDK. Replace it with the shared runtime keg so the installed
+    # ELF files resolve their ROCm libraries from rocm-runtime.
+    runtime_rpath = "#{formula_opt_lib("rocm-runtime")}:#{HOMEBREW_PREFIX}/lib"
+    Dir["#{libexec}/bin/*", "#{libexec}/lib/*.so*"].each do |path|
+      next if File.symlink?(path) || !File.file?(path)
+      next if File.binread(path, 4) != "\x7FELF"
+
+      system "patchelf", "--set-rpath", runtime_rpath, path
+    end
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant: build.with?("vulkan") ? "vulkan" : "rocm",

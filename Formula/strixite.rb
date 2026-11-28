@@ -16,6 +16,7 @@ class Strixite < Formula
   depends_on "cmake" => :build
   depends_on "lld" => :build
   depends_on "ninja" => :build
+  depends_on "patchelf" => :build
   depends_on "gcc"
   depends_on "heretek-ai/tap/rocm-runtime"
   depends_on :linux
@@ -97,6 +98,21 @@ class Strixite < Formula
     bin.install "build/transcode_ngram_table" => "strixite-transcode-ngram-table"
     bin.install "build/inspect_strixw" => "strixite-inspect-strixw"
     bin.install "build/check_stream_calls" => "strixite-check-stream-calls"
+
+    # Strixite's CMake links every HIP target with an rpath pointing at the
+    # build-time ROCm SDK. Replace it with the shared runtime keg (plus the
+    # Homebrew gcc runtime that provides libstdc++) on the installed binaries.
+    runtime_rpath = [
+      formula_opt_lib("rocm-runtime"),
+      "#{formula_opt_lib("gcc")}/gcc/current",
+      "#{HOMEBREW_PREFIX}/lib",
+    ].join(":")
+    Dir["#{bin}/*"].each do |path|
+      next if File.symlink?(path) || !File.file?(path)
+      next if File.binread(path, 4) != "\x7FELF"
+
+      system "patchelf", "--set-rpath", runtime_rpath, path
+    end
 
     if File.exist?("deploy/strix-server.conf")
       example_conf = etc/"strixite/strix_server.example.conf"
