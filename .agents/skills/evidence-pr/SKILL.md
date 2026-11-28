@@ -34,18 +34,37 @@ Every pull request in a `Heretek-AI` repository must prove its claims with execu
    git diff --cached --stat
    ```
 
-   Scan the staged blobs using the repository's no-local-paths pattern (not just the working files):
+   Scan the staged blobs using the repository's no-local-paths patterns (not just the working files). Run from the repository root so staged files outside the current subdirectory are included:
 
    ```bash
-   PATTERN='file:///(home|Users|root)/|/(home|Users)/[^/[:space:]"'"'"'`<>]+/(Projects|Documents|Desktop|Downloads|\.gemini|\.claude|\.codex|\.cursor)(/|[^A-Za-z0-9_-]|$)'
-   if git grep --cached -nIE "$PATTERN" -- .; then
-     echo "ERROR: Machine-local paths found in staged content." >&2
-     exit 1
-   else
-     scan_status=$?
-     [ "$scan_status" -eq 1 ] || exit "$scan_status"
-   fi
+   cd "$(git rev-parse --show-toplevel)"   # or prefix each call with: git -C "$(git rev-parse --show-toplevel)"
+
+   scan_staged_paths() {
+     local pattern="$1" label="$2" scan_status
+     if git grep --cached -nIE "$pattern" -- .; then
+       echo "ERROR: $label found in staged content." >&2
+       return 1
+     else
+       scan_status=$?
+       # git grep: 0 = matches (fail), 1 = no matches (clean), >1 = scan error (bad regex, unreadable index).
+       [ "$scan_status" -eq 1 ] || return "$scan_status"
+     fi
+   }
+
+   # Pattern 1 (canonical, identical to .github/workflows/hygiene.yml): high-signal
+   # directories only, so CI catches these.
+   PATTERN_CANONICAL='file:///(home|Users|root)/|/(home|Users)/[^/[:space:]"'"'"'`<>]+/(Projects|Documents|Desktop|Downloads|\.gemini|\.claude|\.codex|\.cursor)(/|[^A-Za-z0-9_-]|$)'
+
+   # Pattern 2 (stricter, local-only): ANY absolute home-directory reference, so a
+   # path into another checkout such as /Users/<user>/src/other-repo is caught even
+   # though "src" is not one of pattern 1's high-signal directories.
+   PATTERN_HOME_DIR='file:///(home|Users|root)/|(^|[^A-Za-z0-9_.-])/(home|Users)/[^/[:space:]"'"'"'`<>]+/'
+
+   scan_staged_paths "$PATTERN_CANONICAL" "Machine-local high-signal path" || exit $?
+   scan_staged_paths "$PATTERN_HOME_DIR" "Absolute home-directory path" || exit $?
    ```
+
+   Intent: pattern 1 mirrors the CI gate exactly — a match there means the `hygiene / No machine-local paths` check will fail, so it is the blocking signal. Pattern 2 is deliberately stricter than CI and is not enforced by any workflow; clear it locally so cross-checkout references (`/Users/<user>/src/other-repo`, `file:///<home>/notes.md`) never enter review, even though CI would pass them. Non-zero statuses are propagated on purpose: `git grep` returns 1 for "no match" (clean) and a larger code for a genuine scan error, so an error fails the check instead of being read as clean.
 
    Resolve any matches or scan errors before claiming the no-local-paths invariant is verified.
 
