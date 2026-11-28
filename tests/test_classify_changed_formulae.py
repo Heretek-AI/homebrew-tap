@@ -42,10 +42,15 @@ class TestClassifyChangedFormulae(unittest.TestCase):
         self.assertEqual(classifier.classify(["missing-formula"], "stx-halo"), [])
 
     def test_prebuilt_rocm_formulae_route_to_stx_halo(self) -> None:
-        for name in ("hipfire", "zinc"):
-            self.assertEqual(classifier.classify([name], "stx-halo"), [name])
-            self.assertEqual(classifier.classify([name], "hosted-linux"), [])
-            self.assertEqual(classifier.classify([name], "hosted-cuda"), [])
+        self.assertEqual(classifier.classify(["hipfire"], "stx-halo"), ["hipfire"])
+        self.assertEqual(classifier.classify(["hipfire"], "hosted-linux"), [])
+        self.assertEqual(classifier.classify(["hipfire"], "hosted-cuda"), [])
+        # zinc links the shared rocm-runtime keg, so the runtime builds first.
+        self.assertEqual(
+            classifier.classify(["zinc"], "stx-halo"), ["rocm-runtime", "zinc"]
+        )
+        self.assertEqual(classifier.classify(["zinc"], "hosted-linux"), [])
+        self.assertEqual(classifier.classify(["zinc"], "hosted-cuda"), [])
 
     def test_source_rocm_and_cuda_formulae(self) -> None:
         self.assertEqual(
