@@ -11,6 +11,12 @@ class Gufo < Formula
     skip "Tracks upstream commit"
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "2252087b8ec6cc0bc82a58bd83b73de00c3ec90454b51fbd6901716158c521af"
+    sha256 x86_64_linux: "311197d85c94405986a4c13da06f7d2999ed50513cf7d96b7f524a588c1685e9"
+  end
+
   option "with-tools", "Build and install developer tools (simple_chat, bench_q8_1, tune_hipblaslt, verify_*)"
   option "with-znver4", "Compile host code with -march=znver4 + AVX-512 instead of -march=znver5"
   option "with-npu", "Require the XRT-based NPU backend (fails if Xilinx XRT is not installed)"
