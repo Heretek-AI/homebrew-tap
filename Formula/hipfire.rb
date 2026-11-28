@@ -10,6 +10,13 @@ class Hipfire < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "08f26333bcca7edecfcc9bf3932b8998edfc6eeb70080809a1b5c3981a14bb26"
+    sha256 cellar: :any_skip_relocation, x86_64_linux: "7c3bf78c5700a986c4cfd485ddb5d0fd3d7053fad2e02994f6bc347539353808"
+  end
+
   option "with-gfx1100", "Install the gfx1100 (RDNA3) kernel pack"
   option "with-gfx1201", "Install the gfx1201 (RDNA4) kernel pack"
   option "with-gfx906",  "Install the gfx906 (Vega 20 / GCN5) kernel pack"
