@@ -116,13 +116,24 @@ class TestClassifyChangedFormulae(unittest.TestCase):
             ["heretek-shimmy"],
         )
         self.assertEqual(
-            classifier.classify(["stable-diffusion-cpp"], "hosted-linux"),
-            ["stable-diffusion-cpp"],
-        )
-        self.assertEqual(
             classifier.classify(["cuda-runtime"], "hosted-linux"), ["cuda-runtime"]
         )
         self.assertEqual(classifier.classify(["cuda-runtime"], "hosted-cuda"), [])
+
+    def test_linux_rocm_formula_keeps_its_macos_bottle(self) -> None:
+        # stable-diffusion-cpp depends on rocm-runtime only inside its
+        # on_linux block and still ships a macOS artifact.
+        self.assertEqual(
+            classifier.classify(["stable-diffusion-cpp"], "hosted-linux"), []
+        )
+        self.assertEqual(
+            classifier.classify(["stable-diffusion-cpp"], "hosted-rocm"),
+            ["rocm-runtime", "stable-diffusion-cpp"],
+        )
+        self.assertEqual(
+            classifier.classify(["stable-diffusion-cpp"], "hosted-macos"),
+            ["stable-diffusion-cpp"],
+        )
 
     def test_skip_bottled_runtime_respects_bottle_block_and_direct_changes(
         self,

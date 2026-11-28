@@ -835,18 +835,11 @@
       "branch": "master",
       "track": "rolling_release",
       "timeout_minutes": 180,
-      "formula_sha256": "53b4f096d712426bbf8c598bf370714b8fce43f1e042fb342596bbf720e2e403",
+      "formula_sha256": "e5cb7d90fb9f862b9ead69928abddd51b80ae75c46c7cc26c8c67ccabcd977b4",
       "variants": {
         "vulkan": {
-          "status": "enabled",
-          "backend": "vulkan",
-          "default": true,
-          "runner": "ubuntu-24.04",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "master-975-95b3090",
-          "last_rocm_stamp": null,
-          "last_success_at": null
+          "status": "excluded",
+          "reason": "Upstream only publishes Ubuntu 26.04 Vulkan assets, which require GLIBC_2.43; the default Linux build is ROCm."
         },
         "metal": {
           "status": "enabled",
@@ -862,7 +855,8 @@
         "rocm": {
           "status": "enabled",
           "backend": "rocm",
-          "default": false,
+          "default": true,
+          "note": "Upstream's only glibc-compatible Linux artifact is the Ubuntu 24.04 ROCm 10.1.0 build; it is the formula default.",
           "runner": "hosted-rocm",
           "bottle_tag": "x86_64_linux",
           "brew_flags": "--with-rocm",
@@ -873,7 +867,7 @@
         },
         "cuda": {
           "status": "excluded",
-          "reason": "Precompiled binaries tracked for Vulkan, Metal, and ROCm"
+          "reason": "Precompiled binaries tracked for Metal and ROCm"
         },
         "cpu": {
           "status": "enabled",
