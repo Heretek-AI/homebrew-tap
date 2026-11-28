@@ -148,6 +148,31 @@ jobs:
             --workflows="${workflows}" --tap="${GITHUB_REPOSITORY}" \
             --head-sha="${HEAD_SHA}" "${PULL_REQUEST}"
 
+      - name: Merge retained bottle metadata
+        if: inputs.no_upload == 'true'
+        env:
+          BOTTLE_DIR: ${{ steps.pull_bottles.outputs.bottle_path }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${BOTTLE_DIR}" || ! -d "${BOTTLE_DIR}" ]]; then
+            echo "::error::No retained bottle directory to merge."
+            exit 1
+          fi
+          tap_dir="$(brew --repository)/Library/Taps/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          cd "${tap_dir}"
+          mapfile -t jsons < <(find "${BOTTLE_DIR}" -maxdepth 1 -name '*.bottle*.json' -print)
+          if (( ${#jsons[@]} == 0 )); then
+            echo "::error::No bottle JSON files found in ${BOTTLE_DIR}."
+            exit 1
+          fi
+          brew bottle --merge --write --no-commit --no-all-checks "${jsons[@]}"
+          git add Formula Casks
+          if git diff --cached --quiet; then
+            echo "::notice::Bottle metadata already matches the formula."
+          else
+            git commit -m "chore(bottles): merge retained bottle metadata"
+          fi
+
       - name: Detect retained bottles
         id: bottles
         env:
