@@ -1,9 +1,9 @@
 class Hyperqwen < Formula
   desc "NVIDIA CUDA 13.0 patched vLLM 0.32.0 appliance for Qwen3.8-27B-AWQ"
   homepage "https://github.com/syv-ai/HyperQwen"
-  url "https://github.com/syv-ai/HyperQwen/archive/6ab9bd05cb84b538a6595d634f3e337ac8a80856.tar.gz"
-  version "0.1.0"
-  sha256 "679dcdcf4a95781eb827291469f7c5fa072f5a1bef880daf7e9b95595706ff1a"
+  url "https://github.com/syv-ai/HyperQwen/archive/3d6c9543292efc17372b824071ef8d9f33366b21.tar.gz"
+  version "0.1.0.20261110042806-git3d6c954"
+  sha256 "e3916ffe08602ffd75fe96b8e5f226e87bbf4cd70af403172ab99a353ef1d86f"
   license :cannot_represent
   head "https://github.com/syv-ai/HyperQwen.git", branch: "main"
 
@@ -31,7 +31,7 @@ class Hyperqwen < Formula
   end
 
   resource "xgrammar" do
-    url "https://github.com/cpuchip/xgrammar/archive/fa893f0cc2d117e51218e55ea5b0d88579741bf7.tar.gz"
+    url "https://github.com/syv-ai/HyperQwen/archive/3d6c9543292efc17372b824071ef8d9f33366b21.tar.gz"
     sha256 "74ac3dc455c3d2abb547dfc8bb66b5b41e701b52a00e1eac55f14f5577217f9f"
   end
 

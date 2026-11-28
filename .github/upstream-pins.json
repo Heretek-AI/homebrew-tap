@@ -315,7 +315,7 @@
       "repo": "syv-ai/HyperQwen",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "d31663824c501324928949e5874939570516a213e4a04e6decc31bfee491e1c4",
+      "formula_sha256": "44ff4ad240ace18d5aa47ba392102b0117d86a48c10c20e81c5499be4c191d81",
       "variants": {
         "cuda": {
           "status": "enabled",
