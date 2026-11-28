@@ -10,6 +10,14 @@ class Magnitude < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "40ec60f24d1a98c61fe8dc714a7e4bdf69b4b0ab230cc5acd93e8f5fef15d777"
+    sha256                               arm64_tahoe:  "692151bb7c08ff69e3f8d22455dbe3d4c6935e77409288ae11a71e5584e5e258"
+    sha256 cellar: :any_skip_relocation, x86_64_linux: "34cc1cc5610b99a70e41bbf46630894b0d2be3d2157f35c0148d3ab66bd94622"
+  end
+
   on_macos do
     on_arm do
       url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.5/magnitude-cli-darwin-arm64.tar.gz#0.3.5"
