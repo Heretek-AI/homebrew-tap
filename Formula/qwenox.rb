@@ -49,6 +49,23 @@ class Qwenox < Formula
 
     hipcc = rocm_compiler(rocm) ||
             odie("ROCm compiler not found under #{rocm}. Set HOMEBREW_ROCM_PATH to a complete ROCm SDK.")
+
+    # build.sh drives its GPU compiles as `"$HIPCC" ... --offload-arch=...
+    # <source>` with no `-x` flag, relying on the hipcc shim to select HIP
+    # language mode and the SDK include/lib dirs. When the SDK ships no
+    # hipcc shim, route those commands through a HIPCC-only wrapper so a
+    # raw clang++ still compiles the HIP sources (host compiles via CXX
+    # are untouched, and the hipcc path above is unchanged).
+    hipcc_real = hipcc
+    if File.basename(hipcc) != "hipcc"
+      wrapper = buildpath/"hipcc-homebrew-wrap"
+      wrapper.write <<~EOS
+        #!/bin/bash
+        exec "#{hipcc}" -x hip -I"#{rocm}/include" -L"#{rocm}/lib" "$@"
+      EOS
+      wrapper.chmod 0755
+      hipcc = wrapper.to_s
+    end
     ENV["HIPCC"] = hipcc
     ENV["CXX"] = hipcc
     ENV.prepend_path "PATH", File.dirname(hipcc)
@@ -94,6 +111,7 @@ class Qwenox < Formula
       gpu_arch:         "gfx1151",
       rocm_root:        rocm,
       hipcc:            hipcc,
+      hipcc_real:       hipcc_real,
       cxx:              ENV.cxx,
       runtime_lib:      formula_opt_lib("rocm-runtime").to_s,
       rpath_limitation: "build.sh does not forward LDFLAGS; installed ELF RPATH is normalized with patchelf",
