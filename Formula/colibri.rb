@@ -19,6 +19,13 @@ class Colibri < Formula
   end
 
   on_linux do
+    depends_on "patchelf" => :build
+    depends_on "cairo"
+    depends_on "dbus"
+    depends_on "gdk-pixbuf"
+    depends_on "glib"
+    depends_on "gtk+3"
+    depends_on "libsoup"
     depends_on "webkitgtk"
 
     on_intel do
@@ -34,6 +41,16 @@ class Colibri < Formula
 
   def install
     libexec.install Dir["*"]
+
+    if OS.linux?
+      rpath = "#{HOMEBREW_PREFIX}/lib:#{opt_libexec}"
+      Dir["#{libexec}/*"].each do |path|
+        next if File.symlink?(path) || !File.file?(path)
+        next if File.binread(path, 4) != "\x7FELF"
+
+        system "patchelf", "--set-rpath", rpath, path
+      end
+    end
 
     python = formula_opt_bin("python@3.12")/"python3.12"
     (bin/"coli").write <<~SH
@@ -79,6 +96,10 @@ class Colibri < Formula
       refute_match(/not found/, out)
       tui_out = shell_output("ldd #{libexec}/colibri-tui 2>&1")
       refute_match(/not found/, tui_out)
+      if (libexec/"colibri-desktop").exist?
+        desktop_out = shell_output("ldd #{libexec}/colibri-desktop 2>&1")
+        refute_match(/not found/, desktop_out)
+      end
     elsif OS.mac?
       out = shell_output("otool -L #{libexec}/colibri 2>&1")
       refute_match(/not found/, out)
