@@ -118,7 +118,8 @@ jobs:
           workflows=""
           for workflow in build-hosted.yml build-cuda.yml build-rocm.yml; do
             run_id="$(gh run list --workflow "${workflow}" --commit "${HEAD_SHA}" \
-              --json databaseId --jq '.[0].databaseId // empty')"
+              --json databaseId,status,conclusion \
+              --jq '[.[] | select(.status == "completed" and .conclusion == "success")][0].databaseId // empty')"
             if [[ -z "${run_id}" ]]; then
               echo "No ${workflow} run for ${HEAD_SHA}; skipping."
               continue
