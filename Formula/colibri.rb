@@ -19,6 +19,12 @@ class Colibri < Formula
   end
 
   on_linux do
+    depends_on "cairo"
+    depends_on "dbus"
+    depends_on "gdk-pixbuf"
+    depends_on "glib"
+    depends_on "gtk+3"
+    depends_on "libsoup"
     depends_on "webkitgtk"
 
     on_intel do
