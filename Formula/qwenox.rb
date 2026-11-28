@@ -24,6 +24,21 @@ class Qwenox < Formula
       odie("ROCm installation not found. Set HOMEBREW_ROCM_PATH to your ROCm SDK.")
   end
 
+  # ROCm SDK tarballs (TheRock) do not always use the /opt/rocm layout, so try
+  # the known locations and then fall back to a glob bounded to the SDK root.
+  def rocm_compiler(rocm)
+    compiler = [
+      "#{rocm}/bin/hipcc",
+      "#{rocm}/llvm/bin/clang++",
+      "#{rocm}/lib/llvm/bin/clang++",
+      "#{rocm}/bin/clang++",
+      "#{rocm}/bin/amdclang++",
+    ].find { |candidate| File.executable?(candidate) }
+    return compiler if compiler
+
+    Pathname.glob("#{rocm}/**/bin/clang++").find(&:executable?)&.to_s
+  end
+
   def install
     rocm = rocm_root
     ENV["ROCM_PATH"] = rocm
@@ -32,15 +47,14 @@ class Qwenox < Formula
     ENV.prepend_path "PATH", "#{rocm}/lib/llvm/bin"
     ENV.prepend_path "PATH", "#{rocm}/llvm/bin"
 
-    hipcc = [
-      "#{rocm}/bin/hipcc",
-      "#{rocm}/lib/llvm/bin/clang++",
-      "#{rocm}/llvm/bin/clang++",
-      "#{rocm}/bin/amdclang++",
-    ].find { |c| File.executable?(c) } || "#{rocm}/bin/hipcc"
-
+    hipcc = rocm_compiler(rocm) ||
+            odie("ROCm compiler not found under #{rocm}. Set HOMEBREW_ROCM_PATH to a complete ROCm SDK.")
     ENV["HIPCC"] = hipcc
+    ENV["CXX"] = hipcc
+    ENV.prepend_path "PATH", File.dirname(hipcc)
+
     ENV["GPU_ARCH"] = "gfx1151"
+    ENV.prepend_path "LD_LIBRARY_PATH", "#{rocm}/lib"
     ENV.prepend "LDFLAGS", "-Wl,-rpath,#{formula_opt_lib("rocm-runtime")}"
 
     # Compile engine, bench, and API server tools
