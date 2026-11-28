@@ -8,6 +8,10 @@ on:
         required: true
       head_sha:
         description: Expected pull request head commit SHA (optional)
+      no_upload:
+        description: Skip bottle upload (use when GHCR already has the bottles)
+        required: false
+        default: "false"
 
 permissions: {}
 
@@ -98,6 +102,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ inputs.head_sha }}
           PULL_REQUEST: ${{ inputs.pull_request }}
+          NO_UPLOAD: ${{ inputs.no_upload }}
         run: |
           if [[ -z "${HEAD_SHA}" ]]; then
             HEAD_SHA="$(gh pr view "${PULL_REQUEST}" --json headRefOid --jq .headRefOid)"
@@ -134,8 +139,14 @@ jobs:
           fi
 
           echo "Pulling bottles from: ${workflows}"
-          brew pr-pull --debug --retain-bottle-dir --workflows="${workflows}" \
-            --tap="${GITHUB_REPOSITORY}" --head-sha="${HEAD_SHA}" "${PULL_REQUEST}"
+          upload_args=()
+          if [[ "${NO_UPLOAD}" == "true" ]]; then
+            echo "Skipping bottle upload (GHCR already has them)."
+            upload_args+=(--no-upload)
+          fi
+          brew pr-pull --debug --retain-bottle-dir "${upload_args[@]}" \
+            --workflows="${workflows}" --tap="${GITHUB_REPOSITORY}" \
+            --head-sha="${HEAD_SHA}" "${PULL_REQUEST}"
 
       - name: Detect retained bottles
         id: bottles
