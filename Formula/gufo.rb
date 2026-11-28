@@ -251,7 +251,7 @@ class Gufo < Formula
       content = file.read
       next unless content.include?(shims)
 
-      file.write content.gsub(shims, "/usr/bin")
+      File.write(file, content.gsub(shims, "/usr/bin"))
     end
 
     # CMake installs `tune_hipblaslt` directly into `bin`; expose it only as
