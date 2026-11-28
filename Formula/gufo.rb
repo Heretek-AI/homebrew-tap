@@ -30,6 +30,7 @@ class Gufo < Formula
   depends_on "libsoxr"
   depends_on :linux
   depends_on "openssl@4"
+  depends_on "opus"
   depends_on "webp"
   depends_on "zlib-ng-compat"
 
@@ -236,6 +237,22 @@ class Gufo < Formula
            "-DCMAKE_PREFIX_PATH=#{prefix_paths}"
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
+
+    # Normalize the extension SDK's recorded tool paths. Upstream saves the
+    # compiler and CMake paths it was configured with; under Homebrew superenv
+    # those are shim paths, which brew audit rejects in installed files.
+    sdk_dir = prefix/"lib/gufo/sdk"
+    sdk_files = %w[sdk.json profile.cmake extension-build-id.txt].map { |name| sdk_dir/name }
+    sdk_files.each do |file|
+      raise "gufo: expected installed SDK file missing: #{file}" unless file.exist?
+    end
+    shims = "#{HOMEBREW_SHIMS_PATH}/linux/super"
+    sdk_files.each do |file|
+      content = file.read
+      next unless content.include?(shims)
+
+      file.write content.gsub(shims, "/usr/bin")
+    end
 
     # CMake installs `tune_hipblaslt` directly into `bin`; expose it only as
     # the namespaced `gufo-tune-hipblaslt` installed by the tools block below.
