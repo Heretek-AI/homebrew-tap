@@ -10,6 +10,13 @@ class Uzu < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "c61a33513101ea53f7e99b28ad0107787b9faafea2897022707a0032ed9352d8"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe: "7a05503ee65680e1ac1c1d4134e4df60c7bc4acea4f837e4179d212aa138e0c6"
+  end
+
   depends_on macos: :tahoe
 
   on_macos do
