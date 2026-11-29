@@ -182,7 +182,11 @@ class Kyojin < Formula
         fi
         local rc log="$KYOJIN_STATE/setup.log"
         set +e
-        "__LIBEXEC__/kyojin-bootstrap" --variant "$KYOJIN_VARIANT"
+        if [[ -t 1 ]]; then
+          "__LIBEXEC__/kyojin-bootstrap" --variant "$KYOJIN_VARIANT"
+        else
+          "__LIBEXEC__/kyojin-bootstrap" --variant "$KYOJIN_VARIANT" >/dev/null 2>&1
+        fi
         rc=$?
         set -e
         if (( rc != 0 )); then

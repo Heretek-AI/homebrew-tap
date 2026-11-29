@@ -332,6 +332,29 @@ class TestKyojinRuntime(unittest.TestCase):
         self.assertTrue(marker.exists())
 
     @unittest.skipIf(os.geteuid() == 0, "bootstrap refuses root provisioning")
+    def test_wrapper_suppresses_non_tty_bootstrap_output(self) -> None:
+        root = self.work / "wrapper-output"
+        fake_bin = self.work / "wrapper-bin"
+        fake_bin.mkdir()
+        fake_cp = fake_bin / "cp"
+        fake_cp.write_text(
+            "#!/bin/sh\necho 'controlled wrapper bootstrap failure' >&2\nexit 42\n",
+            encoding="utf-8",
+        )
+        fake_cp.chmod(0o755)
+        result = self.run_script(
+            "kyojin-serve",
+            env={
+                "KYOJIN_VAR": str(root),
+                "KYOJIN_SKIP_DISK_CHECK": "1",
+                "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            },
+        )
+        self.assertEqual(result.returncode, 42)
+        self.assertNotIn("controlled wrapper bootstrap failure", result.stdout)
+        self.assertIn("controlled wrapper bootstrap failure", result.stderr)
+
+    @unittest.skipIf(os.geteuid() == 0, "bootstrap refuses root provisioning")
     def test_lock_wait_rechecks_readiness(self) -> None:
         root = self.work / "concurrent"
         root.mkdir()
@@ -366,6 +389,14 @@ class TestKyojinRuntime(unittest.TestCase):
         root = self.work / "reset-race"
         state = self.fake_runtime(root)
         (state / ".managed").touch()
+        fake_bin = self.work / "race-bin"
+        fake_bin.mkdir()
+        fake_cp = fake_bin / "cp"
+        fake_cp.write_text(
+            "#!/bin/sh\necho 'controlled reset-race failure' >&2\nexit 42\n",
+            encoding="utf-8",
+        )
+        fake_cp.chmod(0o755)
         lock_path = root / ".rocm-gfx1151.lock"
         with lock_path.open("w", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -376,13 +407,13 @@ class TestKyojinRuntime(unittest.TestCase):
                     **os.environ,
                     "KYOJIN_VAR": str(root),
                     "KYOJIN_SKIP_DISK_CHECK": "1",
+                    "PATH": f"{fake_bin}:{os.environ['PATH']}",
                 },
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
             try:
-                assert process.stderr is not None
                 self.wait_for_lock_wait(process)
                 shutil.rmtree(state)
             except BaseException:
@@ -391,7 +422,7 @@ class TestKyojinRuntime(unittest.TestCase):
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
         process.communicate(timeout=10)
-        self.assertNotEqual(process.returncode, 0)
+        self.assertEqual(process.returncode, 42)
         self.assertTrue((state / "setup.log").is_file())
         self.assertTrue((state / ".managed").is_file())
 
