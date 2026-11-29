@@ -43,43 +43,42 @@ class TestClassifyChangedFormulae(unittest.TestCase):
 
     def test_prebuilt_rocm_formulae_route_to_stx_halo(self) -> None:
         self.assertEqual(classifier.classify(["hipfire"], "stx-halo"), ["hipfire"])
+        self.assertEqual(
+            classifier.classify(["hipfire"], "hosted-rocm"), ["hipfire"]
+        )
         self.assertEqual(classifier.classify(["hipfire"], "hosted-linux"), [])
         self.assertEqual(classifier.classify(["hipfire"], "hosted-cuda"), [])
-        # zinc links the shared rocm-runtime keg, so the runtime builds first.
-        self.assertEqual(
-            classifier.classify(["zinc"], "stx-halo"), ["rocm-runtime", "zinc"]
-        )
-        self.assertEqual(classifier.classify(["zinc"], "hosted-linux"), [])
-        self.assertEqual(classifier.classify(["zinc"], "hosted-cuda"), [])
 
-    def test_source_rocm_and_cuda_formulae(self) -> None:
+    def test_source_rocm_formulae(self) -> None:
+        for name in ("gufo", "gufo-ds41", "kyojin", "libosmos", "nib", "project-maya"):
+            with self.subTest(formula=name):
+                self.assertEqual(
+                    classifier.classify([name], "hosted-rocm"),
+                    ["rocm-runtime", name],
+                )
+                self.assertEqual(
+                    classifier.classify([name], "stx-halo"),
+                    ["rocm-runtime", name],
+                )
+                self.assertEqual(classifier.classify([name], "hosted-linux"), [])
+                self.assertEqual(classifier.classify([name], "hosted-macos"), [])
+        # No Core 7 formula targets CUDA: the hosted-cuda runner is empty.
         self.assertEqual(
-            classifier.classify(["gufo-ds41"], "hosted-rocm"),
-            ["rocm-runtime", "gufo-ds41"],
+            classifier.classify(["gufo", "kyojin", "project-maya"], "hosted-cuda"),
+            [],
         )
-        self.assertEqual(
-            classifier.classify(["gufo-ds41"], "stx-halo"),
-            ["rocm-runtime", "gufo-ds41"],
-        )
-        self.assertEqual(classifier.classify(["gufo-ds41"], "hosted-linux"), [])
-        self.assertEqual(
-            classifier.classify(["rulith-inference"], "stx-halo"),
-            ["rocm-runtime", "rulith-inference"],
-        )
-        self.assertEqual(
-            classifier.classify(["strixolotl"], "stx-halo"),
-            ["rocm-runtime", "strixolotl"],
-        )
-        self.assertEqual(
-            classifier.classify(["basalt"], "hosted-cuda"), ["cuda-runtime", "basalt"]
-        )
-        self.assertEqual(classifier.classify(["basalt"], "stx-halo"), [])
 
-    def test_macos_only_formula_is_linux_excluded(self) -> None:
-        self.assertEqual(classifier.classify(["uzu"], "hosted-macos"), ["uzu"])
-        self.assertEqual(classifier.classify(["uzu"], "hosted-linux"), [])
-        self.assertEqual(classifier.classify(["uzu"], "hosted-cuda"), [])
-        self.assertEqual(classifier.classify(["uzu"], "stx-halo"), [])
+    def test_linux_only_formulae_are_macos_excluded(self) -> None:
+        # Core 7 formulae are all Linux-only; none routes to hosted-macos.
+        for name in ("gufo", "hipfire", "kyojin", "project-maya"):
+            with self.subTest(formula=name):
+                self.assertEqual(classifier.classify([name], "hosted-macos"), [])
+        self.assertEqual(
+            classifier.classify(
+                ["gufo", "hipfire", "kyojin", "project-maya"], "hosted-macos"
+            ),
+            [],
+        )
 
     def test_macos_requirement_not_on_macos_block_alone(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -115,30 +114,12 @@ class TestClassifyChangedFormulae(unittest.TestCase):
                 classifier.classify(["mac-symbol"], "hosted-macos"), ["mac-symbol"]
             )
 
-    def test_hosted_formulae(self) -> None:
-        self.assertEqual(
-            classifier.classify(["heretek-shimmy"], "hosted-macos"),
-            ["heretek-shimmy"],
-        )
-        self.assertEqual(
-            classifier.classify(["cuda-runtime"], "hosted-linux"), ["cuda-runtime"]
-        )
-        self.assertEqual(classifier.classify(["cuda-runtime"], "hosted-cuda"), [])
-
-    def test_linux_rocm_formula_keeps_its_macos_bottle(self) -> None:
-        # stable-diffusion-cpp depends on rocm-runtime only inside its
-        # on_linux block and still ships a macOS artifact.
-        self.assertEqual(
-            classifier.classify(["stable-diffusion-cpp"], "hosted-linux"), []
-        )
-        self.assertEqual(
-            classifier.classify(["stable-diffusion-cpp"], "hosted-rocm"),
-            ["rocm-runtime", "stable-diffusion-cpp"],
-        )
-        self.assertEqual(
-            classifier.classify(["stable-diffusion-cpp"], "hosted-macos"),
-            ["stable-diffusion-cpp"],
-        )
+    def test_hosted_runners_exclude_rocm_formulae(self) -> None:
+        # ROCm and prebuilt formulae never route to the hosted CPU runners.
+        for name in ("gufo", "hipfire", "kyojin", "project-maya"):
+            with self.subTest(formula=name):
+                self.assertEqual(classifier.classify([name], "hosted-linux"), [])
+                self.assertEqual(classifier.classify([name], "hosted-cuda"), [])
 
     def test_skip_bottled_runtime_respects_bottle_block_and_direct_changes(
         self,

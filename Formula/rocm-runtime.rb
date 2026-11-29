@@ -5,6 +5,10 @@ class RocmRuntime < Formula
   sha256 "874371b060a4ea2a8be617aee1107e7703628e28609642f706a691a690524abd"
   license "MIT"
 
+  # Packaging revision: ships libhiprtc/libhipsparse/librocsparse alongside the
+  # upstream runtime (revision 0 bottles predate those libraries).
+  revision 1
+
   livecheck do
     url "https://nightly.repo.amd.com/rocm/core/tarball/"
     regex(/therock-dist-linux-gfx1151-(\d+(?:\.\d+)+a\d+)(?:\.tar\.gz)/i)
@@ -12,9 +16,6 @@ class RocmRuntime < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    rebuild 1
-    manifest_sha256 "477c72c31fb06ee75430daad6d512fda8665445ab488eaeaa46f717c4c5effc3"
-    sha256 cellar: :any, x86_64_linux: "a1ca431d32abf83fd8b2cad264024f41b6ed10557bb5ed184efd3a2c939d545e"
   end
 
   keg_only "it is a shared runtime that engines link against via opt_lib"
@@ -48,6 +49,8 @@ class RocmRuntime < Formula
       "lib/librocblas.so*",
       "lib/libhipblas.so*",
       "lib/libhipblaslt.so*",
+      "lib/libhipsparse.so*",
+      "lib/librocsparse.so*",
       "lib/librocsolver.so*",
       "lib/libtensilelite-host.so*",
       "lib/librocroller.so*",
@@ -113,6 +116,8 @@ class RocmRuntime < Formula
   test do
     refute_empty Dir["#{lib}/libamdhip64.so*"]
     refute_empty Dir["#{lib}/libhiprtc.so*"]
+    refute_empty Dir["#{lib}/libhipsparse.so*"]
+    refute_empty Dir["#{lib}/librocsparse.so*"]
     kernel_files = Dir["#{lib}/rocblas/library/**/*"] + Dir["#{prefix}/.kpack/blas_lib_*.kpack"]
     refute_empty kernel_files
     refute_empty Dir["#{lib}/hipblaslt/library/**/*"]

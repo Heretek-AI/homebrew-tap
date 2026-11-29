@@ -3,9 +3,9 @@ class ProjectMaya < Formula
 
   desc "Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax"
   homepage "https://github.com/mw00/project-maya"
-  url "https://github.com/mw00/project-maya/archive/3c935e411cd6625a9af0f292dd0af52598e866d8.tar.gz"
-  version "1.1.52"
-  sha256 "739cbbf961339961314f6902962b2ffd65ac9179b3150712ddf123c3aee4b733"
+  url "https://github.com/mw00/project-maya/archive/05cb382670ff8cd2f8eb122aecb9b4caaa89d9f0.tar.gz"
+  version "1.1.84"
+  sha256 "edbef9b70d4e556a0385c3f31f60a694746c782b431b0852d02700a5092d906d"
   license :cannot_represent
   head "https://github.com/mw00/project-maya.git", branch: "main"
 
@@ -13,8 +13,8 @@ class ProjectMaya < Formula
     skip "Tracks upstream commit"
   end
 
-  option "with-wave64", "Compile HIP kernels for AMD Wave64 CDNA/Vega GPUs (gfx906;gfx908;gfx942;gfx950)"
-  option "with-all-amdgpu", "Compile HIP kernels for all supported AMD GPUs (gfx1100..gfx1201)"
+  option "with-wave64", "HIP kernels for Wave64 GPUs (gfx906;gfx908;gfx942;gfx950)"
+  option "with-all-amdgpu", "HIP kernels for all AMD GPUs (default: gfx1100;gfx1201;gfx1151)"
   option "with-cuda", "Build with NVIDIA CUDA backend instead of AMD ROCm/HIP"
   option "with-native", "Enable -march=native in ggml-cpu (default uses portable AVX2 + runtime AVX-512 dispatch)"
 
@@ -66,7 +66,7 @@ class ProjectMaya < Formula
       elsif build.with?("all-amdgpu")
         "gfx1100;gfx1101;gfx1102;gfx1150;gfx1151;gfx1200;gfx1201"
       else
-        "gfx1100;gfx1101;gfx1102;gfx1150;gfx1151;gfx1200;gfx1201"
+        "gfx1100;gfx1201;gfx1151"
       end
 
       backend_args = if build.with?("cuda")
@@ -138,7 +138,6 @@ class ProjectMaya < Formula
         vision_args += %W[
           -DSTRATA_VISION_HIP=ON
           -DSTRATA_VISION_HIP_TARGETS=#{hip_archs}
-          -DSTRATA_VISION_HIP_ARCHS=#{hip_archs}
           -DCMAKE_HIP_COMPILER_ROCM_ROOT=#{rocm_path}
           -DHIP_ROOT_DIR=#{rocm_path}
         ]

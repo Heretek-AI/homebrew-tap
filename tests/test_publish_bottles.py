@@ -75,7 +75,6 @@ def test_source_run_is_validated_before_download() -> None:
     script = validation_steps[0]["run"]
     for expected in (
         "Build Hosted Bottles",
-        "Build CUDA Bottles",
         "Build ROCm Bottles",
         "head_repository.full_name",
         "autobump/*",

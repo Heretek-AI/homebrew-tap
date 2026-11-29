@@ -24,7 +24,7 @@ on:
       max_prs:
         description: Maximum number of per-formula PRs to open or update in one run
         required: false
-        default: "5"
+        default: "12"
   repository_dispatch:
     types: [builder-release, upstream-update]
 
@@ -237,7 +237,7 @@ jobs:
       APP_CONFIGURED: ${{ vars.APP_CLIENT_ID != '' }}
       TARGET: ${{ github.event.client_payload.formula || github.event.client_payload.target || github.event.client_payload.builder || inputs.target || 'all' }}
       TAG: ${{ github.event.client_payload.release_tag || github.event.client_payload.tag || inputs.release_tag || 'latest' }}
-      MAX_PRS: ${{ inputs.max_prs || '5' }}
+      MAX_PRS: ${{ inputs.max_prs || '12' }}
     steps:
       - name: Generate GitHub App token
         id: app-token

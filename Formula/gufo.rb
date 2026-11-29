@@ -4,7 +4,7 @@ class Gufo < Formula
   url "https://github.com/gufo-org/gufo/archive/ec5a63b1a3bdfff8efad6c90d56a3ca55e82d8fe.tar.gz"
   version "0.28.1.20261128180447-gitec5a63b"
   sha256 "e76d5ed4149ba5cd2d0481c87acd876fdc12980fecf7d35e5edbc178894a6d23"
-  license "Apache-2.0"
+  license "MIT"
   head "https://github.com/gufo-org/gufo.git", branch: "main"
 
   livecheck do

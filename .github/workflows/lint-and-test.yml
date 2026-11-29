@@ -62,7 +62,7 @@ jobs:
       - name: Formula, cask and command style
         run: |
           cd "${TAP_DIR}"
-          brew style Formula/ Casks/ cmd/
+          brew style Formula/ cmd/
 
       - name: Strict formula audit
         run: |
@@ -72,6 +72,13 @@ jobs:
       - name: Strict cask audit
         run: |
           cd "${TAP_DIR}"
+          shopt -s nullglob
+          casks=(Casks/*.rb)
+          shopt -u nullglob
+          if (( ${#casks[@]} == 0 )); then
+            echo "No casks present; skipping cask audit."
+            exit 0
+          fi
           brew audit --cask --strict --tap=heretek-ai/tap
 
       - name: Install Python for README verification

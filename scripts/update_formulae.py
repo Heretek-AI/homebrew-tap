@@ -476,7 +476,11 @@ def _replace_release_assets_for_repo(
                 return match.group(0)
             new_name, new_sha = role_map[role]
         matched_count += 1
-        encoded_tag = tag_name.replace("@", "%40").replace("/", "%2F") if "@" in tag_name else tag_name
+        encoded_tag = (
+            tag_name.replace("@", "%40").replace("/", "%2F")
+            if "@" in tag_name
+            else tag_name
+        )
         return (
             f'url "{expected_prefix}{encoded_tag}/{new_name}"\n'
             f"{match.group('extra')}"
@@ -508,7 +512,9 @@ def update_multi_asset_release_formula(
     with open(formula_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    updated, matched = _replace_release_assets_for_repo(content, repo, tag_name, asset_shas)
+    updated, matched = _replace_release_assets_for_repo(
+        content, repo, tag_name, asset_shas
+    )
     if matched == 0:
         print(f"[*] No matching multi-asset URLs for {formula_path}; left unchanged")
         return False
@@ -518,7 +524,9 @@ def update_multi_asset_release_formula(
         return False
 
     if dry_run:
-        print(f"[DRY-RUN] Multi-asset release formula {formula_path} -> tag: {tag_name} ({matched} assets)")
+        print(
+            f"[DRY-RUN] Multi-asset release formula {formula_path} -> tag: {tag_name} ({matched} assets)"
+        )
     else:
         with open(formula_path, "w", encoding="utf-8") as f:
             f.write(updated)
@@ -570,7 +578,9 @@ def update_upstream_release_formula(
     # (e.g. basalt, which uses a tag archive on arm64 and a release asset on x64).
     if f"https://github.com/{repo}/releases/download/" in content and rel.get("assets"):
         asset_shas = _release_asset_shas(rel, token)
-        content, _ = _replace_release_assets_for_repo(content, repo, tag_name, asset_shas)
+        content, _ = _replace_release_assets_for_repo(
+            content, repo, tag_name, asset_shas
+        )
 
     if content != original_content:
         if dry_run:
@@ -620,7 +630,9 @@ def update_upstream_commit_formula(
         return False
 
     commit_timestamp = _commit_timestamp(commit_data)
-    commit_date = f"{commit_timestamp[:4]}-{commit_timestamp[4:6]}-{commit_timestamp[6:8]}"
+    commit_date = (
+        f"{commit_timestamp[:4]}-{commit_timestamp[4:6]}-{commit_timestamp[6:8]}"
+    )
     new_version = _commit_version(base_version, commit_timestamp, commit_sha)
 
     if not _is_monotonic_bump(new_version, current_version):
@@ -935,13 +947,16 @@ def main():
                 print(
                     f"[+] Found builder release: {tag_name} ({release.get('name', '')})"
                 )
-                changed = update_builder_formula_content(
-                    formula_path,
-                    tag_name,
-                    _release_asset_shas(release, args.token),
-                    repo_name=release_repo,
-                    dry_run=args.dry_run,
-                )
+                try:
+                    changed = update_builder_formula_content(
+                        formula_path,
+                        tag_name,
+                        _release_asset_shas(release, args.token),
+                        repo_name=release_repo,
+                        dry_run=args.dry_run,
+                    )
+                except Exception as e:
+                    print(f"[-] Failed to update builder formula {formula_file}: {e}")
 
             elif target_type == "upstream_release":
                 try:

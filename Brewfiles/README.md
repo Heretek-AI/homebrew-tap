@@ -9,7 +9,6 @@ trust the whole tap.
 | :--- | :--- | :--- |
 | [`strix-halo.Brewfile`](strix-halo.Brewfile) | AMD Strix Halo / Ryzen AI Max (`gfx1151`) on Linux | Installs `rocm-runtime` and the Strix Halo engine set. |
 | [`rdna3.Brewfile`](rdna3.Brewfile) | AMD RDNA3 (`gfx1100`, `gfx1101`, `gfx1102`) on Linux | Installs `rocm-runtime`, the `gfx1100` hipfire kernel pack, and RDNA3 code paths. |
-| [`blackwell.Brewfile`](blackwell.Brewfile) | NVIDIA Blackwell (`sm_120`) and DGX Spark (`sm_121`) on Linux | Installs `cuda-runtime`, `basalt`, and `hyperqwen`. |
 | [`apple-silicon.Brewfile`](apple-silicon.Brewfile) | Apple Silicon macOS | Metal and CPU engines; no ROCm or CUDA runtime. |
 
 ## Usage
@@ -29,7 +28,7 @@ brew bundle --file=/path/to/homebrew-tap/Brewfiles/rdna3.Brewfile
 Check what a file would install without changing the system:
 
 ```bash
-brew bundle list --file=Brewfiles/blackwell.Brewfile
+brew bundle list --file=Brewfiles/rdna3.Brewfile
 ```
 
 Use `brew heretek recommend` to detect the GPU family and choose a Brewfile:
@@ -40,7 +39,7 @@ brew heretek recommend
 
 ## Notes
 
-- `rocm-runtime` and `cuda-runtime` are keg-only shared runtimes. Engine
+- `rocm-runtime` is a keg-only shared runtime. Engine
   formulae link against their `opt_lib` or `opt_prefix`; do not expect them on
   the default linker path.
 - Options such as `--with-gfx1100` and `--with-gfx1201` select the hipfire

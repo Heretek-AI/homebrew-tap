@@ -4,7 +4,7 @@ class GufoDs41 < Formula
   url "https://github.com/gufo-org/gufo/archive/60c48924a040edc0f025e8d27e6236fcaecc22fd.tar.gz"
   version "0.5.1-gufo60c4892"
   sha256 "d738808a482863f308cd2c4c500f4a1cbd31563d0c9dcb35c82882549fcb2c43"
-  license "Apache-2.0"
+  license "MIT"
 
   livecheck do
     skip "Tracks ds41-gufo-extension release and its flake-pinned Gufo revision"

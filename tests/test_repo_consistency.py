@@ -66,19 +66,14 @@ class TestRepoConsistency(unittest.TestCase):
     def test_toolchain_versions_match_dockerfiles_and_runtime_formulae(self) -> None:
         rocm_pin = self.pins["rocm"]["pinned_version"]
         rocm_sha = self.pins["rocm"]["pinned_sha256"]
-        cuda_pin = self.pins["cuda"]["pinned_version"]
 
         rocm_df = (REPO_ROOT / "docker" / "brew-rocm" / "Dockerfile").read_text(
-            encoding="utf-8"
-        )
-        cuda_df = (REPO_ROOT / "docker" / "brew-cuda" / "Dockerfile").read_text(
             encoding="utf-8"
         )
         rocm_rb = (FORMULA_DIR / "rocm-runtime.rb").read_text(encoding="utf-8")
 
         self.assertIn(f"ARG ROCM_VERSION={rocm_pin}", rocm_df)
         self.assertIn(f"ARG ROCM_SHA256={rocm_sha}", rocm_df)
-        self.assertIn(f"nvidia/cuda:{cuda_pin}-devel-ubuntu24.04", cuda_df)
         self.assertIn(rocm_pin, rocm_rb)
         self.assertIn(rocm_sha, rocm_rb)
 
@@ -99,7 +94,7 @@ class TestRepoConsistency(unittest.TestCase):
         self.assertIn("ln -s /home/linuxbrew/.linuxbrew/rocm-sdk /opt/rocm", dockerfile)
 
     def test_builders_do_not_copy_the_action_onto_itself(self) -> None:
-        for name in ("build-hosted.yml", "build-cuda.yml", "build-rocm.yml"):
+        for name in ("build-hosted.yml", "build-rocm.yml"):
             text = (WORKFLOWS_DIR / name).read_text(encoding="utf-8")
             self.assertIn(
                 'src_real="$(cd "${src}" && pwd -P)"',
@@ -242,7 +237,7 @@ class TestRepoConsistency(unittest.TestCase):
             )
 
     def test_build_workflows_use_pinned_timeouts(self) -> None:
-        for name in ("build-hosted.yml", "build-cuda.yml", "build-rocm.yml"):
+        for name in ("build-hosted.yml", "build-rocm.yml"):
             workflow_text = (WORKFLOWS_DIR / name).read_text(encoding="utf-8")
             self.assertIn(
                 "matrix.item.timeout_minutes",

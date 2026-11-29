@@ -32,6 +32,7 @@ jobs:
       rocm_family: ${{ steps.pins.outputs.rocm_family }}
       rocm_sha256: ${{ steps.pins.outputs.rocm_sha256 }}
       cuda_version: ${{ steps.pins.outputs.cuda_version }}
+      cuda_enabled: ${{ steps.pins.outputs.cuda_enabled }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,11 +48,12 @@ jobs:
 
           data = json.loads(Path(".github/upstream-pins.json").read_text(encoding="utf-8"))
           rocm = data["rocm"]
-          cuda = data["cuda"]
+          cuda = data.get("cuda") or {}
           print(f"rocm_version={rocm['pinned_version']}")
           print(f"rocm_family={rocm['pinned_family']}")
           print(f"rocm_sha256={rocm['pinned_sha256']}")
-          print(f"cuda_version={cuda['pinned_version']}")
+          print(f"cuda_version={cuda.get('pinned_version', '')}")
+          print(f"cuda_enabled={'true' if cuda.get('pinned_version') else 'false'}")
           PY
 
   rocm:
@@ -112,6 +114,7 @@ jobs:
   cuda:
     name: brew-cuda
     needs: config
+    if: needs.config.outputs.cuda_enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:

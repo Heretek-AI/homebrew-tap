@@ -1,6 +1,6 @@
 # Heretek-AI Homebrew Tap
 
-A Homebrew tap for 22 accelerator-focused inference runtimes, servers, and kernel harnesses, two keg-only shared runtime formulae (`rocm-runtime` and `cuda-runtime`), and two macOS GUI casks. Most formulae target AMD ROCm on Linux; the tap also covers NVIDIA CUDA, Apple Metal, Vulkan, and CPU paths where the pinned upstream project supports them.
+A Homebrew tap for accelerator-focused AMD ROCm inference runtimes, servers, and kernel harnesses, plus the keg-only shared `rocm-runtime`. Every formula targets AMD ROCm on Linux; `project-maya` also builds on macOS Metal.
 
 [![Lint and Test](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/lint-and-test.yml/badge.svg)](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/lint-and-test.yml)
 [![Hosted Bottles](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/build-hosted.yml/badge.svg)](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/build-hosted.yml)
@@ -61,9 +61,6 @@ Homebrew 6.0.0 and later require explicit trust for non-official taps. Formulae 
 # Per-formula trust; the explicit --formula form is equivalent:
 brew trust heretek-ai/tap/gufo
 brew trust --formula heretek-ai/tap/gufo
-
-# Per-cask trust:
-brew trust --cask heretek-ai/tap/kokon
 ```
 
 Trust the whole tap only when you accept all of its current and future formulae, casks, and external commands:
@@ -85,7 +82,6 @@ A standard Brewfile entry is:
 tap "heretek-ai/tap"
 brew "gufo"
 brew "gufo-ds41"
-cask "kokon"
 ```
 
 On Homebrew 6 and later, declare trust in the Brewfile. Trust only selected formulae:
@@ -133,58 +129,25 @@ Formula options are evaluated when the formula is installed from source. If a bo
 brew install --build-from-source --with-tools heretek-ai/tap/gufo
 ```
 
-For `stable-diffusion-cpp`, options select a different prebuilt artifact rather than changing a compiler build:
-
-```bash
-brew install --with-rocm heretek-ai/tap/stable-diffusion-cpp
-```
-
 If you reinstall or rebuild a non-default variant, keep the same flags.
-
-### Casks (macOS GUI applications)
-
-macOS desktop applications live in the top-level [`Casks/`](Casks/) directory, following [Homebrew's tap cask guidance](https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap#casks). Install a cask by its fully qualified name:
-
-```bash
-brew install --cask heretek-ai/tap/kokon
-brew install --cask heretek-ai/tap/hatchlight
-```
-
-Casks do not accept formula options. Homebrew installs the architecture-appropriate artifact automatically when the upstream publishes both Apple Silicon and Intel builds.
 
 ## Formula catalog
 
-The catalog is alphabetical. Each subsection lists the upstream project, purpose, supported platforms/backends, exact installed commands, and every option declared by the formula or cask. Run `brew info heretek-ai/tap/<formula>` or `brew info --cask heretek-ai/tap/<cask>` to see the same options through Homebrew.
+The catalog is alphabetical. Each subsection lists the upstream project, purpose, supported platforms/backends, exact installed commands, and every option declared by the formula. Run `brew info heretek-ai/tap/<formula>` to see the same options through Homebrew.
 
 ### Catalog
 
 <!-- BEGIN GENERATED: formula-catalog -->
 | Formula | Upstream | Purpose | Platforms / backends |
 | :--- | :--- | :--- | :--- |
-| [`basalt`](#basalt) | [jesdga95/basalt](https://github.com/jesdga95/basalt) | NVIDIA CUDA 13 inference engine for Blackwell GPUs | Linux, CUDA |
-| [`colibri`](#colibri) | [JustVugg/colibri](https://github.com/JustVugg/colibri) | Run large MoE models locally with a tiny C engine | Linux + macOS, Metal/CPU |
-| [`crucible-strix-halo`](#crucible-strix-halo) | [jaedync/crucible-strix-halo](https://github.com/jaedync/crucible-strix-halo) | AMD Strix Halo (gfx1151) kernel harness and memory allocator tuners | Linux, ROCm |
-| [`cuda-runtime`](#cuda-runtime) | [developer.nvidia.com/cuda-toolkit](https://developer.nvidia.com/cuda-toolkit) | Shared NVIDIA CUDA runtime libraries for GPU inference engines | Linux x86_64 + arm64, CUDA runtime |
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
-| [`heretek-shimmy`](#heretek-shimmy) | [Michael-A-Kuykendall/shimmy](https://github.com/Michael-A-Kuykendall/shimmy) | Pure-Rust WebGPU & CUDA LLM inference engine | Linux + macOS, Metal/CPU |
 | [`hipfire`](#hipfire) | [warpfront/hipfire](https://github.com/warpfront/hipfire) | Native LLM inference engine for AMD RDNA and CDNA GPUs | Linux x86_64, ROCm |
-| [`hyperqwen`](#hyperqwen) | [syv-ai/HyperQwen](https://github.com/syv-ai/HyperQwen) | NVIDIA CUDA 13.0 patched vLLM 0.32.0 appliance for Qwen3.8-27B-AWQ | Linux, CUDA |
-| [`infr`](#infr) | [kryptic-sh/infr](https://github.com/kryptic-sh/infr) | Vulkan-first and Metal-native LLM inference engine | Linux + macOS, Metal/Vulkan |
 | [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux, ROCm/CUDA |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
-| [`magnitude`](#magnitude) | [magnitudedev/magnitude](https://github.com/magnitudedev/magnitude) | Local inference runtime and agent harness | Linux + macOS, Metal/CPU |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
-| [`qwenox`](#qwenox) | [IIIIIllllIIIIIlllll/Qwenox](https://github.com/IIIIIllllIIIIIlllll/Qwenox) | High-performance Qwen runtime and kernel primitives for Strix Halo | Linux, ROCm |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
-| [`rulith-inference`](#rulith-inference) | [rulith-dev/rulith-inference](https://github.com/rulith-dev/rulith-inference) | Rulith ROCm gfx1151 llama.cpp engine for Qwen3.8-Flash-Next EXL3/GGUF | Linux, ROCm |
-| [`snowllm`](#snowllm) | [snowllm/snowllm](https://github.com/snowllm/snowllm) | Hand-written HIP kernels and embedded LLM runner for AMD Ryzen AI Max | Linux, ROCm |
-| [`stable-diffusion-cpp`](#stable-diffusion-cpp) | [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | Fast Stable Diffusion, SDXL, Flux, SD3 & Wan inference in C/C++ | Linux + macOS, ROCm/Metal/Vulkan/CPU |
-| [`strixite`](#strixite) | [shawnshekari/strixite](https://github.com/shawnshekari/strixite) | Zero-dependency C++20/HIP inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
-| [`strixolotl`](#strixolotl) | [snowsh1ne/strixolotl](https://github.com/snowsh1ne/strixolotl) | AMD Strix Halo HIP port of Xolotl for DeepSeek-V4.1-Flash (GSQ-217) | Linux, ROCm |
-| [`uzu`](#uzu) | [trymirai/uzu](https://github.com/trymirai/uzu) | Apple Silicon inference engine and Mirai CLI | macOS, Metal/CPU |
-| [`zinc`](#zinc) | [zolotukhin/zinc](https://github.com/zolotukhin/zinc) | Zig inference engine with ROCm, Vulkan, and Metal backends | Linux x86_64, ROCm/Vulkan |
 <!-- END GENERATED: formula-catalog -->
 
 ### Cask catalog
@@ -192,108 +155,20 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 <!-- BEGIN GENERATED: cask-catalog -->
 | Cask | Upstream | Purpose | Platforms |
 | :--- | :--- | :--- | :--- |
-| [`hatchlight`](#hatchlight) | [hatchlight/hatchlight](https://github.com/hatchlight/hatchlight) | Compare AI image and video generation models side by side | macOS, Apple Silicon and Intel |
-| [`kokon`](#kokon) | [GabrieleLozupone/kokon](https://github.com/GabrieleLozupone/kokon) | Local AI photo editor that runs on your own GPU | macOS 15+, Apple Silicon |
 <!-- END GENERATED: cask-catalog -->
 
 ### Command and option map
 
 | Formula | Installed commands | Options |
 | :--- | :--- | :--- |
-| `basalt` | `basalt`, `basalt-bench`, `basalt-probe`, `basalt-vision` | None |
-| `colibri` | `coli`; engine and tool binaries remain under `libexec/colibri` | None |
-| `crucible-strix-halo` | `crucible-strix-halo`; `crucible-strix-halo-server` when upstream ships `server/server.py` | None |
-| `cuda-runtime` | None (keg-only; installs shared libraries only) | None |
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
-| `heretek-shimmy` | `heretek-shimmy` | None |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
-| `hyperqwen` | `hyperqwen`, `hyperqwen-serve`, `hyperqwen-server`, `hyperqwen-bench`, `hyperqwen-chat` | None |
-| `infr` | `infr` | None |
 | `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat` | `--with-rdna4`, `--with-cuda` |
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
-| `magnitude` | `magnitude` | None |
 | `nib` | `nib` | None |
 | `project-maya` | Linux build outputs: `maya`, `maya-ds4`, `maya-mm3`, `maya-vision`; macOS: `maya`, `maya-metal`, `maya-vision`; all: `maya-server`, `maya-cli`, `maya-chat`, `maya-setup`; Linux tools when built: `maya-tune-hipblaslt`, `maya-peer-probe`, `maya-plan`, `maya-device`, `maya-gguf`, `maya-dequant`, `maya-load`, `maya-concurrent`, `maya-overlap` | `--with-wave64`, `--with-all-amdgpu`, `--with-cuda`, `--with-native` |
-| `qwenox` | `qwenox-engine`, `qwenox`, `qwenox-bench`, `qwenox-server`; when built: `qwenox-tok-cli`, `qwenox-tpl-cli`, `qwenox-eng-cli` | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
-| `rulith-inference` | `rulith-server`, `rulith-quantize`, `rulith-cli` | None |
-| `snowllm` | `snowllm`; upstream also declares `snowllm-mineru` (optional MinerU dependencies are not installed by this formula) | None |
-| `stable-diffusion-cpp` | `sd-cli`, `sd-server`, `stable-diffusion` | `--with-rocm`, `--with-cpu` |
-| `strixite` | `strixite-server`, `strixite`, `strixite-convert-qwen4exp`, `strixite-convert-ngram-table`, `strixite-transcode-ngram-table`, `strixite-inspect-strixw`, `strixite-check-stream-calls` | `--with-portable-cpu` |
-| `strixolotl` | `strixolotl`, `strixolotl-serve` | None |
-| `uzu` | `mirai` | None |
-| `zinc` | `zinc`, `zinc-tokenize` | `--with-vulkan` |
-
-### basalt
-
-**Upstream:** [jesdga95/basalt](https://github.com/jesdga95/basalt)
-**Purpose:** Local inference engine for Qwen3.8-Flash-Next, DeepSeek-V4.1-Flash, Qwen3.8-27B, Hy4-flash, and Inkling 2 Mini, with MoE expert RAM/SSD offload, an OpenAI/Anthropic-compatible server, and a built-in web UI.
-**Platforms/backends:** Linux only. The Intel path installs the official prebuilt `linux-x64` archive built for NVIDIA Blackwell `sm_120` and needs a CUDA 13 runtime. The arm64 path builds the same release from the verified source tarball for the DGX Spark GB10 (`sm_121`), which upstream does not yet publish as a prebuilt archive; it needs CMake, Ninja, GCC 13+, and a CUDA 13 toolkit.
-**Options:** None. Architecture selects prebuilt versus source.
-**Commands:** `basalt`, `basalt-bench`, `basalt-probe`, `basalt-vision`.
-
-```bash
-basalt --help
-basalt-probe --model /path/to/model.basalt
-basalt serve --config "$(brew --prefix)/etc/basalt/basalt_config.json" --host 127.0.0.1
-```
-
-The formula installs the release tree under `libexec`, puts executable wrappers in `bin`, and writes an example configuration to `$(brew --prefix)/etc/basalt/basalt_config.example.json`. The server is written in Python; install its pinned dependencies into the formula's virtualenv before starting it:
-
-```bash
-python3 -m venv "$(brew --prefix)/opt/basalt/libexec/.venv"
-"$(brew --prefix)/opt/basalt/libexec/.venv/bin/pip" install -r "$(brew --prefix)/opt/basalt/libexec/requirements.txt"
-```
-
-Edit `basalt_config.json` to point at your `.basalt` model packs, then start the service. The shipped config and service listen on `127.0.0.1:18012`. A CUDA 13 runtime must be visible to the loader; the prebuilt archive carries a `/usr/local/cuda-13.0` RUNPATH, so install the toolkit there or set `LD_LIBRARY_PATH` to your CUDA 13 library directory.
-
-### colibri
-
-**Upstream:** [JustVugg/colibri](https://github.com/JustVugg/colibri)
-**Purpose:** Tiny C inference engine for large MoE models, with experts streamed from disk, an OpenAI-compatible server, a terminal UI, and per-family engine binaries.
-**Platforms/backends:** Linux x86_64 and arm64 from the official prebuilt archives; macOS arm64 from the official Metal archive. The Linux archives include CPU and Vulkan engines; the macOS archive requires macOS 26 (Tahoe) or newer, `libomp`, and uses Metal. Upstream publishes no macOS Intel archive, so the formula requires arm64 on macOS.
-**Options:** None. The OS and architecture select the archive.
-**Commands:** `coli`; the engine and support binaries stay under `libexec/colibri`.
-
-```bash
-coli --help
-coli info --model /path/to/model
-coli serve --model /path/to/model
-```
-
-`coli setup` performs the one-step hardware detection, model selection/download, and engine preparation. `coli` is the only command linked into `PATH`; upstream does not intend the engine binaries to be run directly.
-
-### crucible-strix-halo
-
-**Upstream:** [jaedync/crucible-strix-halo](https://github.com/jaedync/crucible-strix-halo)
-**Purpose:** AMD Strix Halo kernel harness and memory allocator tuners.
-**Platforms/backends:** Linux only; ROCm `gfx1151` (`GPU_ARCH=gfx1151` in the formula).
-**Commands:** `crucible-strix-halo`; `crucible-strix-halo-server` is installed when the pinned upstream source contains `server/server.py`.
-**Options:** None.
-
-```bash
-crucible-strix-halo --help
-crucible-strix-halo --list-devices
-```
-
-### cuda-runtime
-
-**Upstream:** [NVIDIA CUDA toolkit](https://developer.nvidia.com/cuda-toolkit)
-**Purpose:** Keg-only shared NVIDIA CUDA 13 runtime used by the tap's CUDA engines. It installs `libcudart.so.13` from the `cuda_cudart` archive and `libcublas.so.13`/`libcublasLt.so.13` from the separate `libcublas` archive (shared libraries only; headers are intentionally excluded).
-**Platforms/backends:** Linux x86_64 and Linux arm64 (SBSA/DGX Spark); CUDA runtime only.
-**Commands:** None. The formula installs shared libraries under its keg prefix.
-**Options:** None.
-
-`cuda-runtime` is keg-only because it provides shared libraries for other formulae. Engines resolve it with `formula_opt_prefix("cuda-runtime")` and link against its `lib` directory. For a manual build or a shell session (pointing `CUDA_HOME` and `CUDAToolkit_ROOT` at a full CUDA 13 toolkit with `nvcc` and toolkit metadata, while adding `cuda-runtime`'s shared libraries to `LD_LIBRARY_PATH`):
-
-```bash
-export CUDA_HOME="/usr/local/cuda"
-export CUDAToolkit_ROOT="$CUDA_HOME"
-export LD_LIBRARY_PATH="$(brew --prefix cuda-runtime)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-```
-
-The formula does not include `nvcc`, the CUDA compiler, or the rest of the toolkit. Building CUDA code from source still needs a full CUDA 13 toolkit with `nvcc`; set `HOMEBREW_CUDA_PATH`, `CUDA_HOME`, or `CUDA_PATH` to that toolkit. `basalt`'s prebuilt x86_64 archive expects `libcudart.so.13` and `libcublas.so.13` on the loader path, which this formula supplies without installing a full toolkit.
 
 ### gufo
 
@@ -351,38 +226,6 @@ hipfire profile
 
 The service listens on `127.0.0.1:18011`. hipfire has no `--port` flag; the service uses the documented positional `HOST:PORT` bind. ROCm 7.2 or newer is required for `gfx1151`; RDNA4 needs ROCm 6.4 or newer. The CLI's `daemon` helper stays under `libexec/bin`, beside the kernel packs, so `PATH` does not gain a generic `daemon` command.
 
-### hyperqwen
-
-**Upstream:** [syv-ai/HyperQwen](https://github.com/syv-ai/HyperQwen)
-**Purpose:** NVIDIA CUDA appliance built around a patched vLLM server for Qwen3.8-27B-AWQ, including an OpenAI-compatible server, benchmark wrapper, and chat wrapper.
-**Platforms/backends:** Linux only; NVIDIA CUDA. The formula compiles its `liblsa.so` helper for `sm_80`, `sm_86`, `sm_89`, and `sm_120` when `nvcc` is available.
-**Options:** None.
-
-```bash
-hyperqwen --help
-hyperqwen serve
-hyperqwen bench --url http://127.0.0.1:18020 -c 1 4 8 16
-hyperqwen chat --help
-```
-
-`hyperqwen-serve` reads `HYPERQWEN_MODEL`, `HYPERQWEN_PORT` (default `18020`), `HYPERQWEN_KV_CACHE_DTYPE`, `HYPERQWEN_GPU_MEMORY_UTILIZATION`, `HYPERQWEN_MAX_MODEL_LEN`, and `HYPERQWEN_MAX_NUM_SEQS`. The service block sets `HYPERQWEN_PORT=18020` explicitly. If `nvcc` is not found at install time, the package still installs but `liblsa.so` is not compiled.
-
-### infr
-
-**Upstream:** [kryptic-sh/infr](https://github.com/kryptic-sh/infr)
-**Purpose:** From-the-metal inference server with a Vulkan-first Linux path, native Apple Metal on macOS, an OpenAI-compatible API, and GGUF/Hugging Face model handling.
-**Platforms/backends:** Linux x86_64 and arm64 from prebuilt archives using Vulkan, with a CPU fallback; macOS arm64 and Intel from prebuilt archives using Metal or CPU.
-**Options:** None. The OS and architecture select the archive.
-**Commands:** `infr`; shell completions and `infr(1)` are installed with the formula.
-
-```bash
-infr --help
-infr pull unsloth/Qwen3-14B-GGUF:Q4_K_M
-infr serve unsloth/Qwen3-14B-GGUF:Q4_K_M
-```
-
-`infr serve` defaults to `127.0.0.1:8080`. Linux Vulkan builds need a Vulkan loader and a working ICD/driver at runtime.
-
 ### kyojin
 
 **Upstream:** [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin)
@@ -419,23 +262,6 @@ osmos-serve --model /path/to/pack/first-shard.gguf
 
 The formula installs `osmos-api`, `osmos-serve`, the static `libosmos.a`/`libosmos_hip.a` libraries, and the public `osmos` headers. The release tarball bundles `third_party/libevt`, so no submodule checkout is needed.
 
-### magnitude
-
-**Upstream:** [magnitudedev/magnitude](https://github.com/magnitudedev/magnitude)
-**Purpose:** Local inference runtime and agent harness, distributed as a self-contained `magnitude` CLI.
-**Platforms/backends:** macOS arm64 and Intel; Linux x86_64 and arm64 (glibc). The formula installs the `magnitude-cli-*` release archive and names the command `magnitude`.
-**Options:** None. The OS and architecture select the archive.
-**Commands:** `magnitude`.
-
-```bash
-magnitude --help
-magnitude hardware
-magnitude models
-magnitude serve
-```
-
-The release tag is the npm-style `@magnitudedev/cli@0.3.5`; the formula pins the equivalent GitHub release assets and uses an explicit `livecheck` regex for that tag shape. Runtime state and downloaded models live under the invoking user's home directory.
-
 ### nib
 
 **Upstream:** [Chromadera/nib](https://github.com/Chromadera/nib)
@@ -455,7 +281,7 @@ Model packs are not bundled. Download the Inkling 2 Mini Nib pack from Hugging F
 
 **Upstream:** [mw00/project-maya](https://github.com/mw00/project-maya)
 **Purpose:** Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1, and MiniMax models, with Python orchestration and C++ engines.
-**Platforms/backends:** Linux ROCm (default), Linux CUDA, or macOS Metal. Linux HIP targets default to `gfx1100;gfx1150;gfx1151`. CUDA builds use `70;75;80;86;89;90;100;120`.
+**Platforms/backends:** Linux ROCm (default), Linux CUDA, or macOS Metal. Linux HIP targets default to `gfx1100;gfx1201;gfx1151`; `gfx1150` users must build with `--with-all-amdgpu`. CUDA builds use `70;75;80;86;89;90;100;120`.
 **Options:**
 - `--with-wave64` compiles HIP kernels for Wave64 CDNA/Vega targets: `gfx906;gfx908;gfx942;gfx950`.
 - `--with-all-amdgpu` compiles HIP kernels for `gfx1100;gfx1101;gfx1102;gfx1150;gfx1151;gfx1200;gfx1201`.
@@ -471,22 +297,6 @@ maya-vision --help
 ```
 
 On Linux the native engines are `maya` (GLM-5.3-Flash and Qwen-3.8-Flash-Next), `maya-ds4` (DeepSeek-V4.1-Flash), and `maya-mm3` (MiniMax-M3.1-Flash). On macOS the Metal engine is also available as `maya-metal`.
-
-### qwenox
-
-**Upstream:** [IIIIIllllIIIIIlllll/Qwenox](https://github.com/IIIIIllllIIIIIlllll/Qwenox)
-**Purpose:** Qwen runtime and kernel primitives for Strix Halo.
-**Platforms/backends:** Linux only; ROCm `gfx1151` (`GPU_ARCH=gfx1151` in the formula).
-**Options:** None.
-
-```bash
-qwenox-engine --help
-qwenox-engine --info
-qwenox-server --help
-qwenox-bench --help
-```
-
-`qwenox` is a symlink to `qwenox-engine`. The tokenizer, template, and engine CLIs are installed as `qwenox-tok-cli`, `qwenox-tpl-cli`, and `qwenox-eng-cli` when the build produces them.
 
 ### rocm-runtime
 
@@ -506,161 +316,6 @@ export LD_LIBRARY_PATH="$ROCM_PATH/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 The formula installs runtime libraries only. Compiler, LLVM, profiler, MIOpen, and other SDK payloads are excluded. Source builds still need a full ROCm SDK with HIP headers and `hipcc`; set `HOMEBREW_ROCM_PATH` to that SDK. The installed engines only need this shared runtime plus the kernel packs.
 
-### rulith-inference
-
-**Upstream:** [rulith-dev/rulith-inference](https://github.com/rulith-dev/rulith-inference) / [rulith-dev/llama.cpp (`rulith` branch)](https://github.com/rulith-dev/llama.cpp/tree/rulith)
-**Purpose:** Linux ROCm `gfx1151` engine build of Rulith's patched `llama.cpp` stack tuned for Qwen3.8-Flash-Next EXL3/GGUF with MTP speculative decoding on AMD Strix Halo.
-**Platforms/backends:** Linux only; AMD ROCm `gfx1151` (TheRock ROCm 10.1+ recommended). Upstream's desktop GUI installer is Windows 11 only; this formula packages the native Linux engine binaries.
-**Options:** None.
-
-```bash
-rulith-server --help
-rulith-server -m /path/to/model.gguf --host 127.0.0.1 --port 18014
-rulith-quantize --help
-rulith-cli --help
-```
-
-`rulith-server`, `rulith-quantize`, and `rulith-cli` are namespaced symlinks to the bundled binaries under `libexec/bin` so no bare `llama-*` commands are linked into `PATH`. The `brew services` endpoint listens on `127.0.0.1:18014`.
-
-### heretek-shimmy
-
-**Upstream:** [Michael-A-Kuykendall/shimmy](https://github.com/Michael-A-Kuykendall/shimmy)
-**Purpose:** Pure-Rust local LLM inference server.
-**Platforms/backends:** Linux CPU; macOS Metal. The upstream CUDA and Vulkan Cargo features are not enabled by this tap because the pinned upstream features are empty/unimplemented.
-**Options:** None.
-
-```bash
-heretek-shimmy --help
-heretek-shimmy --version
-heretek-shimmy serve --port 11434 --host 127.0.0.1
-```
-
-### snowllm
-
-**Upstream:** [snowllm/snowllm](https://github.com/snowllm/snowllm)
-**Purpose:** Hand-written HIP kernels and an embedded LLM runner for AMD Ryzen AI Max APUs.
-**Platforms/backends:** Linux only; ROCm. The formula requires a ROCm installation containing `include/hip/hip_runtime.h` and creates a Python 3.12 virtualenv for the package. The formula does not pass an explicit GPU architecture; the pinned upstream kernels target Ryzen AI Max (`gfx1151`).
-**Options:** None.
-
-```bash
-snowllm --help
-```
-
-The pinned upstream package also declares `snowllm-mineru`; its optional MinerU dependency stack is not installed by this formula.
-
-### stable-diffusion-cpp
-
-**Upstream:** [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
-**Purpose:** Stable Diffusion, SDXL, Flux, SD3, and Wan image/video diffusion inference.
-**Platforms/backends:** Linux x86_64 with Vulkan (default), ROCm, or CPU prebuilt artifacts; macOS arm64 with a prebuilt Metal artifact.
-**Options:**
-- `--with-rocm` installs the prebuilt Linux ROCm 10.1.0 artifact.
-- `--with-cpu` installs the prebuilt Linux CPU baseline instead of the Vulkan default.
-
-```bash
-stable-diffusion --help
-sd-cli --help
-sd-server --host 127.0.0.1 --port 18008
-```
-
-`stable-diffusion` is this tap's alias for `sd-cli`. It is not homebrew-core's `sd`, which is an unrelated find-and-replace CLI.
-
-### strixite
-
-**Upstream:** [shawnshekari/strixite](https://github.com/shawnshekari/strixite)
-**Purpose:** Zero-dependency C++20/HIP inference engine for Qwen3.8-Flash-Next, including `.strixw` v2 conversion and inspection tools.
-**Platforms/backends:** Linux only; ROCm `gfx1151`. Host code defaults to `-march=znver5`.
-**Options:**
-- `--with-portable-cpu` compiles host code for `-march=x86-64-v3` instead of `-march=znver5`.
-
-```bash
-strixite --help
-strixite-convert-qwen4exp /path/to/Qwen3.8-Flash-Next /path/to/qwen4exp-strixw --int4-shared
-strixite-server --model /path/to/qwen4exp-strixw --host 127.0.0.1 --port 18004 --kv-mode fp8 --mtp-draft 3
-strixite-server --config "$(brew --prefix)/etc/strixite/strix_server.example.conf"
-```
-
-`strixite` is a symlink to `strixite-server`. The formula installs an example configuration at `$(brew --prefix)/etc/strixite/strix_server.example.conf` and creates `strix_server.conf` from it if that file does not already exist. The installed example uses `host = 127.0.0.1` and `port = 18004`, and the service passes the same values explicitly.
-
-### strixolotl
-
-**Upstream:** [snowsh1ne/strixolotl](https://github.com/snowsh1ne/strixolotl)
-**Purpose:** AMD Strix Halo (`gfx1151`) HIP/ROCm port of Xolotl for DeepSeek-V4.1-Flash-1017 (GSQ-217 quant, 1M context, DSpark MTP speculative decoding).
-**Platforms/backends:** Linux only; ROCm `gfx1151`.
-**Options:** None.
-
-```bash
-strixolotl --help
-strixolotl-serve --config /path/to/strata-ds41.json --host 127.0.0.1 --port 18013
-```
-
-### uzu
-
-**Upstream:** [trymirai/uzu](https://github.com/trymirai/uzu)
-**Purpose:** Apple-focused inference engine with the `mirai` CLI, an interactive terminal app, and an OpenAI-compatible server.
-**Platforms/backends:** macOS only. Apple Silicon uses the Metal build; Intel Macs use the CPU build. The prebuilt CLI requires macOS 26.4 or newer. The formula installs the upstream `mirai-*-apple-darwin.tar.gz` CLI archive as `mirai`.
-**Options:** None. Architecture selects the archive.
-**Commands:** `mirai`.
-
-```bash
-mirai --help
-mirai --model trymirai/Qwen3.5-4B-M
-mirai server --model trymirai/Qwen3.5-4B-M
-```
-
-The server defaults to `127.0.0.1:8000` and accepts `--host` and `--port`. The CLI downloads and converts models on first use; the GUI `.dmg` is not installed by this formula.
-
-### zinc
-
-**Upstream:** [zolotukhin/zinc](https://github.com/zolotukhin/zinc)
-**Purpose:** Zig inference engine and OpenAI-compatible server with ROCm/HIP, Vulkan, and Metal backends.
-**Platforms/backends:** Linux x86_64 only in this tap. The default archive is the ROCm/HIP build; `--with-vulkan` installs the Vulkan build instead. Each binary contains one backend and has no runtime switch.
-**Options:**
-- `--with-vulkan` installs the Vulkan archive instead of the ROCm/HIP archive.
-
-```bash
-zinc --version
-zinc model pull qwen35-9b-q4k-m
-zinc model use qwen35-9b-q4k-m
-zinc serve --port 18009
-```
-
-The ROCm build needs the matching ROCm runtime and runtime-compilation headers. The Vulkan build needs a Vulkan loader and ICD. ZINC's HTTP listener binds all interfaces on port `8080` by default and upstream exposes no `--host` flag; the tap service passes `--port 18009`. Use a host firewall if the API must stay loopback-only. Run `zinc model pull` and `zinc model use` before starting the service, because `zinc serve` exits when no active model is configured.
-
-### hatchlight
-
-**Upstream:** [hatchlight/hatchlight](https://github.com/hatchlight/hatchlight)
-**Purpose:** Desktop studio that sends one prompt to many local or BYOK image and video generation models and compares the results side by side.
-**Platforms:** macOS, with separate Apple Silicon and Intel disk images in the pinned release.
-**Artifact:** `Hatchlight_0.7.0_aarch64.dmg` for Apple Silicon and `Hatchlight_0.7.0_x64.dmg` for Intel from the `v0.7.0` GitHub release.
-
-```bash
-brew install --cask heretek-ai/tap/hatchlight
-```
-
-### kokon
-
-**Upstream:** [GabrieleLozupone/kokon](https://github.com/GabrieleLozupone/kokon)
-**Purpose:** Local AI photo editor that generates and edits images on the user's own GPU, with brush-based change/remove/replace/add operations and an optional browser-based remote mode.
-**Platforms:** macOS 15 (Sequoia) or newer on Apple Silicon. Upstream publishes only an `aarch64` macOS disk image in the pinned release, so the cask declares an arm64 requirement.
-**Artifact:** `Kokon_0.13.0_aarch64.dmg` from the `v0.13.0` GitHub release.
-
-```bash
-brew install --cask heretek-ai/tap/kokon
-```
-
-## Command names and coexistence
-
-The tap avoids linking upstream generic names that would collide with other packages:
-
-- **No bare `llama-*`.** `rulith-inference` exposes `rulith-server`, `rulith-quantize`, and `rulith-cli`; the bundled `llama-*` binaries stay under the formula's `libexec`.
-- **No bare `sd`.** `stable-diffusion-cpp` installs the upstream names `sd-cli` and `sd-server`, plus the tap alias `stable-diffusion` for `sd-cli`. Homebrew-core's `sd` is a different program and is not replaced.
-- **No bare engine or daemon names.** `colibri` links only its `coli` launcher; the `colibri`, `colibri-tui`, and per-family engine binaries stay under `libexec/colibri`. `hipfire` links only `hipfire`; its `daemon` helper stays at `libexec/bin/daemon`. `magnitude` installs its upstream `magnitude-cli` archive as `magnitude`, and `uzu` installs its `mirai-*-apple-darwin` archive as `mirai`.
-- **No bare `gufo` from extensions.** `gufo-ds41` renames upstream `gufo` to `gufo-ds41`, so it installs side-by-side with `gufo`.
-- **Formula-prefixed helpers.** Kyojin, Project Maya, Strixolotl, Qwenox, Strixite, and HyperQwen install their helper tools with formula-specific prefixes (`kyojin-*`, `maya-*`, `strixolotl-*`, `qwenox-*`, `strixite-*`, `hyperqwen-*`).
-
-If a short name is ambiguous with a core formula, use the fully qualified tap name: `brew install heretek-ai/tap/<formula>`.
-
 ## Hardware and backend compatibility
 
 This generated matrix combines the pinned variant ledger, the validation specs, and formula metadata. "Source" means the formula installs from the pinned source revision and compiles it (or, for Python packages, installs it into a virtualenv) unless a matching CI bottle is published.
@@ -668,40 +323,38 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 <!-- BEGIN GENERATED: hardware-matrix -->
 | Hardware family | Recommended formulae / install commands |
 | :--- | :--- |
-| AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/crucible-strix-halo`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/qwenox`<br>`brew install heretek-ai/tap/rulith-inference`<br>`brew install heretek-ai/tap/snowllm`<br>`brew install heretek-ai/tap/strixite`<br>`brew install heretek-ai/tap/strixolotl` |
+| AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA3 (`gfx1100` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1100 heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/nib`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
-| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install heretek-ai/tap/basalt`<br>`brew install heretek-ai/tap/hyperqwen`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install heretek-ai/tap/hyperqwen`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/heretek-shimmy`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install heretek-ai/tap/uzu` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/heretek-shimmy`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install --with-vulkan heretek-ai/tap/zinc` |
+| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/project-maya` |
+| CPU / Vulkan fallback | Runtime: none<br>No formula metadata matched this row. |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
 
 - `gfx1151` is AMD Strix Halo / Ryzen AI Max. `gfx1150` is Strix Point. `gfx1100` and `gfx110X` are RDNA3 families; `gfx1200`, `gfx1201`, and `gfx120X` are RDNA4; `gfx103X` is RDNA2. `gfx908` is Instinct MI100 and `gfx90a` is Instinct MI210/MI250X.
 - `gfx906`, `gfx942`, and `gfx950` are available through Project Maya's `--with-wave64` option. `hipfire` also ships a `gfx906` kernel-pack option.
-- macOS support covers `colibri` (arm64 only), `heretek-shimmy`, `infr` (arm64 and Intel), `magnitude` (arm64 and Intel), `project-maya`, `stable-diffusion-cpp`, and `uzu` (arm64 and Intel); the two casks are macOS GUI applications. The other formulae declare Linux only. `colibri` declares an arm64 requirement on macOS because upstream publishes no Intel archive.
-- CUDA support covers `basalt`, `hyperqwen`, `kyojin --with-cuda`, and `project-maya --with-cuda`. `heretek-shimmy`'s pinned upstream CUDA feature is not enabled here.
-- Vulkan is supported by `colibri` (Linux archive), `infr` (Linux archive), `stable-diffusion-cpp` (default Linux artifact), and `zinc --with-vulkan`. The CPU-only paths are `heretek-shimmy` on Linux and `stable-diffusion-cpp --with-cpu`; `infr`, `colibri`, and `uzu` include a CPU fallback, and Project Maya compiles a CPU fallback into its GPU builds but does not offer a standalone CPU option.
-- `basalt`, `colibri`, `infr`, and `magnitude` publish different archives per platform/architecture. `basalt` is the only one that pairs a prebuilt x86_64 archive with a source build on arm64; the other three install prebuilt archives for every supported target.
+- macOS support covers `project-maya`; the other formulae declare Linux only.
+- CUDA builds are available only through `kyojin --with-cuda` and `project-maya --with-cuda`; the tap publishes no CUDA runtime or CUDA bottle.
+- Project Maya compiles a CPU fallback into its GPU builds but does not offer a standalone CPU option.
 
 ### Prebuilt artifacts and source builds
 
-- **Always prebuilt:** `stable-diffusion-cpp` installs upstream release zips for Vulkan, ROCm, CPU, or macOS Metal; `colibri`, `hipfire`, `infr`, `magnitude`, `uzu`, and `zinc` install upstream CLI/engine archives. None of these needs a compiler for its default artifact.
-- **Hybrid:** `basalt` installs the upstream Blackwell archive on Linux x86_64 and builds the verified source tag on Linux arm64 (DGX Spark).
-- **Source by default:** the remaining formulae install from pinned source revisions, including `gufo-ds41`, `rulith-inference`, `strixolotl`, and `nib`, which build with CMake against the host ROCm or CUDA SDK. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
-- **Toolchain coupling:** source-built binaries link against the ROCm or CUDA installation present at build time. Prebuilt ROCm binaries such as `hipfire` and `zinc` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` and `cuda-runtime` formulae provide shared runtimes without compilers; `basalt`'s x86_64 archive expects the CUDA 13 runtime on the loader path.
-- **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` or backend options. Use `--build-from-source` when you need a non-default option.
+- **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
+- **Source by default:** `gufo`, `gufo-ds41`, `kyojin`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
+- **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
 
 ## Build prerequisites and the ROCm path
 
 ### Common prerequisites
 
-- Homebrew on Linux x86_64, Linux arm64 (DGX Spark for `basalt`), or macOS.
+- Homebrew on Linux x86_64 or macOS.
 - Homebrew installs the declared build dependencies (for example `cmake`, `ninja`, `pkgconf`, `python@3.12`, `rust`, `gcc`, or `lld`) as part of the install.
 - macOS source builds need the Xcode Command Line Tools and a Metal-capable toolchain.
-- Some formulae use Python 3.12 virtualenvs (`project-maya`, `snowllm`, `hyperqwen`, `kyojin`); the formula handles the virtualenv, but the ROCm or CUDA SDK is still external. `basalt`'s Python server dependencies are installed by the user into the formula's `libexec/.venv` as shown in its caveats.
+- Some formulae use Python 3.12 virtualenvs (`project-maya`, `kyojin`); the formula handles the virtualenv, but the ROCm SDK is still external.
 
 ### AMD ROCm
 
@@ -725,26 +378,11 @@ Bottles link against the shared keg-only `rocm-runtime` (`Formula["rocm-runtime"
 
 `libosmos` uses the same resolution order and additionally builds for Strix Halo `gfx1151` with `HIP_ARCH=gfx1151`. Pass `--with-npu` only when AMD XRT and the NPU kernels are already available; the formula does not install XRT.
 
-`nib` uses the same resolution order (with `/usr` as a final fallback for distro ROCm packages), builds with `hipcc`, and passes `-DGPU_TARGET=gfx1100` to CMake. `hipfire` and `zinc` install prebuilt binaries that load ROCm dynamically; they do not compile HIP kernels during installation, but they need a matching ROCm runtime at run time. `hipfire` also installs a prebuilt kernel pack selected by `--with-gfx1100`, `--with-gfx1201`, or `--with-gfx906`.
-
-### NVIDIA CUDA
-
-CUDA formulae probe `HOMEBREW_CUDA_PATH`, `CUDA_HOME`, `CUDA_PATH`, and `/usr/local/cuda` for a toolkit. Install a CUDA toolkit that provides `nvcc`, then either place it at `/usr/local/cuda` or pass `HOMEBREW_CUDA_PATH`:
-
-```bash
-export HOMEBREW_CUDA_PATH=/usr/local/cuda
-brew install --build-from-source heretek-ai/tap/hyperqwen
-```
-
-`hyperqwen` compiles `liblsa.so` only when `nvcc` is found; without it, the package still installs but the helper library is skipped.
-
-`basalt` is CUDA 13 only. On Linux x86_64 it installs upstream's prebuilt Blackwell `sm_120` archive, and the formula depends on `cuda-runtime`; its wrappers prepend `Formula["cuda-runtime"].opt_lib` to `LD_LIBRARY_PATH`, so the CUDA 13 runtime libraries (`libcudart.so.13`, `libcublas.so.13`, `libcublasLt.so.13`) come from the shared runtime instead of a hard-coded toolkit path. On Linux arm64 (DGX Spark GB10) the formula builds the same tag from source for `sm_121` and requires a CUDA 13 toolkit with `nvcc` plus GCC 13+; set `HOMEBREW_CUDA_PATH` if the toolkit is not at `/usr/local/cuda`.
-
-`project-maya` needs extra care in the current revision: it resolves a ROCm root before selecting `--with-cuda`, so the source build still needs a ROCm SDK with HIP headers available even when it compiles the CUDA backend. The formula file is authoritative if this changes.
+`nib` uses the same resolution order (with `/usr` as a final fallback for distro ROCm packages), builds with `hipcc`, and passes `-DGPU_TARGET=gfx1100` to CMake. `hipfire` installs a prebuilt binary that loads ROCm dynamically; it does not compile HIP kernels during installation, but it needs a matching ROCm runtime at run time. `hipfire` also installs a prebuilt kernel pack selected by `--with-gfx1100`, `--with-gfx1201`, or `--with-gfx906`.
 
 ### macOS Metal
 
-Only `colibri`, `heretek-shimmy`, `infr`, `magnitude`, `project-maya`, `stable-diffusion-cpp`, and `uzu` support macOS in this tap, and the `kokon` and `hatchlight` casks install macOS GUI applications. There is no ROCm or CUDA path on macOS. Prebuilt CI bottles target `arm64_sonoma`. `colibri` installs an upstream arm64 Metal archive and requires `libomp`; `infr` installs arm64 or Intel archives; `magnitude` installs arm64 or Intel CLI archives; `uzu` installs the arm64 Metal or Intel CPU CLI archive. `project-maya` and `heretek-shimmy` can build from source on macOS; `stable-diffusion-cpp` currently declares only an arm64 macOS artifact.
+Only `project-maya` supports macOS in this tap. There is no ROCm path on macOS. Prebuilt CI bottles target `arm64_tahoe`; `project-maya` builds its Metal engine from source when no bottle matches.
 
 ## CI and publishing pipeline
 
@@ -771,10 +409,6 @@ brew heretek recommend   # exact install commands for the detected GPU
 ### AMD Strix Halo runtimes
 
 ```bash
-# Kernel harness
-crucible-strix-halo --help
-crucible-strix-halo --list-devices
-
 # Gufo family
 gufo --help
 gufo info
@@ -784,90 +418,28 @@ gufo-ds41 --help
 gufo-ds41 --version
 gufo-ds41 serve --host 127.0.0.1 --port 18003
 
-# Rulith Inference (Linux ROCm gfx1151 engine)
-rulith-server --help
-rulith-server -m /path/to/model.gguf --host 127.0.0.1 --port 18014
+# Kyojin multi-engine server
+kyojin-serve --help
+kyojin-serve qwen -m /path/to/Qwen3.8-35B-A3B-EXL3 --mtp --port 18010
 
-# Strixolotl (DeepSeek-V4.1-Flash HIP port of Xolotl)
-strixolotl --help
-strixolotl-serve --config /path/to/strata-ds41.json --host 127.0.0.1 --port 18013
-
-# Qwen runtime
-qwenox-engine --info
-qwenox-server --help
-
-# Strix Halo MoE engine with SSD-streamed experts
+# libosmos
 osmos-api --version
 osmos-api --config /path/to/pack/osmos.json --host 127.0.0.1 --port 8091
 osmos-serve --model /path/to/pack/first-shard.gguf
-
-# Embedded runner
-snowllm --help
-
-# Strixite conversion and server
-strixite-convert-qwen4exp /path/to/Qwen3.8-Flash-Next /path/to/qwen4exp-strixw --int4-shared
-strixite-server --model /path/to/qwen4exp-strixw --host 127.0.0.1 --port 18004 --kv-mode fp8 --mtp-draft 3
-```
-
-### Diffusion and local servers
-
-```bash
-# Stable Diffusion / Flux / SD3 / Wan
-stable-diffusion --help
-sd-cli --help
-sd-server --host 127.0.0.1 --port 18008
-
-# heretek-shimmy
-heretek-shimmy --help
-heretek-shimmy serve --port 11434 --host 127.0.0.1
 ```
 
 ### RDNA, Vulkan, and Apple inference
 
 ```bash
-# Colibri (Linux CPU/Vulkan, macOS Metal)
-coli --help
-coli setup
-coli serve --model /path/to/model
-
 # Hipfire (AMD RDNA/CDNA kernel packs)
 hipfire --help
 hipfire pull qwen3.8:27b-mq4-xts
 hipfire serve 127.0.0.1:18011 --no-prewarm
 hipfire profile
 
-# ZINC (ROCm default, Vulkan with --with-vulkan)
-zinc --version
-zinc model pull qwen35-9b-q4k-m
-zinc model use qwen35-9b-q4k-m
-zinc serve --port 18009
-
-# Infr (Linux Vulkan, macOS Metal/CPU)
-infr --help
-infr devices
-infr serve unsloth/Qwen3-14B-GGUF:Q4_K_M
-
-# Magnitude CLI
-magnitude --help
-magnitude hardware
-magnitude models
-
-# Mirai / uzu (macOS)
-mirai --help
-mirai server --model trymirai/Qwen3.5-4B-M
-
 # Nib (AMD RDNA3 gfx1100)
 nib --version
 nib serve -m models/Inkling-2-Mini-NVFP4-Mixed.gguf --host 127.0.0.1 --port 4444
-```
-
-### NVIDIA Blackwell and DGX Spark
-
-```bash
-# Basalt (CUDA sm_120 on x86_64, sm_121 on DGX Spark)
-basalt --help
-basalt-probe --model /path/to/model.basalt
-basalt serve --config "$(brew --prefix)/etc/basalt/basalt_config.json" --host 127.0.0.1
 ```
 
 ### Tiered, multimodal, and CUDA servers
@@ -883,13 +455,6 @@ maya-vision --help
 kyojin-serve --help
 kyojin-serve qwen -m /path/to/Qwen3.8-35B-A3B-EXL3 --mtp --port 18010
 kyojin-bench --help
-
-# HyperQwen
-hyperqwen --help
-hyperqwen serve
-hyperqwen bench --url http://127.0.0.1:18020 -c 1 4 8 16
-hyperqwen chat --help
-
 ```
 
 ## Services
@@ -898,20 +463,13 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 
 | Formula | Service executable | Default endpoint | Notes |
 | :--- | :--- | :--- | :--- |
-| `basalt` | `basalt serve --config ...` | `127.0.0.1:18012` | Config at `$(brew --prefix)/etc/basalt/basalt_config.json`; the shipped config uses `server.port` 18012 |
 | `gufo` | `gufo serve` | `127.0.0.1:18001` | Logs to `$(brew --prefix)/var/log/gufo.log` |
 | `gufo-ds41` | `gufo-ds41 serve` | `127.0.0.1:18003` | Logs to `$(brew --prefix)/var/log/gufo-ds41.log` |
 | `hipfire` | `hipfire serve 127.0.0.1:18011 --no-prewarm` | `127.0.0.1:18011` | Loads the configured default model on demand; port uses the positional bind |
-| `hyperqwen` | `hyperqwen-serve` | `127.0.0.1:18020` | Service sets `HYPERQWEN_PORT=18020` explicitly |
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
-| `rulith-inference` | `rulith-server` | `127.0.0.1:18014` | Linux ROCm `gfx1151` `llama-server` endpoint |
-| `heretek-shimmy` | `heretek-shimmy serve` | `127.0.0.1:11434` | Retains the upstream/Ollama-compatible port `11434` |
-| `stable-diffusion-cpp` | `sd-server` | `127.0.0.1:18008` | Diffusion HTTP server |
-| `strixite` | `strixite-server --config ...` | `127.0.0.1:18004` | Shipped config and service use port `18004` |
-| `zinc` | `zinc serve --port 18009` | all interfaces on port `18009` | Upstream has no `--host` flag; configure an active model first |
 
-`colibri`, `crucible-strix-halo`, `infr`, `libosmos`, `magnitude`, `nib`, `qwenox`, `snowllm`, `strixolotl`, and `uzu` have no service block and must be launched manually.
+`libosmos` and `nib` have no service block and must be launched manually.
 
 ```bash
 brew services list
@@ -926,25 +484,18 @@ Service logs live under `$(brew --prefix)/var/log/`. Where a service block defin
 
 ## Service port registry
 
-[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18099` for its own services; `heretek-shimmy` keeps the upstream/Ollama-compatible `11434` and `hyperqwen` keeps `18020`. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
+[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18099` for its own services. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
 
-The table between the generated markers is maintained from the registry. `zinc` is the documented exception: upstream exposes no `--host` flag and always binds `0.0.0.0`, so its service passes only `--port` and the registry records the limitation in its notes.
+The table between the generated markers is maintained from the registry.
 
 <!-- BEGIN GENERATED: port-registry -->
 | Formula | Service executable | Default endpoint | Notes |
 | :--- | :--- | :--- | :--- |
 | [`gufo`](#gufo) | `gufo serve` | `127.0.0.1:18001` | Set with --host 127.0.0.1 --port 18001 in the service block. Upstream default is 8080. |
 | [`gufo-ds41`](#gufo-ds41) | `gufo-ds41 serve` | `127.0.0.1:18003` | Set with --host 127.0.0.1 --port 18003 in the service block. Replaces gufo-franzmoca. Upstream default is 8080. |
-| [`strixite`](#strixite) | `strixite-server` | `127.0.0.1:18004` | Configured by host/port in etc/strixite/strix_server.conf and overridden explicitly with --host 127.0.0.1 --port 18004 in the service block. Upstream default is 5300. |
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
-| [`stable-diffusion-cpp`](#stable-diffusion-cpp) | `sd-server` | `127.0.0.1:18008` | Set with --host 127.0.0.1 --port 18008 in the service block. Upstream default is 8080. |
-| [`zinc`](#zinc) | `zinc serve` | `0.0.0.0:18009` | Set with --port 18009. Upstream has no --host flag and always binds 0.0.0.0, so the registry bind_host cannot be enforced for this service; use a host firewall or an isolating network namespace. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
-| [`basalt`](#basalt) | `basalt serve` | `127.0.0.1:18012` | Configured by server.port in etc/basalt/basalt_config.json; the service also passes --host 127.0.0.1 --port 18012. Upstream default is 8080. |
-| [`rulith-inference`](#rulith-inference) | `rulith-server` | `127.0.0.1:18014` | Set with --host 127.0.0.1 --port 18014 in the service block. Serves the Linux ROCm gfx1151 llama-server endpoint. |
-| [`hyperqwen`](#hyperqwen) | `hyperqwen-serve` | `127.0.0.1:18020` | Set explicitly to 18020 through HYPERQWEN_PORT in the service block; the wrapper passes the value to vLLM with --host 127.0.0.1 --port. Upstream default is 18020. |
-| [`heretek-shimmy`](#heretek-shimmy) | `heretek-shimmy serve` | `127.0.0.1:11434` | Set with --host 127.0.0.1 --port 11434 in the service block. Retained because 11434 is the upstream/Ollama-compatible default. |
 <!-- END GENERATED: port-registry -->
 
 ## Updating
@@ -956,7 +507,7 @@ brew upgrade
 brew upgrade gufo
 ```
 
-`brew update` refreshes the tap; `brew outdated` lists formulae with newer versions; `brew upgrade` upgrades everything; `brew upgrade <formula>` upgrades one formula. For GUI apps, use `brew upgrade --cask kokon` or `brew upgrade --cask hatchlight`, or let the application's built-in updater handle it. If you installed a non-default variant, reinstall it with the same options after the upgrade.
+`brew update` refreshes the tap; `brew outdated` lists formulae with newer versions; `brew upgrade` upgrades everything; `brew upgrade <formula>` upgrades one formula. If you installed a non-default variant, reinstall it with the same options after the upgrade.
 
 ## Troubleshooting
 
@@ -992,8 +543,7 @@ A fully qualified `brew install heretek-ai/tap/gufo` trusts only `gufo`. Aliases
 ### Missing ROCm or CUDA
 
 - **ROCm:** verify that `$HOMEBREW_ROCM_PATH/include/hip/hip_runtime.h` exists, or that `/opt/rocm-nightly` or `/opt/rocm` contains it. Then reinstall with `HOMEBREW_ROCM_PATH` set.
-- **CUDA:** verify that `nvcc --version` works and that the toolkit is at `/usr/local/cuda` or pointed to by `HOMEBREW_CUDA_PATH`, `CUDA_HOME`, or `CUDA_PATH`. `basalt`'s prebuilt x86_64 archive needs the CUDA 13 runtime (`libcudart.so.13`, `libcublas.so.13`, `libcublasLt.so.13`).
-- **Wrong backend:** `stable-diffusion-cpp` defaults to Vulkan on Linux; use `--with-rocm` or `--with-cpu` for those artifacts.
+- **CUDA:** verify that `nvcc --version` works and that the toolkit is at `/usr/local/cuda` or pointed to by `HOMEBREW_CUDA_PATH`, `CUDA_HOME`, or `CUDA_PATH`. Only `kyojin --with-cuda` and `project-maya --with-cuda` consume it.
 - **Options ignored:** if a bottle was poured, reinstall with `--build-from-source` and the option.
 
 ### Service and linkage issues
@@ -1049,7 +599,7 @@ Passing `--head-sha` makes the publish fail if the pull request head moves after
 ### Formula updates and autobump
 
 - Update the pinned revision in the formula and the matching entry in [`.github/upstream-pins.json`](.github/upstream-pins.json) together.
-- `basalt` carries two stable artifacts: the source tag used by arm64 and the prebuilt x86_64 release archive. Review autobump changes against both URL/SHA256 pairs.
+- Review autobump changes against both the pinned source revision and any prebuilt archive URL/SHA256 pair.
 - The autobump workflow runs release and livecheck bumps every six hours and commit-tracking or rolling bumps weekly. Both paths run `brew bump --no-fork --open-pr --bump-synced --tap=heretek-ai/tap` or `scripts/update_formulae.py`, open a pull request labelled `autobump`, and require `brew test-bot` to pass.
 - Configure the optional GitHub App with the repository variable `vars.APP_CLIENT_ID` and the secret `secrets.APP_PRIVATE_KEY`. The App needs Contents and Pull requests write access (and Issues write to manage the `autobump` label). Without it, the workflows fall back to `secrets.GITHUB_TOKEN`, but pull requests created with that token do not trigger `brew test-bot`; a maintainer must then rerun the tests before auto-publish can act.
 - `auto-publish.yml` listens for `brew test-bot` completion and dispatches `publish.yml` only for successful, same-repository pull requests carrying the `autobump` label. It never publishes forks or unlabelled human pull requests.
@@ -1068,12 +618,10 @@ The tap's own code and automation are licensed under the [MIT License](LICENSE).
 
 | License | Formulae |
 | :--- | :--- |
-| `Apache-2.0` | `colibri`, `crucible-strix-halo`, `gufo`, `gufo-ds41`, `heretek-shimmy`, `hipfire`, `magnitude`, `nib`, `snowllm` |
-| `MIT` | `basalt`, `infr`, `kyojin`, `libosmos`, `rocm-runtime`, `rulith-inference`, `stable-diffusion-cpp`, `strixolotl`, `uzu`, `zinc` |
-| `AGPL-3.0-only` | `qwenox`, `strixite` |
-| `:cannot_represent` | `cuda-runtime`, `hyperqwen`, `project-maya` |
+| `Apache-2.0` | `hipfire`, `nib` |
+| `MIT` | `gufo`, `gufo-ds41`, `kyojin`, `libosmos`, `rocm-runtime` |
+| `:cannot_represent` | `project-maya` |
 
-Casks do not carry a Homebrew license stanza in the same way as formulae. Upstream licensing is `AGPL-3.0` for `kokon` and `MIT` for `hatchlight`; consult each upstream repository for the full terms.
 
 `:cannot_represent` means Homebrew's license metadata cannot express the upstream license; consult the upstream repository for the actual terms. The AGPL-3.0-only formulae carry the corresponding source-availability and distribution obligations.
 
