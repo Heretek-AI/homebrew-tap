@@ -49,6 +49,7 @@ class RocmRuntime < Formula
       "lib/libhipblas.so*",
       "lib/libhipblaslt.so*",
       "lib/libhipsparse.so*",
+      "lib/librocsparse.so*",
       "lib/librocsolver.so*",
       "lib/libtensilelite-host.so*",
       "lib/librocroller.so*",
@@ -115,6 +116,7 @@ class RocmRuntime < Formula
     refute_empty Dir["#{lib}/libamdhip64.so*"]
     refute_empty Dir["#{lib}/libhiprtc.so*"]
     refute_empty Dir["#{lib}/libhipsparse.so*"]
+    refute_empty Dir["#{lib}/librocsparse.so*"]
     kernel_files = Dir["#{lib}/rocblas/library/**/*"] + Dir["#{prefix}/.kpack/blas_lib_*.kpack"]
     refute_empty kernel_files
     refute_empty Dir["#{lib}/hipblaslt/library/**/*"]
