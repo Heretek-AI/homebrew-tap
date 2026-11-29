@@ -152,7 +152,7 @@
       "repo": "Yamz-Labs/kyojin",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "ab9e294227a3cf5d32ea386ae1cf981203d085df4b5b1be03b8bdf158443096e",
+      "formula_sha256": "8a92426d9c022a8c2d88d711b0989fee1c4cecb745dcbae43a3a1e8ce73c3496",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -168,17 +168,8 @@
           "last_success_at": null
         },
         "cuda": {
-          "status": "enabled",
-          "backend": "cuda",
-          "default": false,
-          "runner": "ubuntu-24.04",
-          "bottle_tag": "x86_64_linux",
-          "brew_flags": "--with-cuda",
-          "cuda_version": "13.5",
-          "hw_validate": false,
-          "last_built_commit": null,
-          "last_rocm_stamp": null,
-          "last_success_at": null
+          "status": "excluded",
+          "reason": "First-run CUDA runtime is not enabled in this tap build; kyojin installs its CUDA libraries through pip upstream"
         },
         "metal": {
           "status": "excluded",

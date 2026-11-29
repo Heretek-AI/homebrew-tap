@@ -50,7 +50,7 @@ class TestClassifyChangedFormulae(unittest.TestCase):
         self.assertEqual(classifier.classify(["hipfire"], "hosted-cuda"), [])
 
     def test_source_rocm_formulae(self) -> None:
-        for name in ("gufo", "gufo-ds41", "kyojin", "libosmos", "nib", "project-maya"):
+        for name in ("gufo", "gufo-ds41", "libosmos", "nib", "project-maya"):
             with self.subTest(formula=name):
                 self.assertEqual(
                     classifier.classify([name], "hosted-rocm"),
@@ -62,6 +62,11 @@ class TestClassifyChangedFormulae(unittest.TestCase):
                 )
                 self.assertEqual(classifier.classify([name], "hosted-linux"), [])
                 self.assertEqual(classifier.classify([name], "hosted-macos"), [])
+        # kyojin carries its own first-run ROCm runtime, so no shared keg dep.
+        self.assertEqual(classifier.classify(["kyojin"], "hosted-rocm"), ["kyojin"])
+        self.assertEqual(classifier.classify(["kyojin"], "stx-halo"), ["kyojin"])
+        self.assertEqual(classifier.classify(["kyojin"], "hosted-linux"), [])
+        self.assertEqual(classifier.classify(["kyojin"], "hosted-macos"), [])
         # No Core 7 formula targets CUDA: the hosted-cuda runner is empty.
         self.assertEqual(
             classifier.classify(["gufo", "kyojin", "project-maya"], "hosted-cuda"),

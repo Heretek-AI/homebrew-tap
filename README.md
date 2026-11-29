@@ -230,10 +230,10 @@ The service listens on `127.0.0.1:18011`. hipfire has no `--port` flag; the serv
 
 **Upstream:** [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin)
 **Purpose:** EXL3/GGUF inference engine with five server entrypoints: `qwen`, `glm`, `mimo`, `ds41`, and `flint`.
-**Platforms/backends:** Linux. ROCm is the default (`gfx1151`, or `gfx1151;gfx1150;gfx1200;gfx1201` with `--with-rdna4`). `--with-cuda` selects a CUDA build instead and sets `TORCH_CUDA_ARCH_LIST=8.0;8.6;8.9;9.0;12.0`.
+**Platforms/backends:** Linux. ROCm is the default (`gfx1151`, or `gfx1151;gfx1150;gfx1200;gfx1201` with `--with-rdna4`). `--with-cuda` is accepted for compatibility but the CUDA runtime path is not enabled in this tap build; use the upstream installer for NVIDIA.
 **Options:**
 - `--with-rdna4` adds RDNA4 (`gfx1200`, `gfx1201`) and RDNA3.5 (`gfx1150`) targets alongside `gfx1151`.
-- `--with-cuda` builds for NVIDIA CUDA instead of AMD ROCm.
+- `--with-cuda` selects the CUDA variant key; it is not bootstrapped by this formula.
 
 ```bash
 kyojin-serve --help
@@ -244,7 +244,7 @@ kyojin-convert --help
 kyojin-chat --help
 ```
 
-The wrappers set `ROCM_PATH`/`EXL3_ROCM_SDK`, unset `HSA_OVERRIDE_GFX_VERSION`, preload `libhsa-runtime64.so.1`, and seed `~/.triton/cache` from the bundled Triton archive on first use.
+The keg contains only source, wrappers, and metadata. The first invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. Budget about 20 GB disk, network access, and 8-10 minutes, or run `kyojin-setup` up front. `kyojin-setup --status`, `--check`, `--repair`, and `--reset --yes` manage it. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
 
 ### libosmos
 
@@ -326,7 +326,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA3 (`gfx1100` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1100 heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/nib`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
-| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/project-maya` |
 | CPU / Vulkan fallback | Runtime: none<br>No formula metadata matched this row. |

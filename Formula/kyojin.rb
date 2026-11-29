@@ -5,6 +5,7 @@ class Kyojin < Formula
   version "1.8.7.20261123155549-git116a883"
   sha256 "5185d15b659c3ceabee6f6423118232197dcdfe54377c6cf0572b1da9f64c661"
   license "MIT"
+  revision 1
   head "https://github.com/Yamz-Labs/kyojin.git", branch: "main"
 
   livecheck do
@@ -12,225 +13,556 @@ class Kyojin < Formula
   end
 
   option "with-rdna4", "Include RDNA4 (gfx1200;gfx1201) and RDNA3.5 (gfx1150) alongside gfx1151"
-  option "with-cuda", "Build for NVIDIA CUDA (sm_80+) instead of AMD ROCm"
+  option "with-cuda", "Build for NVIDIA CUDA (sm_80+) instead of AMD ROCm (not enabled in this tap build)"
 
-  depends_on "ninja" => :build
-  depends_on "patchelf" => :build
-  depends_on "pkgconf" => :build
-  depends_on "heretek-ai/tap/rocm-runtime"
-  depends_on "jpeg-turbo"
-  depends_on "libpng"
+  # The keg holds only text: upstream source, shell wrappers and metadata.
+  # The Python/ROCm runtime is created on first use under `var/kyojin` so that
+  # torch and the ROCm SDK never enter the keg (and never fail `brew linkage`).
+  depends_on arch: :x86_64
   depends_on :linux
   depends_on "python@3.12"
 
-  def install
-    python3 = formula_opt_bin("python@3.12")/"python3.12"
-    runtime_prefix = formula_opt_prefix("rocm-runtime")
+  def upstream_commit
+    return Utils.safe_popen_read("git", "-C", buildpath, "rev-parse", "HEAD").strip if build.head?
 
-    system python3, "-m", "venv", libexec/"venv"
-    pip = libexec/"venv/bin/pip"
-    system pip, "install", "--upgrade", "pip", "setuptools", "wheel", "ninja"
+    "116a883ff213a842619bf633089b7e0083aa86ff"
+  end
 
-    rocm_include = ""
+  def variant_key
     if build.with?("cuda")
-      ENV["TORCH_CUDA_ARCH_LIST"] = "8.0;8.6;8.9;9.0;12.0"
-      system pip, "install", "torch", "torchvision"
+      "cuda"
+    elsif build.with?("rdna4")
+      "rocm-multiarch"
     else
-      rocm_path = [
-        ENV["HOMEBREW_ROCM_PATH"],
-        ENV["ROCM_PATH"],
-        "/opt/rocm-nightly",
-        "/opt/rocm",
-      ].compact.find { |p| File.exist?("#{p}/include/hip/hip_runtime.h") } ||
-                  odie("ROCm installation not found. Set HOMEBREW_ROCM_PATH to your ROCm SDK.")
-      ENV["ROCM_PATH"] = rocm_path
-      ENV["ROCM_HOME"] = rocm_path
-      ENV["HIP_PATH"] = rocm_path
-
-      # torch's HIPExtension compiles .cu sources with $ROCM_HOME/bin/hipcc.
-      # Expose the same compiler to setup.py and any nested build helper.
-      hipcc = [
-        "#{rocm_path}/bin/hipcc",
-        "#{rocm_path}/llvm/bin/clang++",
-        "#{rocm_path}/bin/clang++",
-      ].find { |c| File.executable?(c) } || "#{rocm_path}/bin/hipcc"
-      ENV["HIPCC"] = hipcc
-      ENV["HIP_PLATFORM"] = "amd"
-
-      # ROCm >= 8 installs libhipcxx under include/hipccl. rocThrust (pulled in
-      # by torch's HIP headers) #errors out with "Could not find libhipcxx!"
-      # unless <hip/std/version> is reachable, and hipcc does not search that
-      # subtree by default.
-      hip_include_dirs = [
-        "#{rocm_path}/include",
-        "#{rocm_path}/include/hipccl",
-        *Dir.glob("#{rocm_path}/**/libhipcxx*/include"),
-      ].select { |dir| File.directory?(dir) }.uniq
-      hip_include_dirs.each { |dir| ENV.append_path "CPATH", dir }
-      rocm_include = hip_include_dirs.map { |dir| " -I#{dir}" }.join
-
-      ENV["PYTORCH_ROCM_ARCH"] = build.with?("rdna4") ? "gfx1151;gfx1150;gfx1200;gfx1201" : "gfx1151"
-      ENV.prepend_path "PATH", "#{rocm_path}/bin"
-      ENV.prepend_path "PATH", "#{rocm_path}/lib/llvm/bin"
-      ENV.prepend_path "PATH", "#{rocm_path}/llvm/bin"
-      ENV.append "LDFLAGS", "-L#{rocm_path}/lib"
-
-      # Upstream (doc/install.md) installs torch from AMD's gfx1151 nightly
-      # index with `pip install --pre torch rocm-sdk-devel --index-url
-      # https://rocm.nightlies.amd.com/v2/gfx1151/` after sourcing
-      # tools/strix_halo/env.sh. Follow the index (its wheels link against a
-      # matching libhsa) and install the rocm-sdk-devel pip metadata, but
-      # deliberately do NOT run `rocm-sdk init` here: it expands ~12GB and
-      # would exhaust CI disk. The build keeps driving hipcc via the existing
-      # CPATH / hip_include_dirs / HIPCC logic against HOMEBREW_ROCM_PATH.
-      default_torch_index = if build.with?("rdna4")
-        # The gfx1151 index ships APU-only wheels; RDNA4 needs the multi-arch
-        # index that carries gfx1200/gfx1201 kernels.
-        "https://rocm.nightlies.amd.com/whl-multi-arch/"
-      else
-        "https://rocm.nightlies.amd.com/v2/gfx1151/"
-      end
-      torch_index = ENV.fetch("KYOJIN_TORCH_INDEX_URL", default_torch_index)
-      system pip, "install", "--pre", "torch", "torchvision", "pytorch-triton-rocm", "rocm-sdk-devel",
-                   "--index-url", torch_index
+      "rocm-gfx1151"
     end
+  end
 
-    # Install runtime and undocumented server dependencies (aiohttp, jinja2)
-    system pip, "install",
-           "safetensors>=0.4.2",
-           "tokenizers>=0.21.1",
-           "numpy>=2.1.0",
-           "rich>=13.7.1",
-           "pillow>=10.3.0",
-           "typing_extensions>=4.11.0",
-           "marisa_trie>=1.2.1",
-           "kbnf>=0.4.2",
-           "formatron>=0.5.0",
-           "aiohttp>=3.9.0",
-           "jinja2>=3.1.0"
+  def hip_arch
+    build.with?("rdna4") ? "gfx1151;gfx1150;gfx1200;gfx1201" : "gfx1151"
+  end
 
-    # Enable AVX2/FMA/F16C SIMD kernels in cpu_IQ1_M.cpp and quantize_row_q8_K
-    ENV["CFLAGS"] = "-O3 -mavx2 -mfma -mf16c#{rocm_include}"
-    ENV["CXXFLAGS"] = "-O3 -mavx2 -mfma -mf16c#{rocm_include}"
-    ENV["MAX_JOBS"] = ENV.make_jobs.to_s
+  def python_bin
+    formula_opt_bin("python@3.12")/"python3.12"
+  end
 
-    # AOT-compile exllamav3_ext C++/HIP extension into libexec/venv
-    system pip, "install", "--no-build-isolation", "--no-deps", "."
+  def install
+    sdk_family = build.with?("rdna4") ? "gfx120X-all" : "gfx1151"
+    src = libexec/"kyojin-src"
+    src.mkpath
+    src.install "exllamav3", "tools", "examples", "eval", "convert.py",
+                "setup.py", "pyproject.toml", "requirements.txt", "build.sh", "env.sh"
 
-    # Bottled-linkage fix (`brew linkage --test`): torch wheels ship
-    # extension modules with no RPATH, so the AOT-built exllamav3_ext cannot
-    # find libtorch*.so (or the ROCm libs) at load time. Stamp an RPATH
-    # covering the venv torch lib dir, the shared rocm-runtime libs, and
-    # $ORIGIN (sibling .so files) onto the built extension — plus any other
-    # venv .so whose NEEDED entries reference libtorch.
-    torch_lib = Dir["#{libexec}/venv/lib/python*/site-packages/torch/lib"].first
-    if torch_lib
-      wanted_entries = [torch_lib, formula_opt_lib("rocm-runtime").to_s, "$ORIGIN"]
-      ext_targets = Dir["#{libexec}/venv/**/exllamav3_ext*.so"]
-      odie "exllamav3_ext*.so not found under libexec/venv" if ext_targets.empty?
-      Dir["#{libexec}/venv/**/*.so"].each do |candidate|
-        next unless File.file?(candidate)
-
-        # patchelf is already a build dependency; readelf/binutils is not.
-        needed = Utils.safe_popen_read("patchelf", "--print-needed", candidate, err: File::NULL)
-      rescue ErrorDuringExecution
-        # Linker scripts and other non-ELF payloads are not loadable objects.
-        next
-      else
-        ext_targets << candidate if needed.include?("libtorch")
-      end
-      ext_targets.uniq.each do |target|
-        rpath = Utils.safe_popen_read("patchelf", "--print-rpath", target, err: File::NULL)
-        current = rpath.strip.split(":").reject(&:empty?)
-        system "patchelf", "--set-rpath", (wanted_entries + current).uniq.join(":"), target
-      end
-    end
-
-    # Preserve repo scripts and tools/ hierarchy in libexec
-    libexec.install "tools", "examples", "convert.py", "eval"
-    pkgshare.install "triton-3.7.0-gfx1151.tar.xz" if File.exist?("triton-3.7.0-gfx1151.tar.xz")
-
-    # Write Strix Halo-safe environment launcher helper
-    (libexec/"kyojin-env.sh").write <<~EOS
-      #!/usr/bin/env bash
-      set -e
-      export ROCM_PATH="${ROCM_PATH:-#{runtime_prefix}}"
-      export ROCM_KPACK_PATH="${ROCM_KPACK_PATH:-#{runtime_prefix}/.kpack}"
-      export EXL3_ROCM_SDK="${EXL3_ROCM_SDK:-${ROCM_PATH}}"
-      unset HSA_OVERRIDE_GFX_VERSION
-      if [ -f "${ROCM_PATH}/lib/libhsa-runtime64.so.1" ]; then
-        export LD_PRELOAD="${ROCM_PATH}/lib/libhsa-runtime64.so.1${LD_PRELOAD:+:$LD_PRELOAD}"
-      fi
-      if [ ! -d "${HOME}/.triton/cache" ] && [ -f "#{pkgshare}/triton-3.7.0-gfx1151.tar.xz" ]; then
-        mkdir -p "${HOME}/.triton"
-        tar -xJf "#{pkgshare}/triton-3.7.0-gfx1151.tar.xz" -C "${HOME}/.triton" 2>/dev/null || true
-      fi
+    (libexec/"kyojin-version").write <<~EOS
+      KYOJIN_VERSION="#{version}"
+      KYOJIN_COMMIT="#{upstream_commit}"
+      KYOJIN_VARIANT_DEFAULT="#{variant_key}"
+      KYOJIN_PYTHON="#{python_bin}"
+      KYOJIN_SOURCE_DIR="#{src}"
+      KYOJIN_VAR_ROOT="#{var}/kyojin"
+      KYOJIN_ARCH="#{hip_arch}"
+      KYOJIN_SDK_FAMILY="#{sdk_family}"
+      KYOJIN_TORCH_VERSION="2.12.0a0+rocm7.13.0a20260411"
+      KYOJIN_ROCM_SDK_VERSION="7.14.0a20260612"
+      KYOJIN_TORCH_INDEX_URL="https://rocm.nightlies.amd.com/v2/gfx1151/"
     EOS
-    chmod 0755, libexec/"kyojin-env.sh"
 
-    # Multi-engine server dispatcher: kyojin-serve <qwen|glm|mimo|ds41|flint> [args...]
-    (bin/"kyojin-serve").write <<~EOS
+    (libexec/"kyojin-common.sh").write <<~'KCOMMON'
       #!/usr/bin/env bash
-      source "#{libexec}/kyojin-env.sh"
-      ENGINE="${1:-qwen}"
-      case "${ENGINE}" in
-        qwen|glm|mimo|ds41|flint)
-          shift
-          exec "#{libexec}/venv/bin/python" "#{libexec}/tools/${ENGINE}/serve.py" "$@"
-          ;;
-        -h|--help)
-          echo "Usage: kyojin-serve <qwen|glm|mimo|ds41|flint> [serve.py options]"
-          echo "Engines:"
-          echo "  qwen  : Qwen3.8-35B-A3B / 27B / 122B / 9B / 4B (MTP speculative decoding)"
-          echo "  glm   : GLM-4.7-Flash / GLM-5.3-Flash (draft model or n-gram speculative)"
-          echo "  mimo  : MiMo-V2-Flash (hybrid SWA + global MLA + n-gram speculative)"
-          echo "  ds41  : DeepSeek-V4.1-Flash 763B GGUF (GPU MLA + DSpark + AVX2 CPU IQ1_M experts)"
-          echo "  flint : Gemma 4 26B-A4B MoE & 31B Dense"
-          exit 0
-          ;;
-        *)
-          exec "#{libexec}/venv/bin/python" "#{libexec}/tools/qwen/serve.py" "$@"
-          ;;
+      # Generated by the kyojin Homebrew formula. Do not edit.
+      set -euo pipefail
+
+      source "__LIBEXEC__/kyojin-version"
+
+      KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_VAR_ROOT}"
+      KYOJIN_VARIANT="${KYOJIN_VARIANT:-$KYOJIN_VARIANT_DEFAULT}"
+      KYOJIN_STATE="$KYOJIN_VAR_ROOT/$KYOJIN_VARIANT"
+      KYOJIN_VENV="$KYOJIN_STATE/venv"
+      KYOJIN_SRC="$KYOJIN_STATE/src"
+      KYOJIN_READY="$KYOJIN_STATE/.ready"
+
+      kyojin_usage() {
+        cat <<'USAGE'
+      Usage: kyojin-serve <qwen|glm|mimo|ds41|flint> [serve.py options]
+             kyojin-bench [bench.py options]
+             kyojin-convert [convert.py options]
+             kyojin-chat [chat.py options]
+             kyojin-setup [--status|--check|--repair|--reset --yes|--log]
+
+      The first invocation creates a Python 3.12 runtime under
+      "${HOMEBREW_PREFIX:-/home/linuxbrew/.linuxbrew}/var/kyojin" (about 20 GB,
+      network required, 8-10 minutes). Run `kyojin-setup` to do it up front.
+
+      Engines:
+        qwen  : Qwen3.8-35B-A3B / 27B / 122B / 9B / 4B (MTP speculative decoding)
+        glm   : GLM-4.7-Flash / GLM-5.3-Flash (draft model or n-gram speculative)
+        mimo  : MiMo-V2-Flash (hybrid SWA + global MLA + n-gram speculative)
+        ds41  : DeepSeek-V4.1-Flash 763B GGUF (GPU MLA + DSpark + AVX2 CPU IQ1_M experts)
+        flint : Gemma 4 26B-A4B MoE & 31B Dense
+      USAGE
+      }
+
+      kyojin_is_ready() {
+        [[ -f "$KYOJIN_READY" ]] || return 1
+        [[ -x "$KYOJIN_VENV/bin/python" ]] || return 1
+        [[ "$(cat "$KYOJIN_READY" 2>/dev/null || true)" == "$KYOJIN_COMMIT" ]] || return 1
+        compgen -G "$KYOJIN_SRC/exllamav3_ext*.so" >/dev/null 2>&1 || return 1
+      }
+
+      kyojin_ensure_runtime() {
+        kyojin_is_ready && return 0
+        if [[ "${KYOJIN_NO_BOOTSTRAP:-0}" == "1" ]]; then
+          printf 'kyojin: runtime not initialized. Run: kyojin-setup\n' >&2
+          return 2
+        fi
+        local rc log="$KYOJIN_STATE/setup.log"
+        if [[ -t 1 ]]; then
+          "__LIBEXEC__/kyojin-bootstrap" --variant "$KYOJIN_VARIANT"
+          return $?
+        fi
+        mkdir -p "$KYOJIN_STATE"
+        set +e
+        "__LIBEXEC__/kyojin-bootstrap" --variant "$KYOJIN_VARIANT" >>"$log" 2>&1
+        rc=$?
+        set -e
+        if (( rc != 0 )); then
+          printf 'kyojin: first-run setup failed (exit %d); log: %s\n' "$rc" "$log" >&2
+          tail -n 40 "$log" >&2 || true
+          return "$rc"
+        fi
+      }
+
+      kyojin_source_runtime() {
+        if [[ "$KYOJIN_VARIANT" == "cuda" ]]; then
+          printf 'kyojin: the CUDA runtime path is not enabled in this tap build; use the upstream install\n' >&2
+          return 3
+        fi
+        export EXL3_VENV="$KYOJIN_VENV"
+        export EXL3_ROOT="$KYOJIN_SRC"
+        export EXL3_ROCM_SDK="$(cat "$KYOJIN_STATE/sdk_root")"
+        export EXL3_HIPCC="$EXL3_ROCM_SDK/bin/hipcc"
+        export EXL3_HSA_LIB="$EXL3_ROCM_SDK/lib/libhsa-runtime64.so.1"
+        unset HSA_OVERRIDE_GFX_VERSION
+        # shellcheck disable=SC1091
+        source "$KYOJIN_SRC/tools/strix_halo/env.sh"
+      }
+
+      kyojin_probe() {
+        if ! kyojin_is_ready; then
+          printf 'kyojin: runtime not initialized (run kyojin-setup)\n'
+          return 0
+        fi
+        kyojin_source_runtime
+        EXL3_ALLOW_NO_HSA=1 exec "$KYOJIN_VENV/bin/python" - <<'PY'
+      import torch
+      print("torch", torch.__version__, "hip", torch.version.hip or "none")
+      if torch.cuda.is_available():
+          for i in range(torch.cuda.device_count()):
+              p = torch.cuda.get_device_properties(i)
+              arch = getattr(p, "gcnArchName", "")
+              print(f"[{i}] {p.name} / {arch} / {p.total_memory / 2**30:.1f} GiB")
+      else:
+          print("no GPU devices visible")
+      PY
+      }
+    KCOMMON
+
+    (libexec/"kyojin-bootstrap").write <<~'KBOOT'
+      #!/usr/bin/env bash
+      # Generated by the kyojin Homebrew formula. Do not edit.
+      set -Eeuo pipefail
+
+      source "__LIBEXEC__/kyojin-version"
+
+      KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_VAR_ROOT}"
+      VARIANT="$KYOJIN_VARIANT_DEFAULT"
+      STATUS=0 JSON=0 CHECK=0 REPAIR=0 RESET=0 YES=0 LOGONLY=0 QUIET=0
+
+      usage() {
+        cat <<'USAGE'
+      Usage: kyojin-setup [options]
+
+        (no options)   create or update the first-run runtime
+        --status       print runtime status (read-only)
+        --json         machine-readable output for --status
+        --check        verify torch, HIP and GPU visibility (needs a GPU)
+        --repair       rebuild the extension without a full reinstall
+        --reset --yes  delete this variant's runtime directory
+        --log          print the setup log
+        --variant NAME override the variant (rocm-gfx1151, rocm-multiarch, cuda)
+
+      Environment: KYOJIN_VAR, KYOJIN_VARIANT, KYOJIN_TORCH_INDEX_URL,
+      KYOJIN_TORCH_VERSION, KYOJIN_ROCM_SDK_VERSION, KYOJIN_MAX_JOBS,
+      KYOJIN_NO_BOOTSTRAP, KYOJIN_SKIP_DISK_CHECK.
+      USAGE
+      }
+
+      while (($#)); do
+        case "$1" in
+          --variant) VARIANT="${2:?--variant needs a value}"; shift 2 ;;
+          --status) STATUS=1; shift ;;
+          --json) JSON=1; shift ;;
+          --check) CHECK=1; shift ;;
+          --repair) REPAIR=1; shift ;;
+          --reset) RESET=1; shift ;;
+          --yes|-y) YES=1; shift ;;
+          --log) LOGONLY=1; shift ;;
+          --quiet) QUIET=1; shift ;;
+          -h|--help) usage; exit 0 ;;
+          *) printf 'kyojin-setup: unknown option: %s\n' "$1" >&2; exit 2 ;;
+        esac
+      done
+
+      STATE="$KYOJIN_VAR_ROOT/$VARIANT"
+      VENV="$STATE/venv"
+      SRC_LINK="$STATE/src"
+      STATE_JSON="$STATE/state.json"
+      READY="$STATE/.ready"
+      LOG="$STATE/setup.log"
+
+      emit_status() {
+        local ready=false commit="" status="absent"
+        if [[ -f "$STATE_JSON" ]]; then
+          commit="$("$KYOJIN_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("commit",""))' "$STATE_JSON" 2>/dev/null || true)"
+          status="$("$KYOJIN_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status","unknown"))' "$STATE_JSON" 2>/dev/null || echo unknown)"
+          if [[ -f "$READY" && "$(cat "$READY" 2>/dev/null || true)" == "$KYOJIN_COMMIT" ]]; then
+            ready=true
+          fi
+        fi
+        if (( JSON )); then
+          printf '{"variant":"%s","ready":%s,"commit":"%s","status":"%s","state":"%s"}\n' \
+            "$VARIANT" "$ready" "$commit" "$status" "$STATE"
+        else
+          printf 'variant:  %s\nstate:    %s\nstatus:   %s\nready:    %s\ncommit:   %s\n' \
+            "$VARIANT" "$STATE" "$status" "$ready" "${commit:-none}"
+        fi
+      }
+
+      write_state() {
+        local status="$1" step="${2:-}"
+        "$KYOJIN_PYTHON" - "$STATE_JSON.tmp" "$VARIANT" "$KYOJIN_COMMIT" "$KYOJIN_VERSION" \
+          "$status" "$step" "${PYVER:-}" "$KYOJIN_TORCH_VERSION" "$KYOJIN_ROCM_SDK_VERSION" \
+          "${SDK_ROOT:-}" "$KYOJIN_ARCH" <<'PY'
+      import json, sys
+      (path, variant, commit, version, status, step, python, torch, sdk, sdk_root, arch) = sys.argv[1:12]
+      json.dump({
+          "schema": 2,
+          "variant": variant,
+          "commit": commit,
+          "formula_version": version,
+          "status": status,
+          "step": step,
+          "python": python,
+          "torch": torch,
+          "rocm_sdk": sdk,
+          "sdk_root": sdk_root,
+          "arch": arch,
+      }, open(path, "w"), indent=2)
+      open(path, "a").write("\n")
+      PY
+        mv -f "$STATE_JSON.tmp" "$STATE_JSON"
+      }
+
+      stage() {
+        (( QUIET )) || printf '[kyojin %s/7] %s\n' "$1" "$2"
+      }
+
+      # Read-only commands must not create a single file.
+      if (( STATUS )); then
+        emit_status
+        exit 0
+      fi
+      if (( LOGONLY )); then
+        if [[ -f "$LOG" ]]; then
+          exec tail -n 200 "$LOG"
+        fi
+        printf 'kyojin-setup: no setup log yet: %s\n' "$LOG"
+        exit 0
+      fi
+      if (( RESET )); then
+        if (( ! YES )); then
+          printf 'kyojin-setup: --reset requires --yes\n' >&2
+          exit 2
+        fi
+        if [[ ! -f "$STATE_JSON" ]]; then
+          printf 'kyojin-setup: no managed runtime at %s\n' "$STATE" >&2
+          exit 1
+        fi
+        rm -rf "$STATE"
+        printf 'kyojin-setup: removed %s\n' "$STATE"
+        exit 0
+      fi
+
+      if [[ $EUID -eq 0 ]]; then
+        printf 'kyojin-setup: do not run the bootstrap as root\n' >&2
+        exit 1
+      fi
+      if [[ "$STATE" != /* ]]; then
+        printf 'kyojin-setup: refusing non-absolute state path: %s\n' "$STATE" >&2
+        exit 1
+      fi
+      case "$STATE" in
+        /|/usr|/usr/|/etc|/etc/|/var|/var/|"$HOME")
+          printf 'kyojin-setup: refusing unsafe state path: %s\n' "$STATE" >&2
+          exit 1 ;;
       esac
-    EOS
-    chmod 0755, bin/"kyojin-serve"
 
-    (bin/"kyojin-bench").write <<~EOS
-      #!/usr/bin/env bash
-      source "#{libexec}/kyojin-env.sh"
-      exec "#{libexec}/venv/bin/python" "#{libexec}/tools/bench.py" "$@"
-    EOS
-    chmod 0755, bin/"kyojin-bench"
+      # Fast path: no network, no writes.
+      if (( ! REPAIR )) && [[ -f "$READY" && -x "$VENV/bin/python" ]] \
+         && [[ "$(cat "$READY" 2>/dev/null || true)" == "$KYOJIN_COMMIT" ]] \
+         && compgen -G "$SRC_LINK/exllamav3_ext*.so" >/dev/null 2>&1; then
+        exit 0
+      fi
 
-    (bin/"kyojin-convert").write <<~EOS
-      #!/usr/bin/env bash
-      source "#{libexec}/kyojin-env.sh"
-      exec "#{libexec}/venv/bin/python" "#{libexec}/convert.py" "$@"
-    EOS
-    chmod 0755, bin/"kyojin-convert"
+      if (( ! QUIET )); then
+        printf 'kyojin-setup: first-run runtime under %s\n' "$STATE"
+      fi
+      mkdir -p "$STATE/cache/pip" "$STATE/tmp"
+      exec 9>"$STATE/.lock"
+      if ! flock -n 9; then
+        printf 'kyojin-setup: another setup is running; waiting...\n' >&2
+        flock 9
+      fi
 
-    (bin/"kyojin-chat").write <<~EOS
+      CURRENT_STEP=preflight
+      STATE_WRITTEN=0
+      fail() {
+        printf '[kyojin] ERROR: %s\n' "$*" >&2
+        write_state failed "$CURRENT_STEP" 2>/dev/null || true
+        STATE_WRITTEN=1
+        printf '[kyojin] log: %s\n' "$LOG" >&2
+        exit 1
+      }
+      trap 'rc=$?; if (( rc != 0 )); then printf "[kyojin] failed at %s (exit %d)\n" "${CURRENT_STEP:-unknown}" "$rc" >&2; if (( STATE_WRITTEN == 0 )); then write_state failed "${CURRENT_STEP:-unknown}" 2>/dev/null || true; fi; fi' EXIT
+
+      if [[ ! -x "$KYOJIN_PYTHON" ]]; then
+        fail "python3.12 not found at $KYOJIN_PYTHON"
+      fi
+      if ! command -v g++ >/dev/null 2>&1 && ! command -v c++ >/dev/null 2>&1; then
+        fail "no C++ compiler (g++ or c++) on PATH"
+      fi
+      if [[ "${KYOJIN_SKIP_DISK_CHECK:-0}" != "1" ]]; then
+        avail_kb="$(df -Pk "$KYOJIN_VAR_ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
+        if [[ -n "$avail_kb" ]] && (( avail_kb < 26214400 )); then
+          fail "need about 25 GB free under $KYOJIN_VAR_ROOT (have $((avail_kb / 1048576)) GB); set KYOJIN_SKIP_DISK_CHECK=1 to override"
+        fi
+      fi
+
+      export PIP_CACHE_DIR="$STATE/cache/pip"
+      export PIP_DISABLE_PIP_VERSION_CHECK=1
+      export PIP_NO_INPUT=1
+      export TMPDIR="$STATE/tmp"
+
+      # Source copy for this commit (rebuilds swap the `src` symlink atomically).
+      CURRENT_STEP=source
+      stage 1 "copying upstream source"
+      NEW_SRC="$STATE/src-$KYOJIN_COMMIT"
+      if [[ ! -d "$NEW_SRC" ]]; then
+        tmp_src="$STATE/.src-new.$$"
+        rm -rf "$tmp_src"
+        mkdir -p "$tmp_src"
+        cp -a "$KYOJIN_SOURCE_DIR/." "$tmp_src/"
+        mv "$tmp_src" "$NEW_SRC"
+      fi
+      ln -sfn "$NEW_SRC" "$SRC_LINK"
+
+      CURRENT_STEP=venv
+      stage 2 "creating Python 3.12 venv"
+      if [[ -d "$VENV" ]] && ! "$VENV/bin/python" -c 'import sys' >/dev/null 2>&1; then
+        printf '[kyojin] Python interpreter changed; recreating the venv\n' >&2
+        rm -rf "$VENV"
+      fi
+      if [[ ! -x "$VENV/bin/python" ]]; then
+        "$KYOJIN_PYTHON" -m venv "$VENV"
+      fi
+      "$VENV/bin/python" -m pip install --upgrade pip setuptools wheel ninja
+
+      CURRENT_STEP=torch
+      stage 3 "installing pinned ROCm torch + rocm-sdk-devel (network)"
+      ROCM_SDK_TARGET_FAMILY="$KYOJIN_SDK_FAMILY" \
+        "$VENV/bin/pip" install --pre \
+          "torch==$KYOJIN_TORCH_VERSION" \
+          "rocm-sdk-devel==$KYOJIN_ROCM_SDK_VERSION" \
+          --index-url "$KYOJIN_TORCH_INDEX_URL"
+
+      CURRENT_STEP=requirements
+      stage 4 "installing upstream requirements"
+      "$VENV/bin/pip" install -r "$SRC_LINK/requirements.txt"
+      "$VENV/bin/pip" install "kbnf>=0.4.2" "formatron>=0.5.0"
+
+      CURRENT_STEP=rocm-sdk
+      stage 5 "expanding the ROCm SDK (about 12 GB)"
+      ROCM_SDK_TARGET_FAMILY="$KYOJIN_SDK_FAMILY" "$VENV/bin/rocm-sdk" init
+      SDK_ROOT="$("$VENV/bin/rocm-sdk" path --root)"
+      if [[ ! -d "$SDK_ROOT" ]]; then
+        fail "rocm-sdk path --root did not return a directory"
+      fi
+      if [[ ! -f "$SDK_ROOT/include/hipsparse/hipsparse.h" && ! -f "$SDK_ROOT/include/hipsparse.h" ]]; then
+        fail "rocm-sdk init did not produce hipsparse headers under $SDK_ROOT"
+      fi
+      printf '%s\n' "$SDK_ROOT" > "$STATE/sdk_root"
+
+      CURRENT_STEP=build
+      stage 6 "compiling exllamav3_ext"
+      export EXL3_VENV="$VENV"
+      export EXL3_ROOT="$NEW_SRC"
+      export EXL3_ROCM_SDK="$SDK_ROOT"
+      export PYTORCH_ROCM_ARCH="$KYOJIN_ARCH"
+      export MAX_JOBS="${KYOJIN_MAX_JOBS:-6}"
+      export CFLAGS="-O3 -mavx2 -mfma -mf16c"
+      export CXXFLAGS="$CFLAGS"
+      ( cd "$NEW_SRC" && bash ./build.sh )
+      if ! compgen -G "$NEW_SRC/exllamav3_ext*.so" >/dev/null 2>&1; then
+        fail "build.sh did not produce exllamav3_ext*.so"
+      fi
+
+      CURRENT_STEP=verify
+      stage 7 "verifying the runtime"
+      PYVER="$("$VENV/bin/python" -c 'import platform; print(platform.python_version())')"
+      if ! PYTHONPATH="$NEW_SRC" "$VENV/bin/python" -c 'import torch, exllamav3_ext' >/dev/null 2>&1; then
+        fail "import check failed (torch or exllamav3_ext); see $LOG"
+      fi
+
+      write_state ready ""
+      printf '%s' "$KYOJIN_COMMIT" > "$READY"
+      rm -rf "$STATE/tmp"
+      printf 'kyojin-setup: runtime ready at %s\n' "$STATE"
+
+      if (( CHECK )); then
+        # shellcheck disable=SC1091
+        source "$NEW_SRC/tools/strix_halo/env.sh"
+        bash "$NEW_SRC/tools/strix_halo/env.sh" --check
+      fi
+    KBOOT
+
+    (libexec/"kyojin-setup").write <<~KSETUP
       #!/usr/bin/env bash
-      source "#{libexec}/kyojin-env.sh"
-      exec "#{libexec}/venv/bin/python" "#{libexec}/examples/chat.py" "$@"
-    EOS
-    chmod 0755, bin/"kyojin-chat"
+      set -euo pipefail
+      exec "__LIBEXEC__/kyojin-bootstrap" "$@"
+    KSETUP
+
+    (libexec/"kyojin-serve").write <<~'KSERVE'
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source "__LIBEXEC__/kyojin-common.sh"
+
+      case "${1:-}" in
+        -h|--help) kyojin_usage; exit 0 ;;
+        --version)
+          printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
+          exit 0 ;;
+        --list-devices|--probe)
+          kyojin_probe
+          exit $? ;;
+      esac
+
+      kyojin_ensure_runtime
+      kyojin_source_runtime
+
+      ENGINE="${1:-qwen}"
+      case "$ENGINE" in
+        qwen|glm|mimo|ds41|flint) shift ;;
+        *) ENGINE=qwen ;;
+      esac
+      exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/tools/$ENGINE/serve.py" "$@"
+    KSERVE
+
+    (libexec/"kyojin-bench").write <<~'KBENCH'
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source "__LIBEXEC__/kyojin-common.sh"
+
+      case "${1:-}" in
+        -h|--help) kyojin_usage; exit 0 ;;
+        --version)
+          printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
+          exit 0 ;;
+      esac
+
+      kyojin_ensure_runtime
+      kyojin_source_runtime
+      exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/tools/bench.py" "$@"
+    KBENCH
+
+    (libexec/"kyojin-convert").write <<~'KCONVERT'
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source "__LIBEXEC__/kyojin-common.sh"
+
+      case "${1:-}" in
+        -h|--help) kyojin_usage; exit 0 ;;
+        --version)
+          printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
+          exit 0 ;;
+      esac
+
+      kyojin_ensure_runtime
+      kyojin_source_runtime
+      exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/convert.py" "$@"
+    KCONVERT
+
+    (libexec/"kyojin-chat").write <<~'KCHAT'
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source "__LIBEXEC__/kyojin-common.sh"
+
+      case "${1:-}" in
+        -h|--help) kyojin_usage; exit 0 ;;
+        --version)
+          printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
+          exit 0 ;;
+      esac
+
+      kyojin_ensure_runtime
+      kyojin_source_runtime
+      exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/examples/chat.py" "$@"
+    KCHAT
+
+    %w[kyojin-common.sh kyojin-bootstrap kyojin-setup kyojin-serve kyojin-bench kyojin-convert kyojin-chat]
+      .each do |script|
+      path = libexec/script
+      inreplace path, "__LIBEXEC__", libexec.to_s
+      path.chmod 0755
+    end
+
+    bin.install_symlink libexec/"kyojin-serve"
+    bin.install_symlink libexec/"kyojin-bench"
+    bin.install_symlink libexec/"kyojin-convert"
+    bin.install_symlink libexec/"kyojin-chat"
+    bin.install_symlink libexec/"kyojin-setup"
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
-      variant: build.with?("cuda") ? "cuda" : "rocm",
-      python:  python3,
-      commit:  "f52fb101598d93f5134ab7fb09a1aec8d8a9d918",
+      variant:          variant_key,
+      commit:           upstream_commit,
+      python:           python_bin.to_s,
+      arch:             hip_arch,
+      runtime:          "#{var}/kyojin/#{variant_key}",
+      bootstrap_schema: 2,
     )
   end
 
   def caveats
     <<~EOS
-      Kyojin wrappers automatically configure Strix Halo ROCm environment variables:
-        - Sets ROCM_PATH to the shared heretek-ai/tap/rocm-runtime prefix
-        - Sets ROCM_KPACK_PATH to the runtime's .kpack kernel packs
-        - Sets LD_PRELOAD to ${ROCM_PATH}/lib/libhsa-runtime64.so.1
-        - Unsets HSA_OVERRIDE_GFX_VERSION
-        - Seeds ~/.triton/cache from #{pkgshare}/triton-3.7.0-gfx1151.tar.xz on first run
+      Kyojin keeps its Python/ROCm runtime outside the Homebrew keg, under:
+        #{var}/kyojin
+
+      The first run of a kyojin command creates a Python 3.12 venv, installs the
+      pinned ROCm torch + rocm-sdk-devel wheels, runs `rocm-sdk init` (about
+      12 GB) and compiles exllamav3_ext. Budget about 20 GB disk, network access
+      and 8-10 minutes. Do it up front with:
+        kyojin-setup
+
+      Status, GPU check and repair:
+        kyojin-setup --status
+        kyojin-setup --check
+        kyojin-setup --repair
+
+      The build needs a host C++ compiler (g++) and the python@3.12 headers.
+      The runtime preloads the ROCm SDK libhsa-runtime64 (upstream Trap 1);
+      HSA_OVERRIDE_GFX_VERSION is unset.
+
+      `brew uninstall kyojin` does not delete this data. To reclaim it:
+        rm -rf "#{var}/kyojin"
 
       Start an OpenAI-compatible server (port 18010):
         kyojin-serve qwen -m /path/to/Qwen3.8-35B-A3B-EXL3 --mtp --port 18010
@@ -247,16 +579,23 @@ class Kyojin < Formula
   end
 
   test do
-    # 1. CLI Introspection (tolerate nonzero help exits; fail only on crash)
-    serve_help = pipe_output("#{bin}/kyojin-serve --help 2>&1")
-    assert $CHILD_STATUS.exitstatus < 128, "kyojin-serve --help crashed: #{serve_help}"
-    assert_match "Usage: kyojin-serve", serve_help
-    bench_help = pipe_output("#{bin}/kyojin-bench --help 2>&1")
-    assert $CHILD_STATUS.exitstatus < 128, "kyojin-bench --help crashed: #{bench_help}"
-    assert_match(/bench|kyojin/i, bench_help)
+    env = "KYOJIN_VAR=#{testpath}/var KYOJIN_NO_BOOTSTRAP=1"
+    runtime_root = testpath/"var/kyojin"
 
-    # 2. Device Discovery Smoke Test (tolerate missing GPU; fail only on crash)
-    probe = pipe_output("#{bin}/kyojin-serve --list-devices 2>&1")
-    assert $CHILD_STATUS.exitstatus < 128, "Device probe crashed: #{probe}"
+    help = shell_output("#{env} #{bin}/kyojin-serve --help")
+    assert_match "Usage: kyojin-serve", help
+    assert_match "qwen", help
+
+    bench_help = shell_output("#{env} #{bin}/kyojin-bench --help")
+    assert_match(/kyojin-bench/i, bench_help)
+
+    status = JSON.parse(shell_output("#{env} #{bin}/kyojin-setup --status --json"))
+    refute status["ready"]
+    assert_equal variant_key, status["variant"]
+
+    probe = shell_output("#{env} #{bin}/kyojin-serve --list-devices")
+    assert_match(/not initialized|gfx|no GPU/i, probe)
+
+    refute_path_exists runtime_root
   end
 end
