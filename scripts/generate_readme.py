@@ -85,8 +85,8 @@ HARDWARE_ROWS = (
     ("AMD Strix Halo (`gfx1151`)", "rocm-runtime"),
     ("AMD RDNA3 (`gfx1100` family)", "rocm-runtime"),
     ("AMD RDNA4 (`gfx1200` family)", "rocm-runtime"),
-    ("NVIDIA Blackwell (CUDA `sm_120`/`sm_121`)", "cuda-runtime"),
-    ("NVIDIA CUDA (`sm_80`-`sm_90`)", "cuda-runtime"),
+    ("NVIDIA Blackwell (CUDA `sm_120`/`sm_121`)", None),
+    ("NVIDIA CUDA (`sm_80`-`sm_90`)", None),
     ("Apple Silicon (macOS)", None),
     ("CPU / Vulkan fallback", None),
 )
