@@ -30,7 +30,7 @@
       "repo": "gufo-org/gufo",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "27ca7fc9893bbd40a56d5be28e0468857d985d50ac53249493d25da831abe133",
+      "formula_sha256": "a8c67e0522de34c75ce369cd270b93034e4bcb5685617c584e94cb76cae2b411",
       "variants": {
         "rocm": {
           "status": "enabled",
