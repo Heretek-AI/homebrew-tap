@@ -93,11 +93,13 @@ class Kyojin < Formula
              kyojin-chat [chat.py options]
              kyojin-setup [--status|--check|--repair|--reset --yes|--log]
 
-      The first invocation creates a Python 3.12 runtime under
+      The first runtime-creating invocation creates a Python 3.12 runtime under
       "${HOMEBREW_PREFIX:-/home/linuxbrew/.linuxbrew}/var/kyojin" (about 20 GB
       installed; requires 25 GiB free, network access, and 8-10 minutes).
-      Run `kyojin-setup` to do it up front. Running commands hold a shared
-      variant lock; setup and reset wait until those commands exit.
+      `kyojin-serve --help`, `--version`, and `--list-devices`, plus `--help` and
+      `--version` for the other wrappers, skip setup. Run `kyojin-setup` to do it
+      up front. Running commands hold a shared variant lock; setup and reset
+      wait until those commands exit.
 
       Engines:
         qwen  : Qwen3.8-35B-A3B / 27B / 122B / 9B / 4B (MTP speculative decoding)
@@ -117,9 +119,9 @@ class Kyojin < Formula
       }
 
       kyojin_lock_ready_runtime() {
-        mkdir -p "$KYOJIN_VAR_ROOT"
-        exec 9>"$KYOJIN_VAR_ROOT/.$KYOJIN_VARIANT.lock"
-        flock -s 9
+        mkdir -p "$KYOJIN_VAR_ROOT" || return $?
+        exec 9>"$KYOJIN_VAR_ROOT/.$KYOJIN_VARIANT.lock" || return $?
+        flock -s 9 || return $?
         if ! kyojin_is_ready; then
           printf 'kyojin: runtime changed while waiting for its lock; retry the command\n' >&2
           return 2
@@ -373,6 +375,16 @@ class Kyojin < Formula
         [[ -d "$sdk_root" && -f "$sdk_root/lib/libhsa-runtime64.so.1" ]]
       }
 
+      lock_shared_ready() {
+        mkdir -p "$KYOJIN_VAR_ROOT" || return $?
+        exec 9>"$LOCK" || return $?
+        flock -s 9 || return $?
+        if ! is_ready; then
+          printf 'kyojin-setup: runtime changed while waiting for its lock; retry the command\n' >&2
+          return 2
+        fi
+      }
+
       run_gpu_check() {
         local sdk_root
         sdk_root="$(cat "$STATE/sdk_root")"
@@ -523,14 +535,10 @@ class Kyojin < Formula
         exit 3
       fi
 
-      PRESERVE_READY=0
-      if (( REPAIR )) && is_ready; then
-        PRESERVE_READY=1
-      fi
-
       # Fast path: no network, no writes. --check still verifies the GPU.
       if (( ! REPAIR )) && is_ready; then
         if (( CHECK )); then
+          lock_shared_ready || exit $?
           run_gpu_check
         fi
         exit 0
@@ -552,6 +560,12 @@ class Kyojin < Formula
           run_gpu_check
         fi
         exit 0
+      fi
+
+      # Decide under the exclusive lock; a concurrent setup may have finished.
+      PRESERVE_READY=0
+      if (( REPAIR )) && is_ready; then
+        PRESERVE_READY=1
       fi
 
       # Reset may have removed the state directory while this setup waited.
@@ -761,11 +775,13 @@ class Kyojin < Formula
       Kyojin keeps its Python/ROCm runtime outside the Homebrew keg, under:
         #{var}/kyojin
 
-      The first run of a kyojin command creates a Python 3.12 venv, installs the
-      pinned ROCm torch + rocm-sdk-devel wheels, runs `rocm-sdk init` (about
-      12 GB) and compiles exllamav3_ext. The runtime is about 20 GB installed;
-      preflight requires at least 25 GiB free, network access and 8-10 minutes.
-      Do it up front with:
+      The first runtime-creating kyojin command creates a Python 3.12 venv,
+      installs the pinned ROCm torch + rocm-sdk-devel wheels, runs `rocm-sdk init`
+      (about 12 GB) and compiles exllamav3_ext. The runtime is about 20 GB
+      installed; preflight requires at least 25 GiB free, network access and
+      8-10 minutes. `kyojin-serve --help`, `--version`, and `--list-devices`, plus
+      `--help` and `--version` for the other wrappers, skip setup. Do it up front
+      with:
         kyojin-setup
       Running kyojin commands hold a shared variant lock; setup and reset wait
       until those commands exit.

@@ -106,6 +106,31 @@ class TestKyojinRuntime(unittest.TestCase):
             raise
         self.assertIn("waiting", waiting)
 
+    def failing_command_bin(
+        self, name: str, command: str, message: str, code: int = 42
+    ) -> Path:
+        directory = self.work / name
+        directory.mkdir()
+        script = directory / command
+        script.write_text(
+            f"#!/bin/sh\necho '{message}' >&2\nexit {code}\n", encoding="utf-8"
+        )
+        script.chmod(0o755)
+        return directory
+
+    def low_disk_bin(self, name: str) -> Path:
+        directory = self.work / name
+        directory.mkdir()
+        script = directory / "df"
+        script.write_text(
+            "#!/bin/sh\n"
+            "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n'\n"
+            "printf 'fake 100 99 1 99%% /\\n'\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        return directory
+
     def fake_runtime(self, root: Path) -> Path:
         state = root / "rocm-gfx1151"
         src = state / "src-deadbeef"
@@ -147,6 +172,7 @@ class TestKyojinRuntime(unittest.TestCase):
         (state / "sdk_root").write_text(str(sdk_root) + "\n", encoding="utf-8")
         (src / "tools/strix_halo/env.sh").write_text(
             '#!/usr/bin/env bash\nif [[ "${1:-}" == "--check" ]]; then\n'
+            '  [[ -e /proc/self/fd/9 ]] && touch "$KYOJIN_TEST_CHECK_LOCK_MARKER"\n'
             '  touch "$KYOJIN_TEST_CHECK_MARKER"\n  exit 42\nfi\n',
             encoding="utf-8",
         )
@@ -191,6 +217,27 @@ class TestKyojinRuntime(unittest.TestCase):
                 "kyojin-serve", option, env={"KYOJIN_VAR": "relative-root"}
             )
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_lock_helper_returns_acquisition_failure_in_conditional_context(
+        self,
+    ) -> None:
+        root = self.work / "not-a-directory"
+        root.write_text("file", encoding="utf-8")
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1"; if kyojin_lock_ready_runtime; then exit 0; else exit $?; fi',
+                "bash",
+                str(self.libexec / "kyojin-common.sh"),
+            ],
+            env={**os.environ, "KYOJIN_VAR": str(root)},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("runtime changed", result.stderr)
 
     def test_reset_refuses_relative_and_unmanaged_targets(self) -> None:
         victim = self.work / "victim/rocm-gfx1151"
@@ -327,28 +374,26 @@ class TestKyojinRuntime(unittest.TestCase):
         self.assertTrue(lock_marker.exists())
 
         marker = self.work / "checked"
+        check_lock = self.work / "check-lock"
         result = self.run_script(
             "kyojin-bootstrap",
             "--check",
             env={
                 "KYOJIN_VAR": str(root),
                 "KYOJIN_TEST_CHECK_MARKER": str(marker),
+                "KYOJIN_TEST_CHECK_LOCK_MARKER": str(check_lock),
             },
         )
         self.assertEqual(result.returncode, 42)
         self.assertTrue(marker.exists())
+        self.assertTrue(check_lock.exists())
 
     @unittest.skipIf(os.geteuid() == 0, "bootstrap refuses root provisioning")
     def test_wrapper_suppresses_non_tty_bootstrap_output(self) -> None:
         root = self.work / "wrapper-output"
-        fake_bin = self.work / "wrapper-bin"
-        fake_bin.mkdir()
-        fake_cp = fake_bin / "cp"
-        fake_cp.write_text(
-            "#!/bin/sh\necho 'controlled wrapper bootstrap failure' >&2\nexit 42\n",
-            encoding="utf-8",
+        fake_bin = self.failing_command_bin(
+            "wrapper-bin", "cp", "controlled wrapper bootstrap failure"
         )
-        fake_cp.chmod(0o755)
         result = self.run_script(
             "kyojin-serve",
             env={
@@ -396,14 +441,9 @@ class TestKyojinRuntime(unittest.TestCase):
         root = self.work / "reset-race"
         state = self.fake_runtime(root)
         (state / ".managed").touch()
-        fake_bin = self.work / "race-bin"
-        fake_bin.mkdir()
-        fake_cp = fake_bin / "cp"
-        fake_cp.write_text(
-            "#!/bin/sh\necho 'controlled reset-race failure' >&2\nexit 42\n",
-            encoding="utf-8",
+        fake_bin = self.failing_command_bin(
+            "race-bin", "cp", "controlled reset-race failure"
         )
-        fake_cp.chmod(0o755)
         lock_path = root / ".rocm-gfx1151.lock"
         with lock_path.open("w", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -437,16 +477,7 @@ class TestKyojinRuntime(unittest.TestCase):
     def test_repair_preflight_failure_preserves_ready_state(self) -> None:
         root = self.work / "repair-preflight"
         state = self.fake_runtime(root)
-        fake_bin = self.work / "fake-bin"
-        fake_bin.mkdir()
-        fake_df = fake_bin / "df"
-        fake_df.write_text(
-            "#!/bin/sh\n"
-            "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n'\n"
-            "printf 'fake 100 99 1 99%% /\\n'\n",
-            encoding="utf-8",
-        )
-        fake_df.chmod(0o755)
+        fake_bin = self.low_disk_bin("fake-bin")
         result = self.run_script(
             "kyojin-bootstrap",
             "--repair",
@@ -457,6 +488,42 @@ class TestKyojinRuntime(unittest.TestCase):
             },
         )
         self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((state / ".ready").exists())
+        data = json.loads((state / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["status"], "ready")
+        self.assertIn("25 GiB", (state / "setup.log").read_text(encoding="utf-8"))
+
+    @unittest.skipIf(os.geteuid() == 0, "bootstrap refuses root provisioning")
+    def test_repair_reads_readiness_after_waiting_for_lock(self) -> None:
+        root = self.work / "repair-locked-ready"
+        root.mkdir()
+        fake_bin = self.low_disk_bin("locked-bin")
+        lock_path = root / ".rocm-gfx1151.lock"
+        with lock_path.open("w", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            process = subprocess.Popen(
+                [str(self.libexec / "kyojin-bootstrap"), "--repair"],
+                cwd=self.work,
+                env={
+                    **os.environ,
+                    "KYOJIN_VAR": str(root),
+                    "KYOJIN_SKIP_DISK_CHECK": "0",
+                    "PATH": f"{fake_bin}:{os.environ['PATH']}",
+                },
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                self.wait_for_lock_wait(process)
+                state = self.fake_runtime(root)
+            except BaseException:
+                process.kill()
+                raise
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+        process.communicate(timeout=10)
+        self.assertNotEqual(process.returncode, 0)
         self.assertTrue((state / ".ready").exists())
         data = json.loads((state / "state.json").read_text(encoding="utf-8"))
         self.assertEqual(data["status"], "ready")
@@ -478,14 +545,9 @@ class TestKyojinRuntime(unittest.TestCase):
         self.assertFalse((state / ".ready").exists())
 
         log_root = self.work / "log-root"
-        fake_bin = self.work / "failure-bin"
-        fake_bin.mkdir()
-        fake_cp = fake_bin / "cp"
-        fake_cp.write_text(
-            "#!/bin/sh\necho 'controlled source-copy failure' >&2\nexit 42\n",
-            encoding="utf-8",
+        fake_bin = self.failing_command_bin(
+            "failure-bin", "cp", "controlled source-copy failure"
         )
-        fake_cp.chmod(0o755)
         secret_url = "https://user:secret@example.invalid/index"
         result = self.run_script(
             "kyojin-bootstrap",

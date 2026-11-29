@@ -243,7 +243,7 @@ kyojin-convert --help
 kyojin-chat --help
 ```
 
-The keg contains only source, wrappers, and metadata. The first invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. The runtime is about 20 GB installed; preflight requires at least 25 GiB free, network access, and 8-10 minutes. Run `kyojin-setup` up front, or use `--status`, `--check`, `--repair` (a full runtime repair), and `--reset --yes` to manage it. Running commands hold a shared variant lock, so setup and reset wait until active Kyojin processes exit. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
+The keg contains only source, wrappers, and metadata. The first runtime-creating invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. `kyojin-serve --help`, `--version`, and `--list-devices`, plus `--help` and `--version` for the other wrappers, skip setup. The runtime is about 20 GB installed; preflight requires at least 25 GiB free, network access, and 8-10 minutes. Run `kyojin-setup` up front, or use `--status`, `--check`, `--repair` (a full runtime repair), and `--reset --yes` to manage it. Running commands hold a shared variant lock, so setup and reset wait until active Kyojin processes exit. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
 
 ### libosmos
 
