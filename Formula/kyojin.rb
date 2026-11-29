@@ -138,7 +138,7 @@ class Kyojin < Formula
         "$KYOJIN_PYTHON" - "$KYOJIN_STATE/state.json" "$KYOJIN_VARIANT" "$KYOJIN_COMMIT" \
           "$KYOJIN_RUNTIME_ID" "$KYOJIN_TORCH_VERSION" "$KYOJIN_ROCM_SDK_VERSION" \
           "$KYOJIN_TORCH_INDEX_ID" <<'PY'
-      import json, sys
+      import hashlib, json, sys
       path, variant, commit, runtime_id, torch, sdk, index_id = sys.argv[1:]
       try:
           data = json.load(open(path))
@@ -150,11 +150,13 @@ class Kyojin < Formula
           "runtime_id": runtime_id,
           "torch": torch,
           "rocm_sdk": sdk,
-          "torch_index_id": index_id,
       }
+      index_matches = data.get("torch_index_id") == index_id if isinstance(data, dict) else False
+      if isinstance(data, dict) and "torch_index_id" not in data and isinstance(data.get("torch_index_url"), str):
+          index_matches = hashlib.sha256(data["torch_index_url"].encode()).hexdigest() == index_id
       if not isinstance(data, dict) or data.get("schema") != 2 or data.get("status") != "ready":
           sys.exit(1)
-      sys.exit(0 if all(data.get(key) == value for key, value in expected.items()) else 1)
+      sys.exit(0 if index_matches and all(data.get(key) == value for key, value in expected.items()) else 1)
       PY
       }
 
@@ -173,7 +175,7 @@ class Kyojin < Formula
       kyojin_ensure_runtime() {
         kyojin_validate_variant
         if kyojin_is_ready; then
-          kyojin_lock_ready_runtime
+          kyojin_lock_ready_runtime || return $?
           return
         fi
         if [[ "${KYOJIN_NO_BOOTSTRAP:-0}" == "1" ]]; then
@@ -196,7 +198,7 @@ class Kyojin < Formula
           fi
           return "$rc"
         fi
-        kyojin_lock_ready_runtime
+        kyojin_lock_ready_runtime || return $?
       }
 
       kyojin_source_runtime() {
@@ -235,7 +237,7 @@ class Kyojin < Formula
           fi
           return 0
         fi
-        kyojin_lock_ready_runtime
+        kyojin_lock_ready_runtime || return $?
         kyojin_source_runtime
         EXL3_ALLOW_NO_HSA=1 exec "$KYOJIN_VENV/bin/python" - <<'PY'
       import torch
@@ -337,7 +339,7 @@ class Kyojin < Formula
         "$KYOJIN_PYTHON" - "$STATE_JSON" "$VARIANT" "$KYOJIN_COMMIT" \
           "$KYOJIN_RUNTIME_ID" "$KYOJIN_TORCH_VERSION" "$KYOJIN_ROCM_SDK_VERSION" \
           "$KYOJIN_TORCH_INDEX_ID" <<'PY'
-      import json, sys
+      import hashlib, json, sys
       path, variant, commit, runtime_id, torch, sdk, index_id = sys.argv[1:]
       try:
           data = json.load(open(path))
@@ -349,11 +351,13 @@ class Kyojin < Formula
           "runtime_id": runtime_id,
           "torch": torch,
           "rocm_sdk": sdk,
-          "torch_index_id": index_id,
       }
+      index_matches = data.get("torch_index_id") == index_id if isinstance(data, dict) else False
+      if isinstance(data, dict) and "torch_index_id" not in data and isinstance(data.get("torch_index_url"), str):
+          index_matches = hashlib.sha256(data["torch_index_url"].encode()).hexdigest() == index_id
       if not isinstance(data, dict) or data.get("schema") != 2 or data.get("status") != "ready":
           sys.exit(1)
-      sys.exit(0 if all(data.get(key) == value for key, value in expected.items()) else 1)
+      sys.exit(0 if index_matches and all(data.get(key) == value for key, value in expected.items()) else 1)
       PY
       }
 

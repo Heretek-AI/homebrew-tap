@@ -290,6 +290,13 @@ class TestKyojinRuntime(unittest.TestCase):
         self.assertFalse(self.status(root)["ready"])
         data["status"] = "ready"
         (state / "state.json").write_text(json.dumps(data), encoding="utf-8")
+        self.assertTrue(self.status(root)["ready"])
+        legacy = dict(data)
+        legacy.pop("torch_index_id")
+        legacy["torch_index_url"] = DEFAULT_INDEX_URL
+        (state / "state.json").write_text(json.dumps(legacy), encoding="utf-8")
+        self.assertTrue(self.status(root)["ready"])
+        (state / "state.json").write_text(json.dumps(data), encoding="utf-8")
         self.assertFalse(
             self.status(root, extra_env={"KYOJIN_TORCH_VERSION": "custom"})["ready"]
         )
