@@ -13,8 +13,8 @@ class Gufo < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "c9d6ffbaf7d6d1c5b50a1938abb0d5eeae68a2f7300e2d22ec12adc7868c3136"
-    sha256 x86_64_linux: "109863f08725efb14ea612d40bc17c46c7b1e1298742d5bddc0870d1acb69b8d"
+    manifest_sha256 "f73976ab1ab5f8551b81f22956a846d40ec560d3e99194958d64d2aa8392f95a"
+    sha256 x86_64_linux: "841be0e37948add29485cb649362971504861a88e976aa896422e5fca5260e41"
   end
 
   option "with-tools", "Build and install developer tools (simple_chat, bench_q8_1, tune_hipblaslt, verify_*)"
