@@ -123,12 +123,19 @@ class Kyojin < Formula
       odie "exllamav3_ext*.so not found under libexec/venv" if ext_targets.empty?
       if which("readelf")
         Dir["#{libexec}/venv/**/*.so"].each do |candidate|
-          needed = Utils.safe_popen_read("readelf", "-d", candidate)
+          next unless File.file?(candidate)
+
+          needed = Utils.safe_popen_read("readelf", "-d", candidate, err: File::NULL)
+        rescue ErrorDuringExecution
+          # Linker scripts and other non-ELF payloads are not loadable objects.
+          next
+        else
           ext_targets << candidate if needed.include?("libtorch")
         end
       end
       ext_targets.uniq.each do |target|
-        current = Utils.safe_popen_read("patchelf", "--print-rpath", target).strip.split(":").reject(&:empty?)
+        rpath = Utils.safe_popen_read("patchelf", "--print-rpath", target, err: File::NULL)
+        current = rpath.strip.split(":").reject(&:empty?)
         system "patchelf", "--set-rpath", (wanted_entries + current).uniq.join(":"), target
       end
     end

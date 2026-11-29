@@ -11,24 +11,16 @@ module Homebrew
       TAP = "heretek-ai/tap"
 
       STRIX_HALO_FORMULAE = %w[
-        crucible-strix-halo
         gufo
         gufo-ds41
         kyojin
         libosmos
-        qwenox
-        rulith-inference
-        snowllm
-        strixite
-        strixolotl
       ].freeze
 
       RDNA3_FORMULAE = %w[
         hipfire
         nib
         project-maya
-        stable-diffusion-cpp
-        zinc
       ].freeze
 
       RDNA4_FORMULAE = %w[
@@ -37,45 +29,17 @@ module Homebrew
         project-maya
       ].freeze
 
-      BLACKWELL_FORMULAE = %w[
-        basalt
-        hyperqwen
-      ].freeze
-
-      CUDA_8_9_FORMULAE = %w[
-        hyperqwen
-        heretek-shimmy
-      ].freeze
-
       APPLE_SILICON_FORMULAE = %w[
-        colibri
-        infr
-        magnitude
         project-maya
-        heretek-shimmy
-        stable-diffusion-cpp
-        uzu
-      ].freeze
-
-      CPU_VULKAN_FORMULAE = %w[
-        colibri
-        infr
-        heretek-shimmy
-        stable-diffusion-cpp
-        zinc
       ].freeze
 
       PROFILE_FLAGS = {
         "AMD RDNA3 (gfx1100 family)" => {
-          "hipfire"              => ["--with-gfx1100"],
-          "stable-diffusion-cpp" => ["--with-rocm"],
+          "hipfire" => ["--with-gfx1100"],
         }.freeze,
         "AMD RDNA4 (gfx1200 family)" => {
           "hipfire" => ["--with-gfx1201"],
           "kyojin"  => ["--with-rdna4"],
-        }.freeze,
-        "CPU / Vulkan fallback"      => {
-          "zinc" => ["--with-vulkan"],
         }.freeze,
       }.freeze
 
@@ -203,7 +167,7 @@ module Homebrew
         puts "libcudart.so.13: #{cudart_status}"
         puts "libcublas.so.13: #{cublas_status}"
         if cudart.empty? || cublas.empty?
-          puts "               Install `brew install #{TAP}/cuda-runtime` or a CUDA 13 toolkit."
+          puts "               Install a CUDA 13 toolkit; this tap no longer publishes a CUDA runtime formula."
         end
         puts
 
@@ -230,7 +194,7 @@ module Homebrew
 
         ohai "Tap runtimes"
         installed = {}
-        %w[rocm-runtime cuda-runtime].each do |runtime|
+        %w[rocm-runtime].each do |runtime|
           opt = HOMEBREW_PREFIX/"opt"/runtime
           prefix = if opt.directory?
             opt.to_s
@@ -251,9 +215,6 @@ module Homebrew
         steps = []
         if amd_targets.any? && !installed["rocm-runtime"]
           steps << "Install the shared ROCm runtime: `brew install #{TAP}/rocm-runtime`."
-        end
-        if nvidia_gpus.any? && !installed["cuda-runtime"]
-          steps << "Install the shared CUDA runtime: `brew install #{TAP}/cuda-runtime`."
         end
         if amd_targets.any? && ttm && (ttm.zero? || (ttm * PAGE_SIZE_BYTES) / (1024.0**3) < TTM_MIN_GIB)
           suggested = (TTM_MIN_GIB * (1024**3)) / PAGE_SIZE_BYTES
@@ -311,21 +272,16 @@ module Homebrew
           profiles << ["AMD RDNA4 (gfx1200 family)", RDNA4_FORMULAE, "rocm-runtime", nil]
         end
 
-        if nvidia_gpus.any?
-          max_compute = nvidia_gpus.map { |gpu| gpu[:compute].to_f }.max
-
-          if max_compute >= 12.0
-            profiles << ["NVIDIA Blackwell (CUDA sm_120+)", BLACKWELL_FORMULAE, "cuda-runtime", "blackwell"]
-          elsif max_compute >= 8.0
-            profiles << ["NVIDIA CUDA 8.x/9.x", CUDA_8_9_FORMULAE, "cuda-runtime", nil]
-          end
-        end
-
         if apple_silicon
           profiles << ["Apple Silicon (Metal)", APPLE_SILICON_FORMULAE, nil, "apple-silicon"]
         end
 
-        profiles << ["CPU / Vulkan fallback", CPU_VULKAN_FORMULAE, nil, nil] if profiles.empty?
+        if profiles.empty?
+          puts "No supported accelerator profile matched this machine."
+          puts "This tap ships AMD ROCm formulae for Strix Halo (gfx1151), RDNA3, and RDNA4."
+          puts "Run `brew heretek doctor` for full hardware diagnostics."
+          return
+        end
 
         profiles.each do |name, formulae, runtime, brewfile|
           puts "Recommended profile: #{name}"
@@ -336,9 +292,6 @@ module Homebrew
             command += " #{flags.join(" ")}" unless flags.empty?
             command += " #{TAP}/#{formula}"
             puts "  #{command}"
-          end
-          if name == "NVIDIA CUDA 8.x/9.x"
-            puts "  Note: heretek-shimmy uses its CPU build on Linux in this tap; Metal is used on macOS."
           end
           if brewfile
             puts "  Brewfile: Brewfiles/#{brewfile}.Brewfile"

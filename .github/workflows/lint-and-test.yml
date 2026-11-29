@@ -62,7 +62,7 @@ jobs:
       - name: Formula, cask and command style
         run: |
           cd "${TAP_DIR}"
-          brew style Formula/ Casks/ cmd/
+          brew style Formula/ cmd/
 
       - name: Strict formula audit
         run: |

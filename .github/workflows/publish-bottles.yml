@@ -202,9 +202,9 @@ jobs:
 
           # For GHCR, `brew pr-upload` writes the `manifest_sha256` pins and
           # commits each formula itself. Rewind those local, unpushed commits
-          # so only `Formula`/`Casks` changes are committed below.
+          # so only `Formula` changes are committed below.
           git reset --quiet origin/main
-          git add -- Formula Casks
+          git add -- Formula
           if git diff --cached --quiet; then
             echo "::notice::Run ${RUN_ID} produced no bottle changes; the bottles are already published. Nothing to do."
             exit 0

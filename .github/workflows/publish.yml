@@ -207,7 +207,7 @@ jobs:
             exit 1
           fi
           brew bottle --merge --write --no-commit --no-all-checks "${jsons[@]}"
-          git add Formula Casks
+          git add Formula
           if git diff --cached --quiet; then
             echo "::notice::Bottle metadata already matches the formula."
           else
