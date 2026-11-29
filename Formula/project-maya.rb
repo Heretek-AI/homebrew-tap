@@ -15,6 +15,7 @@ class ProjectMaya < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "a20de9eaccc8440948610cc57df8eae6e85c2948d817cbe983ce1304c59e6f90"
     sha256 cellar: :any, x86_64_linux: "e639298826cd9a9046ff1c6b6867bbc6e017296ec5b7d9fb1fa2ea3bbb8e981d"
   end
 
