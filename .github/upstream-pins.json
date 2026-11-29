@@ -272,7 +272,7 @@
       "repo": "mw00/project-maya",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "5385689b5b41a5d2d44f2a43c3babf88d4e1259725e90804969fe7a180da6a21",
+      "formula_sha256": "f437d3ca832a23dba9775b6021697233f1fe8e29f3e99cb42e50b919a946f212",
       "variants": {
         "rocm": {
           "status": "enabled",
