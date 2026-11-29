@@ -12,6 +12,13 @@ class Kyojin < Formula
     skip "Tracks upstream commit"
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "940d33778f641d05c7c302693ae08baf0eaa6f1b0ad68e2fbb9e22a7bda4c148"
+    sha256 cellar: :any_skip_relocation, x86_64_linux: "0fcd66398695b08c58a0d7bdace7e53854431cd67b6a3fe19f32a2bfdc6715ce"
+  end
+
   option "with-rdna4", "Include RDNA4 (gfx1200;gfx1201) and RDNA3.5 (gfx1150) alongside gfx1151"
 
   # The keg holds only text: upstream source, shell wrappers and metadata.
