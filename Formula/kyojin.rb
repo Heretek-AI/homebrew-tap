@@ -710,56 +710,28 @@ class Kyojin < Formula
       exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/tools/$ENGINE/serve.py" "$@"
     KSERVE
 
-    (libexec/"kyojin-bench").write <<~'KBENCH'
-      #!/usr/bin/env bash
-      set -euo pipefail
-      source "__LIBEXEC__/kyojin-common.sh"
+    {
+      "kyojin-bench"   => "tools/bench.py",
+      "kyojin-convert" => "convert.py",
+      "kyojin-chat"    => "examples/chat.py",
+    }.each do |script, entrypoint|
+      (libexec/script).write <<~EOS
+        #!/usr/bin/env bash
+        set -euo pipefail
+        source "__LIBEXEC__/kyojin-common.sh"
 
-      case "${1:-}" in
-        -h|--help) kyojin_usage; exit 0 ;;
-        --version)
-          printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
-          exit 0 ;;
-      esac
+        case "${1:-}" in
+          -h|--help) kyojin_usage; exit 0 ;;
+          --version)
+            printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
+            exit 0 ;;
+        esac
 
-      kyojin_ensure_runtime
-      kyojin_source_runtime
-      exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/tools/bench.py" "$@"
-    KBENCH
-
-    (libexec/"kyojin-convert").write <<~'KCONVERT'
-      #!/usr/bin/env bash
-      set -euo pipefail
-      source "__LIBEXEC__/kyojin-common.sh"
-
-      case "${1:-}" in
-        -h|--help) kyojin_usage; exit 0 ;;
-        --version)
-          printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
-          exit 0 ;;
-      esac
-
-      kyojin_ensure_runtime
-      kyojin_source_runtime
-      exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/convert.py" "$@"
-    KCONVERT
-
-    (libexec/"kyojin-chat").write <<~'KCHAT'
-      #!/usr/bin/env bash
-      set -euo pipefail
-      source "__LIBEXEC__/kyojin-common.sh"
-
-      case "${1:-}" in
-        -h|--help) kyojin_usage; exit 0 ;;
-        --version)
-          printf 'kyojin %s (upstream %s, %s)\n' "$KYOJIN_VERSION" "$KYOJIN_COMMIT" "$KYOJIN_VARIANT"
-          exit 0 ;;
-      esac
-
-      kyojin_ensure_runtime
-      kyojin_source_runtime
-      exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/examples/chat.py" "$@"
-    KCHAT
+        kyojin_ensure_runtime
+        kyojin_source_runtime
+        exec "$KYOJIN_VENV/bin/python" "$KYOJIN_SRC/#{entrypoint}" "$@"
+      EOS
+    end
 
     %w[kyojin-common.sh kyojin-bootstrap kyojin-setup kyojin-serve kyojin-bench kyojin-convert kyojin-chat]
       .each do |script|
@@ -769,11 +741,9 @@ class Kyojin < Formula
       path.chmod 0755
     end
 
-    bin.install_symlink libexec/"kyojin-serve"
-    bin.install_symlink libexec/"kyojin-bench"
-    bin.install_symlink libexec/"kyojin-convert"
-    bin.install_symlink libexec/"kyojin-chat"
-    bin.install_symlink libexec/"kyojin-setup"
+    %w[kyojin-serve kyojin-bench kyojin-convert kyojin-chat kyojin-setup].each do |script|
+      bin.install_symlink libexec/script
+    end
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant:          variant_key,
