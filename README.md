@@ -326,8 +326,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA3 (`gfx1100` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1100 heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/nib`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
-| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/project-maya` |
 | CPU / Vulkan fallback | Runtime: none<br>No formula metadata matched this row. |
 <!-- END GENERATED: hardware-matrix -->

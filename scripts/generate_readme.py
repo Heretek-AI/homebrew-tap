@@ -85,8 +85,16 @@ HARDWARE_ROWS = (
     ("AMD Strix Halo (`gfx1151`)", "rocm-runtime"),
     ("AMD RDNA3 (`gfx1100` family)", "rocm-runtime"),
     ("AMD RDNA4 (`gfx1200` family)", "rocm-runtime"),
-    ("NVIDIA Blackwell (CUDA `sm_120`/`sm_121`)", None),
-    ("NVIDIA CUDA (`sm_80`-`sm_90`)", None),
+    (
+        "NVIDIA Blackwell (CUDA `sm_120`/`sm_121`)",
+        None,
+        "CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`",
+    ),
+    (
+        "NVIDIA CUDA (`sm_80`-`sm_90`)",
+        None,
+        "CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`",
+    ),
     ("Apple Silicon (macOS)", None),
     ("CPU / Vulkan fallback", None),
 )
@@ -591,7 +599,9 @@ def hardware_matrix_table(formulae: list[dict], pins: dict, validation: dict) ->
         "| Hardware family | Recommended formulae / install commands |",
         "| :--- | :--- |",
     ]
-    for label, runtime in HARDWARE_ROWS:
+    for row in HARDWARE_ROWS:
+        label, runtime, *rest = row
+        requirement = rest[0] if rest else None
         if label.startswith("AMD Strix"):
             row_key = "strix-halo"
         elif label.startswith("AMD RDNA3"):
@@ -613,6 +623,8 @@ def hardware_matrix_table(formulae: list[dict], pins: dict, validation: dict) ->
             lines_for_row.append(f"Runtime: `brew install {TAP_PREFIX}{runtime}`")
         else:
             lines_for_row.append("Runtime: none")
+        if requirement:
+            lines_for_row.append(f"Requires: {requirement}")
         for name in names:
             arguments = matrix_install_args(formula_by_name[name], row_key, pins)
             command = " ".join(["brew", "install", *arguments, f"{TAP_PREFIX}{name}"])

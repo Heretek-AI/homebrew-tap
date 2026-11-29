@@ -83,7 +83,14 @@ class Kyojin < Formula
       # deliberately do NOT run `rocm-sdk init` here: it expands ~12GB and
       # would exhaust CI disk. The build keeps driving hipcc via the existing
       # CPATH / hip_include_dirs / HIPCC logic against HOMEBREW_ROCM_PATH.
-      torch_index = ENV.fetch("KYOJIN_TORCH_INDEX_URL", "https://rocm.nightlies.amd.com/v2/gfx1151/")
+      default_torch_index = if build.with?("rdna4")
+        # The gfx1151 index ships APU-only wheels; RDNA4 needs the multi-arch
+        # index that carries gfx1200/gfx1201 kernels.
+        "https://rocm.nightlies.amd.com/whl-multi-arch/"
+      else
+        "https://rocm.nightlies.amd.com/v2/gfx1151/"
+      end
+      torch_index = ENV.fetch("KYOJIN_TORCH_INDEX_URL", default_torch_index)
       system pip, "install", "--pre", "torch", "torchvision", "pytorch-triton-rocm", "rocm-sdk-devel",
                    "--index-url", torch_index
     end
@@ -121,17 +128,16 @@ class Kyojin < Formula
       wanted_entries = [torch_lib, formula_opt_lib("rocm-runtime").to_s, "$ORIGIN"]
       ext_targets = Dir["#{libexec}/venv/**/exllamav3_ext*.so"]
       odie "exllamav3_ext*.so not found under libexec/venv" if ext_targets.empty?
-      if which("readelf")
-        Dir["#{libexec}/venv/**/*.so"].each do |candidate|
-          next unless File.file?(candidate)
+      Dir["#{libexec}/venv/**/*.so"].each do |candidate|
+        next unless File.file?(candidate)
 
-          needed = Utils.safe_popen_read("readelf", "-d", candidate, err: File::NULL)
-        rescue ErrorDuringExecution
-          # Linker scripts and other non-ELF payloads are not loadable objects.
-          next
-        else
-          ext_targets << candidate if needed.include?("libtorch")
-        end
+        # patchelf is already a build dependency; readelf/binutils is not.
+        needed = Utils.safe_popen_read("patchelf", "--print-needed", candidate, err: File::NULL)
+      rescue ErrorDuringExecution
+        # Linker scripts and other non-ELF payloads are not loadable objects.
+        next
+      else
+        ext_targets << candidate if needed.include?("libtorch")
       end
       ext_targets.uniq.each do |target|
         rpath = Utils.safe_popen_read("patchelf", "--print-rpath", target, err: File::NULL)
@@ -242,7 +248,9 @@ class Kyojin < Formula
 
   test do
     # 1. CLI Introspection (tolerate nonzero help exits; fail only on crash)
-    assert_match "Usage: kyojin-serve", shell_output("#{bin}/kyojin-serve --help")
+    serve_help = pipe_output("#{bin}/kyojin-serve --help 2>&1")
+    assert $CHILD_STATUS.exitstatus < 128, "kyojin-serve --help crashed: #{serve_help}"
+    assert_match "Usage: kyojin-serve", serve_help
     bench_help = pipe_output("#{bin}/kyojin-bench --help 2>&1")
     assert $CHILD_STATUS.exitstatus < 128, "kyojin-bench --help crashed: #{bench_help}"
     assert_match(/bench|kyojin/i, bench_help)
