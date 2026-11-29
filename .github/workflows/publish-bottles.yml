@@ -88,7 +88,7 @@ jobs:
           fi
 
           case "${workflow_name}" in
-            "Build Hosted Bottles"|"Build CUDA Bottles"|"Build ROCm Bottles") ;;
+            "Build Hosted Bottles"|"Build ROCm Bottles") ;;
             *)
               echo "::error::Run ${RUN_ID} is workflow '${workflow_name}', not a bottle builder."
               exit 1

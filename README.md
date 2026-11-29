@@ -161,30 +161,14 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 <!-- BEGIN GENERATED: formula-catalog -->
 | Formula | Upstream | Purpose | Platforms / backends |
 | :--- | :--- | :--- | :--- |
-| [`basalt`](#basalt) | [jesdga95/basalt](https://github.com/jesdga95/basalt) | NVIDIA CUDA 13 inference engine for Blackwell GPUs | Linux, CUDA |
-| [`colibri`](#colibri) | [JustVugg/colibri](https://github.com/JustVugg/colibri) | Run large MoE models locally with a tiny C engine | Linux + macOS, Metal/CPU |
-| [`crucible-strix-halo`](#crucible-strix-halo) | [jaedync/crucible-strix-halo](https://github.com/jaedync/crucible-strix-halo) | AMD Strix Halo (gfx1151) kernel harness and memory allocator tuners | Linux, ROCm |
-| [`cuda-runtime`](#cuda-runtime) | [developer.nvidia.com/cuda-toolkit](https://developer.nvidia.com/cuda-toolkit) | Shared NVIDIA CUDA runtime libraries for GPU inference engines | Linux x86_64 + arm64, CUDA runtime |
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
-| [`heretek-shimmy`](#heretek-shimmy) | [Michael-A-Kuykendall/shimmy](https://github.com/Michael-A-Kuykendall/shimmy) | Pure-Rust WebGPU & CUDA LLM inference engine | Linux + macOS, Metal/CPU |
 | [`hipfire`](#hipfire) | [warpfront/hipfire](https://github.com/warpfront/hipfire) | Native LLM inference engine for AMD RDNA and CDNA GPUs | Linux x86_64, ROCm |
-| [`hyperqwen`](#hyperqwen) | [syv-ai/HyperQwen](https://github.com/syv-ai/HyperQwen) | NVIDIA CUDA 13.0 patched vLLM 0.32.0 appliance for Qwen3.8-27B-AWQ | Linux, CUDA |
-| [`infr`](#infr) | [kryptic-sh/infr](https://github.com/kryptic-sh/infr) | Vulkan-first and Metal-native LLM inference engine | Linux + macOS, Metal/Vulkan |
 | [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux, ROCm/CUDA |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
-| [`magnitude`](#magnitude) | [magnitudedev/magnitude](https://github.com/magnitudedev/magnitude) | Local inference runtime and agent harness | Linux + macOS, Metal/CPU |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
-| [`qwenox`](#qwenox) | [IIIIIllllIIIIIlllll/Qwenox](https://github.com/IIIIIllllIIIIIlllll/Qwenox) | High-performance Qwen runtime and kernel primitives for Strix Halo | Linux, ROCm |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
-| [`rulith-inference`](#rulith-inference) | [rulith-dev/rulith-inference](https://github.com/rulith-dev/rulith-inference) | Rulith ROCm gfx1151 llama.cpp engine for Qwen3.8-Flash-Next EXL3/GGUF | Linux, ROCm |
-| [`snowllm`](#snowllm) | [snowllm/snowllm](https://github.com/snowllm/snowllm) | Hand-written HIP kernels and embedded LLM runner for AMD Ryzen AI Max | Linux, ROCm |
-| [`stable-diffusion-cpp`](#stable-diffusion-cpp) | [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | Fast Stable Diffusion, SDXL, Flux, SD3 & Wan inference in C/C++ | Linux + macOS, ROCm/Metal/Vulkan/CPU |
-| [`strixite`](#strixite) | [shawnshekari/strixite](https://github.com/shawnshekari/strixite) | Zero-dependency C++20/HIP inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
-| [`strixolotl`](#strixolotl) | [snowsh1ne/strixolotl](https://github.com/snowsh1ne/strixolotl) | AMD Strix Halo HIP port of Xolotl for DeepSeek-V4.1-Flash (GSQ-217) | Linux, ROCm |
-| [`uzu`](#uzu) | [trymirai/uzu](https://github.com/trymirai/uzu) | Apple Silicon inference engine and Mirai CLI | macOS, Metal/CPU |
-| [`zinc`](#zinc) | [zolotukhin/zinc](https://github.com/zolotukhin/zinc) | Zig inference engine with ROCm, Vulkan, and Metal backends | Linux x86_64, ROCm/Vulkan |
 <!-- END GENERATED: formula-catalog -->
 
 ### Cask catalog
@@ -192,8 +176,6 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 <!-- BEGIN GENERATED: cask-catalog -->
 | Cask | Upstream | Purpose | Platforms |
 | :--- | :--- | :--- | :--- |
-| [`hatchlight`](#hatchlight) | [hatchlight/hatchlight](https://github.com/hatchlight/hatchlight) | Compare AI image and video generation models side by side | macOS, Apple Silicon and Intel |
-| [`kokon`](#kokon) | [GabrieleLozupone/kokon](https://github.com/GabrieleLozupone/kokon) | Local AI photo editor that runs on your own GPU | macOS 15+, Apple Silicon |
 <!-- END GENERATED: cask-catalog -->
 
 ### Command and option map
@@ -668,13 +650,13 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 <!-- BEGIN GENERATED: hardware-matrix -->
 | Hardware family | Recommended formulae / install commands |
 | :--- | :--- |
-| AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/crucible-strix-halo`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/qwenox`<br>`brew install heretek-ai/tap/rulith-inference`<br>`brew install heretek-ai/tap/snowllm`<br>`brew install heretek-ai/tap/strixite`<br>`brew install heretek-ai/tap/strixolotl` |
+| AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA3 (`gfx1100` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1100 heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/nib`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
-| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install heretek-ai/tap/basalt`<br>`brew install heretek-ai/tap/hyperqwen`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install heretek-ai/tap/hyperqwen`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/heretek-shimmy`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install heretek-ai/tap/uzu` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/colibri`<br>`brew install heretek-ai/tap/heretek-shimmy`<br>`brew install heretek-ai/tap/infr`<br>`brew install heretek-ai/tap/magnitude`<br>`brew install heretek-ai/tap/stable-diffusion-cpp`<br>`brew install --with-vulkan heretek-ai/tap/zinc` |
+| NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: `brew install heretek-ai/tap/cuda-runtime`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/project-maya` |
+| CPU / Vulkan fallback | Runtime: none<br>No formula metadata matched this row. |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -935,16 +917,9 @@ The table between the generated markers is maintained from the registry. `zinc` 
 | :--- | :--- | :--- | :--- |
 | [`gufo`](#gufo) | `gufo serve` | `127.0.0.1:18001` | Set with --host 127.0.0.1 --port 18001 in the service block. Upstream default is 8080. |
 | [`gufo-ds41`](#gufo-ds41) | `gufo-ds41 serve` | `127.0.0.1:18003` | Set with --host 127.0.0.1 --port 18003 in the service block. Replaces gufo-franzmoca. Upstream default is 8080. |
-| [`strixite`](#strixite) | `strixite-server` | `127.0.0.1:18004` | Configured by host/port in etc/strixite/strix_server.conf and overridden explicitly with --host 127.0.0.1 --port 18004 in the service block. Upstream default is 5300. |
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
-| [`stable-diffusion-cpp`](#stable-diffusion-cpp) | `sd-server` | `127.0.0.1:18008` | Set with --host 127.0.0.1 --port 18008 in the service block. Upstream default is 8080. |
-| [`zinc`](#zinc) | `zinc serve` | `0.0.0.0:18009` | Set with --port 18009. Upstream has no --host flag and always binds 0.0.0.0, so the registry bind_host cannot be enforced for this service; use a host firewall or an isolating network namespace. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
-| [`basalt`](#basalt) | `basalt serve` | `127.0.0.1:18012` | Configured by server.port in etc/basalt/basalt_config.json; the service also passes --host 127.0.0.1 --port 18012. Upstream default is 8080. |
-| [`rulith-inference`](#rulith-inference) | `rulith-server` | `127.0.0.1:18014` | Set with --host 127.0.0.1 --port 18014 in the service block. Serves the Linux ROCm gfx1151 llama-server endpoint. |
-| [`hyperqwen`](#hyperqwen) | `hyperqwen-serve` | `127.0.0.1:18020` | Set explicitly to 18020 through HYPERQWEN_PORT in the service block; the wrapper passes the value to vLLM with --host 127.0.0.1 --port. Upstream default is 18020. |
-| [`heretek-shimmy`](#heretek-shimmy) | `heretek-shimmy serve` | `127.0.0.1:11434` | Set with --host 127.0.0.1 --port 11434 in the service block. Retained because 11434 is the upstream/Ollama-compatible default. |
 <!-- END GENERATED: port-registry -->
 
 ## Updating

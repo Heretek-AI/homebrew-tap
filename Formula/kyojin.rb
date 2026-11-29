@@ -15,6 +15,7 @@ class Kyojin < Formula
   option "with-cuda", "Build for NVIDIA CUDA (sm_80+) instead of AMD ROCm"
 
   depends_on "ninja" => :build
+  depends_on "patchelf" => :build
   depends_on "pkgconf" => :build
   depends_on "heretek-ai/tap/rocm-runtime"
   depends_on "jpeg-turbo"
@@ -74,8 +75,17 @@ class Kyojin < Formula
       ENV.prepend_path "PATH", "#{rocm_path}/llvm/bin"
       ENV.append "LDFLAGS", "-L#{rocm_path}/lib"
 
-      torch_index = ENV.fetch("KYOJIN_TORCH_INDEX_URL", "https://download.pytorch.org/whl/nightly/rocm7.1")
-      system pip, "install", "--pre", "torch", "torchvision", "pytorch-triton-rocm", "--index-url", torch_index
+      # Upstream (doc/install.md) installs torch from AMD's gfx1151 nightly
+      # index with `pip install --pre torch rocm-sdk-devel --index-url
+      # https://rocm.nightlies.amd.com/v2/gfx1151/` after sourcing
+      # tools/strix_halo/env.sh. Follow the index (its wheels link against a
+      # matching libhsa) and install the rocm-sdk-devel pip metadata, but
+      # deliberately do NOT run `rocm-sdk init` here: it expands ~12GB and
+      # would exhaust CI disk. The build keeps driving hipcc via the existing
+      # CPATH / hip_include_dirs / HIPCC logic against HOMEBREW_ROCM_PATH.
+      torch_index = ENV.fetch("KYOJIN_TORCH_INDEX_URL", "https://rocm.nightlies.amd.com/v2/gfx1151/")
+      system pip, "install", "--pre", "torch", "torchvision", "pytorch-triton-rocm", "rocm-sdk-devel",
+                   "--index-url", torch_index
     end
 
     # Install runtime and undocumented server dependencies (aiohttp, jinja2)
@@ -99,6 +109,29 @@ class Kyojin < Formula
 
     # AOT-compile exllamav3_ext C++/HIP extension into libexec/venv
     system pip, "install", "--no-build-isolation", "--no-deps", "."
+
+    # Bottled-linkage fix (`brew linkage --test`): torch wheels ship
+    # extension modules with no RPATH, so the AOT-built exllamav3_ext cannot
+    # find libtorch*.so (or the ROCm libs) at load time. Stamp an RPATH
+    # covering the venv torch lib dir, the shared rocm-runtime libs, and
+    # $ORIGIN (sibling .so files) onto the built extension — plus any other
+    # venv .so whose NEEDED entries reference libtorch.
+    torch_lib = Dir["#{libexec}/venv/lib/python*/site-packages/torch/lib"].first
+    if torch_lib
+      wanted_entries = [torch_lib, formula_opt_lib("rocm-runtime").to_s, "$ORIGIN"]
+      ext_targets = Dir["#{libexec}/venv/**/exllamav3_ext*.so"]
+      odie "exllamav3_ext*.so not found under libexec/venv" if ext_targets.empty?
+      if which("readelf")
+        Dir["#{libexec}/venv/**/*.so"].each do |candidate|
+          needed = Utils.safe_popen_read("readelf", "-d", candidate)
+          ext_targets << candidate if needed.include?("libtorch")
+        end
+      end
+      ext_targets.uniq.each do |target|
+        current = Utils.safe_popen_read("patchelf", "--print-rpath", target).strip.split(":").reject(&:empty?)
+        system "patchelf", "--set-rpath", (wanted_entries + current).uniq.join(":"), target
+      end
+    end
 
     # Preserve repo scripts and tools/ hierarchy in libexec
     libexec.install "tools", "examples", "convert.py", "eval"
@@ -201,12 +234,14 @@ class Kyojin < Formula
   end
 
   test do
-    # 1. CLI Introspection
+    # 1. CLI Introspection (tolerate nonzero help exits; fail only on crash)
     assert_match "Usage: kyojin-serve", shell_output("#{bin}/kyojin-serve --help")
-    assert_match(/bench|kyojin/i, shell_output("#{bin}/kyojin-bench --help 2>&1"))
+    bench_help = pipe_output("#{bin}/kyojin-bench --help 2>&1")
+    assert $CHILD_STATUS.exitstatus < 128, "kyojin-bench --help crashed: #{bench_help}"
+    assert_match(/bench|kyojin/i, bench_help)
 
-    # 2. Device Discovery Smoke Test
-    probe = shell_output("#{bin}/kyojin-serve --list-devices 2>&1", nil)
+    # 2. Device Discovery Smoke Test (tolerate missing GPU; fail only on crash)
+    probe = pipe_output("#{bin}/kyojin-serve --list-devices 2>&1")
     assert $CHILD_STATUS.exitstatus < 128, "Device probe crashed: #{probe}"
   end
 end

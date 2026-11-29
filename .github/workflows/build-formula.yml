@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       formula:
-        description: "Formula name to build (e.g. gufo, basalt, colibri, rocm-runtime)"
+        description: "Formula name to build (e.g. gufo, kyojin, rocm-runtime)"
         required: true
         type: string
       backend:
@@ -15,7 +15,6 @@ on:
         options:
           - auto
           - hosted
-          - cuda
           - rocm
 
 permissions: {}
@@ -56,14 +55,6 @@ jobs:
             hosted_mac="$(python3 scripts/classify_changed_formulae.py --runner hosted-macos --formulae "${FORMULA}" --format csv)"
             if [[ -n "${hosted_lin}" || -n "${hosted_mac}" ]]; then
               gh workflow run build-hosted.yml --repo "${GITHUB_REPOSITORY}" --ref "${REF_NAME}" -f formulae="${FORMULA}"
-              dispatched=$((dispatched + 1))
-            fi
-          fi
-
-          if [[ "${BACKEND}" == "auto" || "${BACKEND}" == "cuda" ]]; then
-            cuda_list="$(python3 scripts/classify_changed_formulae.py --runner hosted-cuda --formulae "${FORMULA}" --format csv)"
-            if [[ -n "${cuda_list}" ]]; then
-              gh workflow run build-cuda.yml --repo "${GITHUB_REPOSITORY}" --ref "${REF_NAME}" -f formulae="${FORMULA}"
               dispatched=$((dispatched + 1))
             fi
           fi

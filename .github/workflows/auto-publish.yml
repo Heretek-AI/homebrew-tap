@@ -16,7 +16,6 @@ on:
     workflows:
       - "Lint and Test"
       - "Build Hosted Bottles"
-      - "Build CUDA Bottles"
       - "Build ROCm Bottles"
     types: [completed]
 
@@ -141,7 +140,7 @@ jobs:
             gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
               --jq '
                 .workflow_runs
-                | map(select(.name == "Lint and Test" or .name == "Build Hosted Bottles" or .name == "Build CUDA Bottles" or .name == "Build ROCm Bottles"))
+                | map(select(.name == "Lint and Test" or .name == "Build Hosted Bottles" or .name == "Build ROCm Bottles"))
                 | group_by(.name)
                 | map(sort_by(.run_attempt) | last)
                 | map("\(.name)|\(.status)|\(.conclusion // "pending")")

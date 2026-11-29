@@ -6,8 +6,6 @@ tap "heretek-ai/tap", trusted: { formulae: [
   "nib",
   "project-maya",
   "rocm-runtime",
-  "stable-diffusion-cpp",
-  "zinc",
 ] }
 
 brew "rocm-runtime"
@@ -15,5 +13,3 @@ brew "rocm-runtime"
 brew "hipfire", args: ["with-gfx1100"]
 brew "nib"
 brew "project-maya"
-brew "stable-diffusion-cpp", args: ["with-rocm"]
-brew "zinc"

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       group:
-        description: "Group to backfill: runtimes, hosted, cuda, rocm, or a single formula name"
+        description: "Group to backfill: runtimes, hosted, rocm, or a single formula name"
         required: true
         default: runtimes
         type: string
@@ -59,7 +59,7 @@ jobs:
               return p.is_file() and "bottle do" in p.read_text(encoding="utf-8")
 
           if group == "runtimes":
-              pool = ["cuda-runtime", "rocm-runtime"]
+              pool = ["rocm-runtime"]
           elif group == "hosted":
               lin = subprocess.check_output(
                   ["python3", "scripts/classify_changed_formulae.py", "--runner", "hosted-linux", "--exclude-runtime", "--all", "--format", "csv"],
@@ -70,11 +70,6 @@ jobs:
                   text=True,
               ).strip().split(",")
               pool = sorted({x for x in lin + mac if x})
-          elif group == "cuda":
-              pool = [x for x in subprocess.check_output(
-                  ["python3", "scripts/classify_changed_formulae.py", "--runner", "hosted-cuda", "--exclude-runtime", "--all", "--format", "csv"],
-                  text=True,
-              ).strip().split(",") if x]
           elif group == "rocm":
               pool = [x for x in subprocess.check_output(
                   ["python3", "scripts/classify_changed_formulae.py", "--runner", "hosted-rocm", "--exclude-runtime", "--all", "--format", "csv"],
