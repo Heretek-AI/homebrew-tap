@@ -1,8 +1,8 @@
 class Libosmos < Formula
   desc "HIP inference engine and OpenAI-compatible server for AMD Strix Halo"
   homepage "https://github.com/mrsirg97-rgb/libosmos"
-  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.19.0/osmos-0.19.0.tar.gz"
-  sha256 "3f4d165a300a0487e3a7ae889550023c7172c6c7d09c87778394d95468850035"
+  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.20.1/osmos-0.20.1.tar.gz"
+  sha256 "7bb8724359159b5f09332bbf4eafea24316d5c88d777cf5280d7924d0303655c"
   license "MIT"
 
   livecheck do
@@ -12,8 +12,8 @@ class Libosmos < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "1e83180d67d42bd6117fad47a0f97812238b61bef190bf0c39f2a3ca1297e9c8"
-    sha256 cellar: :any, x86_64_linux: "41bd263988bf41f8ca4e904ec77859ec1bb8c8d59e5775d35973c85d6828c256"
+    manifest_sha256 "94e90bc4a07beb8a3171aad26757eb3138e748c4209055b6a6f80e4823430574"
+    sha256 cellar: :any, x86_64_linux: "c665f414a7615104293e47e7723ab9f95326f8b789087109f4adad0ba61ff445"
   end
 
   option "with-npu", "Enable AMD XDNA NPU support (NPU=1)"
