@@ -30,6 +30,11 @@ class TestKyojinRuntime(unittest.TestCase):
         cls.libexec = Path(cls.temp.name) / "libexec"
         cls.libexec.mkdir()
         source = FORMULA.read_text(encoding="utf-8")
+        state_match = re.search(r"<<~'?KSTATE'?\n(.*?)\n\s*KSTATE\n", source, re.DOTALL)
+        assert state_match, "missing kyojin state helper"
+        (cls.libexec / "kyojin-state-current.py").write_text(
+            textwrap.dedent(state_match.group(1)) + "\n", encoding="utf-8"
+        )
         scripts = {
             "KCOMMON": "kyojin-common.sh",
             "KBOOT": "kyojin-bootstrap",
