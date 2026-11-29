@@ -489,7 +489,7 @@
       "branch": "main",
       "track": "multi_asset_release",
       "timeout_minutes": 30,
-      "formula_sha256": "67a94c4c5d810e865687ad4a9f8dc75f76963ba24c9864085619911972988d57",
+      "formula_sha256": "883521a1ed5d05b4de34c190d5867b14d5474d6b54d6389b5496166a0f9984e3",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -498,7 +498,7 @@
           "runner": "hosted-linux",
           "bottle_tag": "x86_64_linux",
           "hw_validate": false,
-          "last_built_commit": "@magnitudedev/cli@0.3.5",
+          "last_built_commit": "@magnitudedev/cli@0.3.7",
           "last_rocm_stamp": null,
           "last_success_at": null
         },
@@ -509,7 +509,7 @@
           "runner": "macos-26",
           "bottle_tag": "arm64_tahoe",
           "hw_validate": true,
-          "last_built_commit": "@magnitudedev/cli@0.3.5",
+          "last_built_commit": "@magnitudedev/cli@0.3.7",
           "last_rocm_stamp": null,
           "last_success_at": null
         },

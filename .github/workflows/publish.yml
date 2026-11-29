@@ -112,6 +112,46 @@ jobs:
             exit 1
           fi
 
+          current_sha="$(gh pr view "${PULL_REQUEST}" --json headRefOid --jq .headRefOid)"
+          if [[ "${current_sha}" != "${HEAD_SHA}" ]]; then
+            echo "::error::HEAD_SHA ${HEAD_SHA} does not match PR #${PULL_REQUEST} head ${current_sha}; re-dispatch with the latest SHA."
+            exit 1
+          fi
+
+          # Fail-fast gate (strict mirror of auto-publish.yml gating): require
+          # Lint and Test plus every triggered builder for this HEAD_SHA to be
+          # completed/success before brew pr-pull. Manual dispatch must fail
+          # instead of waiting (auto-publish waits; this exits 1).
+          status_report="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+            --jq '
+              [.workflow_runs
+               | map(select(.name == "Lint and Test" or .name == "Build Hosted Bottles" or .name == "Build CUDA Bottles" or .name == "Build ROCm Bottles"))
+               | group_by(.name)
+               | map(sort_by([.run_number, .run_attempt]) | last)
+               | map("\(.name)|\(.status)|\(.conclusion // "pending")")
+               | .[]]
+              | join("\n")
+            ')"
+          printf '%s\n' "${status_report}"
+
+          if [[ -z "${status_report}" ]]; then
+            echo "::error::No Lint/Test or builder runs found for ${HEAD_SHA}; CI may not have started. Re-dispatch after builders trigger."
+            exit 1
+          fi
+
+          if ! grep -q '^Lint and Test|completed|success$' <<< "${status_report}"; then
+            echo "::error::'Lint and Test' is not completed/success for ${HEAD_SHA}; refusing brew pr-pull."
+            exit 1
+          fi
+
+          while IFS='|' read -r wf_name wf_status wf_conclusion; do
+            [[ -z "${wf_name}" ]] && continue
+            if [[ "${wf_status}" != "completed" || "${wf_conclusion}" != "success" ]]; then
+              echo "::error::Workflow '${wf_name}' is ${wf_status}/${wf_conclusion} for ${HEAD_SHA}; refusing brew pr-pull until all triggered builders succeed."
+              exit 1
+            fi
+          done <<< "${status_report}"
+
           # Only pass workflows that actually produced bottle artifacts. A
           # formula may skip the hosted/CUDA builders entirely, and brew
           # pr-pull aborts on the first configured workflow with no artifacts.

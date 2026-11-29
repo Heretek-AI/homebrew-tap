@@ -42,6 +42,7 @@ class RocmRuntime < Formula
       "lib/libamdhip64.so*",
       "lib/libhsa-runtime64.so*",
       "lib/libamd_comgr.so*",
+      "lib/libhiprtc.so*",
       "lib/librocm_kpack.so*",
       "lib/librocprofiler-register.so*",
       "lib/librocblas.so*",
@@ -111,6 +112,7 @@ class RocmRuntime < Formula
 
   test do
     refute_empty Dir["#{lib}/libamdhip64.so*"]
+    refute_empty Dir["#{lib}/libhiprtc.so*"]
     kernel_files = Dir["#{lib}/rocblas/library/**/*"] + Dir["#{prefix}/.kpack/blas_lib_*.kpack"]
     refute_empty kernel_files
     refute_empty Dir["#{lib}/hipblaslt/library/**/*"]

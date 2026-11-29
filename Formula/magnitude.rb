@@ -20,13 +20,13 @@ class Magnitude < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.5/magnitude-cli-darwin-arm64.tar.gz#0.3.5"
-      sha256 "aecd2ba0e3eab32f90ba1d43d9a71386f274000f3d42ef2066797bbb98a9fe6e"
+      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.7/magnitude-cli-darwin-arm64.tar.gz#0.3.7"
+      sha256 "b7bae9fa5efb3901aa8b514a5b56767568f1b4d188c5eb335db73d6b97792ce0"
     end
 
     on_intel do
-      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.5/magnitude-cli-darwin-x64.tar.gz#0.3.5"
-      sha256 "49a69f6abccfb921b0155018e069baf2e92fa5feee298e0a269f845d6af56f3d"
+      url "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.7/magnitude-cli-darwin-x64.tar.gz#0.3.7"
+      sha256 "52b20adbe3db15ac3380aa0a0528d0d005cc709fa24809b4bc107c24bff4002c"
     end
   end
 
