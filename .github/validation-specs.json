@@ -84,12 +84,11 @@
           "--help"
         ],
         "device_cmd": [
-          "bin/kyojin-setup",
-          "--status",
-          "--json"
+          "bin/kyojin-serve",
+          "--list-devices"
         ],
-        "device_ok_regex": "(?i)(\"ready\":true|gfx1151|gfx1150|gfx1100)",
-        "no_device_ok_regex": "(?i)(\"ready\":false|not initialized|absent|failed)"
+        "device_ok_regex": "(?i)(\"ready\":\\s*true|/dev/kfd|gfx1151|gfx1150|gfx1100|gfx1200|gfx1201)",
+        "no_device_ok_regex": "(?i)(\"ready\":\\s*false|not initialized|no GPU|no .*device|absent|failed)"
       }
     },
     "project-maya": {

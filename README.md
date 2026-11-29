@@ -143,7 +143,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
 | [`hipfire`](#hipfire) | [warpfront/hipfire](https://github.com/warpfront/hipfire) | Native LLM inference engine for AMD RDNA and CDNA GPUs | Linux x86_64, ROCm |
-| [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux, ROCm/CUDA |
+| [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux x86_64, ROCm |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
@@ -230,10 +230,9 @@ The service listens on `127.0.0.1:18011`. hipfire has no `--port` flag; the serv
 
 **Upstream:** [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin)
 **Purpose:** EXL3/GGUF inference engine with five server entrypoints: `qwen`, `glm`, `mimo`, `ds41`, and `flint`.
-**Platforms/backends:** Linux. ROCm is the default (`gfx1151`, or `gfx1151;gfx1150;gfx1200;gfx1201` with `--with-rdna4`). `--with-cuda` is accepted for compatibility but the CUDA runtime path is not enabled in this tap build; use the upstream installer for NVIDIA.
+**Platforms/backends:** Linux x86_64; ROCm (`gfx1151`, or `gfx1151;gfx1150;gfx1200;gfx1201` with `--with-rdna4`). CUDA is not supported by this tap build; NVIDIA users should use the upstream installer.
 **Options:**
 - `--with-rdna4` adds RDNA4 (`gfx1200`, `gfx1201`) and RDNA3.5 (`gfx1150`) targets alongside `gfx1151`.
-- `--with-cuda` selects the CUDA variant key; it is not bootstrapped by this formula.
 
 ```bash
 kyojin-serve --help
@@ -244,7 +243,7 @@ kyojin-convert --help
 kyojin-chat --help
 ```
 
-The keg contains only source, wrappers, and metadata. The first invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. Budget about 20 GB disk, network access, and 8-10 minutes, or run `kyojin-setup` up front. `kyojin-setup --status`, `--check`, `--repair`, and `--reset --yes` manage it. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
+The keg contains only source, wrappers, and metadata. The first invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. The runtime is about 20 GB installed; preflight requires at least 25 GiB free, network access, and 8-10 minutes. Run `kyojin-setup` up front, or use `--status`, `--check`, `--repair` (a full runtime repair), and `--reset --yes` to manage it. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
 
 ### libosmos
 
@@ -327,7 +326,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA3 (`gfx1100` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1100 heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/nib`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/kyojin`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
+| NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/project-maya` |
 | CPU / Vulkan fallback | Runtime: none<br>No formula metadata matched this row. |
 <!-- END GENERATED: hardware-matrix -->
@@ -337,13 +336,13 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 - `gfx1151` is AMD Strix Halo / Ryzen AI Max. `gfx1150` is Strix Point. `gfx1100` and `gfx110X` are RDNA3 families; `gfx1200`, `gfx1201`, and `gfx120X` are RDNA4; `gfx103X` is RDNA2. `gfx908` is Instinct MI100 and `gfx90a` is Instinct MI210/MI250X.
 - `gfx906`, `gfx942`, and `gfx950` are available through Project Maya's `--with-wave64` option. `hipfire` also ships a `gfx906` kernel-pack option.
 - macOS support covers `project-maya`; the other formulae declare Linux only.
-- CUDA builds are available only through `kyojin --with-cuda` and `project-maya --with-cuda`; the tap publishes no CUDA runtime or CUDA bottle.
+- CUDA builds are available through `project-maya --with-cuda`. Kyojin's CUDA runtime is not enabled in this tap; NVIDIA users should use the upstream installer. The tap publishes no CUDA runtime or CUDA bottle.
 - Project Maya compiles a CPU fallback into its GPU builds but does not offer a standalone CPU option.
 
 ### Prebuilt artifacts and source builds
 
 - **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
-- **Source by default:** `gufo`, `gufo-ds41`, `kyojin`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK. `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
 - **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
 - **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
 

@@ -152,7 +152,7 @@
       "repo": "Yamz-Labs/kyojin",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "8a92426d9c022a8c2d88d711b0989fee1c4cecb745dcbae43a3a1e8ce73c3496",
+      "formula_sha256": "63894604b01512691cafc02d0c6463191a8656595b2a93842b7ca9d5696b2cea",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -169,7 +169,7 @@
         },
         "cuda": {
           "status": "excluded",
-          "reason": "First-run CUDA runtime is not enabled in this tap build; kyojin installs its CUDA libraries through pip upstream"
+          "reason": "CUDA option and first-run runtime are not supported in this tap build; NVIDIA users should use the upstream installer"
         },
         "metal": {
           "status": "excluded",
