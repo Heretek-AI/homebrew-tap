@@ -28,7 +28,7 @@ class ProjectMaya < Formula
   depends_on "python@3.12"
 
   resource "llama.cpp" do
-    url "https://github.com/mw00/project-maya/archive/fc4a64c6b1f991ec0e9cfb7eeb6cb47ca5a8b32b.tar.gz"
+    url "https://github.com/ggml-org/llama.cpp/archive/3cf03257f219afbe7334045ff7c6a06ac68c627d.tar.gz"
     sha256 "c076d7534afa0e5d0ec2a0d425b11e791c16f3de0d727221aea071cef156a280"
   end
 
