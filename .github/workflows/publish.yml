@@ -127,7 +127,7 @@ jobs:
               [.workflow_runs
                | map(select(.name == "Lint and Test" or .name == "Build Hosted Bottles" or .name == "Build CUDA Bottles" or .name == "Build ROCm Bottles"))
                | group_by(.name)
-               | map(sort_by(.run_attempt) | last)
+               | map(sort_by([.run_number, .run_attempt]) | last)
                | map("\(.name)|\(.status)|\(.conclusion // "pending")")
                | .[]]
               | join("\n")
