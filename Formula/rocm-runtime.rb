@@ -16,6 +16,9 @@ class RocmRuntime < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "5835e1d6f4d44926a3ff23cfad5c0ca527a47808679b0c7b4e5269b46609e649"
+    sha256 cellar: :any, x86_64_linux: "48d7a660bf13faae56d67beab2b685c6717bde84aebe6699858e791e0a69796d"
   end
 
   keg_only "it is a shared runtime that engines link against via opt_lib"
