@@ -443,6 +443,44 @@ end
             self.assertIn(f"/archive/{sha}.tar.gz", updated)
             self.assertIn(f'sha256 "{"a" * 64}"', updated)
 
+    def test_update_upstream_commit_formula_preserves_resource_archive(self):
+        sha = "fc4a64c6b1f991ec0e9cfb7eeb6cb47ca5a8b32b"
+        resource_sha = "3cf03257f219afbe7334045ff7c6a06ac68c627d"
+        formula = f'''class ProjectMaya < Formula
+  url "https://github.com/mw00/project-maya/archive/05cb382670ff8cd2f8eb122aecb9b4caaa89d9f0.tar.gz"
+  version "1.1.84"
+  sha256 "{"e" * 64}"
+
+  resource "llama.cpp" do
+    url "https://github.com/ggml-org/llama.cpp/archive/{resource_sha}.tar.gz"
+    sha256 "{"c" * 64}"
+  end
+end
+'''
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "project-maya.rb", formula)
+            commit = _commit_payload(sha, "2026-11-29T00:58:46Z")
+            with patch("update_formulae.get_commit", return_value=commit):
+                changed = update_formulae.update_upstream_commit_formula(
+                    str(formula_file),
+                    "mw00/project-maya",
+                    commit_sha=sha,
+                    sha256_digest="a" * 64,
+                    dry_run=False,
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                f'url "https://github.com/mw00/project-maya/archive/{sha}.tar.gz"',
+                updated,
+            )
+            self.assertIn(
+                f'url "https://github.com/ggml-org/llama.cpp/archive/{resource_sha}.tar.gz"',
+                updated,
+            )
+            self.assertIn(f'sha256 "{"a" * 64}"', updated)
+            self.assertIn(f'sha256 "{"c" * 64}"', updated)
+
     def test_update_upstream_commit_formula_uses_branch_head(self):
         sha = "0123456789abcdef0123456789abcdef01234567"
         with tempfile.TemporaryDirectory() as tmpdir:

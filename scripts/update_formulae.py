@@ -653,6 +653,7 @@ def update_upstream_commit_formula(
         r'url\s+"https://github\.com/[^/]+/[^/]+/archive/[a-fA-F0-9]+\.tar\.gz"',
         f'url "{tarball_url}"',
         content,
+        count=1,
     )
 
     content = re.sub(
