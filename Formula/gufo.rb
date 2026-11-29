@@ -1,9 +1,9 @@
 class Gufo < Formula
   desc "Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151)"
   homepage "https://github.com/gufo-org/gufo"
-  url "https://github.com/gufo-org/gufo/archive/00fd89c51e8882d4f2a086b1f32ff7bc021bd75a.tar.gz"
-  version "0.28.1.20261129015159-git00fd89c"
-  sha256 "80b2a272a05bf15c4ba9b3baf6a3bbde1ad9bb37a92034699bcaf9f32a59822a"
+  url "https://github.com/gufo-org/gufo/archive/f79f98a0175e3a88767a05d036c9ab12e5312b1c.tar.gz"
+  version "0.28.1.20261129190943-gitf79f98a"
+  sha256 "886434e4e3ca1c678323f0926379f2c2d882ce849f827ef49eb3c65ac09059f1"
   license "MIT"
   head "https://github.com/gufo-org/gufo.git", branch: "main"
 
@@ -13,8 +13,8 @@ class Gufo < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "f73976ab1ab5f8551b81f22956a846d40ec560d3e99194958d64d2aa8392f95a"
-    sha256 x86_64_linux: "841be0e37948add29485cb649362971504861a88e976aa896422e5fca5260e41"
+    manifest_sha256 "2f6c3c4da60974ba593fe75edfef7437ad1e4729278c05afc811fe1f0490676b"
+    sha256 x86_64_linux: "52e77526fc6270f2de5e8d2094cf9078db61790bb784a8893393824f6fc5667b"
   end
 
   option "with-tools", "Build and install developer tools (simple_chat, bench_q8_1, tune_hipblaslt, verify_*)"
