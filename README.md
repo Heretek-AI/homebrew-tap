@@ -164,7 +164,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
-| `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat` | `--with-rdna4`, `--with-cuda` |
+| `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat`, `kyojin-setup` | `--with-rdna4` |
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
 | `nib` | `nib` | None |
 | `project-maya` | Linux build outputs: `maya`, `maya-ds4`, `maya-mm3`, `maya-vision`; macOS: `maya`, `maya-metal`, `maya-vision`; all: `maya-server`, `maya-cli`, `maya-chat`, `maya-setup`; Linux tools when built: `maya-tune-hipblaslt`, `maya-peer-probe`, `maya-plan`, `maya-device`, `maya-gguf`, `maya-dequant`, `maya-load`, `maya-concurrent`, `maya-overlap` | `--with-wave64`, `--with-all-amdgpu`, `--with-cuda`, `--with-native` |
@@ -243,7 +243,7 @@ kyojin-convert --help
 kyojin-chat --help
 ```
 
-The keg contains only source, wrappers, and metadata. The first invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. The runtime is about 20 GB installed; preflight requires at least 25 GiB free, network access, and 8-10 minutes. Run `kyojin-setup` up front, or use `--status`, `--check`, `--repair` (a full runtime repair), and `--reset --yes` to manage it. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
+The keg contains only source, wrappers, and metadata. The first invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. The runtime is about 20 GB installed; preflight requires at least 25 GiB free, network access, and 8-10 minutes. Run `kyojin-setup` up front, or use `--status`, `--check`, `--repair` (a full runtime repair), and `--reset --yes` to manage it. Running commands hold a shared variant lock, so setup and reset wait until active Kyojin processes exit. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
 
 ### libosmos
 

@@ -152,7 +152,7 @@
       "repo": "Yamz-Labs/kyojin",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "63894604b01512691cafc02d0c6463191a8656595b2a93842b7ca9d5696b2cea",
+      "formula_sha256": "8ebc6850a14b5c1ffde8d114b03bca4549095b3513ce6cf21d2edc6f134c31cd",
       "variants": {
         "rocm": {
           "status": "enabled",

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shlex
 import shutil
 import subprocess
@@ -17,6 +19,8 @@ import unittest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FORMULA = REPO_ROOT / "Formula" / "kyojin.rb"
 RUNTIME_ID = "runtime-test"
+DEFAULT_INDEX_URL = "https://rocm.nightlies.amd.com/v2/gfx1151/"
+DEFAULT_INDEX_ID = hashlib.sha256(DEFAULT_INDEX_URL.encode()).hexdigest()
 
 
 class TestKyojinRuntime(unittest.TestCase):
@@ -89,6 +93,19 @@ class TestKyojinRuntime(unittest.TestCase):
             check=False,
         )
 
+    def wait_for_lock_wait(self, process: subprocess.Popen[str]) -> None:
+        assert process.stderr is not None
+        try:
+            readable, _, _ = select.select([process.stderr], [], [], 5)
+            if not readable:
+                self.fail("timed out waiting for bootstrap lock contention")
+            waiting = process.stderr.readline()
+        except BaseException:
+            process.kill()
+            process.communicate()
+            raise
+        self.assertIn("waiting", waiting)
+
     def fake_runtime(self, root: Path) -> Path:
         state = root / "rocm-gfx1151"
         src = state / "src-deadbeef"
@@ -107,7 +124,7 @@ class TestKyojinRuntime(unittest.TestCase):
                     "status": "ready",
                     "torch": "2.12.0a0+rocm7.13.0a20260411",
                     "rocm_sdk": "7.14.0a20260612",
-                    "torch_index_url": "https://rocm.nightlies.amd.com/v2/gfx1151/",
+                    "torch_index_id": DEFAULT_INDEX_ID,
                 }
             )
             + "\n",
@@ -115,7 +132,11 @@ class TestKyojinRuntime(unittest.TestCase):
         )
         python = state / "venv/bin/python"
         python.write_text(
-            '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$KYOJIN_TEST_PY_LOG"\n',
+            "#!/usr/bin/env bash\n"
+            'if [[ -n "${KYOJIN_TEST_LOCK_MARKER:-}" && -e /proc/self/fd/9 ]]; then\n'
+            '  touch "$KYOJIN_TEST_LOCK_MARKER"\n'
+            "fi\n"
+            'printf "%s\\n" "$@" > "$KYOJIN_TEST_PY_LOG"\n',
             encoding="utf-8",
         )
         python.chmod(0o755)
@@ -154,6 +175,22 @@ class TestKyojinRuntime(unittest.TestCase):
         self.assertEqual(
             self.status(root, "rocm-multiarch")["variant"], "rocm-multiarch"
         )
+
+    def test_extension_check_quotes_runtime_directory(self) -> None:
+        root = self.work / "glob[abc]*?"
+        self.fake_runtime(root)
+        self.assertTrue(self.status(root)["ready"])
+
+    def test_runtime_root_normalization_is_shared_without_setup_paths(self) -> None:
+        root = self.work / "missing/../normalized"
+        payload = self.status(root)
+        self.assertEqual(payload["state"], str(self.work / "normalized/rocm-gfx1151"))
+        self.assertFalse((self.work / "normalized").exists())
+        for option in ("--help", "--version"):
+            result = self.run_script(
+                "kyojin-serve", option, env={"KYOJIN_VAR": "relative-root"}
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_reset_refuses_relative_and_unmanaged_targets(self) -> None:
         victim = self.work / "victim/rocm-gfx1151"
@@ -268,16 +305,19 @@ class TestKyojinRuntime(unittest.TestCase):
         root = self.work / "ready"
         self.fake_runtime(root)
         py_log = self.work / "python-called"
+        lock_marker = self.work / "lock-inherited"
         result = self.run_script(
             "kyojin-serve",
             env={
                 "KYOJIN_VAR": str(root),
                 "KYOJIN_TEST_PY_LOG": str(py_log),
+                "KYOJIN_TEST_LOCK_MARKER": str(lock_marker),
                 "KYOJIN_TEST_CHECK_MARKER": str(self.work / "checked"),
             },
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(py_log.exists())
+        self.assertTrue(lock_marker.exists())
 
         marker = self.work / "checked"
         result = self.run_script(
@@ -311,9 +351,7 @@ class TestKyojinRuntime(unittest.TestCase):
                 stderr=subprocess.PIPE,
             )
             try:
-                assert process.stderr is not None
-                waiting = process.stderr.readline()
-                self.assertIn("waiting", waiting)
+                self.wait_for_lock_wait(process)
                 self.fake_runtime(root)
             except BaseException:
                 process.kill()
@@ -345,7 +383,7 @@ class TestKyojinRuntime(unittest.TestCase):
             )
             try:
                 assert process.stderr is not None
-                self.assertIn("waiting", process.stderr.readline())
+                self.wait_for_lock_wait(process)
                 shutil.rmtree(state)
             except BaseException:
                 process.kill()
@@ -356,6 +394,35 @@ class TestKyojinRuntime(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertTrue((state / "setup.log").is_file())
         self.assertTrue((state / ".managed").is_file())
+
+    @unittest.skipIf(os.geteuid() == 0, "bootstrap refuses root provisioning")
+    def test_repair_preflight_failure_preserves_ready_state(self) -> None:
+        root = self.work / "repair-preflight"
+        state = self.fake_runtime(root)
+        fake_bin = self.work / "fake-bin"
+        fake_bin.mkdir()
+        fake_df = fake_bin / "df"
+        fake_df.write_text(
+            "#!/bin/sh\n"
+            "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n'\n"
+            "printf 'fake 100 99 1 99%% /\\n'\n",
+            encoding="utf-8",
+        )
+        fake_df.chmod(0o755)
+        result = self.run_script(
+            "kyojin-bootstrap",
+            "--repair",
+            env={
+                "KYOJIN_VAR": str(root),
+                "KYOJIN_SKIP_DISK_CHECK": "0",
+                "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            },
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((state / ".ready").exists())
+        data = json.loads((state / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["status"], "ready")
+        self.assertIn("25 GiB", (state / "setup.log").read_text(encoding="utf-8"))
 
     @unittest.skipIf(os.geteuid() == 0, "bootstrap refuses root provisioning")
     def test_failed_repair_clears_ready_and_direct_failure_logs(self) -> None:
@@ -373,15 +440,34 @@ class TestKyojinRuntime(unittest.TestCase):
         self.assertFalse((state / ".ready").exists())
 
         log_root = self.work / "log-root"
+        fake_bin = self.work / "failure-bin"
+        fake_bin.mkdir()
+        fake_cp = fake_bin / "cp"
+        fake_cp.write_text(
+            "#!/bin/sh\necho 'controlled source-copy failure' >&2\nexit 42\n",
+            encoding="utf-8",
+        )
+        fake_cp.chmod(0o755)
+        secret_url = "https://user:secret@example.invalid/index"
         result = self.run_script(
             "kyojin-bootstrap",
             env={
                 "KYOJIN_VAR": str(log_root),
                 "KYOJIN_SKIP_DISK_CHECK": "1",
+                "KYOJIN_TORCH_INDEX_URL": secret_url,
+                "PATH": f"{fake_bin}:{os.environ['PATH']}",
             },
         )
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 42)
+        state_json = log_root / "rocm-gfx1151/state.json"
         self.assertTrue((log_root / "rocm-gfx1151/setup.log").is_file())
+        state_text = state_json.read_text(encoding="utf-8")
+        self.assertNotIn(secret_url, state_text)
+        data = json.loads(state_text)
+        self.assertEqual(data["status"], "failed")
+        self.assertEqual(
+            data["torch_index_id"], hashlib.sha256(secret_url.encode()).hexdigest()
+        )
         result = self.run_script(
             "kyojin-bootstrap",
             "--reset",
@@ -419,17 +505,16 @@ class TestKyojinRuntime(unittest.TestCase):
             result.stdout.strip(), "torch-custom|sdk-custom|https://mirror.invalid/"
         )
 
-    def test_validation_regex_accepts_device_node_and_json_whitespace(self) -> None:
+    def test_validation_regex_separates_uninitialized_and_ready_runtimes(self) -> None:
         specs = json.loads(
             (REPO_ROOT / ".github/validation-specs.json").read_text(encoding="utf-8")
         )["formulas"]["kyojin"]["rocm"]
-        self.assertRegex(
-            "ROCm device node present (/dev/kfd); runtime not initialized",
-            specs["device_ok_regex"],
-        )
+        uninitialized = "ROCm device node present (/dev/kfd); runtime not initialized"
+        self.assertRegex(uninitialized, specs["device_skip_regex"])
+        self.assertNotRegex(uninitialized, specs["device_ok_regex"])
         self.assertRegex('{"ready": true}', specs["device_ok_regex"])
-        self.assertRegex("gfx1200", specs["device_ok_regex"])
-        self.assertRegex("gfx1201", specs["device_ok_regex"])
+        self.assertRegex("[0] AMD Radeon / gfx1200", specs["device_ok_regex"])
+        self.assertRegex("[0] AMD Radeon / gfx1201", specs["device_ok_regex"])
         self.assertRegex("no GPU devices visible", specs["no_device_ok_regex"])
 
 

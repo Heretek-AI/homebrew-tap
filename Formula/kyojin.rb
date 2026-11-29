@@ -59,11 +59,16 @@ class Kyojin < Formula
       KYOJIN_PYTHON=#{Shellwords.escape(python_bin.to_s)}
       KYOJIN_SOURCE_DIR=#{Shellwords.escape(src.to_s)}
       KYOJIN_VAR_ROOT=#{Shellwords.escape(var_root.to_s)}
+      KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_VAR_ROOT}"
+      if [[ "$KYOJIN_VAR_ROOT" == /* ]]; then
+        KYOJIN_VAR_ROOT="$(realpath -m -- "$KYOJIN_VAR_ROOT")"
+      fi
       KYOJIN_ARCH=#{Shellwords.escape(hip_arch)}
       KYOJIN_SDK_FAMILY=#{Shellwords.escape(sdk_family)}
       KYOJIN_TORCH_VERSION="${KYOJIN_TORCH_VERSION:-2.12.0a0+rocm7.13.0a20260411}"
       KYOJIN_ROCM_SDK_VERSION="${KYOJIN_ROCM_SDK_VERSION:-7.14.0a20260612}"
       KYOJIN_TORCH_INDEX_URL="${KYOJIN_TORCH_INDEX_URL:-https://rocm.nightlies.amd.com/v2/gfx1151/}"
+      KYOJIN_TORCH_INDEX_ID="$(printf '%s' "$KYOJIN_TORCH_INDEX_URL" | "$KYOJIN_PYTHON" -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
     EOS
 
     (libexec/"kyojin-common.sh").write <<~'KCOMMON'
@@ -74,7 +79,6 @@ class Kyojin < Formula
       # shellcheck disable=SC1091
       source "__LIBEXEC__/kyojin-version"
 
-      KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_VAR_ROOT}"
       KYOJIN_VARIANT="${KYOJIN_VARIANT:-$KYOJIN_VARIANT_DEFAULT}"
       KYOJIN_STATE="$KYOJIN_VAR_ROOT/$KYOJIN_VARIANT"
       KYOJIN_VENV="$KYOJIN_STATE/venv"
@@ -92,7 +96,8 @@ class Kyojin < Formula
       The first invocation creates a Python 3.12 runtime under
       "${HOMEBREW_PREFIX:-/home/linuxbrew/.linuxbrew}/var/kyojin" (about 20 GB
       installed; requires 25 GiB free, network access, and 8-10 minutes).
-      Run `kyojin-setup` to do it up front.
+      Run `kyojin-setup` to do it up front. Running commands hold a shared
+      variant lock; setup and reset wait until those commands exit.
 
       Engines:
         qwen  : Qwen3.8-35B-A3B / 27B / 122B / 9B / 4B (MTP speculative decoding)
@@ -111,12 +116,30 @@ class Kyojin < Formula
         fi
       }
 
+      kyojin_lock_ready_runtime() {
+        mkdir -p "$KYOJIN_VAR_ROOT"
+        exec 9>"$KYOJIN_VAR_ROOT/.$KYOJIN_VARIANT.lock"
+        flock -s 9
+        if ! kyojin_is_ready; then
+          printf 'kyojin: runtime changed while waiting for its lock; retry the command\n' >&2
+          return 2
+        fi
+      }
+
+      kyojin_has_extension() {
+        local directory="$1" candidate
+        for candidate in "$directory"/exllamav3_ext*.so; do
+          [[ -f "$candidate" ]] && return 0
+        done
+        return 1
+      }
+
       kyojin_state_is_current() {
         "$KYOJIN_PYTHON" - "$KYOJIN_STATE/state.json" "$KYOJIN_VARIANT" "$KYOJIN_COMMIT" \
           "$KYOJIN_RUNTIME_ID" "$KYOJIN_TORCH_VERSION" "$KYOJIN_ROCM_SDK_VERSION" \
-          "$KYOJIN_TORCH_INDEX_URL" <<'PY'
+          "$KYOJIN_TORCH_INDEX_ID" <<'PY'
       import json, sys
-      path, variant, commit, runtime_id, torch, sdk, index_url = sys.argv[1:]
+      path, variant, commit, runtime_id, torch, sdk, index_id = sys.argv[1:]
       try:
           data = json.load(open(path))
       except (OSError, ValueError):
@@ -127,7 +150,7 @@ class Kyojin < Formula
           "runtime_id": runtime_id,
           "torch": torch,
           "rocm_sdk": sdk,
-          "torch_index_url": index_url,
+          "torch_index_id": index_id,
       }
       if not isinstance(data, dict) or data.get("schema") != 2 or data.get("status") != "ready":
           sys.exit(1)
@@ -141,7 +164,7 @@ class Kyojin < Formula
         kyojin_state_is_current || return 1
         [[ -x "$KYOJIN_VENV/bin/python" ]] || return 1
         [[ "$(cat "$KYOJIN_READY" 2>/dev/null || true)" == "$KYOJIN_RUNTIME_ID" ]] || return 1
-        compgen -G "$KYOJIN_SRC/exllamav3_ext*.so" >/dev/null 2>&1 || return 1
+        kyojin_has_extension "$KYOJIN_SRC" || return 1
         [[ -s "$KYOJIN_STATE/sdk_root" ]] || return 1
         sdk_root="$(cat "$KYOJIN_STATE/sdk_root" 2>/dev/null || true)"
         [[ -d "$sdk_root" && -f "$sdk_root/lib/libhsa-runtime64.so.1" ]]
@@ -149,7 +172,10 @@ class Kyojin < Formula
 
       kyojin_ensure_runtime() {
         kyojin_validate_variant
-        kyojin_is_ready && return 0
+        if kyojin_is_ready; then
+          kyojin_lock_ready_runtime
+          return
+        fi
         if [[ "${KYOJIN_NO_BOOTSTRAP:-0}" == "1" ]]; then
           printf 'kyojin: runtime not initialized. Run: kyojin-setup\n' >&2
           return 2
@@ -166,6 +192,7 @@ class Kyojin < Formula
           fi
           return "$rc"
         fi
+        kyojin_lock_ready_runtime
       }
 
       kyojin_source_runtime() {
@@ -204,6 +231,7 @@ class Kyojin < Formula
           fi
           return 0
         fi
+        kyojin_lock_ready_runtime
         kyojin_source_runtime
         EXL3_ALLOW_NO_HSA=1 exec "$KYOJIN_VENV/bin/python" - <<'PY'
       import torch
@@ -227,7 +255,6 @@ class Kyojin < Formula
       # shellcheck disable=SC1091
       source "__LIBEXEC__/kyojin-version"
 
-      KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_VAR_ROOT}"
       VARIANT="${KYOJIN_VARIANT:-$KYOJIN_VARIANT_DEFAULT}"
       STATUS=0 JSON=0 CHECK=0 REPAIR=0 RESET=0 YES=0 LOGONLY=0 QUIET=0
 
@@ -274,7 +301,6 @@ class Kyojin < Formula
         printf 'kyojin-setup: refusing non-absolute runtime root: %s\n' "$KYOJIN_VAR_ROOT" >&2
         exit 1
       fi
-      KYOJIN_VAR_ROOT="$(realpath -m -- "$KYOJIN_VAR_ROOT")"
       case "$KYOJIN_VAR_ROOT" in
         /|"$HOME"|/home|/root|/usr|/etc|/var|/tmp)
           printf 'kyojin-setup: refusing unsafe runtime root: %s\n' "$KYOJIN_VAR_ROOT" >&2
@@ -295,12 +321,20 @@ class Kyojin < Formula
       LOG="$STATE/setup.log"
       LOCK="$KYOJIN_VAR_ROOT/.$VARIANT.lock"
 
+      has_extension() {
+        local directory="$1" candidate
+        for candidate in "$directory"/exllamav3_ext*.so; do
+          [[ -f "$candidate" ]] && return 0
+        done
+        return 1
+      }
+
       state_is_current() {
         "$KYOJIN_PYTHON" - "$STATE_JSON" "$VARIANT" "$KYOJIN_COMMIT" \
           "$KYOJIN_RUNTIME_ID" "$KYOJIN_TORCH_VERSION" "$KYOJIN_ROCM_SDK_VERSION" \
-          "$KYOJIN_TORCH_INDEX_URL" <<'PY'
+          "$KYOJIN_TORCH_INDEX_ID" <<'PY'
       import json, sys
-      path, variant, commit, runtime_id, torch, sdk, index_url = sys.argv[1:]
+      path, variant, commit, runtime_id, torch, sdk, index_id = sys.argv[1:]
       try:
           data = json.load(open(path))
       except (OSError, ValueError):
@@ -311,7 +345,7 @@ class Kyojin < Formula
           "runtime_id": runtime_id,
           "torch": torch,
           "rocm_sdk": sdk,
-          "torch_index_url": index_url,
+          "torch_index_id": index_id,
       }
       if not isinstance(data, dict) or data.get("schema") != 2 or data.get("status") != "ready":
           sys.exit(1)
@@ -325,7 +359,7 @@ class Kyojin < Formula
         state_is_current || return 1
         [[ -x "$VENV/bin/python" ]] || return 1
         [[ "$(cat "$READY" 2>/dev/null || true)" == "$KYOJIN_RUNTIME_ID" ]] || return 1
-        compgen -G "$READY_SRC/exllamav3_ext*.so" >/dev/null 2>&1 || return 1
+        has_extension "$READY_SRC" || return 1
         [[ -s "$STATE/sdk_root" ]] || return 1
         sdk_root="$(cat "$STATE/sdk_root" 2>/dev/null || true)"
         [[ -d "$sdk_root" && -f "$sdk_root/lib/libhsa-runtime64.so.1" ]]
@@ -397,9 +431,9 @@ class Kyojin < Formula
         local status="$1" step="${2:-}"
         "$KYOJIN_PYTHON" - "$STATE_JSON.tmp" "$VARIANT" "$KYOJIN_COMMIT" "$KYOJIN_VERSION" \
           "$KYOJIN_RUNTIME_ID" "$status" "$step" "${PYVER:-}" "$KYOJIN_TORCH_VERSION" \
-          "$KYOJIN_ROCM_SDK_VERSION" "${SDK_ROOT:-}" "$KYOJIN_ARCH" "$KYOJIN_TORCH_INDEX_URL" <<'PY'
+          "$KYOJIN_ROCM_SDK_VERSION" "${SDK_ROOT:-}" "$KYOJIN_ARCH" "$KYOJIN_TORCH_INDEX_ID" <<'PY'
       import json, sys
-      (path, variant, commit, version, runtime_id, status, step, python, torch, sdk, sdk_root, arch, index_url) = sys.argv[1:14]
+      (path, variant, commit, version, runtime_id, status, step, python, torch, sdk, sdk_root, arch, index_id) = sys.argv[1:14]
       json.dump({
           "schema": 2,
           "variant": variant,
@@ -411,7 +445,7 @@ class Kyojin < Formula
           "python": python,
           "torch": torch,
           "rocm_sdk": sdk,
-          "torch_index_url": index_url,
+          "torch_index_id": index_id,
           "sdk_root": sdk_root,
           "arch": arch,
       }, open(path, "w"), indent=2)
@@ -481,6 +515,11 @@ class Kyojin < Formula
         exit 3
       fi
 
+      PRESERVE_READY=0
+      if (( REPAIR )) && is_ready; then
+        PRESERVE_READY=1
+      fi
+
       # Fast path: no network, no writes. --check still verifies the GPU.
       if (( ! REPAIR )) && is_ready; then
         if (( CHECK )); then
@@ -517,14 +556,16 @@ class Kyojin < Formula
       STATE_WRITTEN=0
       fail() {
         printf '[kyojin] ERROR: %s\n' "$*" >&2
-        write_state failed "$CURRENT_STEP" 2>/dev/null || true
-        # shellcheck disable=SC2034
-        STATE_WRITTEN=1
+        if (( PRESERVE_READY == 0 )); then
+          write_state failed "$CURRENT_STEP" 2>/dev/null || true
+          # shellcheck disable=SC2034
+          STATE_WRITTEN=1
+        fi
         printf '[kyojin] log: %s\n' "$LOG" >&2
         exit 1
       }
       # shellcheck disable=SC2154
-      trap 'rc=$?; if (( rc != 0 )); then printf "[kyojin] failed at %s (exit %d)\n" "${CURRENT_STEP:-unknown}" "$rc" >&2; if (( STATE_WRITTEN == 0 )); then write_state failed "${CURRENT_STEP:-unknown}" 2>/dev/null || true; fi; fi' EXIT
+      trap 'rc=$?; if (( rc != 0 )); then printf "[kyojin] failed at %s (exit %d)\n" "${CURRENT_STEP:-unknown}" "$rc" >&2; if (( STATE_WRITTEN == 0 && PRESERVE_READY == 0 )); then write_state failed "${CURRENT_STEP:-unknown}" 2>/dev/null || true; fi; fi' EXIT
 
       if [[ ! -x "$KYOJIN_PYTHON" ]]; then
         fail "python3.12 not found at $KYOJIN_PYTHON"
@@ -539,6 +580,11 @@ class Kyojin < Formula
         fi
       fi
 
+      PRESERVE_READY=0
+      PIP_REPAIR_FLAGS=()
+      if (( REPAIR )); then
+        PIP_REPAIR_FLAGS+=(--force-reinstall)
+      fi
       rm -f -- "$READY"
       export PIP_CACHE_DIR="$STATE/cache/pip"
       export PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -567,20 +613,20 @@ class Kyojin < Formula
       if [[ ! -x "$VENV/bin/python" ]]; then
         "$KYOJIN_PYTHON" -m venv "$VENV"
       fi
-      "$VENV/bin/python" -m pip install --upgrade pip setuptools wheel ninja
+      "$VENV/bin/python" -m pip install --upgrade "${PIP_REPAIR_FLAGS[@]}" pip setuptools wheel ninja
 
       CURRENT_STEP=torch
       stage 3 "installing pinned ROCm torch + rocm-sdk-devel (network)"
       ROCM_SDK_TARGET_FAMILY="$KYOJIN_SDK_FAMILY" \
-        "$VENV/bin/pip" install --pre \
+        "$VENV/bin/pip" install --pre "${PIP_REPAIR_FLAGS[@]}" \
           "torch==$KYOJIN_TORCH_VERSION" \
           "rocm-sdk-devel==$KYOJIN_ROCM_SDK_VERSION" \
           --index-url "$KYOJIN_TORCH_INDEX_URL"
 
       CURRENT_STEP=requirements
       stage 4 "installing upstream requirements"
-      "$VENV/bin/pip" install -r "$SRC_LINK/requirements.txt"
-      "$VENV/bin/pip" install "kbnf>=0.4.2" "formatron>=0.5.0"
+      "$VENV/bin/pip" install "${PIP_REPAIR_FLAGS[@]}" -r "$SRC_LINK/requirements.txt"
+      "$VENV/bin/pip" install "${PIP_REPAIR_FLAGS[@]}" "kbnf>=0.4.2" "formatron>=0.5.0"
 
       CURRENT_STEP=rocm-sdk
       stage 5 "expanding the ROCm SDK (about 12 GB)"
@@ -604,7 +650,7 @@ class Kyojin < Formula
       export CFLAGS="-O3 -mavx2 -mfma -mf16c"
       export CXXFLAGS="$CFLAGS"
       ( cd "$NEW_SRC" && bash ./build.sh )
-      if ! compgen -G "$NEW_SRC/exllamav3_ext*.so" >/dev/null 2>&1; then
+      if ! has_extension "$NEW_SRC"; then
         fail "build.sh did not produce exllamav3_ext*.so"
       fi
 
@@ -743,6 +789,8 @@ class Kyojin < Formula
       preflight requires at least 25 GiB free, network access and 8-10 minutes.
       Do it up front with:
         kyojin-setup
+      Running kyojin commands hold a shared variant lock; setup and reset wait
+      until those commands exit.
 
       Status, GPU check and full runtime repair:
         kyojin-setup --status
