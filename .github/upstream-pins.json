@@ -152,7 +152,7 @@
       "repo": "Yamz-Labs/kyojin",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "ab9e294227a3cf5d32ea386ae1cf981203d085df4b5b1be03b8bdf158443096e",
+      "formula_sha256": "3d022d92a674f18283b684b7bf062eb31dc69cd672b77895e072f4db84acd821",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -168,17 +168,8 @@
           "last_success_at": null
         },
         "cuda": {
-          "status": "enabled",
-          "backend": "cuda",
-          "default": false,
-          "runner": "ubuntu-24.04",
-          "bottle_tag": "x86_64_linux",
-          "brew_flags": "--with-cuda",
-          "cuda_version": "13.5",
-          "hw_validate": false,
-          "last_built_commit": null,
-          "last_rocm_stamp": null,
-          "last_success_at": null
+          "status": "excluded",
+          "reason": "CUDA option and first-run runtime are not supported in this tap build; NVIDIA users should use the upstream installer"
         },
         "metal": {
           "status": "excluded",

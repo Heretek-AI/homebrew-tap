@@ -194,7 +194,13 @@ def tier1_linkage_audit(keg_dir, required_libs, forbidden_libs):
 
 
 def tier2_device_smoke(
-    keg_dir, device_cmd, device_ok_re, no_device_ok_re, hardware_present, timeout
+    keg_dir,
+    device_cmd,
+    device_ok_re,
+    no_device_ok_re,
+    device_skip_re,
+    hardware_present,
+    timeout,
 ):
     if not device_cmd:
         return {"status": "SKIPPED", "reason": "No device_cmd defined in spec"}
@@ -215,6 +221,21 @@ def tier2_device_smoke(
             "duration_sec": res["duration_sec"],
             "output": combined_out,
             "reason": f"Executable crashed with exit code {res['exit_code']}",
+        }
+
+    skip_match = (
+        bool(re.search(device_skip_re, combined_out)) if device_skip_re else False
+    )
+    if skip_match and res["exit_code"] == 0:
+        return {
+            "status": "SKIPPED",
+            "cmd": full_cmd,
+            "exit_code": res["exit_code"],
+            "duration_sec": res["duration_sec"],
+            "stdout": res["stdout"],
+            "stderr": res["stderr"],
+            "hardware_present": hardware_present,
+            "reason": "Runtime is not initialized; device validation deferred",
         }
 
     dev_match = bool(re.search(device_ok_re, combined_out)) if device_ok_re else True
@@ -432,6 +453,7 @@ def main():
             variant_spec.get("device_cmd"),
             variant_spec.get("device_ok_regex"),
             variant_spec.get("no_device_ok_regex"),
+            variant_spec.get("device_skip_regex"),
             hardware_present,
             spec_data.get("defaults", {}).get("tier2", {}).get("timeout_seconds", 30),
         )
