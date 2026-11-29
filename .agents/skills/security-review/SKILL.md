@@ -38,6 +38,7 @@ Conducts a disciplined, evidence-backed security review modeled on a threat-mode
    - **Injection:** shell/command (`exec`, `spawn`, `subprocess`, `eval`, template injection in GitHub Actions `run:` blocks), SQL, path traversal (`../`), SSRF, regex DoS.
    - **AuthN/AuthZ:** missing permission checks, IDOR, default-allow fallbacks, weak token comparison, overly broad `GITHUB_TOKEN` permissions.
    - **Secrets & data exposure:** hardcoded keys, secrets logged to stdout/stderr, unredacted error traces, `persist-credentials: true` on untrusted checkouts.
+   - **Generated shell/state:** dynamic values sourced without shell escaping, credential-bearing URLs persisted in state/manifests or passed to metadata helpers, destructive paths validated after early returns, glob expansion through unquoted directory prefixes, locks stored inside directories that reset deletes.
    - **Supply chain & deserialization:** unpinned third-party actions or downloads, unsafe YAML/pickle/JSON deserialization, prototype pollution.
 
 4. **Verify before reporting.** The evidence bar differs by finding class:

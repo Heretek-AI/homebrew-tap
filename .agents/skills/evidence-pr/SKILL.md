@@ -85,6 +85,10 @@ Every pull request in a `Heretek-AI` repository must prove its claims with execu
    gh pr checks --watch
    ```
 
+6. **Close the review loop.** Verify every review-agent finding against the current head, fix only valid issues, and record skipped findings with a concrete reason. Resolve both current and outdated review threads; outdated threads still count as unresolved in GitHub's thread total. If inline replies are forbidden, post one consolidated PR comment with the commit SHA, changed files, and executed evidence.
+
+7. **Check the full status set.** Inspect SonarCloud and CodeRabbit alongside build/test workflows. A PR can have green bottle builds and still be `UNSTABLE` because of duplication, pending review, or another required check.
+
 ## Gotchas
 
 - Never claim a test passed without executing it in the current working tree.
