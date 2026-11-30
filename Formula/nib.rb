@@ -12,8 +12,8 @@ class Nib < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "ea034956d9620254299ec72401f5a839bd91259fdfa135cc5c2f4b0e39cec857"
-    sha256 cellar: :any, x86_64_linux: "5bc8ac53f589288609a11b9385336f636f601cafd6b7921d463ee1ebb15bc6cb"
+    manifest_sha256 "f824ef46efa46a4e9e86f1efceed8d4a8e5a990bcb373e52f31c2681bc3a2782"
+    sha256 cellar: :any, x86_64_linux: "a97be1b3804820e2a64327f7c64d79ee23ed404f31597b8e7fcf6160e88ee7c3"
   end
 
   depends_on "cmake" => :build
