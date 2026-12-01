@@ -30,7 +30,7 @@
       "repo": "gufo-org/gufo",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "51864da10bbfe486179827a2fecabd007f738aaefb8157abd939caffc51a87e3",
+      "formula_sha256": "d7615f339c94e3c9945e7726698ab3cac3d9e2903ba1ac4b76dc70d5f0d833d8",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -71,7 +71,7 @@
       "repo": "franzmoca/ds41-gufo-extension",
       "branch": "main",
       "track": "release",
-      "formula_sha256": "08c05468736a8e697757d89c69f1535deb1542e20cbd08d6a10d3b6e6365addb",
+      "formula_sha256": "ef383cf9ef30499873ee3a528e4085eaae7ab1b063b020c88ad842b8bad881d5",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -113,7 +113,7 @@
       "branch": "main",
       "track": "multi_asset_release",
       "timeout_minutes": 45,
-      "formula_sha256": "a10b0c7b864b536cdf1f275593c074dde2814c6ba03bcfd76cf0af725fe2520d",
+      "formula_sha256": "e328af4d832dec3a68f1c5a81eb664295929641419fde6376c35aad1236696d1",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -152,7 +152,7 @@
       "repo": "Yamz-Labs/kyojin",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "3d022d92a674f18283b684b7bf062eb31dc69cd672b77895e072f4db84acd821",
+      "formula_sha256": "ff6817c2fd6c1ecb13c00e422e385d9d19e5c6df289ed14de82422ed991042ac",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -193,7 +193,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "a27c9e1367e934c0c16e686ddc539b64ceccac964a9cbc71e031f043621d49a6",
+      "formula_sha256": "da35c105282bc699c5447ee39798bf1e9b0bd7c4ed9d74a84470a64740396012",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -233,7 +233,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "2cfd0677ee36c916b13e2a088627e4b2d49f0bf306228ec142f894f216e5d739",
+      "formula_sha256": "d2e7198381fac663857f3ac39bf08ef4119d315d3be9e71b0b1b2b85b6af14c4",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -272,7 +272,7 @@
       "repo": "mw00/project-maya",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "c47de90ffaa886d7eaf78e52c232066ed48fe993c443191b52be6f5acec560c4",
+      "formula_sha256": "4439b93056c5ba4ad1e4344854512ebed4306d60af62483c824eeab0a295e981",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -329,7 +329,7 @@
       "branch": "main",
       "track": "runtime",
       "timeout_minutes": 60,
-      "formula_sha256": "cd16ecb76170be00e9b559a9197fdad09f3334ec9b88a617c2fc5fb5d4725250",
+      "formula_sha256": "2254ceba140f19b53305701da37a8e3bcdc8522e38fbc2fda66282457121e39e",
       "variants": {
         "rocm": {
           "status": "enabled",
