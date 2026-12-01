@@ -43,9 +43,9 @@ name: auto-merge-bottles
 #       Lint and Test | Build Hosted Bottles | Build ROCm Bottles (GitHub
 #       Actions workflow runs for the `pull_request` event in THIS repository,
 #       latest attempt wins, must be `completed` + `success`, and originating
-#       from the trusted `github-actions` app) and `SonarCloud` | `CodeQL`
-#       (check runs attached to that same commit, `completed` + `success`, from
-#       a trusted check app).
+#       from the trusted `github-actions` app) and `SonarCloud Code Analysis`
+#       (check run attached to that same commit, `completed` + `success`, from
+#       the trusted `sonarqubecloud` app) plus the `CodeQL` workflow run.
 #     Unknown / inconclusive status is treated as NOT ready (fail closed).
 #     NOTE: `mergeable_state` (e.g. `clean`, `behind`, `blocked`, `dirty`) is
 #     only an extra refusal signal read at merge time; it is NOT proof that
@@ -54,10 +54,9 @@ name: auto-merge-bottles
 #     The triggering `check_suite` completion is NOT itself evidence: a
 #     completed suite is never accepted in place of a successful required
 #     check, and this workflow has no job named like any required check.
-#     If `SonarCloud` or `CodeQL` is configured in this repository as a
-#     third-party check app rather than a GitHub Actions job, its app slug
-#     must be added to `ALLOWED_CHECK_APP_SLUGS` in `gate` below; until then
-#     those checks are reported missing and nothing merges.
+#     `SonarCloud Code Analysis` runs as a third-party check app
+#     (`sonarqubecloud`); its slug is listed in `ALLOWED_CHECK_APP_SLUGS` in
+#     `gate` below. `CodeQL` runs as a GitHub Actions workflow.
 #  6. STATE GATE — the pull request MUST still be open, still carry
 #     `bottle-bootstrap`, still be authored by a bot, still come from this
 #     repository, still target `main`, still point at the same head SHA, still
@@ -395,30 +394,16 @@ jobs:
       REQUIRED_WORKFLOWS: >-
         Lint and Test,
         Build Hosted Bottles,
-        Build ROCm Bottles
-      REQUIRED_CHECKS: >-
-        SonarCloud,
+        Build ROCm Bottles,
         CodeQL
+      REQUIRED_CHECKS: >-
+        SonarCloud Code Analysis
       # `app.slug` values trusted to provide the checks above.
       # `app.slug == "github-actions"` is this repository's own Actions app.
       # NOTE: a required check-name match is NOT provenance by itself — any
       # app allowed to write checks can name its run. We therefore require
       # `app.slug` in this allowlist. Unknown slugs are not accepted.
-      #
-      # VERIFY THESE NAMES against the repository's actual checks before
-      # enabling this workflow; do NOT guess. In particular, confirm whether
-      # `SonarCloud` and `CodeQL` in this repository are GitHub Actions
-      # checks (app.slug `github-actions`, the default below) or third-party
-      # apps, and whether their exact produced check names are `SonarCloud`
-      # and `CodeQL`. If they are third-party apps, add the correct slug to
-      # ALLOWED_CHECK_APP_SLUGS — e.g. for SonarCloud `sonarcloud`, for
-      # CodeQL `github-advanced-security` or `codeql`. NOTE: this repository
-      # currently contains no `.github/workflows` file named SonarCloud or
-      # CodeQL and no `sonar-project.properties`, so if nothing else produces
-      # those checks this gate is (intentionally) unsatisfiable. Run
-      # `gh api repos/<owner>/<repo>/commits/<sha>/check-runs --jq
-      # '.check_runs[]|{name,app:.app.slug}'` on a green head SHA to confirm.
-      ALLOWED_CHECK_APP_SLUGS: github-actions
+      ALLOWED_CHECK_APP_SLUGS: github-actions, sonarqubecloud
     steps:
       - name: Verify all required checks completed successfully for head SHA
         id: gate
@@ -630,11 +615,11 @@ jobs:
       REQUIRED_WORKFLOWS: >-
         Lint and Test,
         Build Hosted Bottles,
-        Build ROCm Bottles
-      REQUIRED_CHECKS: >-
-        SonarCloud,
+        Build ROCm Bottles,
         CodeQL
-      ALLOWED_CHECK_APP_SLUGS: github-actions
+      REQUIRED_CHECKS: >-
+        SonarCloud Code Analysis
+      ALLOWED_CHECK_APP_SLUGS: github-actions, sonarqubecloud
       # OPT-IN escape hatch; see "KNOWN TRADE-OFF" in this file's header.
       # Default (unset/empty) keeps `--admin` disabled. Enable by creating a
       # repository variable named `AUTO_MERGE_BOTTLES_ALLOW_ADMIN_FALLBACK`
