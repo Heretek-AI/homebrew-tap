@@ -28,7 +28,7 @@ concurrency:
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] manual opt-in trigger; execution gated on MEMBER/OWNER/COLLABORATOR association plus an explicit /open-code-review command prefix (job `if` below, re-checked in ocr-review.yml), least-privilege permissions, no PR-code execution.
     types: [created]
 
 permissions:
@@ -37,7 +37,7 @@ permissions:
 
 jobs:
   review:
-    uses: Heretek-AI/.github/.github/workflows/ocr-review.yml@d4df8a4b8d4c28287ed7f154fe3414745f42c4d6 # main
+    uses: Heretek-AI/.github/.github/workflows/ocr-review.yml@b1bce86a4fff6a1acb7553b974da035fed759e28 # main
     secrets:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       OCR_LLM_TOKEN: ${{ secrets.OCR_LLM_TOKEN }}
