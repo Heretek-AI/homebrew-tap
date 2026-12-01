@@ -47,7 +47,7 @@ Enforces `Heretek-AI` repository hygiene and GitHub Actions supply-chain hardeni
 
    ```bash
    actionlint
-   uvx zizmor@1.30.1 --format=plain .
+   uvx zizmor@1.33.1 --format=plain .
    ```
 
 4. **Validate Agent Skills (`SKILL.md`).** In `Heretek-AI/.github` only, validate the canonical `skills/` directory:

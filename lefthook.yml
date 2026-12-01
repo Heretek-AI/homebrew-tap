@@ -9,7 +9,7 @@
 #     CI must set it, so a missing tool can never silently disable a gate.
 #   * An installed tool that fails always fails the job, except the checks explicitly
 #     documented below as advisory (fallow/tach findings on pre-push).
-min_version: 1.10.0
+min_version: 2.2.4
 
 pre-commit:
   parallel: true

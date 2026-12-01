@@ -1,8 +1,8 @@
 class Nib < Formula
   desc "C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3"
   homepage "https://github.com/Chromadera/nib"
-  url "https://github.com/Chromadera/nib/archive/refs/tags/v0.4.0.tar.gz"
-  sha256 "361c12d94ae94f0ff9e388aaa152de622fedc1a2f38f0baab9c0ef755573c782"
+  url "https://github.com/Chromadera/nib/archive/refs/tags/v0.4.1.tar.gz"
+  sha256 "9288b41edc4ccef7700f57d50cfce2ad8d2189451032f4a96891d22b7495c1eb"
   license "Apache-2.0"
 
   livecheck do
@@ -12,8 +12,8 @@ class Nib < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "ea034956d9620254299ec72401f5a839bd91259fdfa135cc5c2f4b0e39cec857"
-    sha256 cellar: :any, x86_64_linux: "5bc8ac53f589288609a11b9385336f636f601cafd6b7921d463ee1ebb15bc6cb"
+    manifest_sha256 "f824ef46efa46a4e9e86f1efceed8d4a8e5a990bcb373e52f31c2681bc3a2782"
+    sha256 cellar: :any, x86_64_linux: "a97be1b3804820e2a64327f7c64d79ee23ed404f31597b8e7fcf6160e88ee7c3"
   end
 
   depends_on "cmake" => :build
