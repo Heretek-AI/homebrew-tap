@@ -3,9 +3,9 @@ class ProjectMaya < Formula
 
   desc "Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax"
   homepage "https://github.com/mw00/project-maya"
-  url "https://github.com/mw00/project-maya/archive/840462141b2573361d9841189cff68ad4c97eebb.tar.gz"
-  version "1.1.84.20261130194046-git8404621"
-  sha256 "a27987d5cffada3e028a5d5b6111e149e89ff56fd2a513aa070f474211bc9747"
+  url "https://github.com/mw00/project-maya/archive/aad6b12c57cc3fb9de923529e1efcb40eb8d39d3.tar.gz"
+  version "1.1.84.20261202003143-gitaad6b12"
+  sha256 "b4b0ab8e54170677ccfb6f627aa7d99e6a337f7f2557b067408b69ef7b073590"
   license :cannot_represent
   head "https://github.com/mw00/project-maya.git", branch: "main"
 
@@ -15,8 +15,8 @@ class ProjectMaya < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "520fbac3bdeddf2323d2d160f771a01263b7ad79b711b0da6bb7826c2c63c198"
-    sha256 cellar: :any, x86_64_linux: "a51251327811c2ddfd7d67b13ab0e277a95fcf3de957de4cb96089892ef4a17c"
+    manifest_sha256 "19e5ccd8542c02af16cb8cc86261363dcf782815abce8ac2368bf1a18af68c68"
+    sha256 cellar: :any, x86_64_linux: "abf865b8515849a8d247afe871a32e0e6d416d3160cfd2de8bd5725c6d6365e9"
   end
 
   option "with-wave64", "HIP kernels for Wave64 GPUs (gfx906;gfx908;gfx942;gfx950)"
