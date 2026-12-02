@@ -1,0 +1,842 @@
+name: auto-merge-bottles
+
+# ---------------------------------------------------------------------------
+# SAFETY POLICY — automatic merging of `bottle-bootstrap` pull requests.
+#
+# This workflow merges pull requests into `main` WITHOUT human review. Every
+# property that makes such a merge safe is therefore enforced here, explicitly,
+# and re-checked immediately before merging. NOTHING below may be relaxed
+# without a deliberate security review:
+#
+#  1. LABEL GATE — only pull requests carrying the `bottle-bootstrap` label are
+#     considered. `bottle-bootstrap` is created by `publish.yml` /
+#     `publish-bottles.yml` for machine-generated bottle metadata. `autobump`
+#     pull requests are NOT touched by this workflow; they are handled
+#     separately by `auto-publish.yml`. (`publish.yml` / `publish-bottles.yml`
+#     apply `bottle-bootstrap`, not `autobump`, to the PRs this workflow
+#     considers; nothing applies `bottle-bootstrap` to `autobump` PRs.)
+#     A human applying the label to a pull request of their own does not make
+#     it eligible: gates 2 and 3 still apply.
+#  2. AUTHOR GATE — the pull request author MUST be a bot account
+#     (`user.type == "Bot"`). Pull requests opened by a human are never
+#     auto-merged, no matter which labels they carry.
+#  3. PROVENANCE GATE — the pull request MUST come from a branch inside THIS
+#     repository. Fork pull requests are never auto-merged. The list of changed
+#     files is read from the API for the verified head SHA.
+#  4. SAFE-PATHS GATE — every changed file MUST match `Formula/*.rb` or
+#     `.github/upstream-pins.json`, and at least one file MUST be present.
+#     Anything else (a workflow, a script, `.github/scripts/`, `README.md`, a
+#     renamed file, a symlink, a submodule, …) disqualifies the pull request,
+#     so this workflow can never be used to modify its own gates. `Formula/`
+#     matches exactly one level deep — `Formula/sub/x.rb` is rejected. Files
+#     that are `removed`, `renamed`, or any status other than
+#     `added`/`modified`/`changed`/`copied` are rejected outright. NOTE:
+#     `copied` (a rename-into, per GitHub's `.status`) is accepted, matching
+#     `.github/upstream-pins.json`'s tolerance; it can only introduce content
+#     that passes the safe-path check. Since the PR author is a bot and
+#     checks re-run for the resulting head SHA, a `copied` file cannot
+#     smuggle in an unsafe path. A symlink or submodule inside `Formula/`
+#     named `*.rb` would pass the name check, so rely on repository rules to
+#     forbid those modes; no link/workflow is ever read or executed here.
+#  5. CHECKS GATE — every required check MUST have completed successfully for
+#     EXACTLY the pull request's head SHA:
+#       Lint and Test | Build Hosted Bottles | Build ROCm Bottles (GitHub
+#       Actions workflow runs for the `pull_request` event in THIS repository,
+#       latest attempt wins, must be `completed` + `success`) and the check runs
+#       `SonarCloud Code Analysis` (from the trusted `sonarqubecloud` app) plus
+#       the CodeQL check runs `Analyze (actions)`, `Analyze (python)`,
+#       `Analyze (ruby)` (from the trusted `github-actions` app). CodeQL is
+#       verified via its check runs, not as a `pull_request` workflow run (its
+#       runs use event `dynamic`).
+#     Unknown / inconclusive status is treated as NOT ready (fail closed).
+#     NOTE: `mergeable_state` (e.g. `clean`, `behind`, `blocked`, `dirty`) is
+#     only an extra refusal signal read at merge time; it is NOT proof that
+#     checks passed. Required checks are read directly from the check-runs
+#     and workflow-runs APIs for the verified head SHA.
+#     The triggering `check_suite` completion is NOT itself evidence: a
+#     completed suite is never accepted in place of a successful required
+#     check, and this workflow has no job named like any required check.
+#     `SonarCloud Code Analysis` runs as a third-party check app
+#     (`sonarqubecloud`); its slug is listed in `ALLOWED_CHECK_APP_SLUGS` in
+#     `gate` below. The CodeQL `Analyze (...)` check runs are provided by the
+#     `github-actions` app. CodeQL is NOT verified as a `pull_request` workflow
+#     run (its runs use event `dynamic`).
+#  6. STATE GATE — the pull request MUST still be open, still carry
+#     `bottle-bootstrap`, still be authored by a bot, still come from this
+#     repository, still target `main`, still point at the same head SHA, still
+#     contain only safe changes, and still be mergeable. Everything is
+#     re-fetched from the API at merge time; nothing is trusted from an
+#     earlier job, an event payload, or a previous run.
+#  7. NO CODE FROM THE PULL REQUEST IS EXECUTED — this workflow never checks
+#     out the head branch, never installs anything, and never runs a script
+#     from the pull request. It only reads metadata through `gh api`.
+#  8. MERGE — `gh pr merge --auto --merge` asks GitHub to merge only once
+#     branch protection (required checks, reviews, merge queue, …) is
+#     satisfied, so a last-moment failure still blocks the merge.
+#     `--match-head-commit` pins the merge to the verified head SHA, so a push
+#     that lands after verification aborts the merge instead of merging
+#     unreviewed commits. The merge method is `--merge` (merge commit),
+#     matching this repository's history and the CONTRIBUTING.md flow.
+#
+#     TOCTOU RESIDUAL (known, not a gate here). The checks read, the safe-path
+#     read, the `mergeable` read, and `--match-head-commit` all pin to the
+#     verified SHA. But `--match-head-commit` pins only the HEAD COMMIT, not
+#     the base branch. `main` could advance between the re-check and the
+#     merge; `mergeable`/`mergeable_state` are a snapshot. We re-read
+#     `mergeable` immediately before merging and rely on GitHub's own
+#     merge-time conflict detection (a conflicting base makes the merge fail)
+#     plus `gh pr merge --auto` deferring to branch protection, and any
+#     already-queued checks re-run on the merge result. If strict guarantees
+#     are required, enable a GitHub MERGE QUEUE on `main`, which re-checks
+#     after rebasing onto current `main`. NOTE: `--auto` does NOT close this
+#     gap by itself; a merge queue does.
+#
+#     KNOWN TRADE-OFF — the `--admin` FALLBACK.
+#     When the repository has not (yet) enabled GitHub auto-merge or branch
+#     protection, `gh pr merge --auto` cannot arm anything, so a fallback
+#     `gh pr merge --admin` is attempted ONLY after every gate above has
+#     passed and ONLY after re-verifying them at merge time. `--admin`
+#     bypasses branch protection — including checks this workflow does not
+#     know about (a required review, CODEOWNERS, a merge queue, a restricted
+#     push list) — which is exactly the protection the operator should keep.
+#     For that reason the fallback is OPT-IN and DEFAULTS TO OFF. Enable it
+#     ONLY after deciding the checks verified in gate 5 are the complete
+#     merge policy for `main`. Even when enabled, `--match-head-commit` still
+#     pins the merge to the verified SHA. Leave it disabled (default) in
+#     preference to enabling repo auto-merge + branch protection
+#     (`Settings -> General -> Allow auto-merge` + branch protection on `main`).
+#     `--admin` also requires an admin token; `secrets.GITHUB_TOKEN` normally
+#     cannot bypass branch protection, so the fallback only helps when the
+#     job is run with an admin-scoped token.
+# ---------------------------------------------------------------------------
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  check_suite: # zizmor: ignore[dangerous-triggers] no PR code is checked out or executed; only metadata is read and every safety gate is re-verified against the API before merging
+    types: [completed]
+
+# No default token scope. Each job grants only what it needs. `checks: read`
+# + `actions: read` are required to enumerate check runs / workflow runs for
+# the head SHA; `pull-requests: write` is required to merge. `contents: read`
+# is enough because no job checks out the repository. No `pull_request_target`
+# is used and no untrusted value is interpolated into `run:` blocks: event
+# fields are always bound to `env:` first.
+permissions: {}
+
+# Concurrency: at most one run per pull request at a time, and never cancel a
+# run already in progress — a cancelled gate must not race the merge step.
+# Events for different pull requests never share a group. The final merge job
+# below re-verifies every gate against live API state, so a redundant run is a
+# no-op rather than a hazard.
+concurrency:
+  group: auto-merge-bottles-${{ github.event_name == 'check_suite' && github.event.check_suite.pull_requests[0].number || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # verify — label + author + provenance + safe-paths gates.
+  #
+  # Everything is read from the REST API for `${PR_NUMBER}`; the event payload
+  # is used only to pick WHICH pull request to look at, never as evidence.
+  # ---------------------------------------------------------------------------
+  verify:
+    name: Verify label, author and safe changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.verify.outputs.eligible }}
+      pr-number: ${{ steps.verify.outputs.pr-number }}
+      head-sha: ${{ steps.verify.outputs.head-sha }}
+      base-ref: ${{ steps.verify.outputs.base-ref }}
+    env:
+      REQUIRED_LABEL: bottle-bootstrap
+      REQUIRED_BASE_BRANCH: main
+      ELIGIBLE_FALSE: eligible=false
+    steps:
+      - name: Resolve pull request number
+        id: pr
+        env:
+          # check_suite payloads list short PR stubs; the real PR is re-read
+          # from the API below. Values are bound to env, never interpolated
+          # into the shell, and re-validated with `^[0-9]+$`. Only a PR
+          # number is taken from the payload; `.head.sha`, `.base`, labels,
+          # author type and `.user.type` are always re-read from the API for
+          # that PR in the `verify` step, which is authoritative.
+          EVENT_NAME: ${{ github.event_name }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+          CHECK_SUITE_FIRST_PR: ${{ github.event.check_suite.pull_requests[0].number }}
+        run: |
+          event_name="${EVENT_NAME}"
+          pr_number=""
+
+          case "${event_name}" in
+            pull_request)
+              pr_number="${PULL_REQUEST_NUMBER:-}"
+              ;;
+            check_suite)
+              # check_suite payloads can list several pull requests for the
+              # same head SHA; an empty list (common on fork pull requests)
+              # simply yields no eligible pull request. NOTE: only `number`
+              # is read from a check_suite PR stub. check_suite can be
+              # emitted for commits not in a pull request, or for another
+              # ref; in those cases either no number is available (no-op)
+              # or `verify` re-reads the real PR from the API and rejects it
+              # (not `bottle-bootstrap`, not bot-authored, not this repo,
+              # wrong base, or head SHA mismatch). A spurious trigger can
+              # therefore only cause a no-op, never a merge.
+              raw="${CHECK_SUITE_FIRST_PR:-}"
+              if [[ "${raw}" =~ ^[0-9]+$ ]]; then
+                pr_number="${raw}"
+              fi
+              ;;
+            *)
+              echo "::notice::Unhandled event '${event_name}'; nothing to verify."
+              ;;
+          esac
+
+          if [[ -n "${pr_number}" ]] && ! [[ "${pr_number}" =~ ^[0-9]+$ ]]; then
+            echo "::notice::Pull request number '${pr_number}' is not numeric; skipping."
+            pr_number=""
+          fi
+
+          if [[ -z "${pr_number}" ]]; then
+            echo "::notice::No pull request number available for event '${event_name}'; nothing to verify."
+            echo "found=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          {
+            echo "found=true"
+            echo "number=${pr_number}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Verify label, author, provenance and safe changed paths
+        id: verify
+        if: steps.pr.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          head_sha=""
+          base_ref=""
+
+          # Fail closed: any API error, missing field, or unexpected value
+          # leaves `eligible=false`. `set -e` is temporarily disabled so a
+          # failed lookup can be reported precisely instead of killing the job.
+          set +e
+          pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" 2>&1)"
+          api_status=$?
+          set -e
+          if (( api_status != 0 )); then
+            echo "::notice::Could not read PR #${PR_NUMBER} (${pr_json}); refusing."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # --- 1. Label gate: exact match against the repository's own list. --
+          label_present=false
+          # `.labels[]?.name` tolerates null/missing labels arrays; the
+          # `type == "object"` guard rejects non-object PR JSON. A non-object
+          # response leaves label_present=false (fail closed).
+          if jq -e 'type == "object"' <<< "${pr_json}" >/dev/null 2>&1 \
+             && jq -e --arg label "${REQUIRED_LABEL}" \
+                  'any(.labels[]?.name; . == $label)' <<< "${pr_json}" >/dev/null 2>&1; then
+            label_present=true
+          fi
+          if [[ "${label_present}" != "true" ]]; then
+            echo "::notice::PR #${PR_NUMBER} does not carry '${REQUIRED_LABEL}'; not eligible."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # --- 2. Author gate: a bot account. --
+          # `.user.type` is the authoritative type reported by GitHub for the
+          # PR author; `.user.login` alone is NOT sufficient evidence.
+          author_type="$(jq -r '.user.type // ""' <<< "${pr_json}" 2>/dev/null || true)"
+          if [[ "${author_type}" != "Bot" ]]; then
+            echo "::notice::PR #${PR_NUMBER} author type is '${author_type}', not 'Bot'; refusing auto-merge."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # --- 3. Provenance gate: same-repository branch, PR must be open. --
+          # `.head.repo.full_name` empty == head repository unavailable == fork.
+          # `draft` PRs are NOT checked here; `merge` rejects `draft == true`
+          # and re-verifies provenance/state at merge time, and GitHub itself
+          # refuses to merge a draft PR.
+          head_repository="$(jq -r '.head.repo.full_name // ""' <<< "${pr_json}" 2>/dev/null || true)"
+          base_repository="$(jq -r '.base.repo.full_name // ""' <<< "${pr_json}" 2>/dev/null || true)"
+          pr_state="$(jq -r '.state // ""' <<< "${pr_json}" 2>/dev/null || true)"
+          base_ref="$(jq -r '.base.ref // ""' <<< "${pr_json}" 2>/dev/null || true)"
+
+          if [[ "${head_repository}" != "${GITHUB_REPOSITORY}" || "${base_repository}" != "${GITHUB_REPOSITORY}" ]]; then
+            echo "::notice::PR #${PR_NUMBER} is not a same-repository branch; refusing auto-merge."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if [[ "${pr_state}" != "open" ]]; then
+            echo "::notice::PR #${PR_NUMBER} is '${pr_state}', not open; refusing auto-merge."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if [[ "${base_ref}" != "${REQUIRED_BASE_BRANCH}" ]]; then
+            echo "::notice::PR #${PR_NUMBER} targets base '${base_ref}', not '${REQUIRED_BASE_BRANCH}'; refusing auto-merge."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # The head SHA must be a full 40-character commit id.
+          head_sha="$(jq -r '.head.sha // ""' <<< "${pr_json}" 2>/dev/null || true)"
+          if ! [[ "${head_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::notice::PR #${PR_NUMBER} has invalid head SHA '${head_sha}'; refusing auto-merge."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # --- 4. Safe-paths gate. --
+          # `--paginate` reads every page. `.filename` is used; a rename's
+          # `.previous_filename` is deliberately ignored because such a file
+          # can only introduce content that passes the safe-path check below,
+          # and `renamed` status is rejected outright in the second check.
+          # Only `added`, `modified`, `changed`, `copied` are acceptable;
+          # `removed`, `renamed`, `symlink`, `submodule`, … are refused.
+          set +e
+          files_json="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" 2>&1)"
+          files_status=$?
+          set -e
+          if (( files_status != 0 )); then
+            echo "::notice::Could not list changed files for PR #${PR_NUMBER}; refusing."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          changed_count=0
+          unsafe_count=0
+
+          # Flatten `gh api --paginate` output into one JSON array first.
+          # `--paginate` concatenates one object per page; on the files
+          # endpoint every page is an array, so `[.[] | .[]]` unnests pages.
+          # We then classify each file with `select(...)` filters rather than
+          # shell `case`, because a filename may contain tabs/newlines.
+          files_flat="$(printf '%s\n' "${files_json}" | jq -s '[.[] | (if type == "array" then .[] else . end)]')"
+
+          # Count total changed files.
+          changed_count="$(jq 'length' <<< "${files_flat}")"
+
+          # Unsafe status: anything not added/modified/changed/copied.
+          bad_status="$(jq '[.[] | select((.status // "") as $s
+                                | ($s != "added" and $s != "modified" and $s != "changed" and $s != "copied"))] | length' <<< "${files_flat}")"
+
+          # Unsafe path: anything not exactly `Formula/<name>.rb` (one level)
+          # or exactly `.github/upstream-pins.json`.
+          bad_path="$(jq '[.[] | (.filename // "") as $f
+                            | select(
+                                  ( $f == ".github/upstream-pins.json" ) or
+                                  ( ( $f | startswith("Formula/") ) and
+                                    ( ($f | sub("^Formula/"; "")) | test("\\.rb$") ) and
+                                    ( (($f | sub("^Formula/"; "")) | test("/")) | not ) and
+                                    ( (($f | sub("^Formula/"; "")) | length) > 3 )
+                                  )
+                                  | not
+                                )] | length' <<< "${files_flat}")"
+
+          unsafe_count=$(( bad_status + bad_path ))
+
+          if (( changed_count == 0 )); then
+            echo "::notice::PR #${PR_NUMBER} has no changed files; refusing auto-merge."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if (( unsafe_count > 0 )); then
+            echo "::notice::PR #${PR_NUMBER} has ${unsafe_count} unsafe change(s); refusing auto-merge."
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          echo "PR #${PR_NUMBER} is eligible: label + bot author + same-repo branch + ${changed_count} safe changed file(s) at ${head_sha}."
+          {
+            echo "eligible=true"
+            echo "pr-number=${PR_NUMBER}"
+            echo "head-sha=${head_sha}"
+            echo "base-ref=${base_ref}"
+          } >> "${GITHUB_OUTPUT}"
+
+  # ---------------------------------------------------------------------------
+  # gate — required checks must be completed + successful for EXACTLY head SHA.
+  #
+  # Fail closed. `ready` defaults to false. Any pending, missing, cancelled,
+  # timed-out, stale, or failed required check means `ready=false`.
+  # ---------------------------------------------------------------------------
+  gate:
+    name: Required checks for head SHA
+    needs: verify
+    if: needs.verify.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+      head-sha: ${{ steps.gate.outputs.head-sha }}
+    env:
+      HEAD_SHA: ${{ needs.verify.outputs.head-sha }}
+      PR_NUMBER: ${{ needs.verify.outputs.pr-number }}
+      BASE_REF: ${{ needs.verify.outputs.base-ref }}
+      # Required checks. Workflow names must match the `name:` of the workflow;
+      # check names must match the produced check-run name.
+      REQUIRED_WORKFLOWS: >-
+        Lint and Test,
+        Build Hosted Bottles,
+        Build ROCm Bottles
+      REQUIRED_CHECKS: >-
+        SonarCloud Code Analysis,
+        Analyze (actions),
+        Analyze (python),
+        Analyze (ruby)
+      # `app.slug` values trusted to provide the checks above.
+      # `app.slug == "github-actions"` is this repository's own Actions app.
+      # NOTE: a required check-name match is NOT provenance by itself — any
+      # app allowed to write checks can name its run. We therefore require
+      # `app.slug` in this allowlist. Unknown slugs are not accepted.
+      ALLOWED_CHECK_APP_SLUGS: github-actions, sonarqubecloud
+    steps:
+      - name: Verify all required checks completed successfully for head SHA
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ready=false
+
+          # Split a comma-separated single-line env value, trimming whitespace.
+          trim_csv() {
+            local input="$1"
+            local -n out_ref="$2"
+            local value
+            local parts=()
+            IFS=',' read -ra parts <<< "${input}"
+            out_ref=()
+            for value in "${parts[@]}"; do
+              value="${value#"${value%%[![:space:]]*}"}"
+              value="${value%"${value##*[![:space:]]}"}"
+              [[ -n "${value}" ]] && out_ref+=("${value}")
+            done
+          }
+
+          local_required_workflows=()
+          local_required_checks=()
+          local_allowed_apps=()
+          trim_csv "${REQUIRED_WORKFLOWS}" local_required_workflows
+          trim_csv "${REQUIRED_CHECKS}" local_required_checks
+          trim_csv "${ALLOWED_CHECK_APP_SLUGS}" local_allowed_apps
+
+          echo "HEAD_SHA=${HEAD_SHA} PR=${PR_NUMBER} BASE=${BASE_REF}"
+          echo "required workflows: ${local_required_workflows[*]}"
+          echo "required checks:    ${local_required_checks[*]}"
+          echo "allowed app slugs: ${local_allowed_apps[*]}"
+
+          # --- Required workflow runs (GitHub Actions) for THIS repository. --
+          # `head_sha` match, `event=pull_request`, same repository, trusted
+          # app, latest attempt wins, `completed` + `success` required.
+          set +e
+          runs_json="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" 2>&1)"
+          runs_status=$?
+          set -e
+          if (( runs_status != 0 )); then
+            echo "::notice::Could not list workflow runs for ${HEAD_SHA}; not ready. (${runs_json})"
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # --- Required check runs for this commit. --
+          set +e
+          checks_json="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs?per_page=100" 2>&1)"
+          checks_status=$?
+          set -e
+          if (( checks_status != 0 )); then
+            echo "::notice::Could not list check runs for ${HEAD_SHA}; not ready. (${checks_json})"
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          runs_file="${RUNNER_TEMP}/auto-merge-bottles-runs.json"
+          checks_file="${RUNNER_TEMP}/auto-merge-bottles-checks.json"
+          # `gh api --paginate` concatenates one JSON object per page; slurp
+          # and flatten. Runs endpoint returns `{"workflow_runs":[...]}` per
+          # page (or a bare array); the check-runs endpoint returns
+          # `{"check_runs":[...]}` per page.
+          printf '%s\n' "${runs_json}" | jq -s '[.[] | (.workflow_runs // (if type == "array" then . else [] end)) | .[]]' > "${runs_file}"
+          printf '%s\n' "${checks_json}" | jq -s '[.[] | (.check_runs // (if type == "array" then . else [] end)) | .[]]' > "${checks_file}"
+
+          # Required names are passed to jq via files, so empty lines and
+          # quoting cannot confuse the matcher.
+          printf '%s\n' "${local_required_workflows[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-required-workflows.txt"
+          printf '%s\n' "${local_required_checks[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-required-checks.txt"
+          printf '%s\n' "${local_allowed_apps[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-allowed-apps.txt"
+
+          verdict="$(
+            jq -n \
+              --slurpfile runs "${runs_file}" \
+              --slurpfile checks "${checks_file}" \
+              --rawfile required_workflows "${RUNNER_TEMP}/auto-merge-bottles-required-workflows.txt" \
+              --rawfile required_checks "${RUNNER_TEMP}/auto-merge-bottles-required-checks.txt" \
+              --rawfile allowed_apps "${RUNNER_TEMP}/auto-merge-bottles-allowed-apps.txt" \
+              --arg repo "${GITHUB_REPOSITORY}" \
+              --arg head_sha "${HEAD_SHA}" \
+              '
+                def am_words($w): ($w | split("\n") | map(select(length > 0)));
+                def am_app_ok(apps): ((.app.slug // "") as $s | (apps | index($s)) != null);
+
+                (am_words($required_workflows)) as $wf_required
+                | (am_words($required_checks)) as $check_required
+                | (am_words($allowed_apps)) as $apps
+                | [ ($runs[0] // [])[] ] as $runs
+                | (($checks[0] // [])) as $checks  # checks file already holds check-run objects
+
+                # Latest attempt wins per required workflow name.
+                | ($runs
+                    | map(select((.head_sha // "") == $head_sha))
+                    | map(select((.event // "") == "pull_request"))
+                    | map(select((.head_repository.full_name // "") == $repo))
+                    | map(select((.status // "") != ""))
+                    | sort_by([ (.run_number // 0), (.run_attempt // 0), (.id // 0), (.created_at // ""), (.updated_at // "") ])
+                  ) as $pruns
+
+                | ($checks
+                    | map(select((.head_sha // "") == $head_sha))
+                    | map(select(am_app_ok($apps)))
+                    | map(select((.status // "") != ""))
+                    | sort_by([ (.id // 0), (.started_at // ""), (.completed_at // "") ])
+                  ) as $prerechecks
+
+                | {
+                    ready:
+                      (
+                        # Every required workflow must have at least one run …
+                        ($wf_required | all(
+                          . as $name
+                          | ($pruns | any((.name // "") == $name))
+                        ))
+                        # … and its LATEST attempt must be completed+success.
+                        and ($wf_required | all(
+                          . as $name
+                          | ($pruns | map(select((.name // "") == $name)) | last) as $last
+                          | ($last != null)
+                            and (($last.status // "") == "completed")
+                            and (($last.conclusion // "") == "success")
+                        ))
+                        # Every required check must be completed+success.
+                        # `conclusion == "success"` on a not-yet-completed
+                        # check is impossible, but we check status anyway.
+                        and ($check_required | all(
+                          . as $name
+                          | ($prerechecks | map(select((.name // "") == $name)) | last) as $last
+                          | ($last != null)
+                            and (($last.status // "") == "completed")
+                            and (($last.conclusion // "") == "success")
+                        ))
+                      ),
+                    missing_workflows:
+                      [ $wf_required[] | select( . as $n | ($pruns | any((.name // "") == $n)) | not ) ],
+                    failing_workflows:
+                      [ $wf_required[]
+                        | select(
+                            (. as $n | ($pruns | map(select((.name // "") == $n)) | last) as $l
+                              | ($l != null)
+                                and ((($l.status // "") != "completed") or (($l.conclusion // "") != "success")) )
+                          )
+                      ],
+                    missing_checks:
+                      [ $check_required[] | select( . as $n | ($prerechecks | any((.name // "") == $n)) | not ) ],
+                    failing_checks:
+                      [ $check_required[]
+                        | select(
+                            (. as $n | ($prerechecks | map(select((.name // "") == $n)) | last) as $l
+                              | ($l != null)
+                                and ((($l.status // "") != "completed") or (($l.conclusion // "") != "success")) )
+                          )
+                      ]
+                  }
+              ' 2>/dev/null
+          )"
+
+          printf '%s\n' "${verdict}" | jq . || true
+
+          if [[ -z "${verdict}" ]]; then
+            echo "::notice::Could not evaluate check status; not ready."
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+            echo "head-sha=${HEAD_SHA}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if ! jq -e '.ready == true' <<< "${verdict}" >/dev/null 2>&1; then
+            echo "::notice::Not all required checks are completed+successful for ${HEAD_SHA}; not ready."
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+            echo "head-sha=${HEAD_SHA}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          ready=true
+          echo "All required checks are completed+successful for head SHA ${HEAD_SHA}."
+          echo "ready=${ready}" >> "${GITHUB_OUTPUT}"
+          echo "head-sha=${HEAD_SHA}" >> "${GITHUB_OUTPUT}"
+
+  # ---------------------------------------------------------------------------
+  # merge — only reached when verify AND gate passed.
+  #
+  # Re-verify every gate against LIVE API state (label, bot author, provenance,
+  # safe paths, open state, head SHA, mergeability, and — again — every
+  # required check for the same SHA) before merging, and pin `--match-head-
+  # commit` to the SHA that was verified. Failure of any re-check means no
+  # merge at all.
+  # ---------------------------------------------------------------------------
+  merge:
+    name: Merge bottle-bootstrap PR
+    needs: [verify, gate]
+    if: needs.verify.outputs.eligible == 'true' && needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      checks: read
+      actions: read
+      pull-requests: write
+    env:
+      REQUIRED_LABEL: bottle-bootstrap
+      REQUIRED_BASE_BRANCH: main
+      # Same required checks as `gate` above; keep in sync.
+      REQUIRED_WORKFLOWS: >-
+        Lint and Test,
+        Build Hosted Bottles,
+        Build ROCm Bottles
+      REQUIRED_CHECKS: >-
+        SonarCloud Code Analysis,
+        Analyze (actions),
+        Analyze (python),
+        Analyze (ruby)
+      ALLOWED_CHECK_APP_SLUGS: github-actions, sonarqubecloud
+      # OPT-IN escape hatch; see "KNOWN TRADE-OFF" in this file's header.
+      # Default (unset/empty) keeps `--admin` disabled. Enable by creating a
+      # repository variable named `AUTO_MERGE_BOTTLES_ALLOW_ADMIN_FALLBACK`
+      # with value `true` (Settings -> Secrets and variables -> Actions ->
+      # Variables). The `${{ ... }}` expression on the next line is
+      # intentional; a missing variable yields an empty string.
+      # NOTE: `secrets.GITHUB_TOKEN` normally cannot bypass branch
+      # protection; this fallback is only effective with an admin-scoped
+      # token, and it requires the fallback itself to be enabled.
+      # `admin` merge is deliberately NOT used for `gh pr merge --auto`.
+      # (actionlint permits undefined repository variables; an unset variable
+      # yields an empty string here, i.e. disabled.)
+      ALLOW_ADMIN_FALLBACK: ${{ vars.AUTO_MERGE_BOTTLES_ALLOW_ADMIN_FALLBACK }}
+    steps:
+      - name: Re-verify gates and merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.verify.outputs.pr-number }}
+          HEAD_SHA: ${{ needs.verify.outputs.head-sha }}
+        run: |
+          set -euo pipefail
+
+          pr="${PR_NUMBER}"
+          head_sha="${HEAD_SHA}"
+
+          # ---------------- re-fetch live pull request state ------------------
+          pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}")"
+
+          if ! jq -e 'type == "object"' <<< "${pr_json}" >/dev/null 2>&1; then
+            echo "::error::Could not read PR #${pr}; refusing to merge."
+            exit 1
+          fi
+
+          label_present=false
+          if jq -e --arg label "${REQUIRED_LABEL}" 'any(.labels[]?.name; . == $label)' <<< "${pr_json}" >/dev/null 2>&1; then
+            label_present=true
+          fi
+          author_type="$(jq -r '.user.type // ""' <<< "${pr_json}")"
+          head_repository="$(jq -r '.head.repo.full_name // ""' <<< "${pr_json}")"
+          base_repository="$(jq -r '.base.repo.full_name // ""' <<< "${pr_json}")"
+          base_ref="$(jq -r '.base.ref // ""' <<< "${pr_json}")"
+          pr_state="$(jq -r '.state // ""' <<< "${pr_json}")"
+          live_head_sha="$(jq -r '.head.sha // ""' <<< "${pr_json}")"
+          mergeable="$(jq -r '.mergeable // "unknown"' <<< "${pr_json}")"
+          mergeable_state="$(jq -r '.mergeable_state // "unknown"' <<< "${pr_json}")"
+          draft="$(jq -r '.draft // false' <<< "${pr_json}")"
+
+          echo "label=${label_present} author=${author_type} head_repo=${head_repository} base_repo=${base_repository}"
+          echo "base=${base_ref} state=${pr_state} head=${live_head_sha} mergeable=${mergeable} mergeable_state=${mergeable_state} draft=${draft}"
+
+          # Re-apply gates 1, 2, 3, 6 against live data.
+          [[ "${label_present}" == "true" ]]                 || { echo "::error::'${REQUIRED_LABEL}' label missing; refusing."; exit 1; }
+          [[ "${author_type}" == "Bot" ]]                   || { echo "::error::PR author type '${author_type}' is not 'Bot'; refusing."; exit 1; }
+          [[ "${head_repository}" == "${GITHUB_REPOSITORY}" ]] || { echo "::error::PR head repository '${head_repository}' is not this repository; refusing."; exit 1; }
+          [[ "${base_repository}" == "${GITHUB_REPOSITORY}" ]] || { echo "::error::PR base repository '${base_repository}' is not this repository; refusing."; exit 1; }
+          [[ "${base_ref}" == "${REQUIRED_BASE_BRANCH}" ]]  || { echo "::error::PR base '${base_ref}' is not '${REQUIRED_BASE_BRANCH}'; refusing."; exit 1; }
+          [[ "${pr_state}" == "open" ]]                     || { echo "::error::PR is '${pr_state}', not open; refusing."; exit 1; }
+          [[ "${draft}" != "true" ]]                        || { echo "::error::PR is a draft; refusing."; exit 1; }
+          [[ "${live_head_sha}" == "${head_sha}" ]]         || { echo "::error::Head moved from ${head_sha} to ${live_head_sha}; refusing (re-run will re-verify)."; exit 1; }
+          # `mergeable` may still be `null` while GitHub computes it; refuse
+          # rather than merge blindly. `mergeable_state == "blocked"` means
+          # required checks/reviews are unsatisfied; refuse.
+          [[ "${mergeable}" == "true" ]]                    || { echo "::error::PR mergeable is '${mergeable}', not true; refusing."; exit 1; }
+          [[ "${mergeable_state}" != "blocked" ]]           || { echo "::error::PR mergeable_state is 'blocked'; refusing."; exit 1; }
+
+          # ---------------- re-check safe paths (gate 4) ----------------------
+          files_json="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/files")"
+          # `gh api --paginate` concatenates one array per page; unnest pages.
+          # Classify with `select(...)` filters rather than shell `case`, so
+          # filenames containing tabs/newlines cannot corrupt the check.
+          files_flat="$(printf '%s\n' "${files_json}" | jq -s '[.[] | (if type == "array" then .[] else . end)]')"
+          changed_count="$(jq 'length' <<< "${files_flat}")"
+          unsafe_count="$(
+            jq '
+              ( [.[] | select((.status // "") as $s
+                    | ($s != "added" and $s != "modified" and $s != "changed" and $s != "copied"))] | length )
+              +
+              ( [.[] | (.filename // "") as $f
+                    | select(
+                          ( $f == ".github/upstream-pins.json" ) or
+                          ( ( $f | startswith("Formula/") ) and
+                            ( ($f | sub("^Formula/"; "")) | test("\\.rb$") ) and
+                            ( (($f | sub("^Formula/"; "")) | test("/")) | not ) and
+                            ( (($f | sub("^Formula/"; "")) | length) > 3 )
+                          )
+                          | not
+                        )] | length )
+            ' <<< "${files_flat}"
+          )"
+
+          if (( changed_count == 0 )); then
+            echo "::error::No changed files; refusing to merge."
+            exit 1
+          fi
+          if (( unsafe_count > 0 )); then
+            echo "::error::${unsafe_count} unsafe change(s) at merge time; refusing."
+            exit 1
+          fi
+
+          # ---------------- re-verify required checks (gate 5) ---------------
+          trim_csv() {
+            local input="$1"
+            local -n out_ref="$2"
+            local value
+            local parts=()
+            IFS=',' read -ra parts <<< "${input}"
+            out_ref=()
+            for value in "${parts[@]}"; do
+              value="${value#"${value%%[![:space:]]*}"}"
+              value="${value%"${value##*[![:space:]]}"}"
+              [[ -n "${value}" ]] && out_ref+=("${value}")
+            done
+          }
+          local_required_workflows=()
+          local_required_checks=()
+          local_allowed_apps=()
+          trim_csv "${REQUIRED_WORKFLOWS}" local_required_workflows
+          trim_csv "${REQUIRED_CHECKS}" local_required_checks
+          trim_csv "${ALLOWED_CHECK_APP_SLUGS}" local_allowed_apps
+
+          runs_json="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${head_sha}&event=pull_request&per_page=100")"
+          checks_json="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/commits/${head_sha}/check-runs?per_page=100")"
+
+          # `gh api --paginate` concatenates one JSON object per page; slurp
+          # and flatten. Runs endpoint returns `{"workflow_runs":[...]}` per
+          # page (or a bare array); the check-runs endpoint returns
+          # `{"check_runs":[...]}` per page.
+          printf '%s\n' "${runs_json}" | jq -s '[.[] | (.workflow_runs // (if type == "array" then . else [] end)) | .[]]' > "${RUNNER_TEMP}/auto-merge-bottles-merge-runs.json"
+          printf '%s\n' "${checks_json}" | jq -s '[.[] | (.check_runs // (if type == "array" then . else [] end)) | .[]]' > "${RUNNER_TEMP}/auto-merge-bottles-merge-checks.json"
+          printf '%s\n' "${local_required_workflows[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-merge-required-workflows.txt"
+          printf '%s\n' "${local_required_checks[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-merge-required-checks.txt"
+          printf '%s\n' "${local_allowed_apps[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-merge-allowed-apps.txt"
+
+          ready="$(
+            jq -n \
+              --slurpfile runs "${RUNNER_TEMP}/auto-merge-bottles-merge-runs.json" \
+              --slurpfile checks "${RUNNER_TEMP}/auto-merge-bottles-merge-checks.json" \
+              --rawfile required_workflows "${RUNNER_TEMP}/auto-merge-bottles-merge-required-workflows.txt" \
+              --rawfile required_checks "${RUNNER_TEMP}/auto-merge-bottles-merge-required-checks.txt" \
+              --rawfile allowed_apps "${RUNNER_TEMP}/auto-merge-bottles-merge-allowed-apps.txt" \
+              --arg repo "${GITHUB_REPOSITORY}" \
+              --arg head_sha "${head_sha}" \
+              '
+                def am_words($w): ($w | split("\n") | map(select(length > 0)));
+                def am_app_ok(apps): ((.app.slug // "") as $s | (apps | index($s)) != null);
+                (am_words($required_workflows)) as $wf_required
+                | (am_words($required_checks)) as $check_required
+                | (am_words($allowed_apps)) as $apps
+                | [ ($runs[0] // [])[] ] as $runs
+                | (($checks[0] // [])) as $checks
+                | ($runs | map(select((.head_sha // "") == $head_sha))
+                        | map(select((.event // "") == "pull_request"))
+                        | map(select((.head_repository.full_name // "") == $repo))
+                        | sort_by([ (.run_number // 0), (.run_attempt // 0), (.id // 0), (.created_at // ""), (.updated_at // "") ])
+                  ) as $pruns
+                | ($checks | map(select((.head_sha // "") == $head_sha))
+                        | map(select(am_app_ok($apps)))
+                        | sort_by([ (.id // 0), (.started_at // ""), (.completed_at // "") ])
+                  ) as $prerechecks
+                | (
+                    ($wf_required | all(. as $n | ($pruns | any((.name // "") == $n))))
+                    and ($wf_required | all(. as $n
+                          | (($pruns | map(select((.name // "") == $n)) | last) as $l
+                            | ($l != null) and (($l.status // "") == "completed") and (($l.conclusion // "") == "success"))))
+                    and ($check_required | all(. as $n
+                          | (($prerechecks | map(select((.name // "") == $n)) | last) as $l
+                            | ($l != null) and (($l.status // "") == "completed") and (($l.conclusion // "") == "success"))))
+                  )
+              '
+          )"
+
+          if [[ "${ready}" != "true" ]]; then
+            echo "::error::Required checks are not all completed+successful for ${head_sha} at merge time; refusing."
+            exit 1
+          fi
+
+          # ---------------- merge --------------------------------------------
+          echo "All gates re-verified for PR #${pr} at ${head_sha}."
+          echo "Attempting GitHub-native auto-merge: gh pr merge ${pr} --auto --merge --match-head-commit ${head_sha}"
+
+          if gh pr merge "${pr}" --auto --merge --match-head-commit "${head_sha}"; then
+            echo "Auto-merge armed (or PR merged/queued). GitHub will merge once branch protection is satisfied."
+            exit 0
+          fi
+
+          echo "::warning::Native auto-merge failed."
+
+          if [[ "${ALLOW_ADMIN_FALLBACK:-}" != "true" ]]; then
+            echo "::notice::'--admin' fallback is disabled (default)."
+            echo "::notice::Enable repo auto-merge + branch protection, or set repository variable AUTO_MERGE_BOTTLES_ALLOW_ADMIN_FALLBACK=true (and use an admin-scoped token) to allow a last-resort admin merge."
+            echo "::error::Could not arm auto-merge; nothing merged. No fallback is attempted."
+            exit 1
+          fi
+
+          # ---------------- opt-in --admin fallback (see file header) --------
+          # Reached ONLY after every gate above has been re-verified against
+          # live API state. `--match-head-commit` still pins the merge to the
+          # verified SHA. `--admin` bypasses branch protection on `main`;
+          # that trade-off is documented in this file's header.
+          echo "::warning::AUTO_MERGE_BOTTLES_ALLOW_ADMIN_FALLBACK=true; attempting admin merge."
+          echo "::warning::'--admin' BYPASSES branch protection on '${REQUIRED_BASE_BRANCH}'; ensure that is intended."
+
+          if gh pr merge "${pr}" --admin --merge --match-head-commit "${head_sha}"; then
+            echo "Admin merge succeeded."
+            exit 0
+          fi
+
+          echo "::error::Both auto-merge and the opt-in admin merge failed; nothing merged."
+          exit 1

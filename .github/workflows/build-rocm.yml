@@ -17,6 +17,11 @@ on:
       - ".github/upstream-pins.json"
       - ".github/actions/brew-bottle-build/**"
       - ".github/workflows/build-rocm.yml"
+  # Weekly full rebuild (Sunday 06:00 UTC). Schedule events have no base SHA,
+  # so the plan step classifies with --all and rebuilds every formula regardless
+  # of upstream changes.
+  schedule:
+    - cron: "0 6 * * 0"
   workflow_dispatch:
     inputs:
       formulae:

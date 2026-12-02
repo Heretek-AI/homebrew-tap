@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import unittest
@@ -41,6 +42,24 @@ class TestRepoConsistency(unittest.TestCase):
             self.formulae,
             "Formula/*.rb and .github/validation-specs.json formulas must match 1:1",
         )
+
+    def test_formula_sha256_matches_files(self) -> None:
+        packages = self.pins.get("packages", {})
+        self.assertTrue(packages, ".github/upstream-pins.json must define packages")
+        for name, package in packages.items():
+            with self.subTest(formula=name):
+                formula_path = FORMULA_DIR / f"{name}.rb"
+                self.assertTrue(
+                    formula_path.is_file(),
+                    f"Formula/{name}.rb is pinned in upstream-pins.json but missing",
+                )
+                actual = hashlib.sha256(formula_path.read_bytes()).hexdigest()
+                self.assertEqual(
+                    package["formula_sha256"],
+                    actual,
+                    f".github/upstream-pins.json formula_sha256 for {name} must equal "
+                    f"sha256(Formula/{name}.rb); refresh formula_sha256 after editing the formula",
+                )
 
     def test_service_ports_are_unique_and_registered(self) -> None:
         services = self.ports.get("services", {})
