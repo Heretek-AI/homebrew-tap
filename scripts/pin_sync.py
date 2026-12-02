@@ -184,23 +184,10 @@ def sync_pins(
         Path(formula_dir) if formula_dir else repo_root / DEFAULT_FORMULA_DIR_REL
     )
 
-    original_text = None
-    if ledger_path.is_file():
-        try:
-            original_text = ledger_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            original_text = None
-
+    original_text = _read_original_text(ledger_path)
     ledger = _load_ledger(ledger_path)
     packages = ledger["packages"]
-
-    if formulae is None:
-        names = list(packages.keys())
-    else:
-        names = list(formulae)
-        for name in names:
-            if name not in packages:
-                _fail(f"package not found in ledger: {name!r} ({ledger_path})")
+    names = _resolve_names(packages, formulae, ledger_path)
 
     if not formula_dir.is_dir():
         _fail(f"formula directory not found: {formula_dir}")
@@ -209,48 +196,16 @@ def sync_pins(
     stale: list[str] = []
 
     for name in names:
-        pkg = packages[name]
-        if not isinstance(pkg, dict):
-            _fail(
-                f"package {name!r} must be a JSON object in {ledger_path}, "
-                f"got {type(pkg).__name__}"
-            )
-
-        formula_name = pkg.get("formula", name)
-        if not isinstance(formula_name, str) or not formula_name:
-            _fail(f"package {name!r} has a non-string 'formula' field in {ledger_path}")
-        if formula_name != name:
-            _fail(
-                f"package {name!r} names formula {formula_name!r}; this tap requires "
-                f"'formula' to match the package key ({ledger_path})"
-            )
-
-        # Reject package keys that are not safe basenames: a ledger entry
-        # such as "../secret" must not let pin sync read or hash files
-        # outside the formula directory.
-        if not PACKAGE_NAME_RE.match(name):
-            _fail(
-                f"package name {name!r} is not a safe basename "
-                f"(letters, digits, '.', '_', '-'; no '/' or '..') in {ledger_path}"
-            )
-        formula_path = formula_dir / f"{name}.rb"
-        # Fail on a missing/non-UTF-8/symlinked formula, then re-check
-        # containment on the fully resolved path before hashing.
-        _read_formula(formula_path)
-        digest = sha256_hex(_resolve_within(formula_path, formula_dir))
-
-        current = pkg.get("formula_sha256")
-        if current != digest:
-            if not isinstance(current, str) or not HEX64_RE.match(current):
-                _fail(
-                    f"package {name!r} has a malformed 'formula_sha256' "
-                    f"({current!r}); expected a 64-character lowercase hex digest"
-                )
-            if check:
-                stale.append(name)
-            else:
-                pkg["formula_sha256"] = digest
-                updated.append(name)
+        pkg = _require_package_object(packages, name, ledger_path)
+        _require_safe_basename(name, ledger_path)
+        _require_formula_matches_name(pkg, name, ledger_path)
+        digest = _formula_digest(formula_dir, name)
+        action = _classify_pin(name, pkg, digest, check=check)
+        if action == _STALE:
+            stale.append(name)
+        elif action == _UPDATED:
+            pkg["formula_sha256"] = digest
+            updated.append(name)
 
     output = _dumps(ledger)
     would_change = bool(updated) or output != original_text
@@ -264,6 +219,95 @@ def sync_pins(
         stale=tuple(stale) if check else (),
         ledger_path=ledger_path,
     )
+
+
+_STALE = "stale"
+_UPDATED = "updated"
+_OK = "ok"
+
+
+def _read_original_text(ledger_path: Path) -> str | None:
+    if not ledger_path.is_file():
+        return None
+    try:
+        return ledger_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _resolve_names(
+    packages: dict[str, Any],
+    formulae: list[str] | None,
+    ledger_path: Path,
+) -> list[str]:
+    if formulae is None:
+        return list(packages.keys())
+    names = list(formulae)
+    for name in names:
+        if name not in packages:
+            _fail(f"package not found in ledger: {name!r} ({ledger_path})")
+    return names
+
+
+def _require_package_object(
+    packages: dict[str, Any], name: str, ledger_path: Path
+) -> dict[str, Any]:
+    pkg = packages[name]
+    if not isinstance(pkg, dict):
+        _fail(
+            f"package {name!r} must be a JSON object in {ledger_path}, "
+            f"got {type(pkg).__name__}"
+        )
+    return pkg
+
+
+def _require_safe_basename(name: str, ledger_path: Path) -> None:
+    """Reject package keys that are not safe basenames.
+
+    A ledger entry such as ``../secret`` must not let pin sync read or hash
+    files outside the formula directory.
+    """
+    if not PACKAGE_NAME_RE.match(name):
+        _fail(
+            f"package name {name!r} is not a safe basename "
+            f"(letters, digits, '.', '_', '-'; no '/' or '..') in {ledger_path}"
+        )
+
+
+def _require_formula_matches_name(
+    pkg: dict[str, Any], name: str, ledger_path: Path
+) -> None:
+    formula_name = pkg.get("formula", name)
+    if not isinstance(formula_name, str) or not formula_name:
+        _fail(f"package {name!r} has a non-string 'formula' field in {ledger_path}")
+    if formula_name != name:
+        _fail(
+            f"package {name!r} names formula {formula_name!r}; this tap requires "
+            f"'formula' to match the package key ({ledger_path})"
+        )
+
+
+def _formula_digest(formula_dir: Path, name: str) -> str:
+    formula_path = formula_dir / f"{name}.rb"
+    # Fail on a missing/non-UTF-8/symlinked formula, then re-check
+    # containment on the fully resolved path before hashing.
+    _read_formula(formula_path)
+    return sha256_hex(_resolve_within(formula_path, formula_dir))
+
+
+def _classify_pin(
+    name: str, pkg: dict[str, Any], digest: str, *, check: bool
+) -> str:
+    """Return ``ok``/``stale``/``updated`` for one package's current pin."""
+    current = pkg.get("formula_sha256")
+    if current == digest:
+        return _OK
+    if not isinstance(current, str) or not HEX64_RE.match(current):
+        _fail(
+            f"package {name!r} has a malformed 'formula_sha256' "
+            f"({current!r}); expected a 64-character lowercase hex digest"
+        )
+    return _STALE if check else _UPDATED
 
 
 def main(argv: list[str] | None = None) -> int:

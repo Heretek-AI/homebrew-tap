@@ -159,6 +159,7 @@ jobs:
     env:
       REQUIRED_LABEL: bottle-bootstrap
       REQUIRED_BASE_BRANCH: main
+      ELIGIBLE_FALSE: eligible=false
     steps:
       - name: Resolve pull request number
         id: pr
@@ -201,11 +202,9 @@ jobs:
               ;;
           esac
 
-          if [[ -n "${pr_number}" ]]; then
-            if ! [[ "${pr_number}" =~ ^[0-9]+$ ]]; then
-              echo "::notice::Pull request number '${pr_number}' is not numeric; skipping."
-              pr_number=""
-            fi
+          if [[ -n "${pr_number}" ]] && ! [[ "${pr_number}" =~ ^[0-9]+$ ]]; then
+            echo "::notice::Pull request number '${pr_number}' is not numeric; skipping."
+            pr_number=""
           fi
 
           if [[ -z "${pr_number}" ]]; then
@@ -239,7 +238,7 @@ jobs:
           set -e
           if (( api_status != 0 )); then
             echo "::notice::Could not read PR #${PR_NUMBER} (${pr_json}); refusing."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
@@ -254,7 +253,7 @@ jobs:
           fi
           if [[ "${label_present}" != "true" ]]; then
             echo "::notice::PR #${PR_NUMBER} does not carry '${REQUIRED_LABEL}'; not eligible."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
@@ -264,7 +263,7 @@ jobs:
           author_type="$(jq -r '.user.type // ""' <<< "${pr_json}" 2>/dev/null || true)"
           if [[ "${author_type}" != "Bot" ]]; then
             echo "::notice::PR #${PR_NUMBER} author type is '${author_type}', not 'Bot'; refusing auto-merge."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
@@ -280,17 +279,17 @@ jobs:
 
           if [[ "${head_repository}" != "${GITHUB_REPOSITORY}" || "${base_repository}" != "${GITHUB_REPOSITORY}" ]]; then
             echo "::notice::PR #${PR_NUMBER} is not a same-repository branch; refusing auto-merge."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           if [[ "${pr_state}" != "open" ]]; then
             echo "::notice::PR #${PR_NUMBER} is '${pr_state}', not open; refusing auto-merge."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           if [[ "${base_ref}" != "${REQUIRED_BASE_BRANCH}" ]]; then
             echo "::notice::PR #${PR_NUMBER} targets base '${base_ref}', not '${REQUIRED_BASE_BRANCH}'; refusing auto-merge."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
@@ -298,7 +297,7 @@ jobs:
           head_sha="$(jq -r '.head.sha // ""' <<< "${pr_json}" 2>/dev/null || true)"
           if ! [[ "${head_sha}" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::notice::PR #${PR_NUMBER} has invalid head SHA '${head_sha}'; refusing auto-merge."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
@@ -315,7 +314,7 @@ jobs:
           set -e
           if (( files_status != 0 )); then
             echo "::notice::Could not list changed files for PR #${PR_NUMBER}; refusing."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
@@ -353,12 +352,12 @@ jobs:
 
           if (( changed_count == 0 )); then
             echo "::notice::PR #${PR_NUMBER} has no changed files; refusing auto-merge."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           if (( unsafe_count > 0 )); then
             echo "::notice::PR #${PR_NUMBER} has ${unsafe_count} unsafe change(s); refusing auto-merge."
-            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
