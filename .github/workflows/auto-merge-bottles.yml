@@ -244,12 +244,13 @@ jobs:
 
           # --- 1. Label gate: exact match against the repository's own list. --
           label_present=false
-          if jq -e 'type == "object"' <<< "${pr_json}" >/dev/null 2>&1; then
-            # `.labels[]?.name` tolerates null/missing labels arrays.
-            if jq -e --arg label "${REQUIRED_LABEL}" \
-                 'any(.labels[]?.name; . == $label)' <<< "${pr_json}" >/dev/null 2>&1; then
-              label_present=true
-            fi
+          # `.labels[]?.name` tolerates null/missing labels arrays; the
+          # `type == "object"` guard rejects non-object PR JSON. A non-object
+          # response leaves label_present=false (fail closed).
+          if jq -e 'type == "object"' <<< "${pr_json}" >/dev/null 2>&1 \
+             && jq -e --arg label "${REQUIRED_LABEL}" \
+                  'any(.labels[]?.name; . == $label)' <<< "${pr_json}" >/dev/null 2>&1; then
+            label_present=true
           fi
           if [[ "${label_present}" != "true" ]]; then
             echo "::notice::PR #${PR_NUMBER} does not carry '${REQUIRED_LABEL}'; not eligible."
