@@ -273,7 +273,10 @@ jobs:
           # branch. Sync formula_sha256 for *every* formula before pushing so
           # upstream-pins.json always matches Formula/*.rb. Only
           # .github/upstream-pins.json is staged, so nothing outside the pin
-          # ledger can be swept into the amend.
+          # ledger can be swept into the amend. `--no-verify` skips
+          # repo-local commit hooks that could reformat or block the pin
+          # amend; it rewrites only the not-yet-pushed local bottle commit,
+          # and `git push --force` below is pre-existing.
           #
           # NOTE: `brew pr-pull` can itself create a *merge* commit ("Merge
           # origin/main into publish/..."). The `git push --force` below is
@@ -285,7 +288,7 @@ jobs:
           # No-upload note: `brew pr-pull --no-upload` may already have synced
           # pins onto the same ledger path, and the retained-bottle step above
           # then commits those pins. Either way this sync re-derives every
-          # digest and this push carries the result; the no-op branch above
+          # digest and this push carries the result; the no-op branch below
           # simply avoids an empty amend.
           python3 "${tap_dir}/scripts/pin_sync.py" --repo-root "${tap_dir}"
           # Fail the job rather than pushing a drifted ledger. `--check`
