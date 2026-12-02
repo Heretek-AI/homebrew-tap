@@ -36,12 +36,14 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any, NamedTuple
 
 HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+PACKAGE_NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 DEFAULT_LEDGER_REL = Path(".github") / "upstream-pins.json"
 DEFAULT_FORMULA_DIR_REL = Path("Formula")
@@ -61,8 +63,38 @@ class PinSyncResult(NamedTuple):
 
 
 def sha256_hex(formula_path: Path) -> str:
-    """Return the SHA-256 hex digest of the raw bytes of ``formula_path``."""
+    """Return the SHA-256 hex digest of the raw bytes of ``formula_path``.
+
+    A symlinked formula is rejected rather than followed, and the formula
+    must live inside the formula directory.
+    """
+    _reject_symlink(formula_path)
     return hashlib.sha256(formula_path.read_bytes()).hexdigest()
+
+
+def _reject_symlink(formula_path: Path) -> None:
+    """Refuse to read a symlinked formula; it could point anywhere."""
+    try:
+        st = formula_path.lstat()
+    except OSError:
+        # Missing file: let the caller's is_file()/read check report it.
+        return
+    if stat.S_ISLNK(st.st_mode):
+        _fail(f"formula is a symlink, refusing to follow: {formula_path}")
+
+
+def _resolve_within(formula_path: Path, formula_dir: Path) -> Path:
+    """Resolve ``formula_path`` and require it to stay inside ``formula_dir``."""
+    try:
+        resolved = formula_path.resolve()
+        base = formula_dir.resolve()
+    except OSError as exc:
+        _fail(f"could not resolve formula path {formula_path}: {exc}")
+    try:
+        resolved.relative_to(base)
+    except ValueError:
+        _fail(f"formula escapes formula directory: {formula_path}")
+    return resolved
 
 
 def _fail(message: str) -> None:
@@ -91,7 +123,8 @@ def _load_ledger(ledger_path: Path) -> dict[str, Any]:
 
 
 def _read_formula(formula_path: Path) -> str:
-    """Read a formula, rejecting bytes that are not valid UTF-8."""
+    """Read a formula, rejecting bytes that are not valid UTF-8 or symlinks."""
+    _reject_symlink(formula_path)
     if not formula_path.is_file():
         _fail(f"formula not found: {formula_path}")
     try:
@@ -192,9 +225,19 @@ def sync_pins(
                 f"'formula' to match the package key ({ledger_path})"
             )
 
+        # Reject package keys that are not safe basenames: a ledger entry
+        # such as "../secret" must not let pin sync read or hash files
+        # outside the formula directory.
+        if not PACKAGE_NAME_RE.match(name):
+            _fail(
+                f"package name {name!r} is not a safe basename "
+                f"(letters, digits, '.', '_', '-'; no '/' or '..') in {ledger_path}"
+            )
         formula_path = formula_dir / f"{name}.rb"
-        _read_formula(formula_path)  # fails on a missing or non-UTF-8 formula
-        digest = sha256_hex(formula_path)
+        # Fail on a missing/non-UTF-8/symlinked formula, then re-check
+        # containment on the fully resolved path before hashing.
+        _read_formula(formula_path)
+        digest = sha256_hex(_resolve_within(formula_path, formula_dir))
 
         current = pkg.get("formula_sha256")
         if current != digest:
