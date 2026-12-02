@@ -22,7 +22,7 @@ leave a truncated or half-updated ledger behind.
 
 Usage::
 
-    python3 scripts/sync_pins.py [--repo-root DIR] [--ledger PATH]
+    python3 scripts/pin_sync.py [--repo-root DIR] [--ledger PATH]
                                  [--formula-dir DIR] [--check]
 
 ``--check`` verifies the pins are already in sync and writes nothing; it exits
