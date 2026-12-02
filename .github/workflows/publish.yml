@@ -214,6 +214,22 @@ jobs:
             git commit -m "chore(bottles): merge retained bottle metadata"
           fi
 
+          # R3 (no_upload): `brew bottle --merge --write` has just rewritten
+          # `Formula/*.rb` in this step. Re-sync formula_sha256 for every
+          # formula now, so the pin sync in "Push bottle commit and open pull
+          # request" starts from a clean ledger. `git add Formula` above stages
+          # the bottle metadata, but it is committed separately and untouched
+          # here; the commit below is path-limited to
+          # `.github/upstream-pins.json`. The `git commit -m ...` above leaves
+          # the index clean, and `brew bottle --merge --write` is called with
+          # `--no-commit`, so nothing outside `.github/upstream-pins.json`
+          # remains staged.
+          python3 "${tap_dir}/scripts/pin_sync.py" --repo-root "${tap_dir}"
+          git add -- .github/upstream-pins.json
+          if ! git diff --cached --quiet -- .github/upstream-pins.json; then
+            git commit -m "chore(pins): sync formula_sha256" -- .github/upstream-pins.json
+          fi
+
       - name: Detect retained bottles
         id: bottles
         env:
@@ -252,6 +268,42 @@ jobs:
           fi
           cd "${tap_dir}"
           git checkout -B "${BRANCH}"
+
+          # R3: brew pr-pull has already written its bottle commit on this
+          # branch. Sync formula_sha256 for *every* formula before pushing so
+          # upstream-pins.json always matches Formula/*.rb. Only
+          # .github/upstream-pins.json is staged, so nothing outside the pin
+          # ledger can be swept into the amend.
+          #
+          # NOTE: `brew pr-pull` can itself create a *merge* commit ("Merge
+          # origin/main into publish/..."). The `git push --force` below is
+          # pre-existing behavior, unchanged here; this sync does not make it
+          # worse because amending only rewrites the local pin ledger. (Only
+          # the `brew pr-pull` step above can create such a merge; the
+          # `no_upload` retained-bottle step does not.)
+          #
+          # No-upload note: `brew pr-pull --no-upload` may already have synced
+          # pins onto the same ledger path, and the retained-bottle step above
+          # then commits those pins. Either way this sync re-derives every
+          # digest and this push carries the result; the no-op branch above
+          # simply avoids an empty amend.
+          python3 "${tap_dir}/scripts/pin_sync.py" --repo-root "${tap_dir}"
+          # Fail the job rather than pushing a drifted ledger. `--check`
+          # re-reads the just-written ledger and re-derives every digest.
+          python3 "${tap_dir}/scripts/pin_sync.py" --repo-root "${tap_dir}" --check
+          if git diff --quiet -- .github/upstream-pins.json \
+            && git diff --cached --quiet -- .github/upstream-pins.json; then
+            echo "formula_sha256 already in sync; no pin-sync commit needed."
+          else
+            git add -- .github/upstream-pins.json
+            if ! git diff --cached --quiet -- .github/upstream-pins.json; then
+              # The pin sync only ever rewrites .github/upstream-pins.json, so
+              # `--only` leaves every `Formula` edit and any other staged
+              # change in the bottle commit and in the index untouched.
+              git commit --amend --no-edit --no-verify --only -- .github/upstream-pins.json
+            fi
+          fi
+
           git push --force origin "${BRANCH}"
 
           gh label create bottle-bootstrap \
@@ -261,7 +313,9 @@ jobs:
 
           body="Bottles for source autobump PR #${SOURCE_PR} (${HEAD_SHA}) were built, attested, and uploaded to GHCR.
 
-          This PR carries the formula version and generated \`bottle do\` commit. The source PR is closed; review and merge this bottle-bootstrap PR manually."
+          This PR carries the formula version, generated \`bottle do\` commit, and refreshed \`formula_sha256\` pins in \`.github/upstream-pins.json\`. The source PR is closed.
+
+          The PR is labelled \`bottle-bootstrap\`, and GitHub auto-merge is requested for it (requires the repository 'Allow auto-merge' setting); with no branch protection it is left open for manual review. Auto-merge applies only to this bottle-bootstrap PR, never to the source autobump PR."
 
           existing_pr="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
           if [[ -n "${existing_pr}" ]]; then
@@ -273,6 +327,34 @@ jobs:
               --title "chore(bottles): publish from PR #${SOURCE_PR}" \
               --label bottle-bootstrap \
               --body "${body}"
+          fi
+
+          # R5: hand the bottle-bootstrap PR to GitHub's native auto-merge.
+          # Requires the repository "Allow auto-merge" setting; without it
+          # `gh pr merge` fails, which must not sink a published bottle.
+          # Best-effort: branch protection still decides when it can merge,
+          # and a separate bottle-bootstrap safety gate (label/author/paths/
+          # checks) applies where one is installed on the repository.
+          #
+          # FUTURE HARDENING (not applied here, this task is pin sync only):
+          # never auto-merge a PR that touches anything outside Formula/*.rb
+          # and .github/upstream-pins.json, require the bottle-bootstrap
+          # label, require a bot author, and require all required checks green
+          # before calling `gh pr merge --auto`. GitHub's own auto-merge
+          # already defers the merge until required checks pass.
+          pr_number="${existing_pr}"
+          if [[ -z "${pr_number}" ]]; then
+            pr_number="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          fi
+          if [[ -n "${pr_number}" ]]; then
+            # Best-effort: `gh` exits non-zero when auto-merge is unavailable
+            # (repository setting off, no branch protection, or nothing to
+            # merge yet); a published bottle run must not fail on that.
+            # `|| true` pins the contract even under `set -e`.
+            gh pr merge "${pr_number}" --auto --merge || true
+            echo "Requested auto-merge for bottle-bootstrap PR #${pr_number}."
+          else
+            echo "::warning::No open bottle-bootstrap PR number found for ${BRANCH}; auto-merge not enabled."
           fi
 
           gh pr close "${SOURCE_PR}" \
