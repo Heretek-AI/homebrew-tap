@@ -42,10 +42,12 @@ name: auto-merge-bottles
 #     EXACTLY the pull request's head SHA:
 #       Lint and Test | Build Hosted Bottles | Build ROCm Bottles (GitHub
 #       Actions workflow runs for the `pull_request` event in THIS repository,
-#       latest attempt wins, must be `completed` + `success`, and originating
-#       from the trusted `github-actions` app) and `SonarCloud Code Analysis`
-#       (check run attached to that same commit, `completed` + `success`, from
-#       the trusted `sonarqubecloud` app) plus the `CodeQL` workflow run.
+#       latest attempt wins, must be `completed` + `success`) and the check runs
+#       `SonarCloud Code Analysis` (from the trusted `sonarqubecloud` app) plus
+#       the CodeQL check runs `Analyze (actions)`, `Analyze (python)`,
+#       `Analyze (ruby)` (from the trusted `github-actions` app). CodeQL is
+#       verified via its check runs, not as a `pull_request` workflow run (its
+#       runs use event `dynamic`).
 #     Unknown / inconclusive status is treated as NOT ready (fail closed).
 #     NOTE: `mergeable_state` (e.g. `clean`, `behind`, `blocked`, `dirty`) is
 #     only an extra refusal signal read at merge time; it is NOT proof that
@@ -56,7 +58,9 @@ name: auto-merge-bottles
 #     check, and this workflow has no job named like any required check.
 #     `SonarCloud Code Analysis` runs as a third-party check app
 #     (`sonarqubecloud`); its slug is listed in `ALLOWED_CHECK_APP_SLUGS` in
-#     `gate` below. `CodeQL` runs as a GitHub Actions workflow.
+#     `gate` below. The CodeQL `Analyze (...)` check runs are provided by the
+#     `github-actions` app. CodeQL is NOT verified as a `pull_request` workflow
+#     run (its runs use event `dynamic`).
 #  6. STATE GATE — the pull request MUST still be open, still carry
 #     `bottle-bootstrap`, still be authored by a bot, still come from this
 #     repository, still target `main`, still point at the same head SHA, still
@@ -394,10 +398,12 @@ jobs:
       REQUIRED_WORKFLOWS: >-
         Lint and Test,
         Build Hosted Bottles,
-        Build ROCm Bottles,
-        CodeQL
+        Build ROCm Bottles
       REQUIRED_CHECKS: >-
-        SonarCloud Code Analysis
+        SonarCloud Code Analysis,
+        Analyze (actions),
+        Analyze (python),
+        Analyze (ruby)
       # `app.slug` values trusted to provide the checks above.
       # `app.slug == "github-actions"` is this repository's own Actions app.
       # NOTE: a required check-name match is NOT provenance by itself — any
@@ -469,9 +475,10 @@ jobs:
           runs_file="${RUNNER_TEMP}/auto-merge-bottles-runs.json"
           checks_file="${RUNNER_TEMP}/auto-merge-bottles-checks.json"
           # `gh api --paginate` concatenates one JSON object per page; slurp
-          # and flatten. Runs endpoint returns a bare array per page; the
-          # check-runs endpoint returns `{"check_runs":[...]}` per page.
-          printf '%s\n' "${runs_json}" | jq -s '[.[] | (if type == "array" then .[] else . end)]' > "${runs_file}"
+          # and flatten. Runs endpoint returns `{"workflow_runs":[...]}` per
+          # page (or a bare array); the check-runs endpoint returns
+          # `{"check_runs":[...]}` per page.
+          printf '%s\n' "${runs_json}" | jq -s '[.[] | (.workflow_runs // (if type == "array" then . else [] end)) | .[]]' > "${runs_file}"
           printf '%s\n' "${checks_json}" | jq -s '[.[] | (.check_runs // (if type == "array" then . else [] end)) | .[]]' > "${checks_file}"
 
           # Required names are passed to jq via files, so empty lines and
@@ -504,7 +511,6 @@ jobs:
                     | map(select((.head_sha // "") == $head_sha))
                     | map(select((.event // "") == "pull_request"))
                     | map(select((.head_repository.full_name // "") == $repo))
-                    | map(select(am_app_ok($apps)))
                     | map(select((.status // "") != ""))
                     | sort_by([ (.run_number // 0), (.run_attempt // 0), (.id // 0), (.created_at // ""), (.updated_at // "") ])
                   ) as $pruns
@@ -615,10 +621,12 @@ jobs:
       REQUIRED_WORKFLOWS: >-
         Lint and Test,
         Build Hosted Bottles,
-        Build ROCm Bottles,
-        CodeQL
+        Build ROCm Bottles
       REQUIRED_CHECKS: >-
-        SonarCloud Code Analysis
+        SonarCloud Code Analysis,
+        Analyze (actions),
+        Analyze (python),
+        Analyze (ruby)
       ALLOWED_CHECK_APP_SLUGS: github-actions, sonarqubecloud
       # OPT-IN escape hatch; see "KNOWN TRADE-OFF" in this file's header.
       # Default (unset/empty) keeps `--admin` disabled. Enable by creating a
@@ -747,9 +755,10 @@ jobs:
             "repos/${GITHUB_REPOSITORY}/commits/${head_sha}/check-runs?per_page=100")"
 
           # `gh api --paginate` concatenates one JSON object per page; slurp
-          # and flatten. Runs endpoint returns a bare array per page; the
-          # check-runs endpoint returns `{"check_runs":[...]}` per page.
-          printf '%s\n' "${runs_json}" | jq -s '[.[] | (if type == "array" then .[] else . end)]' > "${RUNNER_TEMP}/auto-merge-bottles-merge-runs.json"
+          # and flatten. Runs endpoint returns `{"workflow_runs":[...]}` per
+          # page (or a bare array); the check-runs endpoint returns
+          # `{"check_runs":[...]}` per page.
+          printf '%s\n' "${runs_json}" | jq -s '[.[] | (.workflow_runs // (if type == "array" then . else [] end)) | .[]]' > "${RUNNER_TEMP}/auto-merge-bottles-merge-runs.json"
           printf '%s\n' "${checks_json}" | jq -s '[.[] | (.check_runs // (if type == "array" then . else [] end)) | .[]]' > "${RUNNER_TEMP}/auto-merge-bottles-merge-checks.json"
           printf '%s\n' "${local_required_workflows[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-merge-required-workflows.txt"
           printf '%s\n' "${local_required_checks[@]}" > "${RUNNER_TEMP}/auto-merge-bottles-merge-required-checks.txt"
@@ -775,7 +784,6 @@ jobs:
                 | ($runs | map(select((.head_sha // "") == $head_sha))
                         | map(select((.event // "") == "pull_request"))
                         | map(select((.head_repository.full_name // "") == $repo))
-                        | map(select(am_app_ok($apps)))
                         | sort_by([ (.run_number // 0), (.run_attempt // 0), (.id // 0), (.created_at // ""), (.updated_at // "") ])
                   ) as $pruns
                 | ($checks | map(select((.head_sha // "") == $head_sha))
