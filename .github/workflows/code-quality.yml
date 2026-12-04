@@ -1,0 +1,25 @@
+# Caller template -- fleet-managed (scripts/sync-fleet.sh bootstraps and
+# refreshes it in every workflow-enabled repo except `sync_workflows: false`
+# mirrors; manual install only needed elsewhere).
+# To install manually: copy to .github/workflows/code-quality.yml, pin `uses:
+# Heretek-AI/.github/...` to the current Heretek-AI/.github main SHA
+# (full 40-hex, never a tag), and follow docs/opt-in-workflows.md.
+
+name: Code Quality
+
+concurrency:
+  group: code-quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  code-quality:
+    uses: Heretek-AI/.github/.github/workflows/code-quality.yml@f27b1cc01ec712c15e73e14e363457dcddd1f524 # main
+    with:
+      blocking: false

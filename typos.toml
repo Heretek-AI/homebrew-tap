@@ -1,0 +1,28 @@
+# Managed by Heretek-AI/.github fleet-sync — Standardized typos configuration
+# Spec: https://github.com/crate-ci/typos/blob/master/docs/reference.md
+
+[files]
+extend-exclude = [
+  "*.lock",
+  "*.min.js",
+  "*.min.css",
+  "*.sarif",
+  "docs/evidence/**",
+  "docs/reports/**",
+  "CHANGELOG.md",
+]
+
+[default.extend-words]
+heretek = "heretek"
+Heretek = "Heretek"
+zizmor = "zizmor"
+aislop = "aislop"
+secfoo = "secfoo"
+rumdl = "rumdl"
+tombi = "tombi"
+skylos = "skylos"
+deptry = "deptry"
+lefthook = "lefthook"
+opencode = "opencode"
+sarif = "sarif"
+SARIF = "SARIF"

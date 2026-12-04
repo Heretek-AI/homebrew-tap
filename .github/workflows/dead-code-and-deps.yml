@@ -1,0 +1,34 @@
+# Caller template -- fleet-managed (scripts/sync-fleet.sh bootstraps and
+# refreshes it in every workflow-enabled repo except `sync_workflows: false`
+# mirrors; manual install only needed elsewhere).
+# To install manually: copy to .github/workflows/dead-code-and-deps.yml, pin
+# `uses: Heretek-AI/.github/...` to the current Heretek-AI/.github main SHA
+# (full 40-hex, never a tag), and follow docs/opt-in-workflows.md.
+#
+# Blocking ratchet: this caller stays advisory (`blocking: false`). Once the
+# repo baseline is clean, set the `DEAD_CODE_BLOCKING` repository variable to
+# 'true' to fail on findings with no workflow edit.
+
+name: Dead Code & Dependency Hygiene
+
+concurrency:
+  group: dead-code-and-deps-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  dead-code-and-deps:
+    uses: Heretek-AI/.github/.github/workflows/dead-code-and-deps.yml@f27b1cc01ec712c15e73e14e363457dcddd1f524 # main
+    with:
+      stack: auto
+      upload_sarif: true
+      blocking: false
