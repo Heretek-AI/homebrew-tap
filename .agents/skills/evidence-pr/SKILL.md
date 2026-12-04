@@ -85,6 +85,10 @@ Every pull request in a `Heretek-AI` repository must prove its claims with execu
    gh pr checks --watch
    ```
 
+   Before merge, run the `ocr-thread-resolution` skill: Tier 1 rulesets set
+   `required_review_thread_resolution: true`, so any unresolved review thread
+   (including OCR inline threads) blocks merge.
+
 ## Gotchas
 
 - Never claim a test passed without executing it in the current working tree.

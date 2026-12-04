@@ -1,0 +1,15 @@
+# Managed by Heretek-AI/.github fleet-sync — Standardized rumdl Markdown linter config
+# Spec: https://github.com/rvben/rumdl
+
+[global]
+disable = [
+  "MD013", # Line length (prose tables and long URLs)
+  "MD033", # Inline HTML (used in README badges and collapsible details)
+  "MD041", # First-line H1 (frontmatter or HTML headers may precede H1)
+]
+exclude = [
+  "docs/evidence/**",
+  "node_modules/**",
+  ".venv/**",
+  "target/**",
+]

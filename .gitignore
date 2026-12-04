@@ -20,3 +20,6 @@ bottle/
 /kyojin/
 /rulith-inference/
 /strixite/
+
+# Local Claude Code overrides (never synced by fleet-sync)
+.claude/settings.local.json
