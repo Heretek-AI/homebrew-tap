@@ -1,9 +1,9 @@
 class Gufo < Formula
   desc "Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151)"
   homepage "https://github.com/gufo-org/gufo"
-  url "https://github.com/gufo-org/gufo/archive/9ed257a782660e2ad131f39db3baa82731f52891.tar.gz"
-  version "0.28.1.20261130163734-git9ed257a"
-  sha256 "9bb8d5aebb7bcfb16a055c842b01f06b257aeb70b9fe538bc9b2b02ba8e501f8"
+  url "https://github.com/gufo-org/gufo/archive/616aafff9f1a7f34e5614e7b950dbad840685812.tar.gz"
+  version "0.28.1.20261206010740-git616aaff"
+  sha256 "5810def891f610e03c29f9d307bf8a08e060b835826ae4608719a0af53d7d936"
   license "MIT"
   head "https://github.com/gufo-org/gufo.git", branch: "main"
 
