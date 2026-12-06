@@ -102,7 +102,11 @@ class GufoDs41 < Formula
     end
     unless xrt_path
       top_level = "CMakeLists.txt"
-      npu_level = File.exist?("src/platform/npu/CMakeLists.txt") ? "src/platform/npu/CMakeLists.txt" : "src/core/npu/CMakeLists.txt"
+      npu_level = if File.exist?("src/platform/npu/CMakeLists.txt")
+        "src/platform/npu/CMakeLists.txt"
+      else
+        "src/core/npu/CMakeLists.txt"
+      end
       upstream_xrt = <<~CMAKE
         find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
           HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include REQUIRED)
@@ -291,7 +295,13 @@ class GufoDs41 < Formula
   end
 
   service do
-    run [opt_bin/"gufo-ds41", "serve", "llm", "--model", var/"gufo-ds41/model.gguf", "--stream-experts", "--host", "127.0.0.1", "--port", "18003"]
+    run [
+      opt_bin/"gufo-ds41", "serve", "llm",
+      "--model", var/"gufo-ds41/model.gguf",
+      "--stream-experts",
+      "--host", "127.0.0.1",
+      "--port", "18003",
+    ]
     keep_alive true
     working_dir var
     log_path var/"log/gufo-ds41.log"

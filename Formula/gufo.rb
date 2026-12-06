@@ -59,7 +59,11 @@ class Gufo < Formula
     end
     unless xrt_path
       top_level = "CMakeLists.txt"
-      npu_level = File.exist?("src/platform/npu/CMakeLists.txt") ? "src/platform/npu/CMakeLists.txt" : "src/core/npu/CMakeLists.txt"
+      npu_level = if File.exist?("src/platform/npu/CMakeLists.txt")
+        "src/platform/npu/CMakeLists.txt"
+      else
+        "src/core/npu/CMakeLists.txt"
+      end
       upstream_xrt = <<~CMAKE
         find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
           HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include REQUIRED)
