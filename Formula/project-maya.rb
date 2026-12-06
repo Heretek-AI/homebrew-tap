@@ -3,9 +3,9 @@ class ProjectMaya < Formula
 
   desc "Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax"
   homepage "https://github.com/mw00/project-maya"
-  url "https://github.com/mw00/project-maya/archive/840462141b2573361d9841189cff68ad4c97eebb.tar.gz"
-  version "1.1.84.20261130194046-git8404621"
-  sha256 "a27987d5cffada3e028a5d5b6111e149e89ff56fd2a513aa070f474211bc9747"
+  url "https://github.com/mw00/project-maya/archive/5baf9f1a3fa15fc4491556daf97f7556a654a567.tar.gz"
+  version "1.1.84.20261206181934-git5baf9f1"
+  sha256 "97dd3e42c513804d9d30b9806878374300b51a50d927e02bb0378a810d92cf71"
   license :cannot_represent
   head "https://github.com/mw00/project-maya.git", branch: "main"
 
