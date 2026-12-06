@@ -1,24 +1,18 @@
 class GufoDs41 < Formula
   desc "Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension"
   homepage "https://github.com/franzmoca/ds41-gufo-extension"
-  url "https://github.com/gufo-org/gufo/archive/60c48924a040edc0f025e8d27e6236fcaecc22fd.tar.gz"
-  version "0.5.1-gufo60c4892"
-  sha256 "d738808a482863f308cd2c4c500f4a1cbd31563d0c9dcb35c82882549fcb2c43"
+  url "https://github.com/gufo-org/gufo/archive/f816a9bfb13f959ef7a533f5d0dcf1b67ca36f21.tar.gz"
+  version "0.7.0-gufof816a9b"
+  sha256 "18360d43019c3eb954e17af7b0a9d933be979c09d7fe7b1efe7265ef45232a02"
   license "MIT"
 
   livecheck do
     skip "Tracks ds41-gufo-extension release and its flake-pinned Gufo revision"
   end
 
-  bottle do
-    root_url "https://ghcr.io/v2/heretek-ai/tap"
-    rebuild 1
-    manifest_sha256 "434781056a8e79f786690aa8528c7113d7daaad0523117d0877d0c4eaeda1124"
-    sha256 x86_64_linux: "28236c3590b299faba2efd70576c807fbf4f23f012673e66fcc796f5e2986e19"
-  end
-
   option "with-tools", "Build and install developer tools (simple_chat, bench_q8_1, tune_hipblaslt)"
   option "with-znver4", "Compile host code with -march=znver4 + AVX-512 instead of -march=znver5"
+  option "with-npu", "Require the XRT-based NPU backend (fails if Xilinx XRT is not installed)"
 
   depends_on "cmake" => :build
   depends_on "ninja" => :build
@@ -40,8 +34,8 @@ class GufoDs41 < Formula
   depends_on "zlib-ng-compat"
 
   resource "ds41-gufo-extension" do
-    url "https://github.com/franzmoca/ds41-gufo-extension/archive/refs/tags/v0.5.1.tar.gz"
-    sha256 "9cb35b339af195ca76018a224416602802be76b1cc66a1e0f335c31fedab3186"
+    url "https://github.com/franzmoca/ds41-gufo-extension/archive/refs/tags/v0.7.0.tar.gz"
+    sha256 "8f300f1821de34e980c1fd1084cbd1d3509947487241005be1acfbb420b11eaf"
   end
 
   def rocm_root
@@ -91,76 +85,116 @@ class GufoDs41 < Formula
 
     # Make the optional dlopen'd NPU XRT module conditional when Xilinx XRT is
     # not installed on the build host (gufo-ds41 executes on HIP gfx1151).
-    xrt_present = [ENV["XILINX_XRT"], "/opt/xilinx/xrt"].compact.any? do |p|
-      File.exist?("#{p}/include/xrt/xrt_bo.h")
+    xrt_path = [
+      ENV.fetch("XILINX_XRT", nil),
+      "/opt/xilinx/xrt",
+      *Dir.glob("/opt/xilinx/xrt*"),
+      HOMEBREW_PREFIX,
+      "/usr/local",
+      "/usr",
+    ].compact.find { |path| File.exist?("#{path}/include/xrt/xrt_bo.h") }
+    if build.with?("npu") && !xrt_path
+      odie <<~EOS
+        gufo-ds41: --with-npu requires Xilinx XRT, but no XRT installation was found.
+        Install XRT (providing include/xrt/xrt_bo.h and libxrt_coreutil.so), or
+        point XILINX_XRT at the XRT prefix, then retry.
+      EOS
     end
-    unless xrt_present
-      inreplace "CMakeLists.txt" do |s|
-        s.sub!(
-          "find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h\n  " \
-          "HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include REQUIRED)",
-          "find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h\n  " \
-          "HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include)",
-        )
-        s.sub!(
-          "  find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil\n    " \
-          "HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64 REQUIRED)\n  " \
-          "set(CMAKE_FIND_LIBRARY_SUFFIXES \"${_GUFO_SAVED_FIND_LIBRARY_SUFFIXES}\")\n  " \
-          "unset(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES)\n  " \
-          "add_library(XRT::xrt_coreutil SHARED IMPORTED)\n" \
-          "endif()\n" \
-          "set_target_properties(XRT::xrt_coreutil PROPERTIES\n  " \
-          "IMPORTED_LOCATION \"${GUFO_XRT_COREUTIL_LIBRARY}\"\n  " \
-          "INTERFACE_INCLUDE_DIRECTORIES \"${GUFO_XRT_INCLUDE_DIR}\")\n" \
-          "if(NOT WIN32)\n  " \
-          "set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)\n" \
-          "endif()",
-          "  find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil\n    " \
-          "HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64)\n  " \
-          "set(CMAKE_FIND_LIBRARY_SUFFIXES \"${_GUFO_SAVED_FIND_LIBRARY_SUFFIXES}\")\n  " \
-          "unset(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES)\n  " \
-          "if(GUFO_XRT_INCLUDE_DIR AND GUFO_XRT_COREUTIL_LIBRARY)\n    " \
-          "add_library(XRT::xrt_coreutil SHARED IMPORTED)\n  " \
-          "endif()\n" \
-          "endif()\n" \
-          "if(TARGET XRT::xrt_coreutil)\n  " \
-          "set_target_properties(XRT::xrt_coreutil PROPERTIES\n    " \
-          "IMPORTED_LOCATION \"${GUFO_XRT_COREUTIL_LIBRARY}\"\n    " \
-          "INTERFACE_INCLUDE_DIRECTORIES \"${GUFO_XRT_INCLUDE_DIR}\")\n  " \
-          "if(NOT WIN32)\n    " \
-          "set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)\n  " \
-          "endif()\n" \
-          "endif()",
-        )
+    unless xrt_path
+      top_level = "CMakeLists.txt"
+      npu_level = if File.exist?("src/platform/npu/CMakeLists.txt")
+        "src/platform/npu/CMakeLists.txt"
+      else
+        "src/core/npu/CMakeLists.txt"
       end
-      inreplace "src/core/npu/CMakeLists.txt",
-                "  add_library(gufo_npu_xrt MODULE xrt_backend.cpp)\n  " \
-                "target_include_directories(gufo_npu_xrt PRIVATE ${PROJECT_SOURCE_DIR})\n  " \
-                "target_compile_features(gufo_npu_xrt PRIVATE cxx_std_20)\n  " \
-                "target_link_libraries(gufo_npu_xrt PRIVATE XRT::xrt_coreutil)\n  " \
-                "target_link_options(gufo_npu_xrt PRIVATE \"LINKER:--no-undefined\")\n  " \
-                "set_target_properties(gufo_npu_xrt PROPERTIES\n    " \
-                "CXX_VISIBILITY_PRESET hidden\n    " \
-                "VISIBILITY_INLINES_HIDDEN ON)\n  " \
-                "install(TARGETS gufo_npu_xrt LIBRARY DESTINATION lib/gufo)\n  " \
-                "add_dependencies(gufo_npu gufo_npu_xrt)\n  " \
-                "target_compile_definitions(gufo_npu PRIVATE\n    " \
-                "\"GUFO_NPU_XRT_BUILD_MODULE=\\\"$<TARGET_FILE:gufo_npu_xrt>\\\"\")",
-                "  if(TARGET XRT::xrt_coreutil)\n    " \
-                "add_library(gufo_npu_xrt MODULE xrt_backend.cpp)\n    " \
-                "target_include_directories(gufo_npu_xrt PRIVATE ${PROJECT_SOURCE_DIR})\n    " \
-                "target_compile_features(gufo_npu_xrt PRIVATE cxx_std_20)\n    " \
-                "target_link_libraries(gufo_npu_xrt PRIVATE XRT::xrt_coreutil)\n    " \
-                "target_link_options(gufo_npu_xrt PRIVATE \"LINKER:--no-undefined\")\n    " \
-                "set_target_properties(gufo_npu_xrt PROPERTIES\n      " \
-                "CXX_VISIBILITY_PRESET hidden\n      " \
-                "VISIBILITY_INLINES_HIDDEN ON)\n    " \
-                "install(TARGETS gufo_npu_xrt LIBRARY DESTINATION lib/gufo)\n    " \
-                "add_dependencies(gufo_npu gufo_npu_xrt)\n    " \
-                "target_compile_definitions(gufo_npu PRIVATE\n      " \
-                "\"GUFO_NPU_XRT_BUILD_MODULE=\\\"$<TARGET_FILE:gufo_npu_xrt>\\\"\")\n  " \
-                "endif()"
+      upstream_xrt = <<~CMAKE
+        find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
+          HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include REQUIRED)
+        if(WIN32)
+          find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil
+            HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64 REQUIRED)
+          add_library(XRT::xrt_coreutil UNKNOWN IMPORTED)
+        else()
+          # Production XRT is dynamically linked; do not fall back to a static archive.
+          set(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES "${CMAKE_FIND_LIBRARY_SUFFIXES}")
+          set(CMAKE_FIND_LIBRARY_SUFFIXES .so)
+          find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil
+            HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64 REQUIRED)
+          set(CMAKE_FIND_LIBRARY_SUFFIXES "${_GUFO_SAVED_FIND_LIBRARY_SUFFIXES}")
+          unset(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES)
+          add_library(XRT::xrt_coreutil SHARED IMPORTED)
+        endif()
+        set_target_properties(XRT::xrt_coreutil PROPERTIES
+          IMPORTED_LOCATION "${GUFO_XRT_COREUTIL_LIBRARY}"
+          INTERFACE_INCLUDE_DIRECTORIES "${GUFO_XRT_INCLUDE_DIR}")
+        if(NOT WIN32)
+          set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)
+        endif()
+      CMAKE
+      optional_xrt = <<~CMAKE
+        find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
+          HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include)
+        if(GUFO_XRT_INCLUDE_DIR)
+          if(WIN32)
+            find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil
+              HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64)
+          else()
+            # Production XRT is dynamically linked; do not fall back to a static archive.
+            set(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES "${CMAKE_FIND_LIBRARY_SUFFIXES}")
+            set(CMAKE_FIND_LIBRARY_SUFFIXES .so)
+            find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil
+              HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64)
+            set(CMAKE_FIND_LIBRARY_SUFFIXES "${_GUFO_SAVED_FIND_LIBRARY_SUFFIXES}")
+            unset(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES)
+          endif()
+          if(GUFO_XRT_COREUTIL_LIBRARY)
+            if(WIN32)
+              add_library(XRT::xrt_coreutil UNKNOWN IMPORTED)
+            else()
+              add_library(XRT::xrt_coreutil SHARED IMPORTED)
+            endif()
+            set_target_properties(XRT::xrt_coreutil PROPERTIES
+              IMPORTED_LOCATION "${GUFO_XRT_COREUTIL_LIBRARY}"
+              INTERFACE_INCLUDE_DIRECTORIES "${GUFO_XRT_INCLUDE_DIR}")
+            if(NOT WIN32)
+              set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)
+            endif()
+          endif()
+        endif()
+      CMAKE
+
+      upstream_module = <<~CMAKE
+        if(WIN32)
+          # Use the xrt_coreutil.dll the NPU driver installs in System32; a copy
+      CMAKE
+      guarded_module = <<~CMAKE
+        if(GUFO_XRT_INCLUDE_DIR AND GUFO_XRT_COREUTIL_LIBRARY)
+        if(WIN32)
+          # Use the xrt_coreutil.dll the NPU driver installs in System32; a copy
+      CMAKE
+      upstream_end = <<~CMAKE
+        endif()
+        # Host operators: AVX2 + FMA (every Strix Halo and development x86 CPU).
+      CMAKE
+      guarded_end = <<~CMAKE
+        endif()
+        endif()
+        # Host operators: AVX2 + FMA (every Strix Halo and development x86 CPU).
+      CMAKE
+
+      { top_level => [[upstream_xrt, optional_xrt]],
+        npu_level => [[upstream_module, guarded_module], [upstream_end, guarded_end]] }.each do |path, edits|
+        content = File.read(path)
+        edits.each do |before, after|
+          unless content.include?(before)
+            raise "gufo-ds41: unexpected upstream CMake in #{path}; refusing to disable the XRT backend"
+          end
+
+          inreplace path, before, after
+        end
+      end
     end
+    ENV["XILINX_XRT"] = xrt_path if xrt_path
 
     if (build.bottle? || build.with?("znver4")) &&
        File.read("CMakeLists.txt").include?('set(GUFO_MARCH_FLAG "-march=znver5")')
@@ -229,18 +263,21 @@ class GufoDs41 < Formula
 
     pkgshare.install ext_dir/"tools/ds41/engram_split.py" if (ext_dir/"tools/ds41/engram_split.py").exist?
 
+    ds41_ver = resource("ds41-gufo-extension").version
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant:      "rocm",
-      extension:    "ds41-gufo-extension@v0.5.1",
+      extension:    "ds41-gufo-extension@v#{ds41_ver}",
       rocm_root:    rocm_path,
       hip_compiler: hip_compiler,
+      npu_xrt:      xrt_path,
       cmake_args:   args,
     )
   end
 
   def caveats
+    ds41_ver = resource("ds41-gufo-extension").version
     <<~EOS
-      gufo-ds41 builds upstream Gufo with the franzmoca/ds41-gufo-extension (v0.5.1)
+      gufo-ds41 builds upstream Gufo with franzmoca/ds41-gufo-extension (v#{ds41_ver})
       for DeepSeek-V4.1-Flash-1017 (763B) on AMD Strix Halo (gfx1151, 128 GB unified memory).
 
       Start the OpenAI/Anthropic-compatible server on port 18003:
@@ -250,12 +287,21 @@ class GufoDs41 < Formula
           --dspark-model /path/to/DeepSeek-V4.1-Flash-1017-DSpark-draft-Q2K-Q4K.gguf \\
           --host 127.0.0.1 --port 18003
 
+      For brew services, place or symlink your default GGUF at:
+        #{var}/gufo-ds41/model.gguf
+
       gufo-ds41 installs alongside gufo without binary collisions.
     EOS
   end
 
   service do
-    run [opt_bin/"gufo-ds41", "serve", "--host", "127.0.0.1", "--port", "18003"]
+    run [
+      opt_bin/"gufo-ds41", "serve", "llm",
+      "--model", var/"gufo-ds41/model.gguf",
+      "--stream-experts",
+      "--host", "127.0.0.1",
+      "--port", "18003",
+    ]
     keep_alive true
     working_dir var
     log_path var/"log/gufo-ds41.log"
