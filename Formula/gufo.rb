@@ -1,20 +1,15 @@
 class Gufo < Formula
   desc "Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151)"
   homepage "https://github.com/gufo-org/gufo"
-  url "https://github.com/gufo-org/gufo/archive/9ed257a782660e2ad131f39db3baa82731f52891.tar.gz"
-  version "0.28.1.20261130163734-git9ed257a"
-  sha256 "9bb8d5aebb7bcfb16a055c842b01f06b257aeb70b9fe538bc9b2b02ba8e501f8"
+  url "https://github.com/gufo-org/gufo/archive/refs/tags/v0.40.0.tar.gz"
+  version "0.40.0"
+  sha256 "dbc70f3cdfc6fbfe1122db3cb3a7fa8a81be89cf7f28dc71217bf278907ef560"
   license "MIT"
   head "https://github.com/gufo-org/gufo.git", branch: "main"
 
   livecheck do
-    skip "Tracks upstream commit"
-  end
-
-  bottle do
-    root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "b2147487c3b83b780d7b53a35f75a70547e83b07cfe945b17ba61f7ce461846e"
-    sha256 x86_64_linux: "b18989592824ddd8294e2e18eba21612bb3e78ca88d4138e8e42d9b7fa263e71"
+    url :stable
+    strategy :github_latest
   end
 
   option "with-tools", "Build and install developer tools (simple_chat, bench_q8_1, tune_hipblaslt, verify_*)"
@@ -64,7 +59,7 @@ class Gufo < Formula
     end
     unless xrt_path
       top_level = "CMakeLists.txt"
-      npu_level = "src/core/npu/CMakeLists.txt"
+      npu_level = File.exist?("src/platform/npu/CMakeLists.txt") ? "src/platform/npu/CMakeLists.txt" : "src/core/npu/CMakeLists.txt"
       upstream_xrt = <<~CMAKE
         find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
           HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include REQUIRED)
@@ -219,7 +214,7 @@ class Gufo < Formula
       -DGUFO_BUILD_EVAL=OFF
       -DGUFO_WERROR=OFF
       -DGUFO_ENABLE_SANITIZERS=OFF
-      -DGUFO_ENABLE_TOOLS=#{tools_flag}
+      -DGUFO_BUILD_TOOLS=#{tools_flag}
       -DCMAKE_INSTALL_RPATH=#{formula_opt_lib("rocm-runtime")};#{HOMEBREW_PREFIX}/lib
       -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
     ]
@@ -289,12 +284,15 @@ class Gufo < Formula
         ~/.cache/gufo/models (override via GUFO_MODELS_DIR or --model-dir)
 
       Start the OpenAI/Anthropic/Ollama-compatible server on port 18001:
-        gufo serve --host 127.0.0.1 --port 18001
+        gufo serve llm --model /path/to/model.gguf --host 127.0.0.1 --port 18001
+
+      For brew services, place or symlink your default GGUF at:
+        #{var}/gufo/model.gguf
     EOS
   end
 
   service do
-    run [opt_bin/"gufo", "serve", "--host", "127.0.0.1", "--port", "18001"]
+    run [opt_bin/"gufo", "serve", "llm", "--model", var/"gufo/model.gguf", "--host", "127.0.0.1", "--port", "18001"]
     keep_alive true
     working_dir var
     log_path var/"log/gufo.log"
