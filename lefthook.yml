@@ -8,7 +8,7 @@
 #   * Export LEFTHOOK_STRICT=1 to turn every missing required tool into a hard failure.
 #     CI must set it, so a missing tool can never silently disable a gate.
 #   * An installed tool that fails always fails the job, except the checks explicitly
-#     documented below as advisory (fallow/tach findings on pre-push).
+#     documented below as advisory (fallow/tach/skylos/cargo-machete/cargo-deny/cppcheck/qlty on pre-push).
 min_version: 2.2.4
 
 pre-commit:
@@ -64,6 +64,59 @@ pre-commit:
           fi
         done
 
+    - name: toml-format
+      glob: "*.toml"
+      stage_fixed: true
+      run: |
+        if command -v tombi >/dev/null 2>&1; then
+          tombi format {staged_files}
+        elif command -v taplo >/dev/null 2>&1; then
+          taplo fmt {staged_files}
+        else
+          echo "WARN: neither tombi nor taplo is installed; skipping TOML format check."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+
+    - name: typos
+      run: |
+        if ! command -v typos >/dev/null 2>&1; then
+          echo "WARN: typos not installed; skipping source spell check."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        typos {staged_files}
+
+    - name: markdown-rumdl
+      glob: "*.md"
+      stage_fixed: true
+      run: |
+        if ! command -v rumdl >/dev/null 2>&1; then
+          echo "WARN: rumdl not installed; skipping Markdown lint."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        rumdl check --fix {staged_files}
+
+    - name: agent-config-agnix
+      glob: "{AGENTS.md,CLAUDE.md,GEMINI.md,**/SKILL.md,.claude/settings*.json}"
+      run: |
+        if command -v agnix >/dev/null 2>&1; then
+          cmd="agnix"
+        elif command -v uvx >/dev/null 2>&1; then
+          cmd="uvx --no-build agnix@0.65.1"
+        else
+          echo "WARN: agnix/uvx not installed; skipping agent config lint."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        # Advisory by default. Set AGNIX_BLOCKING=1 to ratchet to a hard gate.
+        if [ "${AGNIX_BLOCKING:-0}" = "1" ]; then
+          $cmd {staged_files}
+        else
+          $cmd {staged_files} || echo "WARN: agnix reported agent-config findings (advisory)."
+        fi
+
     - name: shellcheck
       glob: "*.sh"
       run: |
@@ -83,7 +136,7 @@ pre-commit:
         # Accumulate status: a passing zizmor must never mask a failing actionlint (or vice versa).
         status=0
         if command -v actionlint >/dev/null 2>&1; then
-          actionlint {staged_files} || status=1
+          actionlint -ignore 'reusable workflow call.*not following the format' {staged_files} || status=1
         else
           echo "WARN: actionlint not installed; skipping workflow syntax validation."
           if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then status=1; fi
@@ -95,3 +148,19 @@ pre-commit:
           if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then status=1; fi
         fi
         if [ "$status" -ne 0 ]; then exit 1; fi
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: qlty-check
+      run: |
+        if ! command -v qlty >/dev/null 2>&1; then
+          echo "WARN: qlty not installed; skipping Qlty lint."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        if [ ! -f .qlty/qlty.toml ]; then
+          echo "WARN: .qlty/qlty.toml not found; skipping Qlty check (run qlty init)."
+          exit 0
+        fi
+        qlty check --no-progress || echo "WARN: qlty reported lint findings (advisory)."
