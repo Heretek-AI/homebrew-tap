@@ -399,6 +399,44 @@
           "reason": "AMD ROCm runtime"
         }
       }
+    },
+    "whishper": {
+      "formula": "whishper",
+      "remote": "https://github.com/pluja/anysub.git",
+      "repo": "pluja/anysub",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "83619e3a5068b8740ecef29271d7003d73d031fbbc3be944eeb4181798dcd572",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v4.4.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Upstream ships CUDA only as a separate container image (ghcr.io/pluja/anysub-worker:4.4.0-cuda); this tap build is CPU-only and rejects ANYSUB_DEVICE=cuda"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Upstream requires Linux x86-64; no Metal backend"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Upstream does not support AMD GPUs yet (WhisperX CPU/CUDA only)"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      }
     }
   }
 }

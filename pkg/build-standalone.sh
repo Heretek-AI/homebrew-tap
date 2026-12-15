@@ -192,6 +192,53 @@ relocate_kyojin() {
 }
 relocate_kyojin
 
+# Whishper standalone relocation. The Homebrew keg is text plus the prebuilt
+# web payload (libexec/web); whishper-version embeds absolute var/tool paths
+# (WHISHPER_VAR_ROOT default, python3.12/uv/node opt bins). On a standalone
+# host those paths do not exist, so rewrite them like kyojin:
+#   * WHISHPER_PACKAGE_ROOT is derived from whishper-version's own location;
+#     the var root defaults to <package>/var/whishper (WHISHPER_VAR still
+#     overrides it via the ${WHISHPER_VAR:-...} expansion on the same line).
+#   * python3.12/uv/node resolve from PATH at runtime.
+#   * The wrappers bake the keg libexec path (__LIBEXEC__ inreplace) into
+#     source/exec/helper invocations; relativize them to the wrapper's own
+#     directory so the extracted package sources its siblings, not the keg
+#     it was built from. bin/<cmd> are symlinks into libexec/, so resolve
+#     BASH_SOURCE through readlink -f: dirname of the invoked bin/ path
+#     would otherwise point at bin/ instead of libexec/.
+# Only files that actually carry the Homebrew prefix are touched; the worker
+# venv still bootstraps under var/whishper on first use and is never baked in.
+relocate_whishper() {
+    local keg="$STAGE_DIR"
+    local version_file="$keg/libexec/whishper-version"
+    [[ -f "$version_file" ]] || return 0
+    local origin_version='/home/'"linuxbrew"
+    if grep -qF "$origin_version" "$version_file" 2>/dev/null; then
+        # shellcheck disable=SC2016 # $(...) must reach the file literally
+        sed -i \
+            -e '1i WHISHPER_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+            -e 's|^WHISHPER_VAR_ROOT=.*|WHISHPER_VAR_ROOT="${WHISHPER_VAR:-$WHISHPER_PACKAGE_ROOT/var/whishper}"|' \
+            -e 's|^WHISHPER_WEB_DIR=.*|WHISHPER_WEB_DIR="$WHISHPER_PACKAGE_ROOT/libexec/web"|' \
+            -e 's|^WHISHPER_WORKER_SRC=.*|WHISHPER_WORKER_SRC="$WHISHPER_PACKAGE_ROOT/libexec/worker-src"|' \
+            -e 's|^WHISHPER_PYTHON=.*|WHISHPER_PYTHON="python3.12"|' \
+            -e 's|^WHISHPER_UV=.*|WHISHPER_UV="uv"|' \
+            -e 's|^WHISHPER_NODE=.*|WHISHPER_NODE="node"|' \
+            "$version_file"
+        printf 'relocated: %s (standalone tool/state paths)\n' "$version_file"
+    fi
+    local wrapper
+    for wrapper in whishper whishper-serve whishper-worker whishper-setup whishper-common.sh whishper-bootstrap; do
+        if [[ -f "$keg/libexec/$wrapper" ]]; then
+            # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
+            sed -i \
+                -e 's|"/[^"]*/libexec/|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/|g' \
+                "$keg/libexec/$wrapper"
+        fi
+    done
+    printf 'relocated: whishper wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_whishper
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute

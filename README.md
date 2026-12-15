@@ -149,6 +149,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
+| [`whishper`](#whishper) | [pluja/anysub](https://github.com/pluja/anysub) | Turn audio and video into subtitles with an easy web UI | Linux x86_64, CPU |
 <!-- END GENERATED: formula-catalog -->
 
 ### Cask catalog
@@ -171,6 +172,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `nib` | `nib` | None |
 | `project-maya` | Linux build outputs: `maya`, `maya-ds4`, `maya-mm3`, `maya-vision`; macOS: `maya`, `maya-metal`, `maya-vision`; all: `maya-server`, `maya-cli`, `maya-chat`, `maya-setup`; Linux tools when built: `maya-tune-hipblaslt`, `maya-peer-probe`, `maya-plan`, `maya-device`, `maya-gguf`, `maya-dequant`, `maya-load`, `maya-concurrent`, `maya-overlap` | `--with-wave64`, `--with-all-amdgpu`, `--with-cuda`, `--with-native` |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
+| `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 
 ### gufo
 
@@ -294,6 +296,22 @@ nib serve -m models/Inkling-2-Mini-NVFP4-Mixed.gguf --host 127.0.0.1 --port 4444
 
 Model packs are not bundled. Download the Inkling 2 Mini Nib pack from Hugging Face (`degenmeowster/Inkling-2-Mini-Nib-Pack`) and pass the GGUF, MTP, and multimodal projector paths as shown in the upstream README. The server requires a `gfx1100` GPU and enough VRAM for the pack (upstream documents 16 GiB as insufficient and 20 GiB as the practical floor).
 
+### whishper
+
+**Upstream:** [pluja/anysub](https://github.com/pluja/anysub) (Anysub 4.4.0, formerly Whishper)
+**Purpose:** Subtitles from audio/video: SvelteKit web UI + Python worker (WhisperX) that transcribes on CPU (or via external providers), with word timings, a subtitle editor and SRT/WebVTT/LRC/TXT/JSON export.
+**Platforms/backends:** Linux x86_64, CPU only. Upstream ships no release binaries (only Docker images); the formula builds the web app from the pinned `v4.4.0` source tarball (`pnpm deploy --prod`, of `apps/web/Dockerfile`) and keeps the Python worker source in the keg. CUDA is upstream-only as a container image (`ghcr.io/pluja/anysub-worker:4.4.0-cuda`) and is not packaged; `ANYSUB_DEVICE=cuda` is rejected by this build.
+**Options:** None.
+**Commands:** `whishper` (web + local worker supervisor), `whishper-serve` (web only), `whishper-worker` (worker only), `whishper-setup` (first-run runtime management).
+
+```bash
+whishper --help
+whishper-setup
+whishper            # web UI on 127.0.0.1:18016
+```
+
+The keg holds the prebuilt web payload (`libexec/web`, including the `better-sqlite3` addon) plus worker source; the Python runtime is created on first use under `$(brew --prefix)/var/whishper/cpu`: `uv sync --locked --extra speech --extra cpu` installs the PyTorch CPU wheels for WhisperX (about 2 GiB, network, a few minutes; at least 8 GiB free). `whishper --help`/`--version` and `whishper-setup --status` skip setup. Runtime data lives under `var/whishper/app` (`data/`, `database/anysub.db`, `models/`), mirroring the upstream container volumes. The brew service binds `127.0.0.1:18016` (`WHISHPER_HOST`/`WHISHPER_PORT`); open the UI, read the one-time setup code from `var/log/whishper.log`, and create the owner account. Transcription models (`tiny`..`large-v3-turbo`) download on first use via Administration > Transcription. `ffmpeg` is a runtime dependency for media decoding. The standalone package (`whishper-4.4.0-linux-x86_64.tar.zst`) carries the same text keg with `$ORIGIN` RPATHs; it resolves `node`/`python3.12`/`uv` from PATH on the target host.
+
 ### project-maya
 
 **Upstream:** [mw00/project-maya](https://github.com/mw00/project-maya)
@@ -346,7 +364,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -514,6 +532,7 @@ The table between the generated markers is maintained from the registry.
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
+| [`whishper`](#whishper) | `whishper` | `127.0.0.1:18016` | Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
 <!-- END GENERATED: port-registry -->
 

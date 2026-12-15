@@ -80,6 +80,22 @@
       ],
       "libraries": [],
       "note": "Rust DNS server (authoritative/forwarder/stub resolver) built from the pinned v0.26.4 source tarball with cargo (upstream publishes no binary release assets). No ROCm/GPU libraries; the standalone binary needs only the host glibc loader path, so it carries no rocm_version."
+    },
+    "whishper": {
+      "formula": "whishper",
+      "repo": "pluja/anysub",
+      "version": "4.4.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [
+        "bin/whishper",
+        "bin/whishper-serve",
+        "bin/whishper-worker",
+        "bin/whishper-setup"
+      ],
+      "libraries": [],
+      "note": "Text keg with prebuilt web payload (better-sqlite3 .node addon under libexec/web). Python/WhisperX CPU runtime is created on first use under var/whishper via uv; CUDA is upstream-only as a container image and is not packaged. Standalone relocation (relocate_whishper in pkg/build-standalone.sh) rewrites baked brew-prefix tool/var paths to PATH tools plus <package>/var/whishper; host needs node/python3.12/uv/ffmpeg on PATH."
     }
   }
 }
