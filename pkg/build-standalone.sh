@@ -288,6 +288,8 @@ normalize_interp() {
         "$SYSTEM_LOADER"|/lib/ld-linux*.so.*|/usr/lib/ld-linux*.so.*|/lib64/ld-linux*.so.*)
             return 0
             ;;
+        *)
+            ;;
     esac
     if (( DRY_RUN )); then
         printf 'dry-run: would patchelf --set-interpreter %s %s (was %s)\n' "$SYSTEM_LOADER" "$target" "$interp"

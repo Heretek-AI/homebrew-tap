@@ -59,6 +59,20 @@ def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     return prefix
 
 
+def homebrew_interp_prefix(tmp: Path) -> Path:
+    """Prefix whose bin/heretek-demo carries the Homebrew loader as PT_INTERP."""
+    prefix = tmp / "prefix"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "lib").mkdir(parents=True)
+    demo = prefix / "bin" / "heretek-demo"
+    shutil.copy(Path("/bin/true"), demo)
+    demo.chmod(0o755)
+    fake_loader = "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+    rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
+    assert rewrite.returncode == 0, rewrite.stderr
+    return prefix
+
+
 def pack(prefix: Path, dest: Path) -> Path:
     # Pack via a file (not stdout text) so binary tar bytes survive intact.
     tar_path = dest.with_suffix(".tar")
@@ -265,20 +279,12 @@ class TestValidateStandalone(unittest.TestCase):
         # OLl: a binary whose PT_INTERP is the Homebrew loader (as baked in
         # by source builds on a brew host) must fail validation even with a
         # valid $ORIGIN RPATH -- it cannot start in a bare LXC.
-        tiny = Path("/bin/true")
-        if not (CC and PATCHELF and READELF and ZSTD and TAR and tiny.is_file()):
+        if not (CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()):
             self.skipTest("needs /bin/true + gcc/patchelf/readelf/zstd/tar")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "lib").mkdir(parents=True)
-            fake_loader = "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+            prefix = homebrew_interp_prefix(tmp)
             demo = prefix / "bin" / "heretek-demo"
-            shutil.copy(tiny, demo)
-            demo.chmod(0o755)
-            rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
-            self.assertEqual(rewrite.returncode, 0, rewrite.stderr)
             rewrite_rpath = run([PATCHELF, "--set-rpath", "$ORIGIN/../lib", str(demo)])
             self.assertEqual(rewrite_rpath.returncode, 0, rewrite_rpath.stderr)
             release = tmp / "release"
@@ -329,20 +335,11 @@ class TestBuildStandalone(unittest.TestCase):
         # OLl: a prefix built against the Homebrew loader must come out of
         # build-standalone.sh with the system loader as PT_INTERP (and
         # $ORIGIN RPATH), and the result must validate.
-        tiny = Path("/bin/true")
-        if not tiny.is_file():
+        if not Path("/bin/true").is_file():
             self.skipTest("needs /bin/true")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "lib").mkdir(parents=True)
-            fake_loader = "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
-            demo = prefix / "bin" / "heretek-demo"
-            shutil.copy(tiny, demo)
-            demo.chmod(0o755)
-            rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
-            self.assertEqual(rewrite.returncode, 0, rewrite.stderr)
+            prefix = homebrew_interp_prefix(tmp)
             out = tmp / "out"
             result = run(
                 [

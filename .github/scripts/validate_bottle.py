@@ -243,6 +243,7 @@ def tier2_device_smoke(
         bool(re.search(no_device_ok_re, combined_out)) if no_device_ok_re else False
     )
 
+    reason = None
     if hardware_present:
         if dev_match and res["exit_code"] == 0:
             status = "PASSED"
@@ -270,6 +271,7 @@ def tier2_device_smoke(
         "stdout": res["stdout"],
         "stderr": res["stderr"],
         "hardware_present": hardware_present,
+        "reason": reason,
     }
 
 
