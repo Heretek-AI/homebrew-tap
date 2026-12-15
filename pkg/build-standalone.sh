@@ -190,9 +190,9 @@ relocate_kyojin() {
     # shellcheck disable=SC2016 # $(...) must reach the file literally
     sed -i \
       -e '1i KYOJIN_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
-      -e 's|^KYOJIN_PYTHON=.*|KYOJIN_PYTHON="python3.12"|' \
+      -e 's|^KYOJIN_PYTHON=.*|KYOJIN_PYTHON="$(command -v python3.12)"|' \
       -e 's|^KYOJIN_SOURCE_DIR=.*|KYOJIN_SOURCE_DIR="$KYOJIN_PACKAGE_ROOT/libexec/kyojin-src"|' \
-      -e 's|^KYOJIN_VAR_ROOT=.*|KYOJIN_VAR_ROOT="$KYOJIN_PACKAGE_ROOT/var/kyojin"|' \
+      -e 's|^KYOJIN_VAR_ROOT=.*|KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_PACKAGE_ROOT/var/kyojin}"|' \
       "$version_file"
     printf 'relocated: %s (standalone Python/source/state paths)\n' "$version_file"
   fi
@@ -429,7 +429,7 @@ rewrite_rpath() {
       case "$rel" in
       bin/*) rpath='$ORIGIN/../lib' ;;
       lib/*) rpath='$ORIGIN' ;;
-      *)
+      */*)
         depth="${rel%/*}"
         ups=""
         while [[ "$depth" == */* ]]; do
@@ -439,6 +439,7 @@ rewrite_rpath() {
         ups+="../"
         rpath='$ORIGIN/'"${ups}lib"
         ;;
+      *) rpath='$ORIGIN/lib' ;;
       esac
     else
       rpath="$2"

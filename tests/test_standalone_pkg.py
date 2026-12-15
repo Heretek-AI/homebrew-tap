@@ -516,6 +516,75 @@ class TestBuildStandalone(unittest.TestCase):
             rpath = run([READELF, "-d", str(extracted)])
             self.assertIn("$ORIGIN/../../lib", rpath.stdout)
 
+    def test_root_level_elf_gets_package_lib_rpath(self):
+        # CodeRabbit #161: a root-level ELF (depth has no "/") must get
+        # $ORIGIN/lib, not $ORIGIN/../lib -- the latter resolves outside
+        # the package and validation rejects a lib/ only SONAME.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir()
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            lib = prefix / "lib" / "libheretekdemo.so"
+            built_lib = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    "-Wl,-soname,libheretekdemo.so",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(lib),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            self.assertEqual(built_lib.returncode, 0, built_lib.stderr)
+            (tmp / "addon.c").write_text(
+                "extern int demo_answer(void);\n"
+                "int addon_answer(void){return demo_answer();}\n",
+                encoding="utf-8",
+            )
+            addon = prefix / "addon.node"
+            built_addon = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    str(tmp / "addon.c"),
+                    f"-L{prefix / 'lib'}",
+                    "-lheretekdemo",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(addon),
+                ]
+            )
+            self.assertEqual(built_addon.returncode, 0, built_addon.stderr)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "root-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted" / "addon.node"
+            rpath = run([READELF, "-d", str(extracted)])
+            self.assertIn("$ORIGIN/lib", rpath.stdout)
+            self.assertNotIn("$ORIGIN/../lib", rpath.stdout)
+
     def test_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -752,9 +821,30 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             extracted = (out / "extracted" / "libexec" / "kyojin-version").read_text(encoding="utf-8")
-            self.assertIn('KYOJIN_PYTHON="python3.12"', extracted)
+            self.assertIn('KYOJIN_PYTHON="$(command -v python3.12)"', extracted)
             self.assertIn('KYOJIN_PACKAGE_ROOT=', extracted)
             self.assertNotIn("/opt/brew", extracted)
+            # CodeRabbit #161: the KYOJIN_VAR override must survive relocation
+            # (default stays package-local), and the relocated interpreter must
+            # pass kyojin-bootstrap's [[ -x ]] gate as an absolute path.
+            self.assertIn(
+                'KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_PACKAGE_ROOT/var/kyojin}"',
+                extracted,
+            )
+            relaunched = run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1"; '
+                    '[[ -x "$KYOJIN_PYTHON" ]] '
+                    '|| { echo "KYOJIN_PYTHON fails bootstrap check: $KYOJIN_PYTHON" >&2; exit 1; }; '
+                    '[[ "$KYOJIN_VAR_ROOT" == /srv/kyojin ]] || { echo "KYOJIN_VAR override lost: $KYOJIN_VAR_ROOT" >&2; exit 1; }',
+                    "bash",
+                    str(out / "extracted" / "libexec" / "kyojin-version"),
+                ],
+                env={**os.environ, "KYOJIN_VAR": "/srv/kyojin"},
+            )
+            self.assertEqual(relaunched.returncode, 0, relaunched.stdout + relaunched.stderr)
 
     def test_traversal_binary_rejected(self):
         with tempfile.TemporaryDirectory() as td:
