@@ -141,6 +141,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | Formula | Upstream | Purpose | Platforms / backends |
 | :--- | :--- | :--- | :--- |
 | [`bluesky-pds`](#bluesky-pds) | [bluesky-social/pds](https://github.com/bluesky-social/pds) | Self-hosted Bluesky Personal Data Server (AT Protocol PDS) | Linux, CPU |
+| [`crawlab`](#crawlab) | [crawlab-team/crawlab](https://github.com/crawlab-team/crawlab) | Distributed web crawler management platform | Linux + macOS, CPU |
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
 | [`hickory-dns`](#hickory-dns) | [hickory-dns/hickory-dns](https://github.com/hickory-dns/hickory-dns) | Safe and secure DNS server (authoritative, forwarding and stub resolver) | Linux + macOS, CPU |
@@ -486,8 +487,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
