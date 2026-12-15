@@ -243,6 +243,7 @@ def tier2_device_smoke(
         bool(re.search(no_device_ok_re, combined_out)) if no_device_ok_re else False
     )
 
+    reason = None
     if hardware_present:
         if dev_match and res["exit_code"] == 0:
             status = "PASSED"
@@ -250,7 +251,13 @@ def tier2_device_smoke(
             status = "FAILED"
             reason = "Hardware was declared present but device discovery regex failed or non-zero exit"
     else:
-        if dev_match or no_dev_match or res["exit_code"] == 0:
+        # Hardware-absent: a nonzero exit passes only via the spec's
+        # no_device_ok_regex (a recognisable graceful no-device failure).
+        # A device_ok_regex match must never rescue a nonzero exit -- e.g.
+        # a failed config validation printing an error must FAIL even if
+        # incidental output (banner text, the word "error") matches a
+        # success or no-device pattern. Success requires exit status 0.
+        if res["exit_code"] == 0 or no_dev_match:
             status = "PASSED_HW_ABSENT"
         else:
             status = "FAILED"
@@ -264,6 +271,7 @@ def tier2_device_smoke(
         "stdout": res["stdout"],
         "stderr": res["stderr"],
         "hardware_present": hardware_present,
+        "reason": reason,
     }
 
 

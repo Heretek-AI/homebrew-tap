@@ -10,6 +10,12 @@
 # to '$ORIGIN', packs the prefix with zstd, then generates and validates
 # SHA256SUMS + manifest.json (contract v1). --dry-run skips the patchelf
 # rewrite and still packs, generates, and validates (CI smoke mode).
+# PT_INTERP: source builds made on a host with Homebrew installed can carry
+# Homebrew's loader (e.g. /home/linuxbrew/.linuxbrew/lib/ld.so) as the ELF
+# interpreter, which does not exist inside a bare LXC. The RPATH rewrite
+# normalizes any non-system interpreter to the build host's system loader
+# (/lib64/ld-linux-x86-64.so.2 on linux-x86_64); the validator rejects any
+# remaining Homebrew-prefix interpreter.
 # NOTE: '$ORIGIN' must stay single-quoted below -- double quotes would let
 # bash expand the empty $ORIGIN variable into the path string.
 #
@@ -266,6 +272,33 @@ if [[ -d "$STAGE_DIR/bin" ]]; then
     done < <(find "$STAGE_DIR/bin" \( -type f -o -type l \) -print0 | sort -z)
 fi
 
+# System loader for PT_INTERP normalization (linux-x86_64 builds are
+# produced on the packaging host; the standalone runs on the same glibc).
+SYSTEM_LOADER="/lib64/ld-linux-x86-64.so.2"
+
+normalize_interp() {
+    # $1 = ELF file. Rewrite a non-system PT_INTERP (e.g. the Homebrew loader
+    # baked in by source builds on a brew host) to the system loader so the
+    # binary starts in an LXC without Homebrew (CodeRabbit #160 OLl). Static
+    # binaries have no PT_INTERP and are left untouched.
+    local target="$1" interp
+    interp="$(readelf -l -- "$target" 2>/dev/null | sed -n 's/.*Requesting program interpreter: \([^]]*\).*/\1/p' | head -n 1)"
+    [[ -n "$interp" ]] || return 0
+    case "$interp" in
+        "$SYSTEM_LOADER"|/lib/ld-linux*.so.*|/usr/lib/ld-linux*.so.*|/lib64/ld-linux*.so.*)
+            return 0
+            ;;
+        *)
+            ;;
+    esac
+    if (( DRY_RUN )); then
+        printf 'dry-run: would patchelf --set-interpreter %s %s (was %s)\n' "$SYSTEM_LOADER" "$target" "$interp"
+        return 0
+    fi
+    patchelf --set-interpreter "$SYSTEM_LOADER" "$target"
+    printf 'interp: %s -> %s (was %s)\n' "$target" "$SYSTEM_LOADER" "$interp"
+}
+
 rewrite_rpath() {
     # $1 = directory to scan, $2 = new rpath ('$ORIGIN...' single-quoted by caller)
     local dir="$1" rpath="$2" f
@@ -284,6 +317,7 @@ rewrite_rpath() {
                 patchelf --set-rpath "$rpath" "$target"
                 printf 'rpath: %s -> %s\n' "$rpath" "$f"
             fi
+            normalize_interp "$target"
         fi
     done < <(find "$dir" \( -type f -o -type l \) -print0 | sort -z)
 }

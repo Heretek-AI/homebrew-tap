@@ -35,6 +35,12 @@
       "executable": "hipfire serve",
       "configurable": true,
       "notes": "Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435."
+    },
+    "hickory-dns": {
+      "port": 18053,
+      "executable": "hickory-dns",
+      "configurable": true,
+      "notes": "Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = [\"127.0.0.1\"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53."
     }
   }
 }

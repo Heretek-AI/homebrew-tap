@@ -59,6 +59,24 @@ def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     return prefix
 
 
+def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
+    """Prefix whose bin/heretek-demo carries ``interp`` as PT_INTERP.
+
+    Defaults to the Homebrew loader; pass an explicit loader (e.g.
+    ``/nonexistent/ld-linux-x86-64.so.2``) for allowlist regressions.
+    """
+    prefix = tmp / "prefix"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "lib").mkdir(parents=True)
+    demo = prefix / "bin" / "heretek-demo"
+    shutil.copy(Path("/bin/true"), demo)
+    demo.chmod(0o755)
+    fake_loader = interp if interp is not None else "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+    rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
+    assert rewrite.returncode == 0, rewrite.stderr
+    return prefix
+
+
 def pack(prefix: Path, dest: Path) -> Path:
     # Pack via a file (not stdout text) so binary tar bytes survive intact.
     tar_path = dest.with_suffix(".tar")
@@ -92,11 +110,22 @@ class TestPackagesJson(unittest.TestCase):
         self.assertTrue({"rocm-runtime", "libosmos", "gufo", "kyojin"}.issubset(packages))
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
         rocm = pins["rocm"]["pinned_version"]
+        # ROCm packages are identified independently of the packages.json
+        # field itself: an enabled upstream-pins "rocm" variant means the
+        # package must carry rocm_version (CodeRabbit #160 OLp). Keying off
+        # field presence would silently pass a ROCm package that lost it.
+        rocm_packages = {
+            name
+            for name, pin in pins["packages"].items()
+            if (pin.get("variants") or {}).get("rocm", {}).get("status") == "enabled"
+        }
         for name, entry in packages.items():
             with self.subTest(package=name):
                 self.assertEqual(entry["arch"], "linux-x86_64")
                 self.assertEqual(entry["rpath_mode"], "origin")
-                self.assertEqual(entry["rocm_version"], rocm)
+                if name in rocm_packages:
+                    self.assertIn("rocm_version", entry)
+                    self.assertEqual(entry["rocm_version"], rocm)
                 self.assertEqual(entry["repo"], pins["packages"][name]["repo"])
                 self.assertEqual(entry["formula"], pins["packages"][name]["formula"])
                 self.assertIsInstance(entry["binaries"], list)
@@ -250,6 +279,49 @@ class TestValidateStandalone(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("does not match", result.stderr)
 
+    def test_homebrew_interp_fixture_rejected(self):
+        # OLl: a binary whose PT_INTERP is the Homebrew loader (as baked in
+        # by source builds on a brew host) must fail validation even with a
+        # valid $ORIGIN RPATH -- it cannot start in a bare LXC.
+        if not (CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()):
+            self.skipTest("needs /bin/true + gcc/patchelf/readelf/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = homebrew_interp_prefix(tmp)
+            demo = prefix / "bin" / "heretek-demo"
+            rewrite_rpath = run([PATCHELF, "--set-rpath", "$ORIGIN/../lib", str(demo)])
+            self.assertEqual(rewrite_rpath.returncode, 0, rewrite_rpath.stderr)
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("PT_INTERP", result.stderr)
+
+    def test_nonexistent_interp_fixture_rejected(self):
+        # CodeRabbit #160: a directly supplied archive whose PT_INTERP is
+        # /nonexistent/ld-linux-x86-64.so.2 -- valid $ORIGIN RUNPATH,
+        # resolvable deps, but no Homebrew prefix -- must fail validation.
+        # A nonempty PT_INTERP must be a supported system loader; only
+        # static ELFs (no PT_INTERP) pass without one.
+        if not (CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()):
+            self.skipTest("needs /bin/true + gcc/patchelf/readelf/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = homebrew_interp_prefix(tmp, "/nonexistent/ld-linux-x86-64.so.2")
+            demo = prefix / "bin" / "heretek-demo"
+            rewrite_rpath = run([PATCHELF, "--set-rpath", "$ORIGIN/../lib", str(demo)])
+            self.assertEqual(rewrite_rpath.returncode, 0, rewrite_rpath.stderr)
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("PT_INTERP", result.stderr)
+            self.assertIn("/nonexistent/ld-linux-x86-64.so.2", result.stderr)
+
     def test_tampered_tarball_rejected_by_sums(self):
         with tempfile.TemporaryDirectory() as td:
             release = self._release_dir(Path(td), rpath="$ORIGIN/../lib")
@@ -283,6 +355,31 @@ class TestBuildStandalone(unittest.TestCase):
             rpath = run([READELF, "-d", str(extracted_bin)])
             self.assertIn("$ORIGIN/../lib", rpath.stdout)
             self.assertNotIn("linuxbrew", rpath.stdout)
+            ran = run([str(extracted_bin)])
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+    def test_build_rewrites_homebrew_interp_to_system_loader(self):
+        # OLl: a prefix built against the Homebrew loader must come out of
+        # build-standalone.sh with the system loader as PT_INTERP (and
+        # $ORIGIN RPATH), and the result must validate.
+        if not Path("/bin/true").is_file():
+            self.skipTest("needs /bin/true")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = homebrew_interp_prefix(tmp)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash", str(BUILD),
+                    "--package", "heretek-demo", "--version", "1.0.0",
+                    "--input-dir", str(prefix), "--out-dir", str(out),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted_bin = out / "extracted" / "bin" / "heretek-demo"
+            interp = run([READELF, "-l", str(extracted_bin)])
+            self.assertIn("/lib64/ld-linux-x86-64.so.2", interp.stdout)
+            self.assertNotIn("linuxbrew", interp.stdout)
             ran = run([str(extracted_bin)])
             self.assertEqual(ran.returncode, 0, ran.stderr)
 

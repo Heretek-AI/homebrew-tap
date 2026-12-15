@@ -182,9 +182,26 @@ runs:
       run: |
         set -euo pipefail
         cd "${TAP_DIR}"
+        # Qualify with this tap: an unqualified name that also exists in
+        # homebrew/core (hickory-dns) resolves to the core formula under
+        # test-bot, silently bottling the wrong recipe (PR #160: the core
+        # keg has no share/hickory-dns/named.toml, so Tier 2 failed).
+        tap_slug="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+        tap_slug="${tap_slug/homebrew-/}"
+        qualified=""
+        IFS=',' read -ra names <<< "${TESTING_FORMULAE}"
+        for name in "${names[@]}"; do
+          if [[ -z "${name}" ]]; then
+            continue
+          fi
+          case "${name}" in
+            */*) qualified+="${qualified:+,}${name}" ;;
+            *) qualified+="${qualified:+,}${tap_slug}/${name}" ;;
+          esac
+        done
         brew test-bot \
           --only-formulae \
-          --testing-formulae="${TESTING_FORMULAE}" \
+          --testing-formulae="${qualified}" \
           --root-url=https://ghcr.io/v2/heretek-ai/tap
 
     - name: Fail on skipped or failed formula

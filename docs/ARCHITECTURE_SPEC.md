@@ -53,6 +53,7 @@ Published at `https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>
 - `filename` MUST be a safe basename (no `/`, no `..`, no whitespace).
 - `sha256` MUST match `^[0-9a-f]{64}$`.
 - Every ELF binary listed in `binaries` MUST have `RUNPATH`/`RPATH` containing `$ORIGIN` and MUST NOT reference `/home/linuxbrew`.
+- Every ELF binary's `PT_INTERP` MUST be the system loader (e.g. `/lib64/ld-linux-x86-64.so.2`), never the Homebrew-prefix loader retained by source builds on brew hosts; `build-standalone.sh` rewrites it and the validator rejects any remaining Homebrew-prefix interpreter.
 
 ## 4. Security Model
 

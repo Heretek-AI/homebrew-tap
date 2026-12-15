@@ -56,7 +56,7 @@
           "info"
         ],
         "device_ok_regex": "(?i)(gfx1151|strix halo|radeon|device|compute unit)",
-        "no_device_ok_regex": "(?i)(no .*device|no devices? (found|available)|unable to .*device|failed to .*device|hip error|hipErrorNoDevice|error|usage|help)",
+        "no_device_ok_regex": "(?i)(no .*device|no devices? (found|available)|unable to .*device|failed to .*device|hip error|hipErrorNoDevice)",
         "golden_cmd": [
           "bin/gufo",
           "test",
@@ -275,6 +275,31 @@
           "--version"
         ],
         "throughput_regex": "(?i)(gufo version|[0-9.]+\\s*(tok/s|t/s))"
+      }
+    },
+    "hickory-dns": {
+      "binaries": [
+        "bin/hickory-dns"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/hickory-dns",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/hickory-dns",
+          "--help"
+        ],
+        "device_cmd": [
+          "bin/hickory-dns",
+          "--validate",
+          "-c",
+          "share/hickory-dns/named.toml",
+          "-z",
+          "."
+        ],
+        "device_ok_regex": "(?i)(configuration files are validated)"
       }
     }
   }

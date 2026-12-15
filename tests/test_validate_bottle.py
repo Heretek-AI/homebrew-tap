@@ -187,3 +187,106 @@ def test_kyojin_healthy_device_output_passes(tmp_path):
     assert res.returncode == 0, res.stderr
     data = json.loads(out_file.read_text(encoding="utf-8"))
     assert data["tiers"]["tier2_device"]["status"] == "PASSED"
+
+
+def _run_tier2(tmp_path, formula, variant, script_body, hardware="absent"):
+    keg = tmp_path / "keg"
+    bin_dir = keg / "bin"
+    bin_dir.mkdir(parents=True)
+    binary = bin_dir / formula
+    binary.write_text(script_body, encoding="utf-8")
+    binary.chmod(0o755)
+    out_file = tmp_path / "proof.json"
+    cmd = [
+        sys.executable,
+        str(SCRIPT_PATH),
+        "--keg",
+        str(keg),
+        "--formula",
+        formula,
+        "--variant",
+        variant,
+        "--spec",
+        str(SPECS_PATH),
+        "--tiers",
+        "2",
+        "--hardware",
+        hardware,
+        "--out",
+        str(out_file),
+    ]
+    res = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return res, json.loads(out_file.read_text(encoding="utf-8"))
+
+
+def test_hickory_malformed_config_fails_hw_absent(tmp_path):
+    # OLJ: a failed --validate (missing/malformed named.toml) prints an
+    # "Error: ..." line and exits 1; it must FAIL tier 2 hardware-absent,
+    # never PASSED_HW_ABSENT via a broad error/hickory-dns regex match.
+    res, data = _run_tier2(
+        tmp_path,
+        "hickory-dns",
+        "cpu",
+        "#!/bin/sh\n"
+        "echo 'Error: failed to read config file: No such file or directory' >&2\n"
+        "exit 1\n",
+    )
+    assert res.returncode != 0
+    assert data["overall_status"] == "FAILED"
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_hickory_valid_config_passes_hw_absent(tmp_path):
+    res, data = _run_tier2(
+        tmp_path,
+        "hickory-dns",
+        "cpu",
+        "#!/bin/sh\necho 'configuration files are validated'\nexit 0\n",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
+
+
+def test_hickory_version_banner_nonzero_fails_hw_absent(tmp_path):
+    # The "hickory dns" alternative must not rescue a nonzero exit whose
+    # output merely mentions the product banner.
+    res, data = _run_tier2(
+        tmp_path,
+        "hickory-dns",
+        "cpu",
+        "#!/bin/sh\necho 'Hickory DNS named server 0.26.4'\nexit 1\n",
+    )
+    assert res.returncode != 0
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_gufo_error_nonzero_fails_hw_absent(tmp_path):
+    # Same OLJ hardening on an untouched spec: a bare "error" match in
+    # no_device_ok_regex must not pass a nonzero exit.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\necho 'error: some unrelated failure' >&2\nexit 1\n",
+    )
+    assert res.returncode != 0
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_gufo_no_device_nonzero_still_passes_hw_absent(tmp_path):
+    # Genuine no-HIP-device output with a nonzero exit is the designed
+    # hardware-absent outcome and must keep passing.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\necho 'No device found (hipErrorNoDevice)'\nexit 1\n",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
