@@ -222,6 +222,44 @@
         }
       }
     },
+    "kanidm": {
+      "formula": "kanidm",
+      "remote": "https://github.com/kanidm/kanidm.git",
+      "repo": "kanidm/kanidm",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "12c696aa0201369b9ac526917aa69380b9da85d695a313cd076aaebaf94fded4",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.12.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "CPU-only Rust identity server; no GPU backend upstream"
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "CPU-only Rust identity server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "CPU-only Rust identity server; no Metal backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "CPU-only Rust identity server; no Vulkan backend upstream"
+        }
+      }
+    },
     "kyojin": {
       "formula": "kyojin",
       "remote": "https://github.com/Yamz-Labs/kyojin.git",

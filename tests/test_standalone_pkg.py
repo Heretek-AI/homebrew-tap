@@ -131,6 +131,44 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertEqual(entry["formula"], pins["packages"][name]["formula"])
                 self.assertIsInstance(entry["binaries"], list)
 
+    def test_kanidm_standalone_registration_held(self):
+        # CodeRabbit PR #169: kanidm's Web UI path is compiled in at build
+        # time (KANIDM_SERVER_UI_PKG_PATH) with no runtime/config override,
+        # so a standalone tarball cannot resolve it inside the extracted
+        # package. Hold the standalone registration until upstream supports
+        # a package-relative UI lookup; the Homebrew formula is unaffected.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertNotIn("kanidm", data["packages"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotRegex(workflow, r"(?m)^\s+- kanidm\s*$")
+        formula = (REPO_ROOT / "Formula" / "kanidm.rb").read_text(encoding="utf-8")
+        self.assertNotIn("Standalone package note", formula)
+        # The online-backup schedule is evaluated in local time upstream
+        # (cron_expr.upcoming(Local) in server/core/src/interval.rs).
+        self.assertNotIn("22:00 UTC", formula)
+        self.assertIn("22:00 local time", formula)
+
+    def test_kanidm_state_dir_private_and_hostname_before_cert_generate(self):
+        # CodeRabbit PR #169 round 2: cert-generate writes key.pem /
+        # cakey.pem under the umask default (0644 at umask 0022), so
+        # var/kanidm must be enforced 0700 on both the source-install
+        # path and the bottle post-install path, not left to the umask.
+        formula = (REPO_ROOT / "Formula" / "kanidm.rb").read_text(encoding="utf-8")
+        self.assertIn('(var/"kanidm").chmod 0700', formula)
+        self.assertIn(
+            'set_permissions %w[kanidm kanidm/run kanidm/backups], "0700"',
+            formula,
+        )
+        # The README hostname instruction must precede cert-generate:
+        # the certificate is minted for the configured origin, and
+        # changing origin afterward does not replace it.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        section = readme.split("### kanidm", 1)[1].split("\n### ", 1)[0]
+        self.assertLess(
+            section.index("Set `domain`/`origin`"),
+            section.index("kanidmd cert-generate"),
+        )
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

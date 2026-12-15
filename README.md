@@ -145,6 +145,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
 | [`hickory-dns`](#hickory-dns) | [hickory-dns/hickory-dns](https://github.com/hickory-dns/hickory-dns) | Safe and secure DNS server (authoritative, forwarding and stub resolver) | Linux + macOS, CPU |
 | [`hipfire`](#hipfire) | [warpfront/hipfire](https://github.com/warpfront/hipfire) | Native LLM inference engine for AMD RDNA and CDNA GPUs | Linux x86_64, ROCm |
+| [`kanidm`](#kanidm) | [kanidm.com](https://kanidm.com) | Identity management server and client tools | Linux + macOS, CPU |
 | [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux x86_64, ROCm |
 | [`lemmy`](#lemmy) | [join-lemmy.org](https://join-lemmy.org/) | Federated link aggregator and forum server for the fediverse | Linux + macOS, CPU |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
@@ -171,6 +172,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
 | `hickory-dns` | `hickory-dns` | None |
+| `kanidm` | `kanidmd`, `kanidm`, `kanidm_ssh_authorizedkeys_direct` | None |
 | `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat`, `kyojin-setup` | `--with-rdna4` |
 | `lemmy` | `lemmy_server` | None |
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
@@ -294,6 +296,26 @@ brew services start heretek-ai/tap/hickory-dns
 ```
 
 The service listens on `127.0.0.1:18053` (an unprivileged port; upstream defaults to `0.0.0.0:53`, which needs privileges a Homebrew service does not have) and logs to `$(brew --prefix)/var/log/hickory-dns.log`. A standalone package (see `pkg/packages.json`) ships the same binary with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs.
+
+### kanidm
+
+**Upstream:** [kanidm/kanidm](https://github.com/kanidm/kanidm)
+**Purpose:** Kanidm identity management platform: LDAP/HTTPS server daemon (`kanidmd`) with WebAuthn/OAuth2, plus the `kanidm` client CLI and `kanidm_ssh_authorizedkeys_direct` helper.
+**Platforms/backends:** Linux and macOS; CPU only. Upstream publishes no binary release assets (the server is documented as a container deployment, and .deb packages are built in a separate packaging repo), so the formula builds `kanidmd` and the client tools from the pinned `v1.12.4` source tarball with Cargo, using a generated `homebrew` build profile that compiles Homebrew prefix paths (Web UI directory, config defaults) into the binaries. Upstream's `.cargo/config.toml` links Linux targets with clang + lld, declared as build dependencies on Linux; the client also links `libudev` on Linux (via `webauthn-authenticator-rs`), provided by brew's keg-only `systemd` formula.
+**Options:** None. The formula installs an editable server configuration at `etc/kanidm/server.toml` binding `127.0.0.1:18044` (upstream defaults to `[::]:443`), with database, TLS certificates, backups, and the admin socket under `var/kanidm`; that editable copy persists across upgrades, and `share/kanidm/server.toml` keeps the pristine packaged sample.
+**Commands:** `kanidmd`, `kanidm`, `kanidm_ssh_authorizedkeys_direct`. The unixd resolver and PAM/NSS modules are upstream's separate packages and are not shipped.
+
+Set `domain`/`origin` in `server.toml` to your real hostname before running the commands below (the shipped `idm.example.com` placeholder only passes `configtest`): `cert-generate` mints the certificate for the configured `origin`, and changing `origin` afterward does not replace it, so clients would reject the certificate for the real hostname.
+
+```bash
+kanidmd version
+kanidmd cert-generate -c "$(brew --prefix)/etc/kanidm/server.toml"
+kanidmd configtest -c "$(brew --prefix)/etc/kanidm/server.toml"
+brew services start heretek-ai/tap/kanidm
+kanidmd recover-account admin -c "$(brew --prefix)/etc/kanidm/server.toml"
+```
+
+Replace the self-signed `cert-generate` certificates for production. The service logs to `$(brew --prefix)/var/log/kanidm.log`. No standalone package is registered for kanidm: its Web UI path is compiled into the binary at build time with no package-relative override, so a standalone tarball could not resolve it inside the extracted package.
 
 ### kyojin
 
@@ -447,8 +469,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -588,6 +610,7 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
 | `hickory-dns` | `hickory-dns -c <etc>/hickory-dns/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the editable `etc/hickory-dns/named.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/hickory-dns.log` |
+| `kanidm` | `kanidmd server -c <etc>/kanidm/server.toml` | `127.0.0.1:18044` | Identity server from the editable `etc/kanidm/server.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/kanidm.log` |
 
 `libosmos` and `nib` have no service block and must be launched manually.
 
@@ -620,6 +643,7 @@ The table between the generated markers is maintained from the registry.
 | [`whishper`](#whishper) | `whishper` | `127.0.0.1:18016` | Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173. |
 | [`bluesky-pds`](#bluesky-pds) | `bluesky-pds` | `0.0.0.0:18017` | Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy. |
 | [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
+| [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
 <!-- END GENERATED: port-registry -->
 
