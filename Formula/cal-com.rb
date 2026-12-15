@@ -240,10 +240,17 @@ class CalCom < Formula
 
       # Upstream (packages/lib/crypto.ts) feeds this value through
       # Buffer.from(key, "latin1") as the raw 32-byte AES-256 key, so
-      # anything but exactly 32 characters fails later, mid-request,
+      # anything but exactly 32 Latin-1 bytes fails later, mid-request,
       # when encrypting a credential. The documented
       # `openssl rand -base64 24` output is exactly 32 characters.
-      if [[ "${#CALENDSO_ENCRYPTION_KEY}" -ne 32 ]]; then
+      # Ask Node itself rather than counting with Bash ${#...}: under
+      # LC_ALL=C Bash counts UTF-8 bytes (32x"é" is 64 there) while
+      # Node decodes the env value and Buffer.from(..., "latin1")
+      # yields 32 bytes, so a Bash count would falsely reject keys
+      # upstream accepts.
+      if ! CALENDSO_ENCRYPTION_KEY="$CALENDSO_ENCRYPTION_KEY" \
+           "$CAL_COM_NODE" -e \
+           'process.exit(Buffer.from(process.env.CALENDSO_ENCRYPTION_KEY || "", "latin1").length === 32 ? 0 : 1)'; then
         printf 'cal-com: CALENDSO_ENCRYPTION_KEY must be exactly 32 bytes long as Latin-1 (openssl rand -base64 24)\n' >&2
         exit 1
       fi
@@ -475,6 +482,29 @@ class CalCom < Formula
       1,
     )
     assert_match "CALENDSO_ENCRYPTION_KEY must be exactly 32", output
+
+    # Regression: a key of 32xU+00E9 is a valid upstream key --
+    # Buffer.from(key, "latin1") is 32 bytes -- but Bash ${#...}
+    # under LC_ALL=C counts its 64 UTF-8 bytes, so a Bash length
+    # guard falsely rejected it. The launcher must ask Node for the
+    # Latin-1 length. Exercise it against a stub server.js next to
+    # a copy of the launcher so passing the guard is observable
+    # (and the real staged tree / server are never touched).
+    stub_root = testpath/"stub-keg"
+    (stub_root/"app/apps/web").mkpath
+    cp libexec/"cal-com", stub_root/"cal-com"
+    (stub_root/"cal-com").chmod 0755
+    (stub_root/"app/apps/web/server.js").write \
+      'console.log("stub-server-started");'
+    latin1_key = "\u00e9" * 32
+    output = shell_output(
+      "env LC_ALL=C DATABASE_URL=postgresql://user:pass@host/db " \
+      "NEXTAUTH_SECRET=secret CALENDSO_ENCRYPTION_KEY=#{latin1_key} " \
+      "NEXT_PUBLIC_WEBAPP_URL=http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER " \
+      "#{stub_root}/cal-com 2>&1",
+    )
+    assert_match "stub-server-started", output
+    refute_match "must be exactly 32", output
 
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
     assert_equal version.to_s, manifest["version"]
