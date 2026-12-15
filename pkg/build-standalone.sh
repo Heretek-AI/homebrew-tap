@@ -162,6 +162,15 @@ if [[ -n "$WITH_ROCM_RUNTIME" ]]; then
   printf 'co-install: copied ROCm libraries from %s into %s\n' "$WITH_ROCM_RUNTIME" "$STAGE_DIR/lib"
 fi
 
+# Homebrew kegs install regular files read-only (0555 binaries, 0444 libs),
+# and `cp -a` preserves those modes into the stage; patchelf rewrites ELFs
+# in place, so an unadjusted staged copy fails with "patchelf: open:
+# Permission denied" on the first keg ELF (crawlab publish run 49643557476;
+# script-only packages such as bluesky-pds never hit it because their ELF
+# payloads are installed writable). Make the private staged copies
+# owner-writable; the caller's prefix is left untouched.
+find "$STAGE_DIR" -type f -exec chmod u+w {} +
+
 # Kyojin standalone relocation (Thread 7). The Homebrew keg is text-only and
 # embeds absolute libexec/var paths in kyojin-version and in the __LIBEXEC__
 # helper-source statements of the wrappers. On a standalone host those
