@@ -287,3 +287,49 @@ publish perms: {'contents': 'write'}
 actionlint initially flagged SC2129 (style) in the resolve step; fixed by
 grouping the `${GITHUB_OUTPUT}` appends. Acceptance: **PASS**.
 
+## Milestone 7: Write `tests/test_standalone_pkg.py` & Final Verification
+
+Added `tests/test_standalone_pkg.py` (15 tests): registry shape + pins
+cross-check, libosmos binaries against the formula, manifest generation
+(dummy tarball, `linux-x86_64` arch regression, invalid package, name
+mismatch, merge), validator pass / Linuxbrew-RPATH rejection / tampered-SHA
+rejection / tampered-tarball rejection, end-to-end build (patchelf rewrite,
+manifest, extracted binary runs), dry-run smoke build, overwrite refusal,
+and workflow YAML/permissions/pinning checks. ELF tests compile fixtures
+with gcc and skip cleanly without a compiler/patchelf/readelf/zstd.
+
+Two test-harness bugs were found and fixed while bringing the suite green
+(product code unchanged): binary tar output must not pass through text
+decoding (`pack()` now uses a file), and the workflow pin assertion must
+forbid `@v<digit>` tags without matching SHA prefixes.
+
+Final verification:
+
+```text
+$ python3 -m unittest discover -s tests -p 'test_*.py'
+UNITTEST:0
+Ran 76 tests in 1.845s
+OK (skipped=7)
+
+$ python3 -m pytest tests/ -q
+86 passed, 7 skipped in 3.25s
+
+$ shellcheck pkg/build-standalone.sh
+SHELLCHECK:0
+$ actionlint .github/workflows/build-standalone.yml
+ACTIONLINT:0
+$ git diff --check
+DIFFCHECK:0
+$ python3 -c 'import json; d=json.load(open("pkg/packages.json")); assert set(["rocm-runtime","libosmos","gufo","kyojin"]).issubset(d["packages"])'
+M2:0
+```
+
+Acceptance: **PASS**. Definition of Done: `pkg/packages.json`,
+`pkg/build-standalone.sh`, `pkg/generate-manifest.py`,
+`pkg/validate-standalone.py`, `.github/workflows/build-standalone.yml`,
+and `tests/test_standalone_pkg.py` are implemented and verified;
+`shellcheck` and `git diff --check` pass; this file records real command
+outputs. `not verified`: live GitHub Release publication (publish job's
+bottle-prefix ingestion is unwired by design) and containerized
+`debian:bookworm-slim` Spike 3.
+
