@@ -166,11 +166,20 @@ class Gamevault < Formula
         _gamevault_file_var="${_gamevault_volume}_FILE"
         if [[ -n "${!_gamevault_file_var:-}" ]]; then
           _gamevault_value="$(cat -- "${!_gamevault_file_var}")"
-          _gamevault_value="$(printf '%s' "$_gamevault_value" \
-            | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          # Trim whitespace from the ends of the complete value only
+          # (upstream's whole-string .trim()), preserving internal
+          # whitespace: a per-line trim would keep a leading newline,
+          # which the anchoring below would prefix with $PWD.
+          _gamevault_value="${_gamevault_value#"${_gamevault_value%%[![:space:]]*}"}"
+          _gamevault_value="${_gamevault_value%"${_gamevault_value##*[![:space:]]}"}"
           if [[ -n "$_gamevault_value" ]]; then
             export "${_gamevault_volume}=${_gamevault_value}"
           fi
+          # Unset the consumed override: upstream re-reads _FILE in
+          # Node after the cd into libexec below, which would
+          # reselect a relative contents path under libexec instead
+          # of the anchored export above.
+          unset "${_gamevault_file_var}"
         fi
         _gamevault_value="${!_gamevault_volume:-}"
         if [[ -n "$_gamevault_value" && "$_gamevault_value" != /* ]]; then

@@ -6,8 +6,10 @@ the packaged native addons (better-sqlite3, bcrypt) were built for
 and SERVER_PORT=18021, (c) map upstream's absolute Docker volume
 roots (/config, /files, /media, /logs, /db, /plugins, /savefiles)
 under the var default while honoring VOLUMES_* overrides (with
-VOLUMES_*_FILE taking precedence and relative paths anchored at
-the launch directory), and (d) create no runtime directory for
+VOLUMES_*_FILE taking precedence, whole-string trimmed like
+upstream, consumed _FILE vars unset so the consumer cannot
+re-read them after the launcher's cd, and relative paths anchored
+at the launch directory), and (d) create no runtime directory for
 --help/--version.
 """
 
@@ -43,6 +45,39 @@ FAKE_NODE = textwrap.dedent(
       printf 'VOLUMES_PLUGINS=%s\\n' "${VOLUMES_PLUGINS:-}"
       printf 'VOLUMES_SAVEFILES=%s\\n' "${VOLUMES_SAVEFILES:-}"
     } >"$FAKE_NODE_MARKER"
+    # Simulate upstream's consumer (configuration.ts resolveEnv +
+    # parsePath): a still-set <name>_FILE is re-read here -- after the
+    # launcher cd'd into libexec, so a relative file *contents* path
+    # resolves under libexec -- whole-string trimmed, with an empty
+    # result falling back to upstream's absolute default. Only when
+    # the launcher unset _FILE does the consumer see the exported
+    # (anchored) <name> value. CONSUMER_* lines therefore record the
+    # path the server would actually pick, not just the export.
+    {
+      for _v in VOLUMES_CONFIG VOLUMES_FILES VOLUMES_MEDIA VOLUMES_LOGS \\
+        VOLUMES_SQLITEDB VOLUMES_PLUGINS VOLUMES_SAVEFILES; do
+        _f="${_v}_FILE"
+        printf 'FILEVAR_%s=%s\\n' "$_f" "${!_f:-__UNSET__}"
+        if [[ -n "${!_f:-}" ]]; then
+          _val="$(cat -- "${!_f}" 2>/dev/null || true)"
+          _val="${_val#"${_val%%[![:space:]]*}"}"
+          _val="${_val%"${_val##*[![:space:]]}"}"
+          if [[ -z "$_val" ]]; then
+            case "$_v" in
+              VOLUMES_SQLITEDB) _val=/db ;;
+              *) _val="/${_v#VOLUMES_}" ;;
+            esac
+            _val="$(printf %s "$_val" | tr '[:upper:]' '[:lower:]')"
+          fi
+        else
+          _val="${!_v:-}"
+        fi
+        if [[ -n "$_val" && "$_val" != /* ]]; then
+          _val="$PWD/$_val"
+        fi
+        printf 'CONSUMER_%s=%s\\n' "$_v" "$_val"
+      done
+    } >>"$FAKE_NODE_MARKER"
     """
 )
 
@@ -163,7 +198,18 @@ class TestGamevaultRuntime(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 recorded = self.marker_path().read_text(encoding="utf-8")
-                self.assertIn(f"{name}={external}\n", recorded)
+                # Line-anchored needles: the export needle must not be
+                # satisfiable by the CONSUMER_ line (which contains
+                # "<name>=" as a substring).
+                self.assertIn(f"\n{name}={external}\n", recorded)
+                # The consumer (upstream resolveEnv) must select the
+                # same path: a retained _FILE would be re-read after
+                # the launcher's cd into libexec, so the launcher
+                # must unset each consumed _FILE for all volumes.
+                self.assertIn(f"\nCONSUMER_{name}={external}\n", recorded)
+                # ...and the consumed _FILE var itself must be gone
+                # from the Node process environment (all seven).
+                self.assertIn(f"\nFILEVAR_{name}_FILE=__UNSET__\n", recorded)
                 self.assertTrue(external.is_dir(), name)
                 self.assertFalse(decoy.exists(), name)
                 # Equivalent direct override reaches the same path.
@@ -193,9 +239,48 @@ class TestGamevaultRuntime(unittest.TestCase):
         result = self.run_launcher(env={"VOLUMES_FILES_FILE": str(secret)}, cwd=caller)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         recorded = self.marker_path().read_text(encoding="utf-8")
-        self.assertIn(f"VOLUMES_FILES={caller.resolve()}/./file-games\n", recorded)
+        self.assertIn(f"\nVOLUMES_FILES={caller.resolve()}/./file-games\n", recorded)
+        # Consumer-selected path (upstream re-reads _FILE after cd if
+        # retained): must be the caller-anchored dir, not libexec's.
+        self.assertIn(
+            f"\nCONSUMER_VOLUMES_FILES={caller.resolve()}/./file-games\n", recorded
+        )
         self.assertTrue((caller / "file-games").is_dir())
         self.assertFalse((self.libexec / "file-games").exists())
+
+    def test_volume_file_value_trimmed_as_whole_string(self) -> None:
+        # Upstream .trim() removes whitespace only from the ends of
+        # the complete file contents, preserving internal whitespace.
+        # A per-line trim keeps the leading newline of
+        # "\n <path> \n", which then gets anchored under $PWD instead
+        # of selecting the absolute path. Both the single-line
+        # control and the multiline input must select the same path.
+        caller = self.root / "trim-caller"
+        caller.mkdir(parents=True, exist_ok=True)
+        for label, make_content in (
+            ("single-line", lambda p: f"{p}\n"),
+            ("multiline", lambda p: f"\n {p} \n"),
+            ("internal-space", lambda p: f"\n {p} \n"),
+        ):
+            with self.subTest(label=label):
+                if label == "internal-space":
+                    external = self.root / "trim-external" / "my games"
+                else:
+                    # Distinct dir per label so is_dir cannot be
+                    # satisfied by an earlier subTest's creation.
+                    external = self.root / "trim-external" / f"games-{label}"
+                secret = self.root / "trim-external" / f"{label}.secret"
+                secret.parent.mkdir(parents=True, exist_ok=True)
+                secret.write_text(make_content(external), encoding="utf-8")
+                self.marker_path().unlink(missing_ok=True)
+                result = self.run_launcher(
+                    env={"VOLUMES_FILES_FILE": str(secret)}, cwd=caller
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                recorded = self.marker_path().read_text(encoding="utf-8")
+                self.assertIn(f"\nVOLUMES_FILES={external}\n", recorded)
+                self.assertIn(f"\nCONSUMER_VOLUMES_FILES={external}\n", recorded)
+                self.assertTrue(external.is_dir(), label)
 
     def test_node_major_mismatch_rejected_before_state(self) -> None:
         # Clear the actual default var tree the keg launcher uses
