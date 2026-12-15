@@ -17,12 +17,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GUARD = REPO_ROOT / "scripts" / "check_staged_validation_inputs.sh"
 PORT_INPUTS = [
-    "Formula",
+    "Formula/*.rb",
     "scripts/port_registry.json",
     ".github/upstream-pins.json",
     ".github/validation-specs.json",
 ]
-PIN_INPUTS = ["Formula", ".github/upstream-pins.json"]
+PIN_INPUTS = ["Formula/*.rb", ".github/upstream-pins.json"]
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -131,6 +131,37 @@ class TestCheckStagedValidationInputs(unittest.TestCase):
         result = self.run_guard(PIN_INPUTS)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_ignored_non_ruby_ignored_but_ignored_ruby_rejected(self) -> None:
+        (self.repo / ".gitignore").write_text(
+            ".DS_Store\nFormula/ignored.rb\n", encoding="utf-8"
+        )
+        _git(self.repo, "add", ".gitignore")
+        _git(self.repo, "commit", "-qm", "ignore finder junk and a formula")
+        # Neither validator reads Formula/.DS_Store (both glob *.rb), so an
+        # ignored non-Ruby file must not reject an otherwise valid commit.
+        (self.repo / "Formula" / ".DS_Store").write_bytes(b"junk")
+        _git(self.repo, "check-ignore", "Formula/.DS_Store")
+        for inputs in (PORT_INPUTS, PIN_INPUTS):
+            with self.subTest(inputs=inputs):
+                result = self.run_guard(inputs)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # An ignored .rb file would still be read by the validators, so it
+        # must still reject until staged (no --exclude-standard shortcut).
+        (self.repo / "Formula" / "ignored.rb").write_text(
+            "class Ignored < Formula\nend\n", encoding="utf-8"
+        )
+        _git(self.repo, "check-ignore", "Formula/ignored.rb")
+        for inputs in (PORT_INPUTS, PIN_INPUTS):
+            with self.subTest(inputs=inputs):
+                result = self.run_guard(inputs)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("Formula/ignored.rb", result.stdout + result.stderr)
+        _git(self.repo, "add", "-f", "Formula/ignored.rb")
+        for inputs in (PORT_INPUTS, PIN_INPUTS):
+            with self.subTest(inputs=inputs):
+                result = self.run_guard(inputs)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_no_inputs_is_usage_error(self) -> None:
         result = self.run_guard([])
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
@@ -143,12 +174,14 @@ class TestCheckStagedValidationInputs(unittest.TestCase):
             jobs[name] = chunk
         self.assertIn("port-uniqueness", jobs)
         self.assertIn(
-            "check_staged_validation_inputs.sh Formula scripts/port_registry.json",
+            "check_staged_validation_inputs.sh 'Formula/*.rb' "
+            "scripts/port_registry.json",
             jobs["port-uniqueness"],
         )
         self.assertIn("pin-sync-check", jobs)
         self.assertIn(
-            "check_staged_validation_inputs.sh Formula .github/upstream-pins.json",
+            "check_staged_validation_inputs.sh 'Formula/*.rb' "
+            ".github/upstream-pins.json",
             jobs["pin-sync-check"],
         )
         # A ledger-only staging must also trigger the pin guard.

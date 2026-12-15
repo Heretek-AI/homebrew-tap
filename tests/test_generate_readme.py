@@ -95,20 +95,46 @@ class TestGenerateReadmeTapPath(unittest.TestCase):
         )
         self.assertEqual(
             generate_readme.tap_name_for_path(
-                self.root / "Library" / "Taps" / "someone" / "custom"
+                self.root / "Library" / "Taps" / "someone" / "homebrew-custom"
             ),
             "someone/custom",
         )
+        # Homebrew resolves someone/custom to .../Taps/someone/homebrew-custom,
+        # so a plain "custom" directory is not that tap's directory.
+        with self.assertRaises(generate_readme.GenerateError):
+            generate_readme.tap_name_for_path(
+                self.root / "Library" / "Taps" / "someone" / "custom"
+            )
         with self.assertRaises(generate_readme.GenerateError):
             generate_readme.tap_name_for_path(self.root / "elsewhere" / "tap")
         with self.assertRaises(generate_readme.GenerateError):
             generate_readme.tap_name_for_path(self.isolated_tap / "Formula")
+
+    def test_noncanonical_tap_path_rejected_before_query(self) -> None:
+        # Regression: .../Taps/heretek-ai/tap derives the tap name
+        # heretek-ai/tap, which Homebrew resolves to the registered
+        # .../Taps/heretek-ai/homebrew-tap. Querying it could pass the
+        # supplied directory against the registered copy's stale
+        # description (the stub returns REGISTERED DESC for that name).
+        mismatched = self.root / "Library" / "Taps" / "heretek-ai" / "tap"
+        for directory in (mismatched, self.registered_tap):
+            directory.mkdir(parents=True, exist_ok=True)
+        with (
+            mock.patch.object(generate_readme, "FORMULA_DIR", self.formula_dir),
+            mock.patch.dict(os.environ, {"BREW_STUB_LOG": str(self.log)}),
+            self.assertRaises(generate_readme.GenerateError),
+        ):
+            generate_readme.load_formulae(self.brew, tap_path=mismatched)
+        self.assertFalse(self.log.exists())
 
     def test_formula_metadata_comes_from_isolated_tap(self) -> None:
         with (
             mock.patch.object(generate_readme, "FORMULA_DIR", self.formula_dir),
             mock.patch.dict(os.environ, {"BREW_STUB_LOG": str(self.log)}),
         ):
+            # An inherited HOMEBREW_NO_REQUIRE_TAP_TRUST from the invoking
+            # shell must not leak into the default (registered) query.
+            os.environ.pop("HOMEBREW_NO_REQUIRE_TAP_TRUST", None)
             isolated = generate_readme.load_formulae(
                 self.brew, tap_path=self.isolated_tap
             )

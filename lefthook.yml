@@ -138,7 +138,7 @@ pre-commit:
         # from disk. Reject unstaged changes to those inputs first, so an
         # unstaged registry/formula edit cannot make a staged change pass
         # with bytes that will not be committed.
-        bash scripts/check_staged_validation_inputs.sh Formula scripts/port_registry.json .github/upstream-pins.json .github/validation-specs.json || exit 1
+        bash scripts/check_staged_validation_inputs.sh 'Formula/*.rb' scripts/port_registry.json .github/upstream-pins.json .github/validation-specs.json || exit 1
         # test_service_ports_are_unique_and_registered needs PyYAML; skip
         # gracefully when it (or python3) is missing locally, hard-fail in CI
         # where LEFTHOOK_STRICT=1. Stdlib-only pin-sync below needs no PyYAML.
@@ -161,7 +161,7 @@ pre-commit:
         # .github/upstream-pins.json ledger. Reject unstaged changes to
         # those inputs first, so staging a formula edit without its
         # synchronized ledger cannot pass with a stale committed ledger.
-        bash scripts/check_staged_validation_inputs.sh Formula .github/upstream-pins.json || exit 1
+        bash scripts/check_staged_validation_inputs.sh 'Formula/*.rb' .github/upstream-pins.json || exit 1
         if ! command -v python3 >/dev/null 2>&1; then
           echo "WARN: python3 not installed; skipping formula pin sync check."
           if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi

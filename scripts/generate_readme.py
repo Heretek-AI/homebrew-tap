@@ -167,7 +167,8 @@ def tap_name_for_path(tap_path: Path) -> str:
     name ``brew info`` can query, so it is rejected rather than silently
     falling back to the registered tap's metadata.
     """
-    parts = tap_path.expanduser().absolute().parts
+    canonical = tap_path.expanduser().resolve()
+    parts = canonical.parts
     if len(parts) < 3 or parts[-3] != "Taps":
         raise GenerateError(
             f"isolated tap path must be a .../Taps/<user>/<repo> directory "
@@ -178,6 +179,26 @@ def tap_name_for_path(tap_path: Path) -> str:
     repo_name = repo.removeprefix("homebrew-")
     if not user or not repo_name:
         raise GenerateError(f"could not derive a tap name from {tap_path}")
+    # Homebrew resolves ``<user>/<repo_name>`` to
+    # ``.../Taps/<user>/homebrew-<repo_name>`` (Tap.fetch strips a leading
+    # homebrew-/linuxbrew- from the repository, then Tap#initialize builds
+    # the path from ``homebrew-<repository>``, downcased). Requiring the
+    # canonical supplied directory to be exactly that path stops a
+    # non-canonical directory such as ``.../Taps/<user>/<repo_name>``
+    # from querying (and passing against) the registered copy instead.
+    homebrew_repository = re.sub(r"^(?:home|linux)brew-", "", repo_name)
+    expected = (
+        canonical.parent.parent
+        / user.lower()
+        / f"homebrew-{homebrew_repository.lower()}"
+    )
+    if canonical != expected:
+        raise GenerateError(
+            f"isolated tap path {canonical} does not match the directory "
+            f"Homebrew resolves for tap {user}/{repo_name} ({expected}); "
+            f"point HERETEK_TAP_PATH/--tap-path at Homebrew's canonical "
+            f"tap directory for that name"
+        )
     return f"{user}/{repo_name}"
 
 
