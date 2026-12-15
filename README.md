@@ -141,6 +141,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | Formula | Upstream | Purpose | Platforms / backends |
 | :--- | :--- | :--- | :--- |
 | [`bluesky-pds`](#bluesky-pds) | [bluesky-social/pds](https://github.com/bluesky-social/pds) | Self-hosted Bluesky Personal Data Server (AT Protocol PDS) | Linux, CPU |
+| [`cal-com`](#cal-com) | [calcom/cal.com](https://github.com/calcom/cal.com) | Scheduling and booking platform for self-hosting (Cal.com) | Linux, CPU |
 | [`crawlab`](#crawlab) | [crawlab-team/crawlab](https://github.com/crawlab-team/crawlab) | Distributed web crawler management platform | Linux + macOS, CPU |
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
@@ -170,6 +171,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | Formula | Installed commands | Options |
 | :--- | :--- | :--- |
 | `bluesky-pds` | `bluesky-pds` | None |
+| `cal-com` | `cal-com` | None |
 | `crawlab` | `crawlab` (`crawlab server`) | None |
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
@@ -228,6 +230,24 @@ curl https://pds.example.com/xrpc/_health
 ```
 
 Four `PDS_*` variables are required before the service can start (the public hostname, the JWT secret, the admin password, and the PLC rotation key, named in the formula caveats); for the brew service they come from the per-service `bluesky-pds.env` file documented in the formula caveats, never from the formula itself, and that file persists the generated secrets across restarts (reuse exactly those values for an existing data directory). Mode 600 on that file is only the condition for Homebrew to accept it: on Linux, `brew services` merges its values into the generated systemd user unit and installs that unit mode `0644`, so mode 600 does not protect the admin password, JWT secret, or PLC rotation key from other local users who can traverse your home directory. Keep those values out of any file other local users can read — on a multi-user host, run `bluesky-pds` directly with a shell-sourced mode-600 env file (as above) instead of via the brew service. Data lives under `var/bluesky-pds` (`account.sqlite`, `sequencer.sqlite`, `did_cache.sqlite`, `actors/`, `blocks/`; kept mode `0700` by the launcher), overridable with `PDS_DATA_DIRECTORY`/`PDS_BLOBSTORE_DISK_LOCATION`. The service listens on `PDS_PORT=18017` via the brew service (upstream Docker default 3000, library default 2583); upstream's `listen(port)` exposes no host knob, so the port binds all interfaces rather than loopback — front it with your own TLS reverse proxy and firewall (upstream's compose stack puts Caddy in front for the same reason) and give the domain an A record plus a wildcard subdomain A record. A pristine upstream `sample.env` installs to `share/bluesky-pds/sample.env`. The standalone package (`bluesky-pds-0.4.5069-linux-x86_64.tar.zst`) carries the same keg with `$ORIGIN` RPATHs on every ELF (including the `better-sqlite3` `.node` addon); it resolves Node 24.x from PATH on the target host (the launcher enforces major 24, matching the packaged `better-sqlite3` addon) and defaults state to `<package>/var/bluesky-pds` (the Homebrew keg defaults to the brew prefix `var/`).
+### cal-com
+
+**Upstream:** [calcom/cal.com](https://github.com/calcom/cal.com)
+**Purpose:** Scheduling and booking platform (Next.js monorepo): public booking pages, teams/organizations, workflows, routing forms, and calendar/video app-store integrations, backed by Prisma/PostgreSQL.
+**Platforms/backends:** Linux only, CPU only. Upstream ships no release binaries (only Docker images); the formula mirrors the upstream Dockerfile builder stage from the pinned `v6.2.0` source tarball (Yarn 4.12.0 install, `@calcom/trpc` + `@calcom/embed-core` builds, app-store statics, `BUILD_STANDALONE=true` Next build) and stages the standalone output in the keg. Upstream's `turbo prune --docker` output is unused by their own Dockerfile and does not build at this revision, so the full-tree build is used.
+**Options:** None.
+**Commands:** `cal-com` (service launcher over the standalone server).
+
+PostgreSQL is external and not bundled. Create the database, apply the pinned schema once, then start the service (the two secrets are generated once and supplied via the `brew services` env file documented in the formula caveats):
+
+```bash
+export DATABASE_URL='postgresql://user:pass@host:5432/calendso'
+export DATABASE_DIRECT_URL='postgresql://user:pass@host:5432/calendso'
+node "$(brew --prefix)/opt/cal-com/libexec/app/node_modules/prisma/build/index.js" migrate deploy --schema "$(brew --prefix)/opt/cal-com/share/cal-com/prisma/schema.prisma"
+brew services start cal-com   # web UI on 127.0.0.1:18020
+```
+
+The brew service binds `127.0.0.1:18020` (`HOSTNAME`/`PORT`); upstream's Docker default is port 3000. Three environment variables are required (`DATABASE_URL`, `NEXTAUTH_SECRET`, `CALENDSO_ENCRYPTION_KEY`); `DATABASE_DIRECT_URL` defaults to `DATABASE_URL`. Set `NEXT_PUBLIC_WEBAPP_URL` in the service env file to the public URL before the first start: the launcher rewrites the build placeholder in the staged static chunks on first start only (mirroring upstream's `replace-placeholder.sh`), and fronting the loopback port with a TLS reverse proxy is the operator's job. On first launch the app redirects to `/auth/setup` to create the first admin account. Upstream's Docker `start.sh` auto-runs migrations and a deprecated E2E-only app-store seed on every boot; this build instead documents the one-time migrate command above (idempotent, re-run after upgrades) and does not bundle the deprecated seed. All Cal.com data lives in PostgreSQL; uninstalling the formula does not drop the database.
 
 ### crawlab
 
@@ -510,7 +530,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -684,6 +704,7 @@ The table between the generated markers is maintained from the registry.
 | [`bluesky-pds`](#bluesky-pds) | `bluesky-pds` | `0.0.0.0:18017` | Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy. |
 | [`mcaptcha`](#mcaptcha) | `mcaptcha` | `127.0.0.1:18018` | Set in the editable etc/mcaptcha/config.toml (ip = "127.0.0.1", port = 18018; the pkgshare copy is the pristine packaged sample); the service sets MCAPTCHA_CONFIG. Upstream default is 0.0.0.0:7000. |
 | [`crawlab`](#crawlab) | `crawlab server` | `127.0.0.1:18019` | Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000. |
+| [`cal-com`](#cal-com) | `cal-com` | `127.0.0.1:18020` | Set with HOSTNAME=127.0.0.1 PORT=18020 in the service environment (Next standalone server honors HOSTNAME/PORT). Upstream Docker default is 3000. |
 | [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
 | [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |

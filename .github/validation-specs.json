@@ -362,6 +362,22 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "cal-com": {
+      "binaries": [
+        "bin/cal-com"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/cal-com",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/cal-com",
+          "--help"
+        ]
+      }
     }
   }
 }
