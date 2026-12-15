@@ -378,6 +378,14 @@
           "--help"
         ]
       }
+    },
+    "rtorrent": {
+      "binaries": [
+        "bin/rtorrent"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
   }
 }

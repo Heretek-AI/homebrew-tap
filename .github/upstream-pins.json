@@ -703,6 +703,44 @@
           "reason": "Go crawler management node; no Vulkan backend upstream"
         }
       }
+    },
+    "rtorrent": {
+      "formula": "rtorrent",
+      "remote": "https://github.com/rakshasa/rtorrent.git",
+      "repo": "rakshasa/rtorrent",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "8342c8392f3d6df1ae1853b9304bb1ac0795a24f5366248982bf6d0f4d64f843",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.16.29",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C++ ncurses torrent client; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "ncurses TUI client; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "C++ torrent client; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "C++ torrent client; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
