@@ -685,6 +685,20 @@ class TestSyncPackagesEntry(unittest.TestCase):
                 "0.1.0.20251007083441-gitb215a41",
             )
 
+    def test_matching_registry_version_is_not_rewritten(self):
+        # Preservation for the S3776 helper extraction: when the first
+        # matching entry already carries the formula version, the
+        # registry file must be left byte-identical (no write).
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                'class Mcaptcha < Formula\n  version "0.2.0"\nend\n',
+                "0.2.0",
+            )
+            before = packages.read_text(encoding="utf-8")
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            self.assertEqual(packages.read_text(encoding="utf-8"), before)
+
 
 if __name__ == "__main__":
     unittest.main()

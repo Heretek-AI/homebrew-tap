@@ -858,6 +858,22 @@ def _resolve_contained(path: str | Path, base: Path) -> Optional[Path]:
     return resolved
 
 
+def _matching_packages_entry(packages: dict, formula_name: str) -> dict | None:
+    """Return the first registry entry matching ``formula_name``, or None.
+
+    An entry matches when its registry key equals ``formula_name`` or its
+    ``formula`` field does. Non-dict entries are skipped. Extracted from
+    ``sync_packages_entry`` to keep that function's cognitive complexity
+    within the repository limit (S3776) without suppression.
+    """
+    for name, entry in packages.items():
+        if not isinstance(entry, dict):
+            continue
+        if name == formula_name or entry.get("formula") == formula_name:
+            return entry
+    return None
+
+
 def sync_packages_entry(packages_path: str, formula_path: str) -> None:
     """Update ``version`` in ``pkg/packages.json`` for an updated formula.
 
@@ -896,16 +912,13 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
     packages = data.get("packages", {})
     if not isinstance(packages, dict):
         return
-    for name, entry in packages.items():
-        if not isinstance(entry, dict):
-            continue
-        if name == formula_name or entry.get("formula") == formula_name:
-            if entry.get("version") != match.group(1):
-                entry["version"] = match.group(1)
-                with open(packages_file, "w", encoding="utf-8") as f:
-                    json.dump(data, f, indent=2, ensure_ascii=False)
-                    f.write("\n")
-            return
+    entry = _matching_packages_entry(packages, formula_name)
+    if entry is None or entry.get("version") == match.group(1):
+        return
+    entry["version"] = match.group(1)
+    with open(packages_file, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
 
 
 def main():
