@@ -156,6 +156,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`pgbackweb`](#pgbackweb) | [eduardolat/pgbackweb](https://github.com/eduardolat/pgbackweb) | Effortless PostgreSQL backups with a user-friendly web interface | Linux + macOS, CPU |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
+| [`rtorrent`](#rtorrent) | [rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | Ncurses BitTorrent client based on libtorrent-rakshasa | Linux + macOS, CPU |
 | [`whishper`](#whishper) | [pluja/anysub](https://github.com/pluja/anysub) | Turn audio and video into subtitles with an easy web UI | Linux x86_64, CPU |
 <!-- END GENERATED: formula-catalog -->
 
@@ -186,6 +187,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `project-maya` | Linux build outputs: `maya`, `maya-ds4`, `maya-mm3`, `maya-vision`; macOS: `maya`, `maya-metal`, `maya-vision`; all: `maya-server`, `maya-cli`, `maya-chat`, `maya-setup`; Linux tools when built: `maya-tune-hipblaslt`, `maya-peer-probe`, `maya-plan`, `maya-device`, `maya-gguf`, `maya-dequant`, `maya-load`, `maya-concurrent`, `maya-overlap` | `--with-wave64`, `--with-all-amdgpu`, `--with-cuda`, `--with-native` |
 | `pgbackweb` | `pgbackweb`; `change-password` under `libexec` | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
+| `rtorrent` | `rtorrent` | None |
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 
 ### bluesky-pds
@@ -462,6 +464,22 @@ pgbackweb
 
 The UI listens on `127.0.0.1:18015` via the brew service (`PBW_LISTEN_HOST`/`PBW_LISTEN_PORT`); upstream's default is `0.0.0.0:8085`. Two environment variables are required before the service can start (`PBW_ENCRYPTION_KEY`, `PBW_POSTGRES_CONN_STRING`); optional variables are `PBW_PATH_PREFIX` and `TZ`. Backups shell out to the Debian `psql`/`pg_dump` clients at the hardcoded `/usr/lib/postgresql/<major>/bin/` paths (PostgreSQL 13–18) with no PATH/env lookup, so Homebrew's `postgresql`/`postgresql@<major>` clients do not satisfy them: on Linux install the matching `postgresql-client-<major>` packages, and on macOS those paths cannot be populated under the sealed system volume, so backup/restore execution is unsupported there until upstream makes the client path configurable. Remote restores also exec `wget`/`unzip`, and migrations are applied with `goose`; all three are declared runtime dependencies. The pinned migrations ship in the keg at `share/pgbackweb/migrations` (`goose -dir <prefix>/share/pgbackweb/migrations postgres "$PBW_POSTGRES_CONN_STRING" up`). Local destinations write to the fixed `/backups` directory with no relocation knob: on Linux link it once to `$(brew --prefix)/var/pgbackweb/backups` (`sudo ln -s ... /backups`), while on macOS create it with sufficient privilege or use S3 destinations only. The standalone package (`pgbackweb-0.5.2-linux-x86_64.tar.zst`) carries the same binaries with `$ORIGIN` RPATHs for root consumption inside LXCs.
 
+### rtorrent
+
+**Upstream:** [rakshasa/rtorrent](https://github.com/rakshasa/rtorrent)
+**Purpose:** Ncurses BitTorrent client (C++) built on the same-version rakshasa/libtorrent library, with SCGI XMLRPC support for external web front ends.
+**Platforms/backends:** Linux + macOS, CPU only. The formula builds the `rtorrent` binary from the pinned `v0.16.29` release tarball (upstream publishes source tarballs, no binaries) with `autoreconf` + `./configure --with-xmlrpc-c`; the libtorrent half of the pair is the declared Homebrew core dependency `libtorrent-rakshasa` (same-version pairing), alongside `xmlrpc-c` (and the directly linked `libxml2`) at runtime. There is intentionally no standalone `.tar.zst` package: the binary links those core-bottled libraries, which the standalone pipeline does not stage.
+**Options:** None.
+**Commands:** `rtorrent` (interactive TUI; `-h` prints versioned help).
+
+```bash
+mkdir -p ~/.config/rtorrent
+cp "$(brew --prefix)/share/rtorrent/rtorrent.rc" ~/.config/rtorrent/rtorrent.rc
+rtorrent
+```
+
+rtorrent is an interactive ncurses client, not a daemon, so there is deliberately no `brew services` service and no entry in `scripts/port_registry.json`: a service has no terminal for the UI (run it in a terminal or tmux/screen instead), and its peer/DHT listen ports are torrent-stack settings chosen in rtorrent itself (`-p`, `network.listen.port.range.set`, `network.local_port.set`) for the operator to publish in their firewall. The packaged `share/rtorrent/rtorrent.rc` is upstream's annotated sample; the editable copy at `~/.config/rtorrent/rtorrent.rc` (or `$XDG_CONFIG_HOME/rtorrent/rtorrent.rc`, or `~/.rtorrent.rc`) persists across upgrades, and a `session.path` belongs to a single running instance. The ruTorrent and Flood web interfaces are external and not bundled: both talk to rtorrent over its SCGI XMLRPC socket (enable `network.scgi.open_port` or `network.scgi.open_local` in your rc, as shown commented in the sample) behind a web server you run yourself (ruTorrent additionally needs PHP); packaging those front ends is a separate step from this binary.
+
 ### whishper
 
 **Upstream:** [pluja/anysub](https://github.com/pluja/anysub) (Anysub 4.4.0, formerly Whishper)
@@ -529,8 +547,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/rtorrent` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -544,7 +562,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 ### Prebuilt artifacts and source builds
 
 - **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
-- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets); `rtorrent` builds its C++ client from the pinned release tarball with autotools (upstream publishes source tarballs only). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
 - **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
 - **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
 
