@@ -18,15 +18,16 @@ jobs:
       REPO: ${{ github.repository }}
       ISSUE_NUMBER: ${{ github.event.issue.number }}
       ACTOR: ${{ github.event.sender.login }}
+      ACTOR_ID: ${{ github.event.sender.id }}
     steps:
       - name: Enforce BillyOutlast-only agent:ready label
         run: |
           set -euo pipefail
-          if [[ "${ACTOR}" != "BillyOutlast" ]]; then
-            echo "Unauthorized actor '${ACTOR}' applied 'agent:ready' on #${ISSUE_NUMBER}; removing."
+          if [[ "${ACTOR}" != "BillyOutlast" || "${ACTOR_ID}" != "172061051" ]]; then
+            echo "Unauthorized actor '${ACTOR}' (id=${ACTOR_ID}) applied 'agent:ready' on #${ISSUE_NUMBER}; removing."
             gh issue edit "${ISSUE_NUMBER}" --repo "${REPO}" --remove-label "agent:ready"
             gh issue comment "${ISSUE_NUMBER}" --repo "${REPO}" \
-              --body "Removed \`agent:ready\`: only \`@BillyOutlast\` is authorized to trigger automated agent runs."
+              --body "Removed \`agent:ready\`: only \`@BillyOutlast\` (id \`172061051\`) is authorized to trigger automated agent runs."
             exit 1
           fi
-          echo "Verified: @BillyOutlast applied 'agent:ready' on #${ISSUE_NUMBER}."
+          echo "Verified: @BillyOutlast (id=172061051) applied 'agent:ready' on #${ISSUE_NUMBER}."
