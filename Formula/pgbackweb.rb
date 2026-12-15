@@ -93,8 +93,13 @@ class Pgbackweb < Formula
 
   test do
     # 1. Dynamic Linker & ABI Audit
-    out = shell_output("ldd #{bin}/pgbackweb 2>&1")
-    refute_match(/not found/, out)
+    if OS.linux?
+      out = shell_output("ldd #{bin}/pgbackweb 2>&1")
+      refute_match(/not found/, out)
+    elsif OS.mac?
+      out = shell_output("otool -L #{bin}/pgbackweb")
+      refute_match(/not found/, out)
+    end
 
     # 2. CLI behaviour: upstream has no --version/--help flags; with the
     # required environment unset the binary exits 1 naming both variables.
