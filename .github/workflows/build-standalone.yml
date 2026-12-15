@@ -27,7 +27,7 @@ on:
           - pgbackweb
         required: true
       version:
-        description: Release version (defaults to pkg/packages.json when empty)
+        description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
         type: string
         required: false
         default: ""
@@ -145,6 +145,25 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
+          # Default version (no explicit input/tag version): prefer the
+          # formula's explicit version so a bump that advances only the
+          # formula cannot desync this default from the keg installed
+          # and checked below; fall back to the pkg/packages.json
+          # registry version for formulae whose version is URL-derived
+          # (no explicit version line). Autobump also syncs the
+          # registry on bumps (scripts/update_formulae.py).
+          default_version() {
+            local pkg="$1" formula_name formula_version=""
+            formula_name="$(jq -r --arg pkg "${pkg}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
+            if [ -n "${formula_name}" ] && [ "${formula_name}" != "null" ] && [ -f "Formula/${formula_name}.rb" ]; then
+              formula_version="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' "Formula/${formula_name}.rb" | head -n 1)" || true
+            fi
+            if [ -n "${formula_version}" ]; then
+              printf '%s\n' "${formula_version}"
+            else
+              jq -r --arg pkg "${pkg}" '.packages[$pkg].version' pkg/packages.json
+            fi
+          }
           if [ "${EVENT_NAME}" = "release" ]; then
             # Release tags look like "<pkg>-<version>" or "<pkg>-latest".
             # Thread 3: match a registered package prefix instead of
@@ -168,16 +187,16 @@ jobs:
               exit 1
             fi
             # Thread 4: use the version from the versioned release tag.
-            # The registry default applies only to dispatches without a
-            # version and to the explicitly supported -latest case.
+            # The default applies only to dispatches without a version
+            # and to the explicitly supported -latest case.
             if [ -z "${version}" ]; then
-              version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+              version="$(default_version "${package}")"
             fi
           else
             package="${INPUT_PACKAGE}"
             version="${INPUT_VERSION}"
             if [ -z "${version}" ]; then
-              version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+              version="$(default_version "${package}")"
             fi
           fi
           if [ -z "${package}" ] || [ "${package}" = "null" ]; then

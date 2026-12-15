@@ -843,6 +843,39 @@ def sync_pin_entry(ledger_path: str, target: str, formula_path: str) -> None:
         f.write("\n")
 
 
+def sync_packages_entry(packages_path: str, formula_path: str) -> None:
+    """Update ``version`` in ``pkg/packages.json`` for an updated formula.
+
+    Only formulae with an explicit ``version "..."`` line can be synced
+    this way; URL-derived versions leave the registry entry unchanged.
+    Keeps the standalone registry in step with formula bumps so a
+    default standalone dispatch does not read a stale version (and
+    then rejects the keg installed from the bumped formula).
+    """
+    if not os.path.exists(packages_path) or not os.path.exists(formula_path):
+        return
+    with open(formula_path, "r", encoding="utf-8") as f:
+        match = re.search(r'^\s*version\s+"([^"]+)"', f.read(), re.MULTILINE)
+    if not match:
+        return
+    formula_name = os.path.splitext(os.path.basename(formula_path))[0]
+    with open(packages_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    packages = data.get("packages", {})
+    if not isinstance(packages, dict):
+        return
+    for name, entry in packages.items():
+        if not isinstance(entry, dict):
+            continue
+        if name == formula_name or entry.get("formula") == formula_name:
+            if entry.get("version") != match.group(1):
+                entry["version"] = match.group(1)
+                with open(packages_path, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2, ensure_ascii=False)
+                    f.write("\n")
+            return
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Update Homebrew Tap Formulae with new releases and commits"
@@ -916,6 +949,9 @@ def main():
 
     ledger_path = os.path.join(
         os.path.dirname(__file__), "..", ".github", "upstream-pins.json"
+    )
+    packages_path = os.path.join(
+        os.path.dirname(__file__), "..", "pkg", "packages.json"
     )
     updated_targets = []
     updated_records = []
@@ -1014,6 +1050,7 @@ def main():
             if changed:
                 if args.sync_pins and not args.dry_run:
                     sync_pin_entry(ledger_path, target, formula_path)
+                    sync_packages_entry(packages_path, formula_path)
                 if target not in updated_targets:
                     updated_targets.append(target)
                     updated_records.append(

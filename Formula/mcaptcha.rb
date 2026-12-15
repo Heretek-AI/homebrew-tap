@@ -4,7 +4,7 @@ class Mcaptcha < Formula
   url "https://github.com/mCaptcha/mCaptcha/archive/b215a411ed3e53e3c5d77465f73b40d35986ec93.tar.gz"
   version "0.1.0.20251007083441-gitb215a41"
   sha256 "aacf7b1958191ba89dae882fd8a8400bd3b8e6e99b0fe2a3459728a3bde4b697"
-  license "AGPL-3.0-only"
+  license "AGPL-3.0-or-later"
 
   livecheck do
     skip "Tracks upstream master commit"
@@ -300,8 +300,11 @@ class Mcaptcha < Formula
       reverse proxy fronts the service. Registration is enabled and the
       demo user is disabled in the shipped configuration; flip
       allow_demo/allow_registration in the config file if you need them.
-      Email verification uses the [smtp] section (placeholder localhost
-      values shipped); point it at a real SMTP server to use it.
+      Email verification is not available in this revision: the pinned
+      upstream verification() SMTP helper is private and is called
+      only by its own test, never from account registration, so
+      configuring the shipped [smtp] section (placeholder localhost
+      values) cannot enable it.
 
       Redis is optional. The shipped config has no [redis] section, so
       the server uses its embedded in-process cache/master, which is
@@ -363,6 +366,8 @@ class Mcaptcha < Formula
     assert_match "MCAPTCHA_captcha_SALT=", caveats
     assert_match "MCAPTCHA_redis_POOL", caveats
     assert_match "mCaptcha Redis module", caveats
+    assert_match "Email verification is not available in this revision", caveats
+    refute_match(/point it at a real SMTP/, caveats)
 
     # 5. Build metadata.
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)

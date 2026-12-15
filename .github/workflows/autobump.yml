@@ -333,13 +333,13 @@ jobs:
               --tag "${TAG}" \
               --sync-pins
 
-            if [[ -z "$(git status --porcelain -- "Formula/${formula}.rb" .github/upstream-pins.json)" ]]; then
+            if [[ -z "$(git status --porcelain -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json)" ]]; then
               echo "No diff for ${formula}; skipping."
               continue
             fi
 
             title="chore(${formula}): automated upstream bump"
-            git add -- "Formula/${formula}.rb" .github/upstream-pins.json
+            git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json
             git commit -m "${title}"
             git push --force-with-lease origin "${branch}"
 
