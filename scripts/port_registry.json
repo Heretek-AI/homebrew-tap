@@ -65,6 +65,12 @@
       "executable": "lemmy_server",
       "configurable": true,
       "notes": "Set bind = \"127.0.0.1\" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536."
+    },
+    "kanidm": {
+      "port": 18044,
+      "executable": "kanidmd server",
+      "configurable": true,
+      "notes": "Set in the editable etc/kanidm/server.toml (bindaddress = \"127.0.0.1:18044\"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443."
     }
   }
 }

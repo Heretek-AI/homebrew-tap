@@ -123,6 +123,20 @@
       "libraries": [],
       "note": "Go/HTML web UI built from source (no upstream release assets). Requires a reachable PostgreSQL instance (PBW_POSTGRES_CONN_STRING), Debian postgresql-client binaries at the hardcoded /usr/lib/postgresql/<major>/bin paths, wget/unzip for remote restores, and goose with the keg migrations under share/pgbackweb/migrations; local destinations write to the fixed /backups directory (link it to a writable dir inside the LXC)."
     },
+    "kanidm": {
+      "formula": "kanidm",
+      "repo": "kanidm/kanidm",
+      "version": "1.12.4",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/kanidmd",
+        "bin/kanidm",
+        "bin/kanidm_ssh_authorizedkeys_direct"
+      ],
+      "libraries": [],
+      "note": "Rust identity server (kanidmd) plus kanidm client tools built from the pinned v1.12.4 source tarball with cargo and a generated homebrew build profile (upstream publishes no binary release assets; server deploys upstream as a container). No ROCm/GPU libraries; the client binary links host/brew libudev on Linux via webauthn-authenticator-rs. The compiled-in Web UI path points at the Homebrew opt prefix, so standalone consumers must either symlink the extracted prefix there or set role = \"WriteReplicaNoUI\" in server.toml. unixd/PAM/NSS modules are not shipped."
+    },
     "lemmy": {
       "formula": "lemmy",
       "repo": "LemmyNet/lemmy",

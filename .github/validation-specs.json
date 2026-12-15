@@ -320,6 +320,16 @@
         "required_libs": []
       }
     },
+    "kanidm": {
+      "binaries": [
+        "bin/kanidmd",
+        "bin/kanidm",
+        "bin/kanidm_ssh_authorizedkeys_direct"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "lemmy": {
       "binaries": [
         "bin/lemmy_server"
