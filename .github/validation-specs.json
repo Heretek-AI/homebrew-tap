@@ -103,18 +103,12 @@
         ],
         "version_cmd": [
           "bin/maya",
-          "--version"
+          "--help"
         ],
         "help_cmd": [
           "bin/maya",
           "--help"
         ],
-        "device_cmd": [
-          "bin/maya",
-          "--info"
-        ],
-        "device_ok_regex": "(?i)(gfx1100|gfx1150|gfx1151|radeon|rocm|device)",
-        "no_device_ok_regex": "(?i)(no (gpu|device)|hip error|hipErrorNoDevice|cpu fallback)",
         "golden_cmd": [
           "bin/maya",
           "--dry-eval"
@@ -127,18 +121,12 @@
         ],
         "version_cmd": [
           "bin/maya",
-          "--version"
+          "--help"
         ],
         "help_cmd": [
           "bin/maya",
           "--help"
         ],
-        "device_cmd": [
-          "bin/maya",
-          "--info"
-        ],
-        "device_ok_regex": "(?i)(cuda|nvidia|device)",
-        "no_device_ok_regex": "(?i)(no (gpu|device)|cudaError|driver)",
         "golden_cmd": [
           "bin/maya",
           "--dry-eval"
@@ -151,18 +139,12 @@
         ],
         "version_cmd": [
           "bin/maya",
-          "--version"
+          "--help"
         ],
         "help_cmd": [
           "bin/maya",
           "--help"
         ],
-        "device_cmd": [
-          "bin/maya",
-          "--info"
-        ],
-        "device_ok_regex": "(?i)(apple|metal|m1|m2|m3|m4)",
-        "no_device_ok_regex": "(?i)(no metal device|cpu mode)",
         "golden_cmd": [
           "bin/maya",
           "--dry-eval"

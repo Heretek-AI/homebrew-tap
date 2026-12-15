@@ -189,11 +189,13 @@ def test_kyojin_healthy_device_output_passes(tmp_path):
     assert data["tiers"]["tier2_device"]["status"] == "PASSED"
 
 
-def _run_tier2(tmp_path, formula, variant, script_body, hardware="absent"):
+def _run_tier2(
+    tmp_path, formula, variant, script_body, hardware="absent", binary_name=None
+):
     keg = tmp_path / "keg"
     bin_dir = keg / "bin"
     bin_dir.mkdir(parents=True)
-    binary = bin_dir / formula
+    binary = bin_dir / (binary_name or formula)
     binary.write_text(script_body, encoding="utf-8")
     binary.chmod(0o755)
     out_file = tmp_path / "proof.json"
@@ -317,6 +319,26 @@ def test_gufo_probe_passes_hw_absent(tmp_path):
     assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
 
 
+def _maya_help_script():
+    # Upstream `maya` (src/program/generate.cpp) handles --help/-h before any
+    # device discovery (usage(); return 0) and rejects --info/--version as
+    # "unknown argument" with exit 2. The usage text mentions
+    # --expert-cache-device1, CUDA1 and M3.1, so it must never count as
+    # device-discovery evidence for any variant. Upstream offers no
+    # standalone device-probe flag on bin/maya, so tier 2 is SKIPPED (no
+    # device_cmd in the spec); --help remains the startup smoke check via
+    # the spec's help_cmd and the formula test.
+    return (
+        "#!/bin/sh\n"
+        'if [ "$1" = "--help" ] || [ "$1" = "-h" ]; then\n'
+        "  echo 'usage: maya [options] --expert-cache-device1 N (CUDA1, M3.1)'\n"
+        "  exit 0\n"
+        "fi\n"
+        'echo "unknown argument: $1" >&2\n'
+        "exit 2\n"
+    )
+
+
 def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
     # A nonzero exit (e.g. the unrecognized-subcommand path) must FAIL
     # hardware-absent even though the banner text mentions gfx1151.
@@ -332,6 +354,22 @@ def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
     assert res.returncode != 0
     assert data["overall_status"] == "FAILED"
     assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_project_maya_tier2_skipped_hw_present(tmp_path):
+    # With --hardware present, the --help banner must not report PASSED
+    # without discovering an accelerator: tier 2 is SKIPPED, not PASSED.
+    res, data = _run_tier2(
+        tmp_path,
+        "project-maya",
+        "rocm",
+        _maya_help_script(),
+        hardware="present",
+        binary_name="maya",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "SKIPPED"
+    assert data["overall_status"] != "FAILED"
 
 
 def test_gufo_probe_greeting_only_fails_hw_present(tmp_path):
@@ -384,3 +422,19 @@ def test_gufo_probe_enumeration_passes_hw_present(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert data["tiers"]["tier2_device"]["status"] == "PASSED"
+
+
+def test_project_maya_tier2_skipped_hw_absent(tmp_path):
+    # Hardware-absent CI previously counted the same --help exit 0 as
+    # PASSED_HW_ABSENT device evidence; it is now honestly SKIPPED.
+    res, data = _run_tier2(
+        tmp_path,
+        "project-maya",
+        "rocm",
+        _maya_help_script(),
+        hardware="absent",
+        binary_name="maya",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "SKIPPED"
+    assert data["overall_status"] != "FAILED"
