@@ -895,12 +895,21 @@ class TestWorkflow(unittest.TestCase):
         # CodeRabbit PR #170: a default standalone dispatch must not
         # read a stale pkg/packages.json version after autobump advances
         # the formula. The resolve step derives the default from the
-        # formula's explicit version (registry as fallback), and the
-        # autobump per-formula loop stages pkg/packages.json so the
-        # registry is bumped together with the formula and pin.
+        # formula's explicit version (or, for URL-only formulae such as
+        # fider, the GitHub tag in its URL; registry as last-resort
+        # fallback), and the autobump per-formula loop stages
+        # pkg/packages.json so the registry is bumped together with the
+        # formula and pin.
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("default_version()", text)
         self.assertIn('Formula/${formula_name}.rb', text)
+        # CodeRabbit PR #179: URL-only formulae (fider) have no explicit
+        # version line, so default_version must also derive the version
+        # from the GitHub tag in the formula URL (leading v stripped for
+        # numeric tags) before falling back to the registry.
+        self.assertIn("archive/refs/tags/", text)
+        self.assertIn("releases/download/", text)
+        self.assertIn('v[0-9]*', text)
         autobump = (
             REPO_ROOT / ".github" / "workflows" / "autobump.yml"
         ).read_text(encoding="utf-8")

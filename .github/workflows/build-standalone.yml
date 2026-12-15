@@ -151,15 +151,32 @@ jobs:
           # Default version (no explicit input/tag version): prefer the
           # formula's explicit version so a bump that advances only the
           # formula cannot desync this default from the keg installed
-          # and checked below; fall back to the pkg/packages.json
-          # registry version for formulae whose version is URL-derived
-          # (no explicit version line). Autobump also syncs the
+          # and checked below. URL-only formulae (no explicit version
+          # line, e.g. fider) derive the version from the GitHub tag in
+          # the formula URL (archive/refs/tags or releases/download) for
+          # the same reason; the pkg/packages.json registry version is
+          # only the last-resort fallback. Autobump also syncs the
           # registry on bumps (scripts/update_formulae.py).
           default_version() {
-            local pkg="$1" formula_name formula_version=""
+            local pkg="$1" formula_name formula_version="" url_tag=""
             formula_name="$(jq -r --arg pkg "${pkg}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
             if [ -n "${formula_name}" ] && [ "${formula_name}" != "null" ] && [ -f "Formula/${formula_name}.rb" ]; then
               formula_version="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' "Formula/${formula_name}.rb" | head -n 1)" || true
+              if [ -z "${formula_version}" ]; then
+                url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/archive/refs/tags/\([^"/]*\)".*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
+                if [ -z "${url_tag}" ]; then
+                  url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/releases/download/\([^"/]*\)/.*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
+                fi
+                url_tag="${url_tag%.tar.gz}"
+                url_tag="${url_tag%.tgz}"
+                url_tag="${url_tag%.zip}"
+                case "${url_tag}" in
+                  v[0-9]*) url_tag="${url_tag#v}" ;;
+                esac
+                case "${url_tag}" in
+                  [0-9]*) formula_version="${url_tag}" ;;
+                esac
+              fi
             fi
             if [ -n "${formula_version}" ]; then
               printf '%s\n' "${formula_version}"
