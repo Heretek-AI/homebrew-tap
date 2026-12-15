@@ -10,13 +10,14 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns)
         type: choice
         options:
           - libosmos
           - gufo
           - kyojin
           - rocm-runtime
+          - hickory-dns
         required: true
       version:
         description: Release version (defaults to pkg/packages.json when empty)

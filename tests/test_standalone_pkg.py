@@ -96,7 +96,11 @@ class TestPackagesJson(unittest.TestCase):
             with self.subTest(package=name):
                 self.assertEqual(entry["arch"], "linux-x86_64")
                 self.assertEqual(entry["rpath_mode"], "origin")
-                self.assertEqual(entry["rocm_version"], rocm)
+                # Non-ROCm packages (e.g. hickory-dns, a CPU-only Rust DNS
+                # server) carry no rocm_version; ROCm packages must pin the
+                # ledger's ROCm version.
+                if "rocm_version" in entry:
+                    self.assertEqual(entry["rocm_version"], rocm)
                 self.assertEqual(entry["repo"], pins["packages"][name]["repo"])
                 self.assertEqual(entry["formula"], pins["packages"][name]["formula"])
                 self.assertIsInstance(entry["binaries"], list)

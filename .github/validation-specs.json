@@ -276,6 +276,32 @@
         ],
         "throughput_regex": "(?i)(gufo version|[0-9.]+\\s*(tok/s|t/s))"
       }
+    },
+    "hickory-dns": {
+      "binaries": [
+        "bin/hickory-dns"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/hickory-dns",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/hickory-dns",
+          "--help"
+        ],
+        "device_cmd": [
+          "bin/hickory-dns",
+          "--validate",
+          "-c",
+          "share/hickory-dns/named.toml",
+          "-z",
+          "."
+        ],
+        "device_ok_regex": "(?i)(configuration files are validated|hickory dns)",
+        "no_device_ok_regex": "(?i)(hickory dns|usage|error)"
+      }
     }
   }
 }

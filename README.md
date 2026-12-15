@@ -1,6 +1,6 @@
 # Heretek-AI Homebrew Tap
 
-A Homebrew tap for accelerator-focused AMD ROCm inference runtimes, servers, and kernel harnesses, plus the keg-only shared `rocm-runtime`. Every formula targets AMD ROCm on Linux; `project-maya` also builds on macOS Metal.
+A Homebrew tap for accelerator-focused AMD ROCm inference runtimes, servers, and kernel harnesses, plus the keg-only shared `rocm-runtime`. Most formulae target AMD ROCm on Linux; `project-maya` also builds on macOS Metal, and `hickory-dns` is a CPU-only DNS server for Linux and macOS.
 
 [![Lint and Test](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/lint-and-test.yml/badge.svg)](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/lint-and-test.yml)
 [![Hosted Bottles](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/build-hosted.yml/badge.svg)](https://github.com/Heretek-AI/homebrew-tap/actions/workflows/build-hosted.yml)
@@ -142,6 +142,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | :--- | :--- | :--- | :--- |
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
+| [`hickory-dns`](#hickory-dns) | [hickory-dns/hickory-dns](https://github.com/hickory-dns/hickory-dns) | Safe and secure DNS server (authoritative, forwarding and stub resolver) | Linux + macOS, CPU |
 | [`hipfire`](#hipfire) | [warpfront/hipfire](https://github.com/warpfront/hipfire) | Native LLM inference engine for AMD RDNA and CDNA GPUs | Linux x86_64, ROCm |
 | [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux x86_64, ROCm |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
@@ -164,6 +165,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
+| `hickory-dns` | `hickory-dns` | None |
 | `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat`, `kyojin-setup` | `--with-rdna4` |
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
 | `nib` | `nib` | None |
@@ -225,6 +227,22 @@ hipfire profile
 ```
 
 The service listens on `127.0.0.1:18011`. hipfire has no `--port` flag; the service uses the documented positional `HOST:PORT` bind. ROCm 7.2 or newer is required for `gfx1151`; RDNA4 needs ROCm 6.4 or newer. The CLI's `daemon` helper stays under `libexec/bin`, beside the kernel packs, so `PATH` does not gain a generic `daemon` command.
+
+### hickory-dns
+
+**Upstream:** [hickory-dns/hickory-dns](https://github.com/hickory-dns/hickory-dns)
+**Purpose:** Safe and secure DNS server with a variety of protocol features (DNSSEC, TSIG, SIG(0), DoT, DoQ, DoH), operable as an authoritative server, forwarding resolver, stub resolver, or experimental recursor.
+**Platforms/backends:** Linux and macOS; CPU only. Upstream publishes no binary release assets, so the formula builds the `hickory-dns` server binary from the pinned source tarball with Cargo using the upstream default features (`sqlite`, `resolver`).
+**Options:** None. The formula installs a loopback forwarding configuration at `share/hickory-dns/named.toml` (`127.0.0.1:18053`, forwarding to `8.8.8.8`); edit it to point at your own resolvers and zones.
+**Commands:** `hickory-dns`.
+
+```bash
+hickory-dns --version
+hickory-dns --validate -c "$(brew --prefix hickory-dns)/share/hickory-dns/named.toml" -z var/hickory-dns
+brew services start heretek-ai/tap/hickory-dns
+```
+
+The service listens on `127.0.0.1:18053` (an unprivileged port; upstream defaults to `0.0.0.0:53`, which needs privileges a Homebrew service does not have) and logs to `$(brew --prefix)/var/log/hickory-dns.log`. A standalone package (see `pkg/packages.json`) ships the same binary with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs.
 
 ### kyojin
 
@@ -327,8 +345,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>No formula metadata matched this row. |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/project-maya` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -342,7 +360,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 ### Prebuilt artifacts and source builds
 
 - **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
-- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK. `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
 - **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
 - **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
 
@@ -467,6 +485,7 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 | `hipfire` | `hipfire serve 127.0.0.1:18011 --no-prewarm` | `127.0.0.1:18011` | Loads the configured default model on demand; port uses the positional bind |
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
+| `hickory-dns` | `hickory-dns -c <pkgshare>/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the shipped `pkgshare/named.toml`; logs to `$(brew --prefix)/var/log/hickory-dns.log` |
 
 `libosmos` and `nib` have no service block and must be launched manually.
 
@@ -495,6 +514,7 @@ The table between the generated markers is maintained from the registry.
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
+| [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the shipped pkgshare/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053); the service block passes -c opt_pkgshare/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
 <!-- END GENERATED: port-registry -->
 
 ## Updating
@@ -619,6 +639,7 @@ The tap's own code and automation are licensed under the [MIT License](LICENSE).
 | :--- | :--- |
 | `Apache-2.0` | `hipfire`, `nib` |
 | `MIT` | `gufo`, `gufo-ds41`, `kyojin`, `libosmos`, `rocm-runtime` |
+| `MIT` or `Apache-2.0` | `hickory-dns` |
 | `:cannot_represent` | `project-maya` |
 
 

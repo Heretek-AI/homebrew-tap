@@ -106,6 +106,44 @@
       },
       "timeout_minutes": 120
     },
+    "hickory-dns": {
+      "formula": "hickory-dns",
+      "remote": "https://github.com/hickory-dns/hickory-dns.git",
+      "repo": "hickory-dns/hickory-dns",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "d4db100846d722ff2446a08f90ba2178935c05a9b3919dac0c18f5aea81c2361",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.26.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "CPU-only Rust DNS server; no GPU backend upstream"
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "CPU-only Rust DNS server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "CPU-only Rust DNS server; no Vulkan backend upstream"
+        }
+      }
+    },
     "hipfire": {
       "formula": "hipfire",
       "remote": "https://github.com/warpfront/hipfire.git",
