@@ -86,8 +86,8 @@ class Peergos < Formula
       `peergos daemon ...` manually to use different values.
 
       The brew service binds loopback only -- upstream's `localhost`
-      on the tap-reserved port 18021 (upstream default 8000) -- and
-      serves the web interface at http://localhost:18021/. Use the
+      on the tap-reserved port 18023 (upstream default 8000) -- and
+      serves the web interface at http://localhost:18023/. Use the
       `localhost` name: upstream's web handler treats an IP-literal
       listen host (127.0.0.1) as a domain name and serves the web UI
       from a sandbox subpath that 404s at the root (verified against
@@ -105,10 +105,10 @@ class Peergos < Formula
         PEERGOS_PATH=#{var}/peergos peergos quota token create
       New users get the upstream default 1 GiB quota (`peergos quota
       set` to change it). For public use, keep the loopback bind and
-      put a TLS reverse proxy in front of http://localhost:18021/,
+      put a TLS reverse proxy in front of http://localhost:18023/,
       adding `-public-domain <domain> -public-server true` to a
       manual run (upstream's nginx example proxies port 8000; use
-      18021 here).
+      18023 here).
 
       Manage the service with:
         brew services start heretek-ai/tap/peergos
@@ -121,14 +121,14 @@ class Peergos < Formula
       and wrapper with the java default relocated to `java` on PATH:
       the host must provide Java >= 25, and data defaults to
       ~/.peergos unless PEERGOS_PATH is set, e.g.
-        PEERGOS_PATH=./data peergos daemon -port 18021 \\
+        PEERGOS_PATH=./data peergos daemon -port 18023 \\
           -listen-host localhost -useIPFS false -generate-token true
     EOS
   end
 
   service do
     run [opt_bin/"peergos", "daemon",
-         "-port", "18021",
+         "-port", "18023",
          "-listen-host", "localhost",
          "-useIPFS", "false",
          "-generate-token", "true"]
@@ -155,7 +155,7 @@ class Peergos < Formula
     # binding, local-blockstore choice, and first-signup token flow
     # visible to service users.
     assert_match(/PEERGOS_PATH/, caveats)
-    assert_match(/localhost:18021/, caveats)
+    assert_match(/localhost:18023/, caveats)
     assert_match(/useIPFS false/, caveats)
     assert_match(/quota token create/, caveats)
     assert_match(/Java >= 25/, caveats)

@@ -192,7 +192,7 @@ class TestGenerateReadmeTapPath(unittest.TestCase):
                 "bind_host": "127.0.0.1",
                 "services": {
                     "peergos": {
-                        "port": 18021,
+                        "port": 18023,
                         "executable": "peergos daemon",
                         "host": "localhost",
                         "notes": "Set with -listen-host localhost.",
@@ -210,7 +210,7 @@ class TestGenerateReadmeTapPath(unittest.TestCase):
                 },
             }
         )
-        self.assertIn("`localhost:18021`", table)
+        self.assertIn("`localhost:18023`", table)
         self.assertIn("`127.0.0.1:18099`", table)
         self.assertIn("`0.0.0.0:18098`", table)
 
