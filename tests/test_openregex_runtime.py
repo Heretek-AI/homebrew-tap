@@ -62,13 +62,23 @@ class TestOpenregexTrapOrdering(unittest.TestCase):
     def test_cleanup_trap_installed_before_first_spawn(self) -> None:
         body = launcher_body()
         first_spawn = body.index("openregex_start_backend &")
-        trap_install = body.find("trap ")
-        self.assertNotEqual(trap_install, -1, "launcher must install a cleanup trap")
-        self.assertLess(
-            trap_install,
-            first_spawn,
-            "cleanup trap must be installed before any component is spawned",
-        )
+        # Match the actual trap commands, not comment text mentioning
+        # "trap" (e.g. "the EXIT trap so cleanup runs on every path"),
+        # which would still pass if the real traps moved below the spawns.
+        for trap_command in (
+            "trap openregex_cleanup EXIT",
+            "trap 'exit 143' TERM",
+            "trap 'exit 130' INT",
+        ):
+            trap_install = body.find(trap_command)
+            self.assertNotEqual(
+                trap_install, -1, f"launcher must install: {trap_command}"
+            )
+            self.assertLess(
+                trap_install,
+                first_spawn,
+                "cleanup trap must be installed before any component is spawned",
+            )
 
 
 class TestOpenregexRuntime(unittest.TestCase):
