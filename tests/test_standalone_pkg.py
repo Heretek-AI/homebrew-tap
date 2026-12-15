@@ -257,7 +257,20 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("127.0.0.1:18022", formula)
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         entry = data["packages"]["fider"]
-        self.assertEqual(entry["version"], "0.42.0")
+        # CodeRabbit PR #179: fider has no explicit version line, so
+        # compare against the version sync_packages_entry derives
+        # from the GitHub tag in the formula URL (a bump to v0.43.0
+        # rewrites both together; a fixed "0.42.0" would fail then).
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
         self.assertEqual(entry["binaries"], ["bin/fider", "libexec/fider-app/fider"])
         self.assertIn("fider migrate", entry["note"])
 
