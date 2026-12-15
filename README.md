@@ -238,7 +238,7 @@ The service listens on `127.0.0.1:18011`. hipfire has no `--port` flag; the serv
 
 ```bash
 hickory-dns --version
-hickory-dns --validate -c "$(brew --prefix hickory-dns)/etc/hickory-dns/named.toml" -z var/hickory-dns
+hickory-dns --validate -c "$(brew --prefix)/etc/hickory-dns/named.toml" -z "$(brew --prefix)/var/hickory-dns"
 brew services start heretek-ai/tap/hickory-dns
 ```
 

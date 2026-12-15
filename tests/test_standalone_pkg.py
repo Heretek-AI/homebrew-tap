@@ -59,15 +59,19 @@ def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     return prefix
 
 
-def homebrew_interp_prefix(tmp: Path) -> Path:
-    """Prefix whose bin/heretek-demo carries the Homebrew loader as PT_INTERP."""
+def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
+    """Prefix whose bin/heretek-demo carries ``interp`` as PT_INTERP.
+
+    Defaults to the Homebrew loader; pass an explicit loader (e.g.
+    ``/nonexistent/ld-linux-x86-64.so.2``) for allowlist regressions.
+    """
     prefix = tmp / "prefix"
     (prefix / "bin").mkdir(parents=True)
     (prefix / "lib").mkdir(parents=True)
     demo = prefix / "bin" / "heretek-demo"
     shutil.copy(Path("/bin/true"), demo)
     demo.chmod(0o755)
-    fake_loader = "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+    fake_loader = interp if interp is not None else "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
     rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
     assert rewrite.returncode == 0, rewrite.stderr
     return prefix
@@ -294,6 +298,29 @@ class TestValidateStandalone(unittest.TestCase):
             result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("PT_INTERP", result.stderr)
+
+    def test_nonexistent_interp_fixture_rejected(self):
+        # CodeRabbit #160: a directly supplied archive whose PT_INTERP is
+        # /nonexistent/ld-linux-x86-64.so.2 -- valid $ORIGIN RUNPATH,
+        # resolvable deps, but no Homebrew prefix -- must fail validation.
+        # A nonempty PT_INTERP must be a supported system loader; only
+        # static ELFs (no PT_INTERP) pass without one.
+        if not (CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()):
+            self.skipTest("needs /bin/true + gcc/patchelf/readelf/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = homebrew_interp_prefix(tmp, "/nonexistent/ld-linux-x86-64.so.2")
+            demo = prefix / "bin" / "heretek-demo"
+            rewrite_rpath = run([PATCHELF, "--set-rpath", "$ORIGIN/../lib", str(demo)])
+            self.assertEqual(rewrite_rpath.returncode, 0, rewrite_rpath.stderr)
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("PT_INTERP", result.stderr)
+            self.assertIn("/nonexistent/ld-linux-x86-64.so.2", result.stderr)
 
     def test_tampered_tarball_rejected_by_sums(self):
         with tempfile.TemporaryDirectory() as td:

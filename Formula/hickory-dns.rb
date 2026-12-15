@@ -135,18 +135,24 @@ class HickoryDns < Formula
     assert_match(/Usage:/, help_out)
     assert_match(/--validate/, help_out)
 
-    # 2. Configuration validation: the shipped configs (editable etc copy
+    # 2. Configuration validation: both shipped configs (editable etc copy
     #    and pristine pkgshare sample) must parse and load cleanly without
-    #    binding any socket, and must carry both UDP and TCP connections so
-    #    truncated UDP answers can be retried over TCP (v0.26.4 disables UDP
-    #    for the retry after truncation).
+    #    binding any socket. The UDP/TCP transport assertions apply only to
+    #    the pristine pkgshare sample (via an isolated testpath copy): the
+    #    etc config is user-editable, so equivalent TOML formatting variants
+    #    such as `type="tcp"` must pass. The sample must carry both UDP and
+    #    TCP connections so truncated UDP answers can be retried over TCP
+    #    (v0.26.4 disables UDP for the retry after truncation).
     [etc/"hickory-dns/named.toml", pkgshare/"named.toml"].each do |config|
       assert_match(/configuration files are validated/,
                    shell_output("#{bin}/hickory-dns --validate -c #{config} -z #{testpath} 2>&1"))
-      config_text = config.read
-      assert_includes config_text, 'type = "udp"'
-      assert_includes config_text, 'type = "tcp"'
     end
+    cp pkgshare/"named.toml", testpath/"named.toml"
+    sample_text = (testpath/"named.toml").read
+    assert_includes sample_text, 'type = "udp"'
+    assert_includes sample_text, 'type = "tcp"'
+    assert_match(/configuration files are validated/,
+                 shell_output("#{bin}/hickory-dns --validate -c #{testpath}/named.toml -z #{testpath} 2>&1"))
 
     # 3. Dynamic linker audit: the Rust binary must not have unresolved libs.
     #    macOS has no `ldd`; use platform-conditional linkage display

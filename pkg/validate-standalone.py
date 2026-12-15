@@ -16,8 +16,10 @@ Checks (docs/ARCHITECTURE_SPEC.md sections 3-4):
   * extracted ELF binaries have $ORIGIN in RUNPATH/RPATH (readelf -d) and
     never reference the Homebrew prefix; every DT_NEEDED entry resolves
     inside the package or on the host default loader search path; every
-    PT_INTERP is a system loader (never a Homebrew-prefix interpreter,
-    which would not exist in a bare LXC)
+    nonempty PT_INTERP is a supported system loader (allowlisted system
+    loader paths only -- a Homebrew-prefix or otherwise unsupported
+    interpreter would not exist in a bare LXC; static ELFs have no
+    PT_INTERP and are accepted)
 
 Exit 0 = valid; non-zero = at least one check failed (all failures printed).
 """
@@ -44,6 +46,23 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 # Built by concatenation so this source file itself is never matched by
 # repo-wide scanners looking for the literal prefix path.
 FORBIDDEN_RPATH = "/home/" + "linuxbrew"
+# Supported system ELF loaders (PT_INTERP allowlist). This mirrors the
+# preserve-list in build-standalone.sh's normalize_interp(): any nonempty
+# PT_INTERP not listed here (Homebrew-prefix loader, /nonexistent/...,
+# relative paths, ...) cannot start in a bare LXC and is rejected. Static
+# ELFs have no PT_INTERP (readelf_interp returns None) and stay accepted.
+SYSTEM_INTERPS = (
+    "/lib64/ld-linux-x86-64.so.2",
+    "/lib/ld-linux.so.2",
+    "/usr/lib/ld-linux.so.2",
+    "/lib64/ld-linux.so.2",
+    "/usr/lib64/ld-linux-x86-64.so.2",
+)
+SYSTEM_INTERP_PATTERNS = (
+    re.compile(r"^/lib/ld-linux.*\.so(?:\.\d+)*$"),
+    re.compile(r"^/usr/lib/ld-linux.*\.so(?:\.\d+)*$"),
+    re.compile(r"^/lib64/ld-linux.*\.so(?:\.\d+)*$"),
+)
 DEFAULT_ARCH = "linux-x86_64"
 # NOTE: keep functions small and linear. Extracting helpers instead of
 # raising the complexity ceiling is what keeps the S3776 cognitive-complexity
@@ -414,17 +433,31 @@ def readelf_interp(path: Path) -> str | None:
     return None
 
 
+def is_system_interp(interp: str) -> bool:
+    """True only for allowlisted (supported) system loader paths."""
+    if interp in SYSTEM_INTERPS:
+        return True
+    return any(pattern.match(interp) for pattern in SYSTEM_INTERP_PATTERNS)
+
+
 def check_elf_interp(path: Path, rel: str, errors: list[str]) -> None:
-    """Fail when PT_INTERP points at the Homebrew prefix (OLl).
+    """Fail when a nonempty PT_INTERP is not a supported system loader.
 
     Source builds on a Homebrew host can bake Homebrew's loader in as the
     ELF interpreter; build-standalone.sh rewrites it to the system loader,
-    and this check keeps any raw or regressed binary from shipping.
+    and this check keeps any raw or regressed binary from shipping. The
+    allowlist (not merely a Homebrew-prefix denylist) also rejects
+    arbitrary unsupported interpreters such as
+    ``/nonexistent/ld-linux-x86-64.so.2``, which cannot start in a bare
+    LXC even though they never contained the Homebrew prefix. Static
+    ELFs have no PT_INTERP and are accepted (CodeRabbit #160).
     """
     interp = readelf_interp(path)
-    if interp is not None and FORBIDDEN_RPATH in interp:
+    if interp is None:
+        return
+    if interp and not is_system_interp(interp):
         errors.append(
-            f"{rel}: PT_INTERP references the Homebrew prefix: {interp!r}"
+            f"{rel}: PT_INTERP is not a supported system loader: {interp!r}"
         )
 
 
