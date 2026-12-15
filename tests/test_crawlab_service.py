@@ -105,13 +105,13 @@ class TestCrawlabService(unittest.TestCase):
 
     def test_filer_url_aligned_with_api_endpoint(self) -> None:
         self.assertEqual(self.env.get("CRAWLAB_SERVER_HOST"), "127.0.0.1")
-        self.assertEqual(self.env.get("CRAWLAB_SERVER_PORT"), "18017")
+        self.assertEqual(self.env.get("CRAWLAB_SERVER_PORT"), "18019")
         self.assertEqual(
             self.env.get("CRAWLAB_FS_FILER_URL"),
-            "http://127.0.0.1:18017/filer",
+            "http://127.0.0.1:18019/filer",
         )
         caveats = _normalized(self.caveats)
-        self.assertIn("CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer", caveats)
+        self.assertIn("CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer", caveats)
         self.assertIn(
             "also set CRAWLAB_FS_FILER_URL to http://<host>:<port>/filer to match",
             caveats,
@@ -121,7 +121,7 @@ class TestCrawlabService(unittest.TestCase):
             caveats,
         )
         self.assertIn(
-            "CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer",
+            "CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer",
             _normalized(self.readme_section),
         )
 

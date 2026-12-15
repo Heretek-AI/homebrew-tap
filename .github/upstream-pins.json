@@ -462,7 +462,7 @@
       "repo": "mw00/project-maya",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "4439b93056c5ba4ad1e4344854512ebed4306d60af62483c824eeab0a295e981",
+      "formula_sha256": "1b2862b474679bb061bf1319f5cd4cfc2d61c9749339e04c49442020bcaf125f",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -597,7 +597,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 90,
-      "formula_sha256": "4c17df333099e608feaacd0b590ce865e31cdaed10b3c58a5536872031deac29",
+      "formula_sha256": "e0878fb88fa744a4cea77391947399f3c94f33af51b5ecd077e0dcf0d696cacb",
       "variants": {
         "cpu": {
           "status": "enabled",

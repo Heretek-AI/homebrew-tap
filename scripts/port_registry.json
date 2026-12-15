@@ -61,10 +61,10 @@
       "notes": "Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy."
     },
     "crawlab": {
-      "port": 18017,
+      "port": 18019,
       "executable": "crawlab server",
       "configurable": true,
-      "notes": "Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18017 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000."
+      "notes": "Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000."
     },
     "lemmy": {
       "port": 18036,

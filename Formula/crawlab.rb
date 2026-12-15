@@ -104,7 +104,7 @@ class Crawlab < Formula
       filer proxy defaults to http://localhost:8888. Run SeaweedFS
       there or set CRAWLAB_FS_FILER_PROXY in the config file below.
       The brew service sets
-      CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer so the master
+      CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer so the master
       itself (not only workers) reaches its own API endpoint instead
       of upstream's http://localhost:8000/filer default. Changing
       CRAWLAB_FS_FILER_PROXY does not change that client URL: when
@@ -168,7 +168,7 @@ class Crawlab < Formula
         $EDITOR "$env_file"
       Add one KEY=value line per variable (no quotes, non-secret
       values only), for example:
-        CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer
+        CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer
       Homebrew skips the file if it is group- or world-writable (hence
       600 above) and ignores overrides for root/`sudo` services, so
       keep the default user service. On Homebrew < 6.0.15 the env file
@@ -176,7 +176,7 @@ class Crawlab < Formula
       with the variables set in your shell instead of via the service.
 
       The brew service runs a master node bound to loopback: API on
-      127.0.0.1:18017 (upstream default 0.0.0.0:8000) and gRPC on
+      127.0.0.1:18019 (upstream default 0.0.0.0:8000) and gRPC on
       127.0.0.1:9666. Workers on other hosts cannot reach loopback
       listeners: override CRAWLAB_SERVER_HOST, CRAWLAB_SERVER_PORT,
       and CRAWLAB_GRPC_SERVER_ADDRESS in the env file, keeping
@@ -209,9 +209,9 @@ class Crawlab < Formula
     environment_variables PATH:                        std_service_path_env,
                           CRAWLAB_NODE_MASTER:         "Y",
                           CRAWLAB_SERVER_HOST:         "127.0.0.1",
-                          CRAWLAB_SERVER_PORT:         "18017",
+                          CRAWLAB_SERVER_PORT:         "18019",
                           CRAWLAB_GRPC_SERVER_ADDRESS: "127.0.0.1:9666",
-                          CRAWLAB_FS_FILER_URL:        "http://127.0.0.1:18017/filer",
+                          CRAWLAB_FS_FILER_URL:        "http://127.0.0.1:18019/filer",
                           CRAWLAB_FS_WORKSPACE_PATH:   "#{var}/crawlab/workspace",
                           CRAWLAB_FS_REPO_PATH:        "#{var}/crawlab/repo"
     log_path var/"log/crawlab.log"
@@ -247,12 +247,12 @@ class Crawlab < Formula
     assert_match "0644", caveats
     assert_match "CRAWLAB_MONGO_HOST", caveats
     assert_match "SeaweedFS", caveats
-    assert_match "18017", caveats
+    assert_match "18019", caveats
     generated = OS.mac? ? service.to_plist : service.to_systemd_unit
     refute_match(/CRAWLAB_MONGO_PASSWORD|CRAWLAB_GRPC_AUTHKEY|CRAWLAB_FS_FILER_AUTHKEY/, generated)
     refute_match(/CRAWLAB_SPIDER_/, generated)
     assert_match "CRAWLAB_FS_FILER_URL", generated
-    assert_match "http://127.0.0.1:18017/filer", generated
+    assert_match "http://127.0.0.1:18019/filer", generated
     assert_match "CRAWLAB_FS_WORKSPACE_PATH", generated
     assert_match "CRAWLAB_FS_REPO_PATH", generated
 
