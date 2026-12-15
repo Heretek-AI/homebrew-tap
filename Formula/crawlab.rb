@@ -62,13 +62,17 @@ class Crawlab < Formula
     )
   end
 
-  # Upstream defaults spider storage to the root-absolute paths
-  # /spiders, /workspace, and /repo (crawlab-core
-  # config/default_config.go), which the user service cannot write.
-  # Create the Homebrew targets here; the service block points
-  # CRAWLAB_SPIDER_FS/WORKSPACE/REPO at them (see caveats).
+  # The pinned core's task/spider filesystem services read
+  # fs.workspace.path and fs.repo.path (crawlab-core
+  # task/fs/service.go), defaulting to ~/crawlab_workspace and
+  # ~/crawlab_repo (crawlab-core fs/default.go). The
+  # spider.fs/workspace/repo keys in upstream's default_config.go
+  # have no reader in the pinned core, and its fs path base is the
+  # remote SeaweedFS "/fs" prefix, not a local directory. Create
+  # only the two local targets the core actually reads; the service
+  # block points CRAWLAB_FS_WORKSPACE_PATH and
+  # CRAWLAB_FS_REPO_PATH at them (see caveats).
   post_install_steps do
-    mkdir_p "crawlab/spiders", base: :var
     mkdir_p "crawlab/workspace", base: :var
     mkdir_p "crawlab/repo", base: :var
   end
@@ -84,33 +88,73 @@ class Crawlab < Formula
       MongoDB is required and external. All node state lives in
       MongoDB, which defaults to localhost:27017, database
       crawlab_test, no credentials (upstream crawlab-core
-      config/default_config.go). Point the node at your MongoDB with
-      these environment variables (CRAWLAB_ prefix, "." mapped to "_"):
+      config/default_config.go). The corresponding keys (CRAWLAB_
+      prefix, "." mapped to "_") are:
         CRAWLAB_MONGO_HOST       default localhost
         CRAWLAB_MONGO_PORT       default 27017
         CRAWLAB_MONGO_DB         default crawlab_test
         CRAWLAB_MONGO_USERNAME   default empty
         CRAWLAB_MONGO_PASSWORD   default empty
         CRAWLAB_MONGO_AUTHSOURCE default admin
+      Set the username/password keys in the private config file
+      below, not in the service env file.
 
       Spider file sync also needs a reachable SeaweedFS filer. The
       upstream image runs `weed server -filer`; here the
       filer proxy defaults to http://localhost:8888. Run SeaweedFS
-      there or set CRAWLAB_FS_FILER_PROXY in the service env file
-      below. Workers reach the filer through the master's /filer API
-      (CRAWLAB_FS_FILER_URL, default http://localhost:8000/filer).
+      there or set CRAWLAB_FS_FILER_PROXY in the config file below.
+      The brew service sets
+      CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer so the master
+      itself (not only workers) reaches its own API endpoint instead
+      of upstream's http://localhost:8000/filer default. Changing
+      CRAWLAB_FS_FILER_PROXY does not change that client URL: when
+      you change the API host/port (below), also set
+      CRAWLAB_FS_FILER_URL to http://<host>:<port>/filer to match.
+      Workers reach the filer through the master's /filer API, so
+      each worker's CRAWLAB_FS_FILER_URL must point at the master's
+      API endpoint.
 
       Do not keep the upstream default shared secrets
-      ("Crawlab2021!" for both gRPC and the filer). Set strong values
-      for CRAWLAB_GRPC_AUTHKEY and CRAWLAB_FS_FILER_AUTHKEY, and use
-      the same values on every worker node.
+      ("Crawlab2021!" for both gRPC and the filer). Set strong
+      grpc.authKey and fs.filer.authKey values, and use the same
+      values on every worker node.
 
-      For the brew-managed service, supply MongoDB and auth-key
-      variables through the per-service environment file that
-      `brew services` reads on every (re)start (Homebrew 6.0.15+; it
-      persists across upgrades). Never commit secrets to this
-      formula's `environment_variables`. Resolve the config home the
-      way brew does (XDG vars win over ~/.homebrew):
+      Keep secrets out of Homebrew's generated service files.
+      Homebrew merges the per-service env file (`services/crawlab.env`
+      under its config home, read on every `brew services` (re)start)
+      into the generated plist/systemd unit, which it installs mode
+      0644. Any secret written there -- MongoDB credentials or the
+      auth keys above -- becomes readable by other local accounts
+      after a restart, so never put secrets in that env file or in
+      this formula's `environment_variables`. Instead put MongoDB
+      and auth-key values in the private config file the node itself
+      reads on every start (the service's working directory is
+      #{var}, where the pinned core loads ./conf/config.yml):
+        mkdir -p "#{var}/conf"
+        touch "#{var}/conf/config.yml" && chmod 600 "#{var}/conf/config.yml"
+        $EDITOR "#{var}/conf/config.yml"
+      with YAML such as:
+        mongo:
+          host: mongo.internal
+          username: <mongo user>
+          password: <mongo password>
+          authSource: admin
+        grpc:
+          authKey: <strong random token>
+        fs:
+          filer:
+            authKey: <strong random token>
+      Then restart the (non-sudo) user service:
+        brew services restart crawlab
+      CRAWLAB_* environment variables take precedence over this file
+      for keys they set, so overrides for those keys belong in the
+      shell or in the service env file as non-secret values only.
+
+      For non-secret overrides of keys the service sets (API
+      host/port, filer URL, master/worker flag, workspace/repo
+      paths), use that same per-service env file (Homebrew 6.0.15+;
+      it persists across upgrades). Resolve the config home the way
+      brew does (XDG vars win over ~/.homebrew):
         if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
           config_home="$XDG_CONFIG_HOME/homebrew"
         elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
@@ -122,13 +166,9 @@ class Crawlab < Formula
         mkdir -p "$(dirname -- "$env_file")"
         touch "$env_file" && chmod 600 "$env_file"
         $EDITOR "$env_file"
-      Add one KEY=value line per variable (no quotes), for example:
-        CRAWLAB_MONGO_HOST=mongo.internal
-        CRAWLAB_MONGO_PASSWORD=<mongo password>
-        CRAWLAB_GRPC_AUTHKEY=<strong random token>
-        CRAWLAB_FS_FILER_AUTHKEY=<strong random token>
-      Then restart the (non-sudo) user service:
-        brew services restart crawlab
+      Add one KEY=value line per variable (no quotes, non-secret
+      values only), for example:
+        CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer
       Homebrew skips the file if it is group- or world-writable (hence
       600 above) and ignores overrides for root/`sudo` services, so
       keep the default user service. On Homebrew < 6.0.15 the env file
@@ -139,19 +179,23 @@ class Crawlab < Formula
       127.0.0.1:18017 (upstream default 0.0.0.0:8000) and gRPC on
       127.0.0.1:9666. Workers on other hosts cannot reach loopback
       listeners: override CRAWLAB_SERVER_HOST, CRAWLAB_SERVER_PORT,
-      and CRAWLAB_GRPC_SERVER_ADDRESS in the same env file, and set
-      each worker's CRAWLAB_GRPC_ADDRESS (default localhost:9666),
-      CRAWLAB_FS_FILER_URL, and matching auth keys. To run this
-      keg as a worker instead of a master, set CRAWLAB_NODE_MASTER=N
-      (upstream default Y) in the env file, or run
-      `crawlab server` with it set in your shell.
+      and CRAWLAB_GRPC_SERVER_ADDRESS in the env file, keeping
+      CRAWLAB_FS_FILER_URL aligned with the new API endpoint as
+      above, and set each worker's CRAWLAB_GRPC_ADDRESS (default
+      localhost:9666) and CRAWLAB_FS_FILER_URL the same way, with
+      matching auth keys in each node's private config file. To run
+      this keg as a worker instead of a master, set
+      CRAWLAB_NODE_MASTER=N (upstream default Y) in the env file, or
+      run `crawlab server` with it set in your shell.
 
-      The service sets CRAWLAB_SPIDER_FS=#{var}/crawlab/spiders,
-      CRAWLAB_SPIDER_WORKSPACE=#{var}/crawlab/workspace, and
-      CRAWLAB_SPIDER_REPO=#{var}/crawlab/repo (upstream defaults are
-      the root-absolute /spiders, /workspace, and /repo). An optional
-      YAML config can be placed at #{var}/conf/config.yml; the
-      CRAWLAB_* environment variables take precedence over it.
+      The service sets CRAWLAB_FS_WORKSPACE_PATH=#{var}/crawlab/workspace
+      and CRAWLAB_FS_REPO_PATH=#{var}/crawlab/repo -- the
+      fs.workspace.path/fs.repo.path keys the pinned core's
+      task/spider filesystem services actually read. Their upstream
+      defaults are ~/crawlab_workspace and ~/crawlab_repo when the
+      binary is run without this service. There is no local spiders
+      directory to point at: the core's fs path base is the remote
+      SeaweedFS "/fs" prefix.
     EOS
   end
 
@@ -167,9 +211,9 @@ class Crawlab < Formula
                           CRAWLAB_SERVER_HOST:         "127.0.0.1",
                           CRAWLAB_SERVER_PORT:         "18017",
                           CRAWLAB_GRPC_SERVER_ADDRESS: "127.0.0.1:9666",
-                          CRAWLAB_SPIDER_FS:           "#{var}/crawlab/spiders",
-                          CRAWLAB_SPIDER_WORKSPACE:    "#{var}/crawlab/workspace",
-                          CRAWLAB_SPIDER_REPO:         "#{var}/crawlab/repo"
+                          CRAWLAB_FS_FILER_URL:        "http://127.0.0.1:18017/filer",
+                          CRAWLAB_FS_WORKSPACE_PATH:   "#{var}/crawlab/workspace",
+                          CRAWLAB_FS_REPO_PATH:        "#{var}/crawlab/repo"
     log_path var/"log/crawlab.log"
     error_log_path var/"log/crawlab.log"
   end
@@ -193,12 +237,24 @@ class Crawlab < Formula
 
     # 3. Service credentials and the external MongoDB/filer are
     # documented in caveats, never baked into environment_variables.
-    assert_match "crawlab.env", caveats
+    # Secrets belong in the private config file (chmod 600), not the
+    # brew services env file, which Homebrew serializes into the
+    # generated (0644) service file. The generated unit must carry
+    # the non-secret filer/workspace/repo settings aligned with the
+    # API port, and no secret keys at all.
+    assert_match "conf/config.yml", caveats
     assert_match "chmod 600", caveats
+    assert_match "0644", caveats
     assert_match "CRAWLAB_MONGO_HOST", caveats
-    assert_match "CRAWLAB_GRPC_AUTHKEY", caveats
     assert_match "SeaweedFS", caveats
     assert_match "18017", caveats
+    generated = OS.mac? ? service.to_plist : service.to_systemd_unit
+    refute_match(/CRAWLAB_MONGO_PASSWORD|CRAWLAB_GRPC_AUTHKEY|CRAWLAB_FS_FILER_AUTHKEY/, generated)
+    refute_match(/CRAWLAB_SPIDER_/, generated)
+    assert_match "CRAWLAB_FS_FILER_URL", generated
+    assert_match "http://127.0.0.1:18017/filer", generated
+    assert_match "CRAWLAB_FS_WORKSPACE_PATH", generated
+    assert_match "CRAWLAB_FS_REPO_PATH", generated
 
     # 4. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)

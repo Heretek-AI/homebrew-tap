@@ -1,0 +1,147 @@
+"""Regression tests for the crawlab formula's service configuration.
+
+Covers three CodeRabbit findings on PR #168, verified against the
+pinned crawlab-core (25ed70356f13) and Homebrew's service.rb:
+
+* Secrets must not be directed into the `brew services` env file,
+  which Homebrew merges into the generated plist/systemd unit
+  (installed mode 0644). They belong in the private
+  ``var/conf/config.yml`` (mode 600) the node reads itself.
+* The master's filer client URL (`fs.filer.url`) must align with
+  the API endpoint the service actually binds, not upstream's
+  ``http://localhost:8000/filer`` default.
+* Task/spider storage must use the `fs.workspace.path` /
+  `fs.repo.path` keys the pinned core reads, not the unread
+  `spider.*` keys.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+FORMULA = REPO_ROOT / "Formula" / "crawlab.rb"
+README = REPO_ROOT / "README.md"
+
+SECRET_KEYS = (
+    "CRAWLAB_MONGO_USERNAME",
+    "CRAWLAB_MONGO_PASSWORD",
+    "CRAWLAB_GRPC_AUTHKEY",
+    "CRAWLAB_FS_FILER_AUTHKEY",
+)
+DEAD_SPIDER_KEYS = (
+    "CRAWLAB_SPIDER_FS",
+    "CRAWLAB_SPIDER_WORKSPACE",
+    "CRAWLAB_SPIDER_REPO",
+)
+
+
+def _section(source: str, start_marker: str, end_marker: str) -> str:
+    start = source.index(start_marker)
+    end = source.index(end_marker, start)
+    return source[start:end]
+
+
+def _normalized(text: str) -> str:
+    return " ".join(text.split())
+
+
+class TestCrawlabService(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = FORMULA.read_text(encoding="utf-8")
+        cls.service_block = _section(cls.source, "  service do\n", "\n  test do")
+        cls.caveats = _section(cls.source, "  def caveats\n", "\n  service do")
+        cls.post_install = _section(
+            cls.source, "  post_install_steps do\n", "\n  def caveats"
+        )
+        cls.env = dict(re.findall(r'(CRAWLAB_[A-Z_]+):\s+"([^"]*)"', cls.service_block))
+        readme = README.read_text(encoding="utf-8")
+        cls.readme_section = _section(readme, "### crawlab\n", "\n### ")
+
+    def test_secret_keys_absent_from_service_environment(self) -> None:
+        for key in SECRET_KEYS:
+            with self.subTest(key=key):
+                self.assertNotIn(key, self.env)
+                self.assertNotIn(key, self.service_block)
+        # Simulate Homebrew's systemd serialization
+        # (Environment="KEY=value" lines in the generated unit):
+        # no secret key or dummy secret value may appear in it.
+        generated = "\n".join(
+            f'Environment="{key}={value}"' for key, value in self.env.items()
+        )
+        for key in SECRET_KEYS:
+            self.assertNotIn(key, generated)
+        self.assertNotIn("dummy-secret-do-not-leak", generated)
+
+    def test_secrets_directed_to_private_config_not_env_file(self) -> None:
+        caveats = _normalized(self.caveats)
+        self.assertIn("conf/config.yml", caveats)
+        self.assertIn("chmod 600", caveats)
+        self.assertIn("0644", caveats)
+        self.assertIn("never put secrets in that env file", caveats)
+        self.assertIn("password: <mongo password>", caveats)
+        self.assertIn("authKey: <strong random token>", caveats)
+        # The old env-file examples must not come back.
+        for example in (
+            "CRAWLAB_MONGO_PASSWORD=<mongo password>",
+            "CRAWLAB_GRPC_AUTHKEY=<strong random token>",
+            "CRAWLAB_FS_FILER_AUTHKEY=<strong random token>",
+        ):
+            self.assertNotIn(example, self.caveats)
+        readme = _normalized(self.readme_section)
+        self.assertIn("var/conf/config.yml", readme)
+        self.assertIn("never in the `brew services` env file", readme)
+        # The formula's own brew test guards the generated unit.
+        self.assertIn("service.to_systemd_unit", self.source)
+        self.assertIn("service.to_plist", self.source)
+        self.assertIn(
+            "refute_match(/CRAWLAB_MONGO_PASSWORD|"
+            "CRAWLAB_GRPC_AUTHKEY|CRAWLAB_FS_FILER_AUTHKEY/, generated)",
+            self.source,
+        )
+
+    def test_filer_url_aligned_with_api_endpoint(self) -> None:
+        self.assertEqual(self.env.get("CRAWLAB_SERVER_HOST"), "127.0.0.1")
+        self.assertEqual(self.env.get("CRAWLAB_SERVER_PORT"), "18017")
+        self.assertEqual(
+            self.env.get("CRAWLAB_FS_FILER_URL"),
+            "http://127.0.0.1:18017/filer",
+        )
+        caveats = _normalized(self.caveats)
+        self.assertIn("CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer", caveats)
+        self.assertIn(
+            "also set CRAWLAB_FS_FILER_URL to http://<host>:<port>/filer to match",
+            caveats,
+        )
+        self.assertIn(
+            "Changing CRAWLAB_FS_FILER_PROXY does not change that client URL",
+            caveats,
+        )
+        self.assertIn(
+            "CRAWLAB_FS_FILER_URL=http://127.0.0.1:18017/filer",
+            _normalized(self.readme_section),
+        )
+
+    def test_workspace_and_repo_use_effective_core_keys(self) -> None:
+        self.assertEqual(
+            self.env.get("CRAWLAB_FS_WORKSPACE_PATH"),
+            "#{var}/crawlab/workspace",
+        )
+        self.assertEqual(self.env.get("CRAWLAB_FS_REPO_PATH"), "#{var}/crawlab/repo")
+        for key in DEAD_SPIDER_KEYS:
+            with self.subTest(key=key):
+                self.assertNotIn(key, self.service_block)
+                self.assertNotIn(key, self.caveats)
+                self.assertNotIn(key, self.post_install)
+                self.assertNotIn(key, self.readme_section)
+        self.assertIn('mkdir_p "crawlab/workspace", base: :var', self.post_install)
+        self.assertIn('mkdir_p "crawlab/repo", base: :var', self.post_install)
+        self.assertNotIn("crawlab/spiders", self.post_install)
+        self.assertIn("fs.workspace.path/fs.repo.path", _normalized(self.caveats))
+
+
+if __name__ == "__main__":
+    unittest.main()
