@@ -204,3 +204,48 @@ BAD:1
 
 Acceptance: **PASS**.
 
+## Milestone 5: Implement `pkg/build-standalone.sh`
+
+Wrote `pkg/build-standalone.sh` (`set -euo pipefail`): copies the input
+prefix to a private staging dir (caller's tree is never mutated), rewrites
+ELF RPATHs with patchelf (`bin/` → `'$ORIGIN/../lib'`, `lib/` → `'$ORIGIN'`,
+ELF-filtered via `readelf -h`), packs with `tar | zstd -T0 -19`, then runs
+`generate-manifest.py` + `validate-standalone.py`. Supports `--dry-run`
+(skip rewrites, still pack/generate/validate — for CI smoke fixtures) and
+`--merge-manifest`. Refuses to overwrite an existing output tarball.
+`$ORIGIN` is always single-quoted; ShellCheck SC2016 on those calls is
+suppressed narrowly with a comment explaining why.
+
+Acceptance (compiled fixture prefix with a simulated Linuxbrew RUNPATH):
+
+```text
+$ bash -n pkg/build-standalone.sh && shellcheck pkg/build-standalone.sh
+SHELLCHECK:0
+$ bash pkg/build-standalone.sh --package heretek-demo --version 1.0.0 \
+    --input-dir <prefix> --out-dir <out>
+rpath: $ORIGIN/../lib -> .../bin/heretek-demo
+rpath: $ORIGIN -> .../lib/libdemo.so
+built .../heretek-demo-1.0.0-linux-x86_64.tar.zst
+wrote .../manifest.json
+wrote .../SHA256SUMS
+OK: .../manifest.json (heretek-demo-1.0.0-linux-x86_64.tar.zst)
+BUILD:0
+$ readelf -d <out>/extracted/bin/heretek-demo | grep RUNPATH
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/../lib]
+$ <out>/extracted/bin/heretek-demo
+RUN:0
+```
+
+Dry-run against the same unrewritten fixture fails validation as designed
+(`--allow-no-elf` only waives the no-ELF check, not RPATH failures):
+
+```text
+FAIL: bin/heretek-demo: RUNPATH/RPATH references the Homebrew prefix: '/home/linuxbrew/.linuxbrew/opt/rocm-runtime/lib'
+FAIL: bin/heretek-demo: RUNPATH/RPATH lacks $ORIGIN: '/home/linuxbrew/.linuxbrew/opt/rocm-runtime/lib'
+DRY:1
+OVERWRITE_GUARD:1   # refused to overwrite an existing tarball
+```
+
+Acceptance: **PASS** (the end-to-end build lives in
+`tests/test_standalone_pkg.py` from Milestone 7).
+
