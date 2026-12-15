@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "Formula/**"
+      - "pkg/packages.json"
       - "scripts/classify_changed_formulae.py"
       - ".github/upstream-pins.json"
       - ".github/actions/brew-bottle-build/**"
@@ -13,6 +14,7 @@ on:
   pull_request:
     paths:
       - "Formula/**"
+      - "pkg/packages.json"
       - "scripts/classify_changed_formulae.py"
       - ".github/upstream-pins.json"
       - ".github/actions/brew-bottle-build/**"

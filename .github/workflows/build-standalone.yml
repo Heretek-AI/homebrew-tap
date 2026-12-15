@@ -31,6 +31,7 @@ on:
   pull_request:
     paths:
       - "pkg/**"
+      - "pkg/packages.json"
       - "tests/test_standalone_pkg.py"
       - ".github/workflows/build-standalone.yml"
   release:
@@ -64,9 +65,13 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Pinned versions + --only-binary :all: (Sonar S8541/S8544): wheels only,
+      # no setup.py execution, and the resolved versions are locked in the
+      # command instead of floating. test_standalone_pkg.py is stdlib-only
+      # (Thread 15); PyYAML is pinned here for the YAML parsing checks.
       - name: Install test dependencies
         run: |
-          pip install pytest pyyaml
+          pip install --only-binary :all: 'pytest==8.3.5' 'pyyaml==6.0.2'
 
       - name: Install packaging tools
         run: |
@@ -74,10 +79,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             patchelf shellcheck binutils zstd jq
 
+      # actionlint via `go install` at a pinned version — the same approach
+      # as lint-and-test.yml — instead of executing a remotely fetched
+      # installer script (Sonar S8482/S6506, Thread 2).
       - name: Install actionlint
         run: |
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest /tmp/actionlint-bin
-          echo "/tmp/actionlint-bin" >> "${GITHUB_PATH}"
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          echo "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
 
       - name: Validate package registry
         run: |
@@ -88,7 +96,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          python3 -m unittest tests.test_standalone_pkg -v
+          python3 -B -m unittest discover -s tests -p 'test_standalone_pkg.py' -v
 
       - name: ShellCheck packaging scripts
         run: |
@@ -107,7 +115,7 @@ jobs:
           bash pkg/build-standalone.sh \
             --package smoke-tool --version 0.0.0-smoke \
             --input-dir "${smoke}/prefix" --out-dir "${smoke}/out" \
-            --dry-run
+            --dry-run --script-only
           (cd "${smoke}/out" && sha256sum -c SHA256SUMS)
 
   publish:
@@ -117,7 +125,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'release'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -147,19 +155,45 @@ jobs:
         run: |
           if [ "${EVENT_NAME}" = "release" ]; then
             # Release tags look like "<pkg>-<version>" or "<pkg>-latest".
+            # Thread 3: match a registered package prefix instead of
+            # splitting at hyphens (rocm-runtime must not become "rocm";
+            # gufo/kyojin versions also contain hyphens). The longest
+            # matching registered name wins; iterate every registry key.
             tag="${RELEASE_TAG}"
-            package="${tag%-*}"
-            package="${package%%-*}"
+            package=""
+            version=""
+            while IFS= read -r candidate; do
+              if [ "${tag}" = "${candidate}-latest" ]; then
+                package="${candidate}"
+                version=""
+              elif [ "${tag#${candidate}-}" != "${tag}" ]; then
+                package="${candidate}"
+                version="${tag#"${candidate}-"}"
+              fi
+            done < <(jq -r '.packages | keys[]' pkg/packages.json)
+            if [ -z "${package}" ]; then
+              echo "::error::Release tag '${tag}' does not start with a registered package name."
+              exit 1
+            fi
+            # Thread 4: use the version from the versioned release tag.
+            # The registry default applies only to dispatches without a
+            # version and to the explicitly supported -latest case.
+            if [ -z "${version}" ]; then
+              version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+            fi
           else
             package="${INPUT_PACKAGE}"
-            tag=""
+            version="${INPUT_VERSION}"
+            if [ -z "${version}" ]; then
+              version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+            fi
           fi
-          version="${INPUT_VERSION}"
-          if [ -z "${version}" ]; then
-            version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+          if [ -z "${package}" ] || [ "${package}" = "null" ]; then
+            echo "::error::Could not resolve a package from the release tag or dispatch input."
+            exit 1
           fi
-          if [ -z "${version}" ] || [ "${version}" = "null" ]; then
-            echo "::error::Could not resolve a version for package '${package}'."
+          if [ -z "${version}" ] || [ "${version}" = "null" ] || ! printf '%s' "${version}" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
+            echo "::error::Could not resolve a valid version for package '${package}' (got '${version}')."
             exit 1
           fi
           {
@@ -168,23 +202,94 @@ jobs:
             echo "tag=${package}-${version}"
           } >> "${GITHUB_OUTPUT}"
 
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Thread 5: populate the Homebrew prefix before packaging. This job
+      # runs on a fresh runner with no prebuilt prefix, so brew-install the
+      # selected package (published bottle when available, else a source
+      # build pinned by this checkout), verify the keg matches
+      # PACKAGE/VERSION, then stage it into
+      # RUNNER_TEMP/brew-prefix-<package>. The missing-prefix guard in the
+      # next step stays so publication still fails safely on bad ingestion.
+      # ROCm-consuming packages also stage the rocm-runtime keg for the
+      # Thread 9 co-install layout ($ORIGIN/../lib resolution).
+      - name: Build Homebrew prefix (bottle ingestion)
+        id: brew-build
+        env:
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          # Point the tap at this checkout so the formula (and its pinned
+          # version) are exactly what this workflow run reviewed.
+          tap_link="$(brew --repository)/Library/Taps/heretek-ai/homebrew-tap"
+          if [ -e "${tap_link}" ] && [ ! -L "${tap_link}" ]; then
+            rm -rf "${tap_link}"
+          fi
+          mkdir -p "$(dirname "${tap_link}")"
+          ln -sfn "${GITHUB_WORKSPACE}" "${tap_link}"
+          export HOMEBREW_NO_INSTALL_FROM_API=1
+          brew install "heretek-ai/tap/${PACKAGE}" || \
+            brew install --build-from-source "heretek-ai/tap/${PACKAGE}"
+          prefix="$(brew --prefix "heretek-ai/tap/${PACKAGE}")"
+          if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
+            echo "::error::Built prefix for ${PACKAGE} ${VERSION} has no bin/ or lib/: ${prefix}"
+            exit 1
+          fi
+          built_version="$(brew list --versions "${PACKAGE}" | awk '{print $2}')"
+          if [ -n "${built_version}" ] && [ "${built_version}" != "${VERSION}" ]; then
+            echo "::error::Built prefix version ${built_version} does not match requested ${VERSION} for ${PACKAGE}."
+            exit 1
+          fi
+          dest="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
+          mkdir -p "${dest}"
+          cp -a "${prefix}/." "${dest}/"
+          echo "Ingested Homebrew prefix for ${PACKAGE} ${VERSION} into ${dest}:"
+          find "${dest}" -maxdepth 2 | sort | head -n 100
+          if [ "${PACKAGE}" != "rocm-runtime" ]; then
+            rocm_keg="$(brew --prefix heretek-ai/tap/rocm-runtime 2>/dev/null || true)"
+            if [ -n "${rocm_keg}" ] && [ -d "${rocm_keg}/lib" ]; then
+              rocm_dest="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
+              mkdir -p "${rocm_dest}"
+              cp -a "${rocm_keg}/." "${rocm_dest}/"
+              echo "Staged rocm-runtime co-install prefix into ${rocm_dest}."
+            fi
+          fi
+          echo "prefix=${dest}" >> "${GITHUB_OUTPUT}"
+
       - name: Build standalone tarball from Homebrew prefix
         env:
           PACKAGE: ${{ steps.resolve.outputs.package }}
           VERSION: ${{ steps.resolve.outputs.version }}
         run: |
-          # The publish path consumes a previously built Homebrew prefix.
-          # When no bottle prefix is available on this runner the build
-          # fails loudly instead of publishing an empty package; wire the
-          # hosted-rocm builder output here before first dispatch.
           prefix="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
           if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
-            echo "::error::No built prefix found at ${prefix}; bottle artifact ingestion is not wired yet."
+            echo "::error::No built prefix found at ${prefix}; bottle artifact ingestion failed."
             exit 1
+          fi
+          extra_args=()
+          # Thread 9 co-install layout: ROCm-consuming packages resolve
+          # libamdhip64.so via $ORIGIN/../lib from the rocm-runtime prefix
+          # staged by the ingestion step above.
+          if [ "${PACKAGE}" = "libosmos" ] || [ "${PACKAGE}" = "gufo" ]; then
+            rocm_prefix="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
+            if [ -d "${rocm_prefix}/lib" ]; then
+              extra_args+=(--with-rocm-runtime "${rocm_prefix}")
+            else
+              echo "::error::rocm-runtime prefix missing at ${rocm_prefix}; cannot co-install ROCm libraries for ${PACKAGE}."
+              exit 1
+            fi
+          fi
+          # Thread 10: kyojin is a declared text-only/script-only package.
+          if [ "${PACKAGE}" = "kyojin" ]; then
+            extra_args+=(--script-only)
           fi
           bash pkg/build-standalone.sh \
             --package "${PACKAGE}" --version "${VERSION}" \
-            --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out"
+            --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out" \
+            "${extra_args[@]}"
 
       - name: Upload standalone artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

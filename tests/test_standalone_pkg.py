@@ -332,24 +332,210 @@ class TestBuildStandalone(unittest.TestCase):
 
 
 class TestWorkflow(unittest.TestCase):
-    def test_workflow_yaml_and_permissions(self):
-        import yaml
+    """Stdlib-only workflow checks (Thread 15).
 
+    The standalone suite must run without extra pip installs, so this class
+    parses the workflow with plain text/regex assertions instead of PyYAML.
+    Full YAML parsing stays in lint-and-test.yml, which installs PyYAML
+    (pinned, --only-binary) for its own `yaml.safe_load` sweep.
+    """
+
+    def test_workflow_yaml_and_permissions(self):
         self.assertTrue(WORKFLOW.is_file())
-        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-        self.assertEqual(workflow["permissions"], {})
-        jobs = workflow["jobs"]
-        self.assertIn("validate", jobs)
-        self.assertIn("publish", jobs)
-        self.assertEqual(jobs["validate"]["permissions"], {"contents": "read"})
-        self.assertEqual(jobs["publish"]["permissions"], {"contents": "write"})
-        self.assertIn("validate", jobs["publish"]["needs"] if isinstance(jobs["publish"]["needs"], list) else [jobs["publish"]["needs"]])
         text = WORKFLOW.read_text(encoding="utf-8")
-        for pin in ("actions/checkout@", "actions/upload-artifact@", "actions/setup-python@"):
+        # Top-level permissions must stay empty ({}); each job scopes its own.
+        self.assertIn("\npermissions: {}\n", text)
+        self.assertIn("name: Validate standalone pipeline", text)
+        self.assertIn("name: Publish standalone release", text)
+        self.assertRegex(text, r"validate:\n\s+name: Validate standalone pipeline")
+        self.assertRegex(text, r"publish:\n\s+name: Publish standalone release")
+        self.assertIn("contents: read", text)
+        self.assertIn("contents: write", text)
+        self.assertIn("needs: validate", text)
+        for pin in ("actions/checkout@", "actions/upload-artifact@", "actions/setup-python@", "Homebrew/actions/setup-homebrew@"):
             self.assertIn(pin, text)
         # Pins must be full SHAs (40 hex), never floating tags like @v4.
         self.assertNotRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@v\d")
+        self.assertRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@[0-9a-f]{40}")
         self.assertIn("gh release", text)
+        # Remote-script installers are banned (S8482/S6506): actionlint comes
+        # from the pinned `go install` path, pip is pinned with
+        # --only-binary :all: (S8541/S8544).
+        self.assertIn("go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12", text)
+        self.assertIn("--only-binary :all:", text)
+        self.assertNotIn("pip install pytest pyyaml", text)
+        self.assertNotIn("download-actionlint", text)
+
+
+class TestScriptOnlyAndTraversal(unittest.TestCase):
+    """Regression tests for Threads 10/11/12/13/14 and Sonar S8707/S8705."""
+
+    def test_script_only_real_build_passes(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho script-only\n", encoding="utf-8")
+            tool.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash", str(BUILD),
+                    "--package", "tool-pkg", "--version", "1.0.0",
+                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            entry = manifest["releases"]["1.0.0"]["linux-x86_64"]
+            self.assertEqual(entry["binaries"], ["bin/tool"])
+
+    def test_symlink_inventory_includes_commands(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir(parents=True)
+            real = prefix / "libexec" / "tool-cmd"
+            real.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            real.chmod(0o755)
+            # Homebrew-style absolute link: the builder must relativize it
+            # to an in-package target before packing (Thread 8).
+            (prefix / "bin" / "tool-cmd").symlink_to(real)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash", str(BUILD),
+                    "--package", "tool-pkg", "--version", "1.0.0",
+                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            entry = manifest["releases"]["1.0.0"]["linux-x86_64"]
+            self.assertIn("bin/tool-cmd", entry["binaries"])
+
+    def test_traversal_binary_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            tarball = tmp / "libosmos-0.21.1-linux-x86_64.tar.zst"
+            tarball.write_bytes(b"dummy\n")
+            result = run(
+                [
+                    sys.executable, str(GENERATE),
+                    "--package", "libosmos", "--version", "0.21.1",
+                    "--arch", "linux-x86_64", "--tarball", str(tarball),
+                    "--binaries", "../etc/hosts",
+                    "--out-dir", str(tmp / "out"),
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unsafe --binaries entry", result.stderr)
+
+    def test_absolute_binary_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            tarball = tmp / "libosmos-0.21.1-linux-x86_64.tar.zst"
+            tarball.write_bytes(b"dummy\n")
+            result = run(
+                [
+                    sys.executable, str(GENERATE),
+                    "--package", "libosmos", "--version", "0.21.1",
+                    "--arch", "linux-x86_64", "--tarball", str(tarball),
+                    "--binaries", "/etc/hosts",
+                    "--out-dir", str(tmp / "out"),
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unsafe --binaries entry", result.stderr)
+
+
+@unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")
+class TestValidatorSelection(unittest.TestCase):
+    """Thread 12/13/14 validator regressions (fresh extract, symlink ELF, --version/--arch)."""
+
+    def _release_with_two_versions(self, tmp: Path) -> Path:
+        prefix = compile_fixture(tmp, rpath="$ORIGIN/../lib")
+        release = tmp / "release"
+        release.mkdir()
+        tarball_v1 = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+        out1 = tmp / "out1"
+        generate(tarball_v1, out1, version="1.0.0")
+        tarball_v2 = pack(prefix, release / "heretek-demo-2.0.0-linux-x86_64.tar.zst")
+        # Merge v1 into v2 so the final manifest carries both versions
+        # (generate() overwrites manifest.json on every run otherwise).
+        merged = tmp / "merged"
+        result = run(
+            [
+                sys.executable, str(GENERATE),
+                "--package", "heretek-demo", "--version", "2.0.0",
+                "--arch", "linux-x86_64", "--tarball", str(tarball_v2),
+                "--binaries", "bin/heretek-demo",
+                "--merge-manifest", str(out1 / "manifest.json"),
+                "--out-dir", str(merged),
+            ]
+        )
+        assert result.returncode == 0, result.stderr
+        shutil.copy(tarball_v1, merged / tarball_v1.name)
+        shutil.copy(tarball_v2, merged / tarball_v2.name)
+        return merged
+
+    def test_version_and_arch_selection(self):
+        with tempfile.TemporaryDirectory() as td:
+            release = self._release_with_two_versions(Path(td))
+            ok = run([sys.executable, str(VALIDATE), "--dir", str(release), "--version", "1.0.0"])
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            missing = run([sys.executable, str(VALIDATE), "--dir", str(release), "--version", "9.9.9"])
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("selected version", missing.stderr)
+
+    def test_fresh_extract_rejects_stale_binary(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            release = self._release_with_two_versions(tmp)
+            extract_dir = tmp / "extracted"
+            first = run([sys.executable, str(VALIDATE), "--dir", str(release), "--extract-dir", str(extract_dir)])
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertTrue((extract_dir / "bin" / "heretek-demo").is_file())
+            # Second archive omits the declared binary: a fresh extraction
+            # must fail instead of passing on the stale file (Thread 12).
+            empty = tmp / "empty"
+            (empty / "bin").mkdir(parents=True)
+            (empty / "lib").mkdir()
+            packed = run([TAR, "-C", str(empty), "-cf", str(tmp / "empty.tar"), "bin", "lib"])
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            other = tmp / "heretek-demo-1.0.0-linux-x86_64.tar.zst"
+            comp = run([ZSTD, "-q", "-T0", "-19", "-o", str(other), str(tmp / "empty.tar")])
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            data = release / "heretek-demo-1.0.0-linux-x86_64.tar.zst"
+            shutil.copy(other, data)
+            manifest = json.loads((release / "manifest.json").read_text(encoding="utf-8"))
+            digest = hashlib.sha256(data.read_bytes()).hexdigest()
+            manifest["releases"]["1.0.0"]["linux-x86_64"]["sha256"] = digest
+            manifest["releases"]["1.0.0"]["linux-x86_64"]["size_bytes"] = data.stat().st_size
+            (release / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (release / "SHA256SUMS").write_text(f"{digest}  heretek-demo-1.0.0-linux-x86_64.tar.zst\n", encoding="utf-8")
+            second = run([sys.executable, str(VALIDATE), "--dir", str(release), "--version", "1.0.0", "--extract-dir", str(extract_dir)])
+            self.assertNotEqual(second.returncode, 0)
+            self.assertIn("missing from extracted", second.stderr)
+
+    def test_symlink_to_bad_rpath_elf_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_fixture(tmp, rpath=FAKE_RPATH)
+            # In-package relative link to the bad-RPATH ELF (Thread 13):
+            # the validator resolves it and must reject the ELF target.
+            (prefix / "bin" / "linked-demo").symlink_to("heretek-demo")
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release, binaries="bin/heretek-demo,bin/linked-demo")
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Homebrew prefix", result.stderr)
 
 
 if __name__ == "__main__":
