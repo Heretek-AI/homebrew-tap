@@ -65,13 +65,9 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Pinned versions + --only-binary :all: (Sonar S8541/S8544): wheels only,
-      # no setup.py execution, and the resolved versions are locked in the
-      # command instead of floating. test_standalone_pkg.py is stdlib-only
-      # (Thread 15); PyYAML is pinned here for the YAML parsing checks.
-      - name: Install test dependencies
+      - name: Validate workflow YAML
         run: |
-          pip install --only-binary :all: 'pytest==8.3.5' 'pyyaml==6.0.2'
+          ruby -ryaml -e 'Dir[".github/workflows/*.yml"].each { |f| YAML.safe_load_file(f) }'
 
       - name: Install packaging tools
         run: |
@@ -166,7 +162,7 @@ jobs:
               if [ "${tag}" = "${candidate}-latest" ]; then
                 package="${candidate}"
                 version=""
-              elif [ "${tag#${candidate}-}" != "${tag}" ]; then
+              elif [ "${tag#"${candidate}-"}" != "${tag}" ]; then
                 package="${candidate}"
                 version="${tag#"${candidate}-"}"
               fi

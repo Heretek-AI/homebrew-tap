@@ -201,11 +201,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def load_merge_manifest(path_text: str) -> dict | None:
     """Load and validate a --merge-manifest file; None on any error."""
-    path = Path(path_text)
-    if not path.is_file():
+    try:
+        resolved = Path(path_text).resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved.is_file():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(data, dict) or data.get("schema_version") != 1:

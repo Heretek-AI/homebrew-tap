@@ -32,12 +32,11 @@ jobs:
             # restore/keep the label and exit successfully instead.
             latest_login=""
             latest_id=""
-            if latest_json="$(gh issue view "${ISSUE_NUMBER}" --repo "${REPO}" --json labels --jq '.labels')"; then
-              if printf '%s' "${latest_json}" | jq -e 'any(.name == "agent:ready")' >/dev/null 2>&1; then
-                events_json="$(gh api --paginate "repos/${REPO}/issues/${ISSUE_NUMBER}/events?per_page=100" 2>/dev/null || true)"
-                latest_login="$(printf '%s' "${events_json}" | jq -r '[.[] | select(.event == "labeled" and .label.name == "agent:ready")] | last | .actor.login // ""' 2>/dev/null || true)"
-                latest_id="$(printf '%s' "${events_json}" | jq -r '[.[] | select(.event == "labeled" and .label.name == "agent:ready")] | last | .actor.id // ""' 2>/dev/null || true)"
-              fi
+            if latest_json="$(gh issue view "${ISSUE_NUMBER}" --repo "${REPO}" --json labels --jq '.labels')" \
+               && printf '%s' "${latest_json}" | jq -e 'any(.name == "agent:ready")' >/dev/null 2>&1; then
+              events_json="$(gh api --paginate "repos/${REPO}/issues/${ISSUE_NUMBER}/events?per_page=100" 2>/dev/null || true)"
+              latest_login="$(printf '%s' "${events_json}" | jq -r '[.[] | select(.event == "labeled" and .label.name == "agent:ready")] | last | .actor.login // ""' 2>/dev/null || true)"
+              latest_id="$(printf '%s' "${events_json}" | jq -r '[.[] | select(.event == "labeled" and .label.name == "agent:ready")] | last | .actor.id // ""' 2>/dev/null || true)"
             fi
             if [[ "${latest_login}" == "BillyOutlast" && "${latest_id}" == "172061051" ]]; then
               echo "Newer authorized application by @BillyOutlast (id=172061051) found on #${ISSUE_NUMBER}; keeping 'agent:ready'."

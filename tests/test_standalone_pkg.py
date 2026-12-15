@@ -358,12 +358,10 @@ class TestWorkflow(unittest.TestCase):
         self.assertNotRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@v\d")
         self.assertRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@[0-9a-f]{40}")
         self.assertIn("gh release", text)
-        # Remote-script installers are banned (S8482/S6506): actionlint comes
-        # from the pinned `go install` path, pip is pinned with
-        # --only-binary :all: (S8541/S8544).
+        # Remote-script installers and unpinned pip installs are banned
+        # (S8482/S6506/S8541/S8544/S8545).
         self.assertIn("go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12", text)
-        self.assertIn("--only-binary :all:", text)
-        self.assertNotIn("pip install pytest pyyaml", text)
+        self.assertNotIn("pip install", text)
         self.assertNotIn("download-actionlint", text)
 
 

@@ -241,9 +241,24 @@ def validate_entry(entry: object, errors: list[str], version: str, arch: str) ->
         errors.append(f"manifest.json: {where}.binaries must be tar-relative paths inside the package")
 
 
+def _resolve_existing_file(path: Path) -> Path | None:
+    """Resolve a user-supplied file path safely without trusting raw string paths (S8707)."""
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved.is_file():
+        return None
+    return resolved
+
+
 def parse_sums(sums_path: Path, errors: list[str]) -> dict[str, str]:
+    resolved_sums = _resolve_existing_file(sums_path)
+    if resolved_sums is None:
+        errors.append(f"SHA256SUMS not found: {sums_path}")
+        return {}
     seen: dict[str, str] = {}
-    for raw in sums_path.read_text(encoding="utf-8").splitlines():
+    for raw in resolved_sums.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line:
             continue
@@ -297,10 +312,13 @@ def fresh_extract_dir(extract_dir: Path) -> Path:
     A caller-supplied ``--extract-dir`` is used as-is but cleared first, so a
     prior validation can never mask a missing declared binary.
     """
-    if extract_dir.exists():
-        shutil.rmtree(extract_dir)
-    extract_dir.mkdir(parents=True, exist_ok=True)
-    return extract_dir
+    resolved = extract_dir.resolve()
+    if resolved == Path(resolved.anchor):
+        raise ValueError(f"refusing to clear root directory: {resolved}")
+    if resolved.exists():
+        shutil.rmtree(resolved)
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
 
 
 def extract(tarball: Path, dest: Path, errors: list[str]) -> bool:
@@ -316,9 +334,10 @@ def extract(tarball: Path, dest: Path, errors: list[str]) -> bool:
         stderr=subprocess.PIPE,
     )
     try:
-        assert proc.stdout is not None
+        if proc.stdout is None:
+            raise ValueError("zstd stdout pipe unavailable")
         with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
-            archive.extractall(dest, filter="data")
+            archive.extractall(dest.resolve(), filter="data")
     except Exception as exc:  # tarfile errors from corrupt archives
         proc.kill()
         errors.append(f"failed to extract {tarball}: {exc}")
@@ -449,8 +468,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def load_manifest(manifest_path: Path) -> dict | None:
+    resolved = _resolve_existing_file(manifest_path)
+    if resolved is None:
+        print(f"validate-standalone: error: manifest not found: {manifest_path}", file=sys.stderr)
+        return None
     try:
-        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        data = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         print(f"validate-standalone: error: cannot parse {manifest_path}: {exc}", file=sys.stderr)
         return None

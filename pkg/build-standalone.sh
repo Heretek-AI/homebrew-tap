@@ -226,6 +226,10 @@ relativize_links() {
                 rm -f -- "$f"
                 ln -s -- "$rel_target" "$f"
                 ;;
+            *)
+                # Non-absolute symlink already relative to package tree
+                continue
+                ;;
         esac
         if [[ -L "$f" && ! -e "$f" ]]; then
             die "dangling symlink: $f -> $(readlink "$f")"
