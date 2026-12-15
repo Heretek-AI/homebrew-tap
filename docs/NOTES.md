@@ -98,3 +98,31 @@ Containerized `debian:bookworm-slim` re-verification: **not verified**.
 - `tests/test_repo_consistency.py` requires Formula/*.rb ↔ upstream-pins 1:1
   and `formula_sha256` freshness — untouched by this pipeline (no formula
   edits in Milestones 1–7).
+
+## Milestone 2: Create `pkg/packages.json` Registry
+
+Created `pkg/packages.json` with `schema_version: 1` and entries for
+`rocm-runtime`, `libosmos`, `gufo`, `kyojin`, including `binaries`, `arch`
+(`linux-x86_64`), `rpath_mode` (`origin`), and `rocm_version`
+(`10.3.0a20261126`, from `rocm.pinned_version` in upstream-pins).
+
+Metadata was taken from the formulae/pins, not invented:
+
+- `libosmos` 0.21.1 — url `.../libosmos/releases/download/v0.21.1/osmos-0.21.1.tar.gz`, `bin.install "bin/osmos-api", "bin/osmos-serve"`.
+- `gufo` `0.28.1.20261130163734-git9ed257a` — default install is `bin/gufo` (service block + `gufo version` test); `--with-tools` adds namespaced `gufo-*` binaries.
+- `kyojin` `1.8.7.20261123155549-git116a883` — keg is text-only; `bin/` holds symlinks to shell wrappers (`kyojin-serve`, `-bench`, `-convert`, `-chat`, `-setup`). The Python/ROCm runtime is created on first use under `var/kyojin` and is deliberately not baked into standalone tarballs.
+- `rocm-runtime` `10.3.0a20261126` — runtime-only shared libraries (`lib/lib*.so*` list from `def install`); no executables.
+
+Acceptance:
+
+```text
+$ jq empty pkg/packages.json
+JQ:0
+$ python3 -c 'import json; d=json.load(open("pkg/packages.json")); assert set(["rocm-runtime","libosmos","gufo","kyojin"]).issubset(d["packages"])'
+PY:0
+registry cross-check OK: ['gufo', 'kyojin', 'libosmos', 'rocm-runtime']
+```
+
+The cross-check also verified every entry's `repo`/`formula` against
+`.github/upstream-pins.json` and `rocm_version` against `rocm.pinned_version`.
+Acceptance: **PASS**.
