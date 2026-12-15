@@ -81,7 +81,15 @@ class CalCom < Formula
     ENV["TURBO_TELEMETRY_DISABLED"] = "1"
 
     system "node", yarn_release, "config", "set", "httpTimeout", "1200000"
-    system "node", yarn_release, "install"
+    # --no-immutable: deleting example-apps/ and apps/api/v1 above
+    # diverges from the pinned yarn.lock (their packages drop out),
+    # so the lockfile must be rewritten in this throwaway builddir --
+    # exactly what upstream's non-CI Docker `yarn install` does.
+    # Yarn 4 defaults installs to immutable on CI (YN0028 "lockfile
+    # would have been modified") and enables hardened mode on public
+    # PRs, which only passed locally because local installs are
+    # mutable by default.
+    system "node", yarn_release, "install", "--no-immutable"
 
     # The embed-core build shells out to unpinned `npx rimraf` /
     # `npx shx` (fresh network fetch on every build; rimraf is not
