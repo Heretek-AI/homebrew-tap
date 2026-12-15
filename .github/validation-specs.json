@@ -190,6 +190,14 @@
         "required_libs": []
       }
     },
+    "peergos": {
+      "binaries": [
+        "bin/peergos"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "hipfire": {
       "binaries": [
         "bin/hipfire"

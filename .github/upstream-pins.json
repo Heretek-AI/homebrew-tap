@@ -454,6 +454,44 @@
         }
       }
     },
+    "peergos": {
+      "formula": "peergos",
+      "remote": "https://github.com/Peergos/web-ui.git",
+      "repo": "Peergos/web-ui",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "8b05eb1d819ee43c11c318b48c073ee83a978c4be12a3f4e45e96b9a6ea3e7ce",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.46.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Java server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Java server; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Java server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Java server; no Vulkan backend upstream"
+        }
+      }
+    },
     "nib": {
       "formula": "nib",
       "remote": "https://github.com/Chromadera/nib.git",

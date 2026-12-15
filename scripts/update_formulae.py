@@ -874,14 +874,35 @@ def _matching_packages_entry(packages: dict, formula_name: str) -> dict | None:
     return None
 
 
+def _formula_registry_version(content: str) -> str | None:
+    """Return the registry version for a formula's text, or None.
+
+    An explicit ``version "..."`` line wins. Formulae without one
+    (e.g. peergos, whose version Homebrew derives from its jar URL)
+    fall back to the tag of the first GitHub release-asset URL
+    (``releases/download/v<version>/...``), with the leading ``v``
+    stripped. Other URL shapes are not guessed at.
+    """
+    explicit = re.search(r'^\s*version\s+"([^"]+)"', content, re.MULTILINE)
+    if explicit:
+        return explicit.group(1)
+    release = re.search(
+        r'url\s+"https://github\.com/[^/"]+/[^/"]+/releases/download/'
+        r'v?(\d[^/"]*)/[^"]+"',
+        content,
+    )
+    return release.group(1) if release else None
+
+
 def sync_packages_entry(packages_path: str, formula_path: str) -> None:
     """Update ``version`` in ``pkg/packages.json`` for an updated formula.
 
-    Only formulae with an explicit ``version "..."`` line can be synced
-    this way; URL-derived versions leave the registry entry unchanged.
-    Keeps the standalone registry in step with formula bumps so a
-    default standalone dispatch does not read a stale version (and
-    then rejects the keg installed from the bumped formula).
+    The version comes from an explicit ``version "..."`` line, or —
+    for formulae without one — from the GitHub release-asset URL tag
+    (see :func:`_formula_registry_version`). Keeps the standalone
+    registry in step with formula bumps so a default standalone
+    dispatch does not read a stale version (and then rejects the keg
+    installed from the bumped formula).
 
     ``packages_path`` is the trusted anchor: in ``main()`` it is derived
     from this script's location (``<tap>/pkg/packages.json``), so the
@@ -903,8 +924,8 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
     if not packages_file.is_file() or not formula_file.is_file():
         return
     with open(formula_file, "r", encoding="utf-8") as f:
-        match = re.search(r'^\s*version\s+"([^"]+)"', f.read(), re.MULTILINE)
-    if not match:
+        version = _formula_registry_version(f.read())
+    if version is None:
         return
     formula_name = formula_file.stem
     with open(packages_file, "r", encoding="utf-8") as f:
@@ -913,9 +934,9 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
     if not isinstance(packages, dict):
         return
     entry = _matching_packages_entry(packages, formula_name)
-    if entry is None or entry.get("version") == match.group(1):
+    if entry is None or entry.get("version") == version:
         return
-    entry["version"] = match.group(1)
+    entry["version"] = version
     with open(packages_file, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")

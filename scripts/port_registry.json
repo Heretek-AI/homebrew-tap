@@ -95,6 +95,13 @@
       "executable": "openregex",
       "configurable": true,
       "notes": "Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000."
+    },
+    "peergos": {
+      "port": 18023,
+      "executable": "peergos daemon",
+      "host": "localhost",
+      "configurable": true,
+      "notes": "Set with -port 18023 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is claimed by fider PR #179, so peergos uses 18023."
     }
   }
 }

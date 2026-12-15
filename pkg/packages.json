@@ -183,6 +183,18 @@
       ],
       "libraries": [],
       "note": "Polyglot regex-testing platform (backend 2.3.1, frontend 2.3.0, worker-python 1.2.0 at the pinned commit where the frontend@2.3.0 and backend@2.3.1 tags coincide; upstream publishes only Docker images and per-component tags, no binary release assets) built from the pinned source tarball following the upstream Dockerfiles: the Vite/React frontend is npm-built with node 24 (root TERMS/NOTICE/LICENSE docs copied into public/ first, ROBOTS_META baked at build time) and served by nginx proxying /api, and the FastAPI backend plus Python regex worker run from staged sources with the uv.lock-pinned dependency closure installed as wheels into libexec/site-packages (cp314; the launcher refuses other CPython minors). The launcher supervises frontend+backend+worker-python and derives libexec from its own path; standalone relocation (relocate_openregex in pkg/build-standalone.sh) rewrites the baked python/nginx paths to python3.14/nginx from PATH and the var default to <package>/var/openregex (OPENREGEX_VAR still overrides), so the host must provide CPython 3.14 and nginx. Redis is required and external (REDIS_URL, default redis://127.0.0.1:6379; backend rate limiting/discovery/queues and worker registration live there) — without it the combined service exits and /api/health reports degraded. The other twelve upstream regex workers, the PostgreSQL/MySQL-backed workers and the optional AI worker are not bundled (separate sunnev/openregex-worker-* images; they self-register on the same REDIS_URL when run). Ports: frontend 127.0.0.1:18021 (OPENREGEX_HOST/OPENREGEX_PORT), internal backend 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT); the nginx config is rendered under var/openregex/run/nginx at launch. The site-packages extension wheels (pydantic-core, regex) are the only ELF payloads outside bin/ and link system libraries only. If REDIS_URL carries a password, keep it out of files other local users can read (the brew-services env file is merged into a mode-0644 unit); the AI endpoint stays disabled by default and its LLM_API_KEY must likewise stay out of the service env file."
+    },
+    "peergos": {
+      "formula": "peergos",
+      "repo": "Peergos/web-ui",
+      "version": "1.46.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/peergos"
+      ],
+      "libraries": [],
+      "note": "Java peer-to-peer encrypted storage server: upstream Peergos/Peergos publishes no GitHub releases, so the formula installs the pinned Peergos/web-ui release fat jar (built with Java 25, web UI and native libraries inside the jar) verbatim under share/peergos and launches it via the self-locating bin/peergos shell wrapper (script-only package; the keg contains no ELF). Standalone relocation rewrites only the wrapper's java default to PATH-resolved java: the host must provide Java >= 25 (or set PEERGOS_JAVA). Data defaults to ~/.peergos; set PEERGOS_PATH to the desired data directory (the daemon generates its config, SQLite stores, tokens, and local blockstore there on first start; nothing is seeded). Use -listen-host localhost (never the 127.0.0.1 IP literal, which upstream's web handler misroutes to a 404ing sandbox subpath) and e.g. PEERGOS_PATH=./data peergos daemon -port 18023 -listen-host localhost -useIPFS false -generate-token true for the local-disk blockstore service equivalent; drop -useIPFS false to use a host IPFS API at 127.0.0.1:5001."
     }
   }
 }
