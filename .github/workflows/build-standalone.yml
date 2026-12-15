@@ -75,14 +75,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             patchelf shellcheck binutils zstd jq
 
-      # actionlint via `go install` at a pinned version — the same approach
-      # as lint-and-test.yml — instead of executing a remotely fetched
-      # installer script (Sonar S8482/S6506, Thread 2).
-      - name: Install actionlint
-        run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          echo "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
-
       - name: Validate package registry
         run: |
           jq empty pkg/packages.json
@@ -97,10 +89,6 @@ jobs:
       - name: ShellCheck packaging scripts
         run: |
           shellcheck pkg/build-standalone.sh scripts/test_local_tap.sh
-
-      - name: actionlint
-        run: |
-          actionlint .github/workflows/build-standalone.yml
 
       - name: Dry-run smoke build
         run: |

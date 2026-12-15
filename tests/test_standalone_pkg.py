@@ -358,9 +358,9 @@ class TestWorkflow(unittest.TestCase):
         self.assertNotRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@v\d")
         self.assertRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@[0-9a-f]{40}")
         self.assertIn("gh release", text)
-        # Remote-script installers and unpinned pip installs are banned
-        # (S8482/S6506/S8541/S8544/S8545).
-        self.assertIn("go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12", text)
+        # Remote-script installers, unpinned pip, and unpinned go install are
+        # banned (S8482/S6506/S8541/S8544/S8545); Hygiene workflow runs actionlint.
+        self.assertNotIn("go install", text)
         self.assertNotIn("pip install", text)
         self.assertNotIn("download-actionlint", text)
 
