@@ -97,6 +97,18 @@
       "libraries": [],
       "note": "Text keg with prebuilt web payload (better-sqlite3 .node addon under libexec/web). Python/WhisperX CPU runtime is created on first use under var/whishper via uv; CUDA is upstream-only as a container image and is not packaged. Standalone relocation (relocate_whishper in pkg/build-standalone.sh) rewrites baked brew-prefix tool/var paths to PATH tools plus <package>/var/whishper and sets WHISHPER_ALLOW_ROOT=1 for root/LXC consumers (Homebrew keg keeps the root refusal); the builder inventories and $ORIGIN-rewrites every ELF incl. the libexec/web better-sqlite3 .node addon and the validator scans all extracted ELFs; host needs node/python3.12/uv/ffmpeg on PATH."
     },
+    "bluesky-pds": {
+      "formula": "bluesky-pds",
+      "repo": "bluesky-social/pds",
+      "version": "0.4.5069",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/bluesky-pds"
+      ],
+      "libraries": [],
+      "note": "Node service built from the pinned source tarball mirroring the upstream Dockerfile (service/ + pnpm install --production --frozen-lockfile, @atproto/pds 0.5.69; better-sqlite3 .node addon under libexec/service/node_modules). Text launcher with baked node/var paths; standalone relocation (relocate_bluesky_pds in pkg/build-standalone.sh) rewrites them to PATH node plus <package>/var/bluesky-pds. Requires operator-supplied PDS_HOSTNAME/PDS_JWT_SECRET/PDS_ADMIN_PASSWORD/PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX (never seeded); sqlite data under var/bluesky-pds. Caddy TLS proxy, goat CLI and watchtower from the upstream compose stack are not bundled. Host needs node (>=22.22) on PATH."
+    },
     "pgbackweb": {
       "formula": "pgbackweb",
       "repo": "eduardolat/pgbackweb",

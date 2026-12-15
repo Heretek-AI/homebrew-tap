@@ -140,6 +140,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 <!-- BEGIN GENERATED: formula-catalog -->
 | Formula | Upstream | Purpose | Platforms / backends |
 | :--- | :--- | :--- | :--- |
+| [`bluesky-pds`](#bluesky-pds) | [bluesky-social/pds](https://github.com/bluesky-social/pds) | Self-hosted Bluesky Personal Data Server (AT Protocol PDS) | Linux, CPU |
 | [`gufo`](#gufo) | [gufo-org/gufo](https://github.com/gufo-org/gufo) | Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151) | Linux, ROCm |
 | [`gufo-ds41`](#gufo-ds41) | [franzmoca/ds41-gufo-extension](https://github.com/franzmoca/ds41-gufo-extension) | Gufo Strix Halo engine with DeepSeek-V4.1-Flash (763B) extension | Linux, ROCm |
 | [`hickory-dns`](#hickory-dns) | [hickory-dns/hickory-dns](https://github.com/hickory-dns/hickory-dns) | Safe and secure DNS server (authoritative, forwarding and stub resolver) | Linux + macOS, CPU |
@@ -164,6 +165,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 
 | Formula | Installed commands | Options |
 | :--- | :--- | :--- |
+| `bluesky-pds` | `bluesky-pds` | None |
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
@@ -175,6 +177,25 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `pgbackweb` | `pgbackweb`; `change-password` under `libexec` | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
+
+### bluesky-pds
+
+**Upstream:** [bluesky-social/pds](https://github.com/bluesky-social/pds)
+**Purpose:** Self-hosted Bluesky Personal Data Server (AT Protocol PDS): accounts, repositories, and blob storage federating with the AT Protocol network (TypeScript/Node, SQLite).
+**Platforms/backends:** Linux x86_64, CPU only. Upstream ships this service only as a Docker image; the formula mirrors the upstream Dockerfile build from the pinned `v0.4.5069` source tarball (`service/` plus `pnpm install --production --frozen-lockfile`, pinning `@atproto/pds` 0.5.69) and runs it on the Homebrew `node` runtime. The compose-only Caddy TLS proxy, `goat` admin CLI, and watchtower are not bundled.
+**Options:** None.
+**Commands:** `bluesky-pds` (service launcher).
+
+```bash
+export PDS_HOSTNAME="pds.example.com"
+export PDS_JWT_SECRET="$(openssl rand -hex 32)"
+export PDS_ADMIN_PASSWORD="<strong password>"
+export PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX="$(openssl rand -hex 32)"
+bluesky-pds
+curl https://pds.example.com/xrpc/_health
+```
+
+Four `PDS_*` variables are required before the service can start (the public hostname, the JWT secret, the admin password, and the PLC rotation key, named in the formula caveats); for the brew service they come from the per-service `bluesky-pds.env` file (mode 600) documented in the formula caveats, never from the formula itself. Data lives under `var/bluesky-pds` (`account.sqlite`, `sequencer.sqlite`, `did_cache.sqlite`, `actors/`, `blocks/`), overridable with `PDS_DATA_DIRECTORY`/`PDS_BLOBSTORE_DISK_LOCATION`. The service listens on `PDS_PORT=18017` via the brew service (upstream Docker default 3000, library default 2583); upstream's `listen(port)` exposes no host knob, so the port binds all interfaces rather than loopback — front it with your own TLS reverse proxy and firewall (upstream's compose stack puts Caddy in front for the same reason) and give the domain an A record plus a wildcard subdomain A record. A pristine upstream `sample.env` installs to `share/bluesky-pds/sample.env`. The standalone package (`bluesky-pds-0.4.5069-linux-x86_64.tar.zst`) carries the same keg with `$ORIGIN` RPATHs on every ELF (including the `better-sqlite3` `.node` addon); it resolves `node` from PATH on the target host and defaults state to `<package>/var/bluesky-pds` (the Homebrew keg defaults to the brew prefix `var/`).
 
 ### gufo
 
@@ -386,7 +407,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -556,6 +577,7 @@ The table between the generated markers is maintained from the registry.
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
 | [`pgbackweb`](#pgbackweb) | `pgbackweb` | `127.0.0.1:18015` | Set with PBW_LISTEN_HOST=127.0.0.1 PBW_LISTEN_PORT=18015 in the service environment. Upstream default is 0.0.0.0:8085. |
 | [`whishper`](#whishper) | `whishper` | `127.0.0.1:18016` | Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173. |
+| [`bluesky-pds`](#bluesky-pds) | `bluesky-pds` | `127.0.0.1:18017` | Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) binds all interfaces, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
 <!-- END GENERATED: port-registry -->
 

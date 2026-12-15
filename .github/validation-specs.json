@@ -329,6 +329,14 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "bluesky-pds": {
+      "binaries": [
+        "bin/bluesky-pds"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
   }
 }

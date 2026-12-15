@@ -795,6 +795,40 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertIn('WHISHPER_PACKAGE_ROOT=', extracted)
             self.assertNotIn("/opt/brew", extracted)
 
+    def test_relocate_bluesky_pds_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # node resolves from PATH and the var default becomes
+        # <package>/var/bluesky-pds (BLUESKY_PDS_VAR still overrides).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "bluesky-pds"
+            tool.write_text("#!/bin/sh\necho p\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "bluesky-pds").write_text(
+                "#!/usr/bin/env bash\n"
+                'BLUESKY_PDS_NODE="/opt/brew/opt/node/bin/node"\n'
+                'BLUESKY_PDS_VAR_DEFAULT="/opt/brew/var/bluesky-pds"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "bluesky-pds", "--version", "0.4.5069",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "bluesky-pds").read_text(encoding="utf-8")
+            self.assertIn('BLUESKY_PDS_NODE="node"', extracted)
+            self.assertIn(
+                'BLUESKY_PDS_VAR_DEFAULT="${BLUESKY_PDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bluesky-pds}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
         # prefix either; a /opt/brew-built keg still relocates.
