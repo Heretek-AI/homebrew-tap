@@ -320,6 +320,15 @@
           "--help"
         ]
       }
+    },
+    "pgbackweb": {
+      "binaries": [
+        "bin/pgbackweb",
+        "libexec/change-password"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
   }
 }

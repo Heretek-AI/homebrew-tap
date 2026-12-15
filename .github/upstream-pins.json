@@ -304,6 +304,44 @@
         }
       }
     },
+    "pgbackweb": {
+      "formula": "pgbackweb",
+      "remote": "https://github.com/eduardolat/pgbackweb.git",
+      "repo": "eduardolat/pgbackweb",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "0c80a4481bcbeb99358f6e37a7026c5a794564d389327917ccebf4e1a785a9d6",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.5.2",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "project-maya": {
       "formula": "project-maya",
       "remote": "https://github.com/mw00/project-maya.git",
