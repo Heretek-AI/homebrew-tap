@@ -1,0 +1,50 @@
+name: Guard agent:ready label
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  guard:
+    if: github.repository == 'Heretek-AI/homebrew-tap' && github.event.label.name == 'agent:ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      ACTOR: ${{ github.event.sender.login }}
+      ACTOR_ID: ${{ github.event.sender.id }}
+    steps:
+      - name: Enforce BillyOutlast-only agent:ready label
+        run: |
+          set -euo pipefail
+          if [[ "${ACTOR}" != "BillyOutlast" || "${ACTOR_ID}" != "172061051" ]]; then
+            echo "Unauthorized actor '${ACTOR}' (id=${ACTOR_ID}) applied 'agent:ready' on #${ISSUE_NUMBER}; checking latest application before removal."
+            # Thread 6: a delayed unauthorized-event run must not strip a
+            # newer authorized application. Re-read the live label state and
+            # only remove `agent:ready` when the most recent applier is
+            # still unauthorized; if BillyOutlast applied it more recently,
+            # restore/keep the label and exit successfully instead.
+            latest_login=""
+            latest_id=""
+            if latest_json="$(gh issue view "${ISSUE_NUMBER}" --repo "${REPO}" --json labels --jq '.labels')" \
+               && printf '%s' "${latest_json}" | jq -e 'any(.name == "agent:ready")' >/dev/null 2>&1; then
+              events_json="$(gh api --paginate "repos/${REPO}/issues/${ISSUE_NUMBER}/events?per_page=100" 2>/dev/null || true)"
+              latest_login="$(printf '%s' "${events_json}" | jq -r '[.[] | select(.event == "labeled" and .label.name == "agent:ready")] | last | .actor.login // ""' 2>/dev/null || true)"
+              latest_id="$(printf '%s' "${events_json}" | jq -r '[.[] | select(.event == "labeled" and .label.name == "agent:ready")] | last | .actor.id // ""' 2>/dev/null || true)"
+            fi
+            if [[ "${latest_login}" == "BillyOutlast" && "${latest_id}" == "172061051" ]]; then
+              echo "Newer authorized application by @BillyOutlast (id=172061051) found on #${ISSUE_NUMBER}; keeping 'agent:ready'."
+              exit 0
+            fi
+            gh issue edit "${ISSUE_NUMBER}" --repo "${REPO}" --remove-label "agent:ready"
+            gh issue comment "${ISSUE_NUMBER}" --repo "${REPO}" \
+              --body "Removed \`agent:ready\`: only \`@BillyOutlast\` (id \`172061051\`) is authorized to trigger automated agent runs."
+            exit 1
+          fi
+          echo "Verified: @BillyOutlast (id=172061051) applied 'agent:ready' on #${ISSUE_NUMBER}."

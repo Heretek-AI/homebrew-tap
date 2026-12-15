@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "packages": {
+    "rocm-runtime": {
+      "formula": "rocm-runtime",
+      "repo": "ROCm/TheRock",
+      "version": "10.3.0a20261126",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [],
+      "libraries": [
+        "lib/libamdhip64.so",
+        "lib/libhsa-runtime64.so",
+        "lib/libamd_comgr.so",
+        "lib/libhiprtc.so",
+        "lib/librocblas.so",
+        "lib/libhipblas.so",
+        "lib/libhipblaslt.so",
+        "lib/libhipsparse.so",
+        "lib/librocsparse.so",
+        "lib/librocsolver.so"
+      ],
+      "note": "Runtime-only shared libraries (kernel packs and BLAS libraries are installed alongside). No standalone executables."
+    },
+    "libosmos": {
+      "formula": "libosmos",
+      "repo": "mrsirg97-rgb/libosmos",
+      "version": "0.21.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [
+        "bin/osmos-api",
+        "bin/osmos-serve"
+      ],
+      "libraries": [
+        "lib/libosmos.a"
+      ],
+      "note": "Build-manifest records the shared rocm-runtime link; standalone binaries use $ORIGIN/../lib RPATH."
+    },
+    "gufo": {
+      "formula": "gufo",
+      "repo": "gufo-org/gufo",
+      "version": "0.28.1.20261130163734-git9ed257a",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [
+        "bin/gufo"
+      ],
+      "libraries": [],
+      "note": "Default (no --with-tools) build installs bin/gufo; optional tools are namespaced gufo-* binaries when enabled."
+    },
+    "kyojin": {
+      "formula": "kyojin",
+      "repo": "Yamz-Labs/kyojin",
+      "version": "1.8.7.20261123155549-git116a883",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [
+        "bin/kyojin-serve",
+        "bin/kyojin-bench",
+        "bin/kyojin-convert",
+        "bin/kyojin-chat",
+        "bin/kyojin-setup"
+      ],
+      "libraries": [],
+      "note": "Text keg: shell wrappers over a first-run Python/ROCm runtime under var/kyojin. Standalone wrappers are scripts, not ELF; no Python/ROCm runtime is baked into the tarball."
+    }
+  }
+}

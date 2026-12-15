@@ -125,6 +125,18 @@ class TestRepoConsistency(unittest.TestCase):
                 text,
             )
 
+    def test_bottle_builders_trigger_on_registry_changes(self) -> None:
+        # Thread 1: registry-only bot PRs (pkg/packages.json) must be able
+        # to satisfy the auto-merge REQUIRED_WORKFLOWS gate. Both builders
+        # require their pull_request run to complete+success for the head
+        # SHA, so `pkg/packages.json` must trigger them on pull_request.
+        for name in ("build-hosted.yml", "build-rocm.yml"):
+            text = (WORKFLOWS_DIR / name).read_text(encoding="utf-8")
+            with self.subTest(workflow=name):
+                self.assertIn('"pkg/packages.json"', text)
+                pr_section = text.split("pull_request:", 1)[1].split("\n  #", 1)[0]
+                self.assertIn('"pkg/packages.json"', pr_section)
+
     def test_rocm_builds_use_the_prefix_sdk_path(self) -> None:
         workflow = load_workflow("build-rocm.yml")
         jobs = workflow["jobs"]

@@ -6,12 +6,14 @@ on:
       - main
     paths:
       - "Formula/**"
+      - "pkg/packages.json"
       - "scripts/classify_changed_formulae.py"
       - ".github/actions/brew-bottle-build/**"
       - ".github/workflows/build-hosted.yml"
   pull_request:
     paths:
       - "Formula/**"
+      - "pkg/packages.json"
       - "scripts/classify_changed_formulae.py"
       - ".github/actions/brew-bottle-build/**"
       - ".github/workflows/build-hosted.yml"

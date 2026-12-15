@@ -1,0 +1,308 @@
+name: Build Standalone Packages
+
+# Dual-output standalone pipeline (docs/ARCHITECTURE_SPEC.md contract v1):
+# builds relocatable .tar.zst packages with $ORIGIN/../lib RPATHs and
+# publishes them to GitHub Releases alongside SHA256SUMS + manifest.json.
+# Bottle builds are untouched (build-*.yml); this workflow only adds the
+# root-friendly standalone artifacts for ProxmoxVE consumption.
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin)
+        type: choice
+        options:
+          - libosmos
+          - gufo
+          - kyojin
+          - rocm-runtime
+        required: true
+      version:
+        description: Release version (defaults to pkg/packages.json when empty)
+        type: string
+        required: false
+        default: ""
+  push:
+    paths:
+      - "pkg/**"
+      - "Formula/**"
+      - ".github/workflows/build-standalone.yml"
+  pull_request:
+    paths:
+      - "pkg/**"
+      - "pkg/packages.json"
+      - "tests/test_standalone_pkg.py"
+      - ".github/workflows/build-standalone.yml"
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
+jobs:
+  validate:
+    name: Validate standalone pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Validate workflow YAML
+        run: |
+          ruby -ryaml -e 'Dir[".github/workflows/*.yml"].each { |f| YAML.safe_load_file(f) }'
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            patchelf shellcheck binutils zstd jq
+
+      - name: Validate package registry
+        run: |
+          jq empty pkg/packages.json
+          python3 -c 'import json; d=json.load(open("pkg/packages.json")); assert set(["rocm-runtime","libosmos","gufo","kyojin"]).issubset(d["packages"])'
+
+      - name: Run standalone package tests
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_standalone_pkg.py' -v
+
+      - name: ShellCheck packaging scripts
+        run: |
+          shellcheck pkg/build-standalone.sh scripts/test_local_tap.sh
+
+      - name: Dry-run smoke build
+        run: |
+          smoke="$(mktemp -d)"
+          mkdir -p "${smoke}/prefix/bin" "${smoke}/prefix/lib"
+          printf '#!/bin/sh\necho smoke\n' > "${smoke}/prefix/bin/smoke-tool"
+          chmod +x "${smoke}/prefix/bin/smoke-tool"
+          bash pkg/build-standalone.sh \
+            --package smoke-tool --version 0.0.0-smoke \
+            --input-dir "${smoke}/prefix" --out-dir "${smoke}/out" \
+            --dry-run --script-only
+          (cd "${smoke}/out" && sha256sum -c SHA256SUMS)
+
+  publish:
+    name: Publish standalone release
+    needs: validate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            patchelf shellcheck binutils zstd jq
+
+      - name: Resolve package and version
+        id: resolve
+        env:
+          INPUT_PACKAGE: ${{ inputs.package }}
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "${EVENT_NAME}" = "release" ]; then
+            # Release tags look like "<pkg>-<version>" or "<pkg>-latest".
+            # Thread 3: match a registered package prefix instead of
+            # splitting at hyphens (rocm-runtime must not become "rocm";
+            # gufo/kyojin versions also contain hyphens). The longest
+            # matching registered name wins; iterate every registry key.
+            tag="${RELEASE_TAG}"
+            package=""
+            version=""
+            while IFS= read -r candidate; do
+              if [ "${tag}" = "${candidate}-latest" ]; then
+                package="${candidate}"
+                version=""
+              elif [ "${tag#"${candidate}-"}" != "${tag}" ]; then
+                package="${candidate}"
+                version="${tag#"${candidate}-"}"
+              fi
+            done < <(jq -r '.packages | keys[]' pkg/packages.json)
+            if [ -z "${package}" ]; then
+              echo "::error::Release tag '${tag}' does not start with a registered package name."
+              exit 1
+            fi
+            # Thread 4: use the version from the versioned release tag.
+            # The registry default applies only to dispatches without a
+            # version and to the explicitly supported -latest case.
+            if [ -z "${version}" ]; then
+              version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+            fi
+          else
+            package="${INPUT_PACKAGE}"
+            version="${INPUT_VERSION}"
+            if [ -z "${version}" ]; then
+              version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+            fi
+          fi
+          if [ -z "${package}" ] || [ "${package}" = "null" ]; then
+            echo "::error::Could not resolve a package from the release tag or dispatch input."
+            exit 1
+          fi
+          if [ -z "${version}" ] || [ "${version}" = "null" ] || ! printf '%s' "${version}" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
+            echo "::error::Could not resolve a valid version for package '${package}' (got '${version}')."
+            exit 1
+          fi
+          {
+            echo "package=${package}"
+            echo "version=${version}"
+            echo "tag=${package}-${version}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Thread 5: populate the Homebrew prefix before packaging. This job
+      # runs on a fresh runner with no prebuilt prefix, so brew-install the
+      # selected package (published bottle when available, else a source
+      # build pinned by this checkout), verify the keg matches
+      # PACKAGE/VERSION, then stage it into
+      # RUNNER_TEMP/brew-prefix-<package>. The missing-prefix guard in the
+      # next step stays so publication still fails safely on bad ingestion.
+      # ROCm-consuming packages also stage the rocm-runtime keg for the
+      # Thread 9 co-install layout ($ORIGIN/../lib resolution).
+      - name: Build Homebrew prefix (bottle ingestion)
+        id: brew-build
+        env:
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          # Point the tap at this checkout so the formula (and its pinned
+          # version) are exactly what this workflow run reviewed.
+          tap_link="$(brew --repository)/Library/Taps/heretek-ai/homebrew-tap"
+          if [ -e "${tap_link}" ] && [ ! -L "${tap_link}" ]; then
+            rm -rf "${tap_link}"
+          fi
+          mkdir -p "$(dirname "${tap_link}")"
+          ln -sfn "${GITHUB_WORKSPACE}" "${tap_link}"
+          export HOMEBREW_NO_INSTALL_FROM_API=1
+          brew install "heretek-ai/tap/${PACKAGE}" || \
+            brew install --build-from-source "heretek-ai/tap/${PACKAGE}"
+          prefix="$(brew --prefix "heretek-ai/tap/${PACKAGE}")"
+          if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
+            echo "::error::Built prefix for ${PACKAGE} ${VERSION} has no bin/ or lib/: ${prefix}"
+            exit 1
+          fi
+          built_version="$(brew list --versions "${PACKAGE}" | awk '{print $2}')"
+          if [ -n "${built_version}" ] && [ "${built_version}" != "${VERSION}" ]; then
+            echo "::error::Built prefix version ${built_version} does not match requested ${VERSION} for ${PACKAGE}."
+            exit 1
+          fi
+          dest="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
+          mkdir -p "${dest}"
+          cp -a "${prefix}/." "${dest}/"
+          echo "Ingested Homebrew prefix for ${PACKAGE} ${VERSION} into ${dest}:"
+          find "${dest}" -maxdepth 2 | sort | head -n 100
+          if [ "${PACKAGE}" != "rocm-runtime" ]; then
+            rocm_keg="$(brew --prefix heretek-ai/tap/rocm-runtime 2>/dev/null || true)"
+            if [ -n "${rocm_keg}" ] && [ -d "${rocm_keg}/lib" ]; then
+              rocm_dest="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
+              mkdir -p "${rocm_dest}"
+              cp -a "${rocm_keg}/." "${rocm_dest}/"
+              echo "Staged rocm-runtime co-install prefix into ${rocm_dest}."
+            fi
+          fi
+          echo "prefix=${dest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build standalone tarball from Homebrew prefix
+        env:
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          prefix="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
+          if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
+            echo "::error::No built prefix found at ${prefix}; bottle artifact ingestion failed."
+            exit 1
+          fi
+          extra_args=()
+          # Thread 9 co-install layout: ROCm-consuming packages resolve
+          # libamdhip64.so via $ORIGIN/../lib from the rocm-runtime prefix
+          # staged by the ingestion step above.
+          if [ "${PACKAGE}" = "libosmos" ] || [ "${PACKAGE}" = "gufo" ]; then
+            rocm_prefix="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
+            if [ -d "${rocm_prefix}/lib" ]; then
+              extra_args+=(--with-rocm-runtime "${rocm_prefix}")
+            else
+              echo "::error::rocm-runtime prefix missing at ${rocm_prefix}; cannot co-install ROCm libraries for ${PACKAGE}."
+              exit 1
+            fi
+          fi
+          # Thread 10: kyojin is a declared text-only/script-only package.
+          if [ "${PACKAGE}" = "kyojin" ]; then
+            extra_args+=(--script-only)
+          fi
+          bash pkg/build-standalone.sh \
+            --package "${PACKAGE}" --version "${VERSION}" \
+            --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out" \
+            "${extra_args[@]}"
+
+      - name: Upload standalone artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: standalone-${{ steps.resolve.outputs.package }}-${{ steps.resolve.outputs.version }}
+          path: |
+            ${{ runner.temp }}/standalone-out/*.tar.zst
+            ${{ runner.temp }}/standalone-out/SHA256SUMS
+            ${{ runner.temp }}/standalone-out/manifest.json
+
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          out="${RUNNER_TEMP}/standalone-out"
+          tarball="${out}/${PACKAGE}-${VERSION}-linux-x86_64.tar.zst"
+          # Versioned release (contract: releases/download/<pkg>-<version>/)
+          gh release create "${TAG}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" \
+            --title "${PACKAGE} ${VERSION}" \
+            --notes "Standalone ${PACKAGE} ${VERSION} (linux-x86_64): ${PACKAGE}-${VERSION}-linux-x86_64.tar.zst with \$ORIGIN/../lib RPATHs. Verified by pkg/validate-standalone.py." \
+            --latest=false || \
+          gh release upload "${TAG}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
+          # Rolling latest release (contract: releases/download/<pkg>-latest/)
+          latest_tag="${PACKAGE}-latest"
+          gh release create "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" \
+            --title "${PACKAGE} latest (${VERSION})" \
+            --notes "Rolling latest standalone ${PACKAGE} release (currently ${VERSION})." \
+            --latest=false || \
+          gh release upload "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
