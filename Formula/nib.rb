@@ -1,8 +1,8 @@
 class Nib < Formula
   desc "C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3"
   homepage "https://github.com/Chromadera/nib"
-  url "https://github.com/Chromadera/nib/archive/refs/tags/v0.4.1.tar.gz"
-  sha256 "9288b41edc4ccef7700f57d50cfce2ad8d2189451032f4a96891d22b7495c1eb"
+  url "https://github.com/Chromadera/nib/archive/refs/tags/v0.5.2.tar.gz"
+  sha256 "2a7cbbe6e44b9f695c0eac4c97a496f1b68655659fa40684798d04141bf996db"
   license "Apache-2.0"
 
   livecheck do
