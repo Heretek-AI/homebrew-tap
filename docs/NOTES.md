@@ -1,0 +1,100 @@
+# Standalone Packaging Pipeline — Milestone Notes
+
+Execution log for `feat/standalone-pkg-pipeline` (Milestones 1–7 of
+`docs/IMPLEMENTATION_PROMPT.md`). Every entry quotes verbatim command output;
+unrun checks are marked `not verified`.
+
+## Milestone 1: Re-run Spike 3 & Verify Existing Test Baseline
+
+Branch at start: `feat/standalone-pkg-pipeline` at `7b06dcc`
+(`docs: add architecture spec and spoonfeeder implementation brief`), clean tree.
+
+### Toolchain availability (before installs)
+
+```text
+jq: /usr/bin/jq
+jq-1.7
+python3: /usr/bin/python3
+Python 3.13.5
+zstd: /usr/bin/zstd
+*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***
+patchelf: MISSING
+shellcheck: MISSING
+actionlint: MISSING
+pytest: MISSING
+```
+
+Missing tools were installed into the environment (not vendored into the repo):
+`patchelf`, `shellcheck`, `python3-pytest`, `python3-yaml` via apt;
+`actionlint 1.7.7` and `lefthook 2.2.4` binaries into a scratch dir on `PATH`
+(the lefthook asset name is `lefthook_2.2.4_Linux_x86_64.gz`; the first guessed
+name returned HTTP 404). `go` and `gh` are present/absent as follows: `go`
+MISSING, `gh` present, `gcc` present (all `/usr/bin`).
+
+### Baseline test result
+
+Before installing pytest, the brief's acceptance command failed only because
+two test modules import pytest at module level:
+
+```text
+File ".../tests/test_check_upstreams.py", line 5, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+Ran 63 tests in 1.179s
+FAILED (errors=2, skipped=7)
+EXIT:1
+```
+
+After installing `python3-pytest` + `python3-yaml` (pytest 8.3.5):
+
+```text
+$ python3 -m unittest discover -s tests -p 'test_*.py'
+EXIT:0
+Ran 61 tests in 1.131s
+OK (skipped=7)
+
+$ python3 -m pytest tests/ -q
+71 passed, 7 skipped in 2.78s
+```
+
+Acceptance: **PASS** — `python3 -m unittest discover -s tests -p 'test_*.py'`
+exits 0. The 7 skips are pre-existing environment-dependent skips in the
+existing suite (unchanged by this work).
+
+### Spike 3 re-run (local, no container)
+
+A two-file demo (`bin/heretek-demo` + `lib/libdemo.so`) was compiled with a
+simulated Linuxbrew RUNPATH, rewritten with patchelf, packed as `.tar.zst`,
+checksum-verified, extracted, and executed:
+
+```text
+=== BEFORE patchelf ===
+ 0x000000000000001d (RUNPATH)            Library runpath: [/home/linuxbrew/.linuxbrew/opt/rocm-runtime/lib]
+=== AFTER patchelf ===
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/../lib]
+heretek-demo-1.0.0-linux-x86_64.tar.zst: OK
+heretek-demo 1.0.0
+EXIT:0
+```
+
+This matches the captured Spike 3 output in the brief exactly (BEFORE/AFTER
+RUNPATH lines, `sha256sum -c` OK, binary prints its version). Note: the
+brief's spike was captured inside `debian:bookworm-slim`; this re-run used the
+host toolchain (Debian glibc, `gcc`, `patchelf`, `zstd 1.5.7`, `readelf 2.44`).
+Containerized `debian:bookworm-slim` re-verification: **not verified**.
+
+### Verified repo facts used by later milestones
+
+- `Formula/libosmos.rb:66-69` sets RPATH to
+  `#{formula_opt_lib("rocm-runtime")}:#{HOMEBREW_PREFIX}/lib`, which resolves
+  under the Homebrew prefix on Linuxbrew builds — confirmed by reading the file.
+- `.github/upstream-pins.json` pins `rocm.pinned_version = 10.3.0a20261126`
+  and per-package `formula`, `repo`, `variants.rocm.last_built_commit`.
+- Existing workflows pin `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`;
+  no workflow currently uses `actions/upload-artifact`, so its SHA-pinned
+  version was verified against the GitHub API (Milestone 6).
+- `lefthook.yml` enforces `no-local-paths` (machine-local path pattern),
+  `json-validate`, `shellcheck`, and `actionlint`+`zizmor` on workflows.
+- `tests/test_repo_consistency.py` requires Formula/*.rb ↔ upstream-pins 1:1
+  and `formula_sha256` freshness — untouched by this pipeline (no formula
+  edits in Milestones 1–7).
