@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault)
         type: choice
         options:
           - libosmos
@@ -29,6 +29,7 @@ on:
           - peergos
           - fider
           - stump
+          - gamevault
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -315,14 +316,14 @@ jobs:
             fi
           fi
           # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
-          # openregex and peergos listed binaries are shell wrappers, so
-          # --script-only forwards --allow-no-elf for the wrappers; the
-          # builder still inventories and rewrites every ELF in the
-          # package (incl. libexec/**/*.node, cal-com's libexec/app
-          # Prisma engines/deasync addon and openregex's
+          # openregex, peergos and gamevault listed binaries are shell
+          # wrappers, so --script-only forwards --allow-no-elf for the
+          # wrappers; the builder still inventories and rewrites every
+          # ELF in the package (incl. libexec/**/*.node, cal-com's
+          # libexec/app Prisma engines/deasync addon and openregex's
           # site-packages extension wheels) and the validator scans
           # every extracted ELF, so no ELF ships unchecked (ETCv5).
-          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ]; then
+          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ]; then
             extra_args+=(--script-only)
           fi
           bash pkg/build-standalone.sh \

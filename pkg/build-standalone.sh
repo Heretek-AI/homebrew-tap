@@ -423,6 +423,38 @@ relocate_peergos() {
 }
 relocate_peergos
 
+# GameVault standalone relocation. The Homebrew keg is the built
+# dist/ tree plus production node_modules (better-sqlite3/bcrypt .node
+# addons under libexec/node_modules) and a self-locating launcher;
+# only two baked absolute paths need rewriting for a standalone host:
+#   * GAMEVAULT_NODE: the keg's node@24 opt-bin path -> "node" from
+#     PATH (the standalone host must provide Node 24: the packaged
+#     better-sqlite3/bcrypt addons are built for the Node 24 major,
+#     and the launcher refuses any other major before starting; no
+#     Homebrew prefix).
+#   * GAMEVAULT_VAR_DEFAULT: the keg var path -> <package>/var/
+#     gamevault derived from the launcher's own real location
+#     (GAMEVAULT_VAR still overrides it, like WHISHPER_VAR /
+#     BLUESKY_PDS_VAR).
+# The launcher already derives dist/ from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories
+# and $ORIGIN-rewrites every ELF incl. the libexec .node addons.
+# 7z resolves from PATH on the standalone host (host p7zip). The
+# rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_gamevault() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/gamevault"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^GAMEVAULT_NODE=.*|GAMEVAULT_NODE="node"|' \
+    -e 's|^GAMEVAULT_VAR_DEFAULT=.*|GAMEVAULT_VAR_DEFAULT="${GAMEVAULT_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gamevault}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_gamevault
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute

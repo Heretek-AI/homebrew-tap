@@ -459,6 +459,20 @@ class TestValidateStandalone(unittest.TestCase):
             result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_host_library_dirs_include_lib64_loader_paths(self):
+        # better-sqlite3's shipped linux-x64.node DT_NEEDEDs
+        # ld-linux-x86-64.so.2, which on Fedora/RHEL lives in /lib64
+        # (already an allowlisted system interp) rather than the
+        # Debian multiarch dirs; host resolution must search it.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        dirs = module.host_library_dirs()
+        self.assertIn(Path("/lib64"), dirs)
+        self.assertIn(Path("/usr/lib64"), dirs)
+
     def test_linuxbrew_rpath_fixture_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             release = self._release_dir(Path(td), rpath=FAKE_RPATH)
@@ -955,6 +969,7 @@ class TestWorkflow(unittest.TestCase):
             "openregex",
             "fider",
             "stump",
+            "gamevault",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
@@ -1416,6 +1431,40 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertNotIn("/opt/brew", extracted)
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_gamevault_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # node resolves from PATH and the var default becomes
+        # <package>/var/gamevault (GAMEVAULT_VAR still overrides).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "gamevault"
+            tool.write_text("#!/bin/sh\necho p\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "gamevault").write_text(
+                "#!/usr/bin/env bash\n"
+                'GAMEVAULT_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'GAMEVAULT_VAR_DEFAULT="/opt/brew/var/gamevault"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "gamevault", "--version", "17.2.0",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "gamevault").read_text(encoding="utf-8")
+            self.assertIn('GAMEVAULT_NODE="node"', extracted)
+            self.assertIn(
+                'GAMEVAULT_VAR_DEFAULT="${GAMEVAULT_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gamevault}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
 
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default

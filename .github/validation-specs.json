@@ -435,6 +435,14 @@
           "--help"
         ]
       }
+    },
+    "gamevault": {
+      "binaries": [
+        "bin/gamevault"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
   }
 }
