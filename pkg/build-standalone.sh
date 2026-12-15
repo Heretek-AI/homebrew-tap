@@ -303,6 +303,35 @@ relocate_bluesky_pds() {
 }
 relocate_bluesky_pds
 
+# Cal.com standalone relocation. The Homebrew keg is the Next.js
+# standalone tree under libexec/app plus a self-locating text launcher;
+# only one baked absolute path needs rewriting for a standalone host:
+#   * CAL_COM_NODE: the keg's node opt-bin path (formula_opt_bin("node"))
+#     -> "node" from PATH (the standalone host must provide node; the
+#     packaged deasync prebuild exists only for the build node's major,
+#     so the PATH node must match that major). The launcher uses the
+#     same variable for its latin1 encryption-key check and to exec
+#     server.js, so rewriting the one assignment relocates both.
+# The launcher already derives libexec/app from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF under libexec/app (incl. the deasync .node
+# addon and the Prisma openssl-3.0.x engines, whose brewed openssl@3
+# RPATH the rewrite replaces -- the host resolves libssl.so.3 via the
+# system loader path). The rewrite runs whenever the launcher exists,
+# for kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with
+# kyojin/whishper/bluesky-pds), and after the chmod u+w staging pass
+# above so sed -i can rewrite the staged launcher copy.
+relocate_cal_com() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/cal-com"
+  [[ -f "$launcher" ]] || return 0
+  sed -i \
+    -e 's|^CAL_COM_NODE=.*|CAL_COM_NODE="node"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH node)\n' "$launcher"
+}
+relocate_cal_com
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute

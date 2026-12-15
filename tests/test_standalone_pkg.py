@@ -187,6 +187,46 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(data["packages"]["mcaptcha"]["version"], match.group(1))
 
+    def test_cal_com_standalone_registration_and_default_version(self):
+        # Regression (cal-com standalone dispatch run 49660818311): PR #171
+        # added cal-com to the workflow choices but never to
+        # pkg/packages.json, so default_version() in build-standalone.yml
+        # resolved 'null' (the formula carries no explicit version line;
+        # its version is URL-derived from the v6.2.0 tag) and the publish
+        # job died with "Could not resolve a valid version for package
+        # 'cal-com' (got 'null')".
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("cal-com", data["packages"])
+        entry = data["packages"]["cal-com"]
+        formula = (REPO_ROOT / "Formula" / "cal-com.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "cal-com")
+        self.assertEqual(entry["repo"], "calcom/cal.com")
+        self.assertEqual(entry["binaries"], ["bin/cal-com"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["cal-com"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["cal-com"]["formula"])
+        # Mirror default_version() in the workflow: an explicit formula
+        # version wins, the registry version is the fallback. cal-com has
+        # no explicit version line, so the fallback must resolve to the
+        # version derived from the pinned source URL's tag.
+        explicit = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/calcom/cal\.com/archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "cal-com formula URL tag not found")
+        resolved = explicit.group(1) if explicit else entry["version"]
+        self.assertEqual(resolved, url_tag.group(1))
+        self.assertEqual(entry["version"], url_tag.group(1))
+        self.assertRegex(resolved, r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+        self.assertNotEqual(resolved, "null")
+        # The listed binary is a shell launcher (with ELF payload under
+        # libexec/app), so the publish job must build it --script-only
+        # like bluesky-pds/whishper; ELF checks stay enabled regardless.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "cal-com" ]', workflow)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -969,6 +1009,104 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 extracted,
             )
             self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_cal_com_nondefault_prefix_runs_with_path_node(self):
+        # Regression: the keg launcher bakes the brewed node path into
+        # CAL_COM_NODE (formula_opt_bin("node")/"node"), which does not
+        # exist on a standalone host. relocate_cal_com() must rewrite it
+        # to PATH-resolved "node" (bluesky-pds pattern) while preserving
+        # launcher behaviour: the Node latin1 key check still gates
+        # startup, and a valid key reaches the bundled server.js.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec" / "app" / "apps" / "web").mkdir(parents=True)
+            launcher = prefix / "libexec" / "cal-com"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'CAL_COM_NODE="/opt/brew/opt/node/bin/node"\n'
+                'if ! CALENDSO_ENCRYPTION_KEY="$CALENDSO_ENCRYPTION_KEY" \\\n'
+                '     "$CAL_COM_NODE" -e \'process.exit(Buffer.from(process.env.CALENDSO_ENCRYPTION_KEY || "", "latin1").length === 32 ? 0 : 1)\'; then\n'
+                "  printf 'cal-com: CALENDSO_ENCRYPTION_KEY must be exactly 32 bytes long as Latin-1 (openssl rand -base64 24)\\n' >&2\n"
+                "  exit 1\n"
+                "fi\n"
+                'CAL_COM_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"\n'
+                'CAL_COM_APP="$CAL_COM_LIBEXEC/app"\n'
+                'cd "$CAL_COM_APP/apps/web"\n'
+                'exec "$CAL_COM_NODE" server.js "$@"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "libexec" / "app" / "apps" / "web" / "server.js").write_text(
+                'console.log("stub-server-started");\n', encoding="utf-8"
+            )
+            # Homebrew-style absolute command link; the builder relativizes it.
+            (prefix / "bin" / "cal-com").symlink_to(launcher)
+            # Fake PATH node: emulates the two launcher invocations (the
+            # -e latin1 check via Buffer semantics, and server.js) without
+            # requiring a host node of the build major.
+            fake_bin = tmp / "fake-bin"
+            fake_bin.mkdir()
+            fake_node = fake_bin / "node"
+            fake_node.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os, sys\n"
+                "if len(sys.argv) > 1 and sys.argv[1] == '-e':\n"
+                "    key = os.environ.get('CALENDSO_ENCRYPTION_KEY', '')\n"
+                "    try:\n"
+                "        size = len(key.encode('latin1'))\n"
+                "    except UnicodeEncodeError:\n"
+                "        size = -1\n"
+                "    sys.exit(0 if size == 32 else 1)\n"
+                "print('stub-server-started')\n",
+                encoding="utf-8",
+            )
+            fake_node.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "cal-com",
+                    "--version",
+                    "6.2.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted_launcher = (out / "extracted" / "libexec" / "cal-com").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('CAL_COM_NODE="node"', extracted_launcher)
+            self.assertNotIn("/opt/brew", extracted_launcher)
+            env = {
+                **os.environ,
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                "LC_ALL": "C",
+                "DATABASE_URL": "postgresql://user:pass@host/db",
+                "NEXTAUTH_SECRET": "secret",
+                # 32xU+00E9: 32 Latin-1 bytes (valid upstream), 64 UTF-8 bytes.
+                "CALENDSO_ENCRYPTION_KEY": "é" * 32,
+            }
+            ran = run([str(out / "extracted" / "bin" / "cal-com")], env=env)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("stub-server-started", ran.stdout)
+            self.assertNotIn("must be exactly 32", ran.stdout + ran.stderr)
+            short = run(
+                [str(out / "extracted" / "bin" / "cal-com")],
+                env={**env, "CALENDSO_ENCRYPTION_KEY": "abc"},
+            )
+            self.assertNotEqual(short.returncode, 0)
+            self.assertIn("must be exactly 32", short.stderr)
 
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
