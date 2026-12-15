@@ -159,6 +159,18 @@
       ],
       "libraries": [],
       "note": "Rust/actix-web server built from the pinned master source tarball (upstream publishes no binary release assets; the last tag v0.1.0 is from 2024). The embedded frontend (webpack bundle including the prebuilt @mcaptcha/pow-wasm WASM module from npm, no wasm-pack build) and the OpenAPI spec are built during the formula install (yarn 1.x following the Makefile frontend steps) and embedded via rust-embed after the cache-bust step; the crate builds --locked with a rustup-pinned contemporary toolchain (1.90.0) because the locked redis 0.23.3/libmcaptcha 0.2.4 no longer compile with current rustc. Requires an external PostgreSQL (or MariaDB) database via DATABASE_URL (embedded sqlx migrations run on startup), strong cookie_secret/salt secrets (brew services env file for the bottle; environment for the standalone package), and server.domain matching its public hostname (for the standalone package: copy share/mcaptcha/config.toml to a writable location that does not depend on Homebrew, edit server.domain in the copy, and point MCAPTCHA_CONFIG at it — no post_install runs there, no etc/mcaptcha/config.toml is created, and the server does not search the packaged share/ sample); the shipped config omits [redis] so the embedded single-instance cache is used (multi-instance needs Redis with the mCaptcha Redis module loaded, via a complete [redis] url+pool section or both MCAPTCHA_redis_URL and MCAPTCHA_redis_POOL; upstream's mcaptcha/cache deployment provides the module, a plain Redis server does not)."
+    },
+    "cal-com": {
+      "formula": "cal-com",
+      "repo": "calcom/cal.com",
+      "version": "6.2.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/cal-com"
+      ],
+      "libraries": [],
+      "note": "Node/Next.js scheduling platform built from the pinned v6.2.0 source tarball mirroring the upstream Dockerfile builder stage (yarn install, @calcom/trpc + embed-core builds, BUILD_STANDALONE web build; deasync prebuild for the build node's major only; Prisma *-openssl-3.0.x engines under libexec/app/node_modules). Text launcher (bin/cal-com -> libexec/cal-com) with baked keg node path; standalone relocation (relocate_cal_com in pkg/build-standalone.sh) rewrites CAL_COM_NODE to PATH node, and the launcher self-locates libexec/app from its own real path. The builder inventories and $ORIGIN-rewrites every ELF under libexec/app (incl. the deasync .node addon and Prisma engines, replacing their brewed openssl@3 RPATH), so the host must resolve libssl.so.3/libcrypto.so.3 (system OpenSSL 3) and provide node on PATH matching the build node's major. Requires operator-supplied DATABASE_URL/NEXTAUTH_SECRET/CALENDSO_ENCRYPTION_KEY (never seeded) and an external PostgreSQL (not bundled); apply migrations once with node <package>/libexec/app/node_modules/prisma/build/index.js migrate deploy --schema <package>/share/cal-com/prisma/schema.prisma. Defaults to 127.0.0.1:18020 (PORT/HOSTNAME overridable); set NEXT_PUBLIC_WEBAPP_URL before first start, when the launcher one-shot rewrites the build placeholder in the extracted .next/public tree (must be writable)."
     }
   }
 }

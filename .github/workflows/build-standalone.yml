@@ -293,13 +293,14 @@ jobs:
               exit 1
             fi
           fi
-          # Thread 10: kyojin, whishper and bluesky-pds listed binaries
-          # are shell wrappers, so --script-only forwards --allow-no-elf
-          # for the wrappers; the builder still inventories and rewrites
-          # every ELF in the package (incl. libexec/**/*.node) and the
-          # validator scans every extracted ELF, so no ELF ships
+          # Thread 10: kyojin, whishper, bluesky-pds and cal-com listed
+          # binaries are shell wrappers, so --script-only forwards
+          # --allow-no-elf for the wrappers; the builder still inventories
+          # and rewrites every ELF in the package (incl. libexec/**/*.node
+          # and cal-com's libexec/app Prisma engines/deasync addon) and
+          # the validator scans every extracted ELF, so no ELF ships
           # unchecked (ETCv5).
-          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ]; then
+          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ]; then
             extra_args+=(--script-only)
           fi
           bash pkg/build-standalone.sh \
