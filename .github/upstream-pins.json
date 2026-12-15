@@ -1083,6 +1083,44 @@
           "reason": "Node.js/SvelteKit static web application; no Vulkan backend upstream"
         }
       }
+    },
+    "yac-reader-library": {
+      "formula": "yac-reader-library",
+      "remote": "https://github.com/YACReader/yacreader.git",
+      "repo": "YACReader/yacreader",
+      "branch": "develop",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "98a67f7ae31349580f9af22d79323534ade5a166abfe1453d93fe87af7a136f3",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "10.5.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C++/Qt comic library server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only BUILD_SERVER_STANDALONE build; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "C++/Qt comic library server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "C++/Qt comic library server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
