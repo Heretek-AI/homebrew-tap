@@ -96,6 +96,12 @@
       "configurable": true,
       "notes": "Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000."
     },
+    "fider": {
+      "port": 18022,
+      "executable": "fider",
+      "configurable": true,
+      "notes": "Set with HOST=127.0.0.1 PORT=18022 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential port after crawlab 18019 on this base (18020 cal-com, 18021 openregex)."
+    },
     "peergos": {
       "port": 18023,
       "executable": "peergos daemon",

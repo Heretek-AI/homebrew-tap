@@ -195,6 +195,19 @@
       ],
       "libraries": [],
       "note": "Java peer-to-peer encrypted storage server: upstream Peergos/Peergos publishes no GitHub releases, so the formula installs the pinned Peergos/web-ui release fat jar (built with Java 25, web UI and native libraries inside the jar) verbatim under share/peergos and launches it via the self-locating bin/peergos shell wrapper (script-only package; the keg contains no ELF). Standalone relocation rewrites only the wrapper's java default to PATH-resolved java: the host must provide Java >= 25 (or set PEERGOS_JAVA). Data defaults to ~/.peergos; set PEERGOS_PATH to the desired data directory (the daemon generates its config, SQLite stores, tokens, and local blockstore there on first start; nothing is seeded). Use -listen-host localhost (never the 127.0.0.1 IP literal, which upstream's web handler misroutes to a 404ing sandbox subpath) and e.g. PEERGOS_PATH=./data peergos daemon -port 18023 -listen-host localhost -useIPFS false -generate-token true for the local-disk blockstore service equivalent; drop -useIPFS false to use a host IPFS API at 127.0.0.1:5001."
+    },
+    "fider": {
+      "formula": "fider",
+      "repo": "getfider/fider",
+      "version": "0.42.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/fider",
+        "libexec/fider-app/fider"
+      ],
+      "libraries": [],
+      "note": "Go feedback platform (Go server + webpack/React UI) built from the pinned 0.42.0 source tarball (upstream publishes no binary release assets, only the getfider/fider Docker image). The keg mirrors the Docker /app layout under libexec/fider-app (server binary, migrations/, dist/, views/, locale/, static/, ssr.js, favicon.png, robots.txt; ssr.js runs in the embedded V8 so node is build-only) and bin/fider is a self-locating launcher that cds there, since the server resolves those paths relative to its working directory. Requires an external PostgreSQL instance via DATABASE_URL (pure-Go driver; migrations are not embedded and not run by the server - run ./bin/fider migrate once before first start and after upgrades), JWT_SECRET, BASE_URL matching the public URL, EMAIL_NOREPLY and SMTP (EMAIL_SMTP_HOST/PORT) or Mailgun/AWS SES settings - all supplied via the environment, never bundled. For the standalone package export those variables in the shell, run ./bin/fider migrate, then HOST=127.0.0.1 PORT=18022 ./bin/fider (upstream default binds all interfaces on 3000); put a TLS reverse proxy in front for public use."
     }
   }
 }

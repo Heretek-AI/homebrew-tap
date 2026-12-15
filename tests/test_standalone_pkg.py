@@ -241,6 +241,26 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18021", formula)
         self.assertIn("18022", formula)
 
+    def test_fider_layout_and_migrate_caveats(self):
+        # Fider's Go binary resolves migrations/, dist/, views/,
+        # locale/, static/ and ssr.js relative to its working
+        # directory, so the keg mirrors the upstream Docker /app tree
+        # under libexec/fider-app and the launcher cds there; the
+        # server never runs migrations itself, so the explicit
+        # `fider migrate` step must stay documented.
+        formula = (REPO_ROOT / "Formula" / "fider.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn("libexec/\"fider-app\"", formula)
+        self.assertIn('app_dir.install "migrations", "views", "locale", "static", "dist"', formula)
+        self.assertIn("fider migrate", formula)
+        self.assertIn("DATABASE_URL", formula)
+        self.assertIn("127.0.0.1:18022", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["fider"]
+        self.assertEqual(entry["version"], "0.42.0")
+        self.assertEqual(entry["binaries"], ["bin/fider", "libexec/fider-app/fider"])
+        self.assertIn("fider migrate", entry["note"])
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -865,6 +885,7 @@ class TestWorkflow(unittest.TestCase):
             "crawlab",
             "cal-com",
             "openregex",
+            "fider",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
@@ -1420,6 +1441,32 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
 @unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")
 class TestValidatorSelection(unittest.TestCase):
     """Thread 12/13/14 validator regressions (fresh extract, symlink ELF, --version/--arch)."""
+
+    def test_host_library_dirs_include_loader_lib64(self):
+        # The validator allowlists /lib64/ld-linux-x86-64.so.2 as a
+        # system PT_INTERP, so DT_NEEDED resolution must search /lib64
+        # (and /usr/lib64) too: v8go-linked binaries (fider) carry an
+        # explicit DT_NEEDED on the loader, which lives there on
+        # Fedora-family hosts instead of the multiarch directories.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        dirs = module.host_library_dirs()
+        self.assertIn(Path("/lib64"), dirs)
+        self.assertIn(Path("/usr/lib64"), dirs)
+        loader = Path("/lib64/ld-linux-x86-64.so.2")
+        if loader.is_file():
+            with tempfile.TemporaryDirectory() as td:
+                extract = Path(td)
+                binary = extract / "demo"
+                binary.write_bytes(b"")
+                self.assertTrue(
+                    module.needed_resolves(
+                        "ld-linux-x86-64.so.2", binary, extract, dirs
+                    )
+                )
 
     def _release_with_two_versions(self, tmp: Path) -> Path:
         prefix = compile_fixture(tmp, rpath="$ORIGIN/../lib")
