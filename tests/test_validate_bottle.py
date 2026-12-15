@@ -189,11 +189,13 @@ def test_kyojin_healthy_device_output_passes(tmp_path):
     assert data["tiers"]["tier2_device"]["status"] == "PASSED"
 
 
-def _run_tier2(tmp_path, formula, variant, script_body, hardware="absent"):
+def _run_tier2(
+    tmp_path, formula, variant, script_body, hardware="absent", binary_name=None
+):
     keg = tmp_path / "keg"
     bin_dir = keg / "bin"
     bin_dir.mkdir(parents=True)
-    binary = bin_dir / formula
+    binary = bin_dir / (binary_name or formula)
     binary.write_text(script_body, encoding="utf-8")
     binary.chmod(0o755)
     out_file = tmp_path / "proof.json"
@@ -317,6 +319,31 @@ def test_gufo_probe_passes_hw_absent(tmp_path):
     assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
 
 
+def test_project_maya_help_passes_hw_absent(tmp_path):
+    # Upstream `maya` (src/program/generate.cpp) accepts --help/-h (usage,
+    # exit 0); any other flag, including the spec's former --info device_cmd,
+    # is rejected as "unknown argument" with exit 2. The usage banner even
+    # contains the word "device" (--expert-cache-device1), so pre-fix the
+    # banner could not rescue the nonzero exit once tier 2 stopped letting
+    # device_ok_regex matches pass nonzero exits hardware-absent.
+    res, data = _run_tier2(
+        tmp_path,
+        "project-maya",
+        "rocm",
+        "#!/bin/sh\n"
+        'if [ "$1" = "--help" ] || [ "$1" = "-h" ]; then\n'
+        "  echo 'usage: maya [options] --expert-cache-device1 N'\n"
+        "  exit 0\n"
+        "fi\n"
+        'echo "unknown argument: $1" >&2\n'
+        "echo 'usage: maya [options] --expert-cache-device1 N' >&2\n"
+        "exit 2\n",
+        binary_name="maya",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
+
+
 def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
     # A nonzero exit (e.g. the unrecognized-subcommand path) must FAIL
     # hardware-absent even though the banner text mentions gfx1151.
@@ -328,6 +355,24 @@ def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
         "echo 'gufo banner: AMD RDNA 3.5 APU (gfx1151 Strix Halo)'\n"
         "echo \"error: unrecognized subcommand 'info'\" >&2\n"
         "exit 2\n",
+    )
+    assert res.returncode != 0
+    assert data["overall_status"] == "FAILED"
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_project_maya_nonzero_with_device_banner_fails_hw_absent(tmp_path):
+    # A nonzero exit whose output merely mentions "device" (here via the
+    # usage banner's --expert-cache-device1) must still FAIL: only a genuine
+    # no-device signal may pass a nonzero exit hardware-absent.
+    res, data = _run_tier2(
+        tmp_path,
+        "project-maya",
+        "rocm",
+        "#!/bin/sh\n"
+        "echo 'usage: maya [options] --expert-cache-device1 N' >&2\n"
+        "exit 2\n",
+        binary_name="maya",
     )
     assert res.returncode != 0
     assert data["overall_status"] == "FAILED"
