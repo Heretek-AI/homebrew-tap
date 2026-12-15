@@ -130,6 +130,23 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertEqual(entry["formula"], pins["packages"][name]["formula"])
                 self.assertIsInstance(entry["binaries"], list)
 
+    def test_kanidm_standalone_registration_held(self):
+        # CodeRabbit PR #169: kanidm's Web UI path is compiled in at build
+        # time (KANIDM_SERVER_UI_PKG_PATH) with no runtime/config override,
+        # so a standalone tarball cannot resolve it inside the extracted
+        # package. Hold the standalone registration until upstream supports
+        # a package-relative UI lookup; the Homebrew formula is unaffected.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertNotIn("kanidm", data["packages"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotRegex(workflow, r"(?m)^\s+- kanidm\s*$")
+        formula = (REPO_ROOT / "Formula" / "kanidm.rb").read_text(encoding="utf-8")
+        self.assertNotIn("Standalone package note", formula)
+        # The online-backup schedule is evaluated in local time upstream
+        # (cron_expr.upcoming(Local) in server/core/src/interval.rs).
+        self.assertNotIn("22:00 UTC", formula)
+        self.assertIn("22:00 local time", formula)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

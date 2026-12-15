@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, kanidm)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds)
         type: choice
         options:
           - libosmos
@@ -20,7 +20,6 @@ on:
           - hickory-dns
           - whishper
           - bluesky-pds
-          - kanidm
         required: true
       version:
         description: Release version (defaults to pkg/packages.json when empty)

@@ -112,7 +112,7 @@ class Kanidm < Formula
     pkgshare.install "examples/config" => "client-config.example"
 
     # Editable server configuration. The pristine sample stays in the
-    # keg (pkgshare) for the standalone package; the etc copy is seeded
+    # keg (pkgshare); the etc copy is seeded
     # on first install only (here and in post_install_steps for bottle
     # pours) and is never overwritten on upgrade. The defaults bind the
     # tap-reserved loopback port instead of upstream's [::]:443 and keep
@@ -203,7 +203,7 @@ class Kanidm < Formula
            kanidmd recover-account admin -c #{etc}/kanidm/server.toml
         Database, certificates, backups and the admin socket live under
         #{var}/kanidm; logs go to #{var}/log/kanidm.log. Online backups
-        default to #{var}/kanidm/backups daily at 22:00 UTC, 7 kept.
+        default to #{var}/kanidm/backups daily at 22:00 local time, 7 kept.
 
       LDAP is disabled unless ldapbindaddress is set in server.toml
       (upstream container default is 3636). This formula does not ship
@@ -215,13 +215,6 @@ class Kanidm < Formula
       #{pkgshare}/client-config.example (copy it to
       #{etc}/kanidm/config on Linuxbrew-style layouts, or pass
       -H/-D/--ca-path flags per invocation).
-
-      Standalone package note: the Web UI directory is compiled into
-      the binary as #{opt_prefix}/share/kanidm/ui. Inside the standalone
-      tarball that absolute path does not exist, so either set
-      role = "WriteReplicaNoUI" in server.toml, or symlink the
-      extracted prefix to that opt path (for example:
-      sudo mkdir -p #{HOMEBREW_PREFIX}/opt && sudo ln -sfn <extracted-prefix> #{opt_prefix}).
 
       Demo migrations under #{pkgshare}/migrations-examples create
       sample entries (tobias, lions) and are not applied automatically;

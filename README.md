@@ -313,7 +313,7 @@ brew services start heretek-ai/tap/kanidm
 kanidmd recover-account admin -c "$(brew --prefix)/etc/kanidm/server.toml"
 ```
 
-Set `domain`/`origin` in `server.toml` to your real hostname before first use (the shipped `idm.example.com` placeholder only passes `configtest`), and replace the self-signed `cert-generate` certificates for production. The service logs to `$(brew --prefix)/var/log/kanidm.log`. A standalone package (see `pkg/packages.json`) ships the same binaries with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs; standalone consumers must symlink the extracted prefix to the compiled-in opt path or set the no-UI server role, as documented in the formula caveats.
+Set `domain`/`origin` in `server.toml` to your real hostname before first use (the shipped `idm.example.com` placeholder only passes `configtest`), and replace the self-signed `cert-generate` certificates for production. The service logs to `$(brew --prefix)/var/log/kanidm.log`. No standalone package is registered for kanidm: its Web UI path is compiled into the binary at build time with no package-relative override, so a standalone tarball could not resolve it inside the extracted package.
 
 ### kyojin
 
