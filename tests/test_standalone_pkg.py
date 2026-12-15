@@ -1449,6 +1449,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (prefix / "libexec" / "gamevault").write_text(
                 "#!/usr/bin/env bash\n"
                 'GAMEVAULT_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'GAMEVAULT_PG_BIN="/opt/brew/opt/libpq/bin"\n'
                 'GAMEVAULT_VAR_DEFAULT="/opt/brew/var/gamevault"\n',
                 encoding="utf-8",
             )
@@ -1460,6 +1461,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             extracted = (out / "extracted" / "libexec" / "gamevault").read_text(encoding="utf-8")
             self.assertIn('GAMEVAULT_NODE="node"', extracted)
+            # No Homebrew prefix in the standalone package: the baked
+            # keg-only libpq bin is cleared so DB_SYSTEM=POSTGRESQL
+            # resolves the client tools from the host PATH instead.
+            self.assertIn('GAMEVAULT_PG_BIN=""', extracted)
             self.assertIn(
                 'GAMEVAULT_VAR_DEFAULT="${GAMEVAULT_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gamevault}"',
                 extracted,

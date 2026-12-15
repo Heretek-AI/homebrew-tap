@@ -426,7 +426,7 @@ relocate_peergos
 # GameVault standalone relocation. The Homebrew keg is the built
 # dist/ tree plus production node_modules (better-sqlite3/bcrypt .node
 # addons under libexec/node_modules) and a self-locating launcher;
-# only two baked absolute paths need rewriting for a standalone host:
+# only three baked absolute paths need rewriting for a standalone host:
 #   * GAMEVAULT_NODE: the keg's node@24 opt-bin path -> "node" from
 #     PATH (the standalone host must provide Node 24: the packaged
 #     better-sqlite3/bcrypt addons are built for the Node 24 major,
@@ -436,6 +436,11 @@ relocate_peergos
 #     gamevault derived from the launcher's own real location
 #     (GAMEVAULT_VAR still overrides it, like WHISHPER_VAR /
 #     BLUESKY_PDS_VAR).
+#   * GAMEVAULT_PG_BIN: the keg-only libpq opt-bin path -> "" (no
+#     Homebrew prefix; DB_SYSTEM=POSTGRESQL backup/restore then
+#     resolves pg_dump/pg_restore/dropdb/createdb from the host's
+#     own PATH, which the packaged build preserves in those
+#     subprocesses).
 # The launcher already derives dist/ from readlink -f of its own
 # path, so no libexec rewrite is needed; the builder inventories
 # and $ORIGIN-rewrites every ELF incl. the libexec .node addons.
@@ -449,6 +454,7 @@ relocate_gamevault() {
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \
     -e 's|^GAMEVAULT_NODE=.*|GAMEVAULT_NODE="node"|' \
+    -e 's|^GAMEVAULT_PG_BIN=.*|GAMEVAULT_PG_BIN=""|' \
     -e 's|^GAMEVAULT_VAR_DEFAULT=.*|GAMEVAULT_VAR_DEFAULT="${GAMEVAULT_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gamevault}"|' \
     "$launcher"
   printf 'relocated: %s (standalone node/state paths)\n' "$launcher"

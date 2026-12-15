@@ -35,6 +35,7 @@ FAKE_NODE = textwrap.dedent(
       exit 0
     fi
     {
+      printf 'PATH=%s\\n' "${PATH:-}"
       printf 'DB_SYSTEM=%s\\n' "${DB_SYSTEM:-}"
       printf 'SERVER_PORT=%s\\n' "${SERVER_PORT:-}"
       printf 'VOLUMES_CONFIG=%s\\n' "${VOLUMES_CONFIG:-}"
@@ -98,6 +99,8 @@ class TestGamevaultRuntime(unittest.TestCase):
         cls.fake_node.write_text(FAKE_NODE, encoding="utf-8")
         cls.fake_node.chmod(0o755)
         cls.var_default = cls.root / "var" / "gamevault"
+        cls.pg_bin = cls.root / "fake-pg-bin"
+        cls.pg_bin.mkdir(parents=True, exist_ok=True)
         source = FORMULA.read_text(encoding="utf-8")
         match = re.search(
             r"\(libexec/\"gamevault\"\)\.write <<~'EOS'\n(.*?)\n\s*EOS\n",
@@ -109,6 +112,7 @@ class TestGamevaultRuntime(unittest.TestCase):
         body = body.replace("__VERSION__", "17.2.0")
         body = body.replace("__NODE__", str(cls.fake_node))
         body = body.replace("__VAR__", str(cls.var_default))
+        body = body.replace("__LIBPQ_BIN__", str(cls.pg_bin))
         launcher = cls.libexec / "gamevault"
         launcher.write_text(body + "\n", encoding="utf-8")
         launcher.chmod(0o755)
@@ -282,6 +286,61 @@ class TestGamevaultRuntime(unittest.TestCase):
                 self.assertIn(f"\nCONSUMER_VOLUMES_FILES={external}\n", recorded)
                 self.assertTrue(external.is_dir(), label)
 
+    def test_empty_volume_file_uses_packaged_default_for_all_volumes(self) -> None:
+        # Upstream resolveEnv gives VOLUMES_*_FILE precedence even when
+        # its (trimmed) contents are empty: the volume falls back to
+        # upstream's default, mapped here to the packaged var/ default
+        # -- NOT to a direct VOLUMES_* value set alongside.
+        defaults = {
+            "VOLUMES_CONFIG": "config",
+            "VOLUMES_FILES": "files",
+            "VOLUMES_MEDIA": "media",
+            "VOLUMES_LOGS": "logs",
+            "VOLUMES_SQLITEDB": "db",
+            "VOLUMES_PLUGINS": "plugins",
+            "VOLUMES_SAVEFILES": "savefiles",
+        }
+        for name, suffix in defaults.items():
+            for label, content in (("empty", ""), ("whitespace", " \n\t\n")):
+                with self.subTest(name=name, label=label):
+                    decoy = self.root / "empty-file-decoy" / name.lower()
+                    secret = self.root / "empty-file" / f"{name.lower()}-{label}.secret"
+                    secret.parent.mkdir(parents=True, exist_ok=True)
+                    secret.write_text(content, encoding="utf-8")
+                    self.marker_path().unlink(missing_ok=True)
+                    result = self.run_launcher(
+                        env={f"{name}_FILE": str(secret), name: str(decoy)}
+                    )
+                    self.assertEqual(
+                        result.returncode, 0, result.stdout + result.stderr
+                    )
+                    recorded = self.marker_path().read_text(encoding="utf-8")
+                    expected = self.var_default / suffix
+                    self.assertIn(f"\n{name}={expected}\n", recorded)
+                    self.assertIn(f"\nCONSUMER_{name}={expected}\n", recorded)
+                    self.assertIn(f"\nFILEVAR_{name}_FILE=__UNSET__\n", recorded)
+                    self.assertTrue(expected.is_dir(), name)
+                    self.assertFalse(decoy.exists(), name)
+
+    def test_postgresql_client_bin_prepended_to_path(self) -> None:
+        # DB_SYSTEM=POSTGRESQL backup/restore shells out to pg_dump /
+        # pg_restore (and dropdb/createdb) by name; the libpq client
+        # dependency is keg-only, so the launcher must prepend its
+        # bin dir to the PATH the Node process (and, via the patched
+        # exec env, its subprocesses) inherits.
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nPATH={self.pg_bin}:", "\n" + recorded)
+        source = FORMULA.read_text(encoding="utf-8")
+        self.assertIn('depends_on "libpq"', source)
+        self.assertIn('GAMEVAULT_PG_BIN="__LIBPQ_BIN__"', source)
+        # Upstream exec() is called with env={PGPASSWORD} only, which
+        # replaces the whole environment; the built JS is patched to
+        # preserve PATH so the shell subprocess can find the clients.
+        self.assertIn("process.env.PATH", source)
+        self.assertIn("PGPASSWORD: this.config.DB.PASSWORD", source)
+
     def test_node_major_mismatch_rejected_before_state(self) -> None:
         # Clear the actual default var tree the keg launcher uses
         # (GAMEVAULT_VAR_DEFAULT; the keg launcher has no
@@ -326,6 +385,10 @@ class TestGamevaultRuntime(unittest.TestCase):
         packages = (REPO_ROOT / "pkg" / "packages.json").read_text(encoding="utf-8")
         self.assertIn('"gamevault"', packages)
         self.assertIn("Node 24.x on PATH", packages)
+        # Standalone has no libpq keg: the host must supply the
+        # PostgreSQL client tools the backup/restore subprocesses use.
+        self.assertIn("PostgreSQL client tools on PATH", packages)
+        self.assertIn("GAMEVAULT_PG_BIN", build)
 
 
 if __name__ == "__main__":

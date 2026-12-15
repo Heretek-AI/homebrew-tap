@@ -34,6 +34,15 @@ class Gamevault < Formula
   # addons are built for) keeps the better-sqlite3 addon ABI stable
   # independently of the default brew node major.
   depends_on "pnpm" => :build
+  # Upstream's PostgreSQL backup/restore shells out to pg_dump,
+  # pg_restore, dropdb and createdb by name (its Docker image installs
+  # the latest postgresql-client package for exactly this; pg_dump is
+  # backward-compatible with prior servers). The brew `libpq` keg
+  # supplies those client tools without bundling a PostgreSQL server;
+  # it is keg-only, so the launcher prepends its bin dir to PATH and
+  # the install-time patch below preserves PATH in the exec env
+  # upstream otherwise replaces with only PGPASSWORD.
+  depends_on "libpq"
   depends_on "node@24"
   # node-7z shells out to a `7z` binary by name when indexing game
   # archives (upstream files.service.ts / web-ui.service.ts; the
@@ -68,6 +77,20 @@ class Gamevault < Formula
     libexec.install "dist"
     libexec.install "package.json"
     cp_r prod_deps/"node_modules", libexec/"node_modules"
+
+    # Upstream's PostgreSQL backup/restore runs pg_dump, pg_restore,
+    # dropdb and createdb via exec() with `{ env: { PGPASSWORD } }`.
+    # Node replaces the whole environment with that object, so the
+    # child shell falls back to its compiled-in default PATH
+    # (/usr/local/bin:/usr/bin) and never sees the keg-only libpq bin
+    # dir the launcher prepends. Preserve PATH (which the launcher
+    # has already prepended with the libpq clients) alongside
+    # PGPASSWORD in every such exec, so a host client on PATH also
+    # works unchanged in the standalone package.
+    inreplace libexec/"dist/src/modules/database/database.service.js",
+              /env:\s*\{\s*PGPASSWORD:\s*this\.config\.DB\.PASSWORD\s*\}/,
+              'env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin", ' \
+              "PGPASSWORD: this.config.DB.PASSWORD }"
 
     # better-sqlite3/bcrypt ship multi-arch prebuilds (every OS, CPU
     # and libc flavour). brew audit rejects foreign-arch ELF in the
@@ -109,6 +132,16 @@ class Gamevault < Formula
       GAMEVAULT_NODE="__NODE__"
       GAMEVAULT_NODE_MAJOR="24"
       GAMEVAULT_VAR_DEFAULT="__VAR__"
+      GAMEVAULT_PG_BIN="__LIBPQ_BIN__"
+
+      # PostgreSQL client tools (pg_dump/pg_restore/dropdb/createdb)
+      # for DB_SYSTEM=POSTGRESQL backups: the keg-only libpq bin dir,
+      # prepended so the server's subprocesses find them by name. The
+      # standalone relocation empties this (no Homebrew prefix; the
+      # host's own client tools are expected on PATH).
+      if [[ -n "$GAMEVAULT_PG_BIN" ]]; then
+        export PATH="$GAMEVAULT_PG_BIN${PATH:+:$PATH}"
+      fi
 
       case "${1:-}" in
         -h|--help)
@@ -174,6 +207,21 @@ class Gamevault < Formula
           _gamevault_value="${_gamevault_value%"${_gamevault_value##*[![:space:]]}"}"
           if [[ -n "$_gamevault_value" ]]; then
             export "${_gamevault_volume}=${_gamevault_value}"
+          else
+            # An empty/whitespace-only _FILE still takes precedence
+            # over any direct VOLUMES_* value (upstream resolveEnv):
+            # fall back to this volume's packaged default, not to
+            # the direct value exported above.
+            case "$_gamevault_volume" in
+              VOLUMES_CONFIG) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/config" ;;
+              VOLUMES_FILES) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/files" ;;
+              VOLUMES_MEDIA) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/media" ;;
+              VOLUMES_LOGS) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/logs" ;;
+              VOLUMES_SQLITEDB) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/db" ;;
+              VOLUMES_PLUGINS) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/plugins" ;;
+              VOLUMES_SAVEFILES) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/savefiles" ;;
+            esac
+            export "${_gamevault_volume}=${_gamevault_default}"
           fi
           # Unset the consumed override: upstream re-reads _FILE in
           # Node after the cd into libexec below, which would
@@ -186,7 +234,7 @@ class Gamevault < Formula
           export "${_gamevault_volume}=$PWD/$_gamevault_value"
         fi
       done
-      unset _gamevault_volume _gamevault_file_var _gamevault_value
+      unset _gamevault_volume _gamevault_file_var _gamevault_value _gamevault_default
       # Packaged default is upstream's SQLite mode (no database server
       # to provision); PostgreSQL stays one env file away (see caveats).
       export DB_SYSTEM="${DB_SYSTEM:-SQLITE}"
@@ -205,9 +253,10 @@ class Gamevault < Formula
     EOS
     (libexec/"gamevault").chmod 0755
     {
-      "__VERSION__" => version.to_s,
-      "__NODE__"    => (formula_opt_bin("node@24")/"node").to_s,
-      "__VAR__"     => var_root.to_s,
+      "__VERSION__"   => version.to_s,
+      "__NODE__"      => (formula_opt_bin("node@24")/"node").to_s,
+      "__VAR__"       => var_root.to_s,
+      "__LIBPQ_BIN__" => formula_opt_bin("libpq").to_s,
     }.each do |placeholder, value|
       escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
       inreplace libexec/"gamevault", placeholder, escaped
@@ -253,7 +302,12 @@ class Gamevault < Formula
       instead (upstream's docker-compose.yml mode), set
       DB_SYSTEM=POSTGRESQL with DB_HOST, DB_PORT (default 5432),
       DB_USERNAME, DB_PASSWORD and DB_DATABASE (default gamevault) in
-      the service env file below instead.
+      the service env file below instead. PostgreSQL backup/restore
+      shells out to pg_dump/pg_restore (and dropdb/createdb): the
+      keg-only `libpq` runtime dependency supplies those clients, the
+      launcher prepends its bin dir to PATH, and the packaged build
+      preserves PATH in those subprocesses (upstream otherwise passes
+      only PGPASSWORD), so no separate client install is needed.
 
       Set a stable AUTH_SEED before first use (openssl rand -hex 32).
       Upstream derives its token/session signing seed from AUTH_SEED,
@@ -300,12 +354,13 @@ class Gamevault < Formula
       upgrade Homebrew, or run `gamevault` directly with the
       variables set in your shell instead of via the service.
 
-      The service listens on SERVER_PORT=18024 (tap registry port;
-      upstream's default is 8080). Upstream passes only the port to
-      listen(), so there is no host knob to bind loopback the way
-      other tap services do: the port binds all interfaces. Do not
-      expose it raw to the internet; front it with your own TLS
-      reverse proxy, and restrict port 18024 to the proxy host with
+      The service listens on the effective SERVER_PORT (18024 by
+      default; tap registry port; upstream's default is 8080).
+      Upstream passes only the port to listen(), so there is no host
+      knob to bind loopback the way other tap services do: the port
+      binds all interfaces. Do not expose it raw to the internet;
+      front it with your own TLS reverse proxy, and restrict the
+      effective SERVER_PORT (18024 by default) to the proxy host with
       a host firewall -- the proxy alone leaves the port reachable.
       (Upstream's HTTPS mode is SERVER_HTTPS_ENABLED=true with
       SERVER_HTTPS_KEY_PATH /
@@ -338,6 +393,8 @@ class Gamevault < Formula
     # Without it the generated systemd unit (Homebrew 6+ emits only the
     # specified env) has no PATH pointing at the prefix, so node-7z's
     # exec of `7z` by name (p7zip runtime dep in its own keg) fails.
+    # The keg-only libpq clients are not in this PATH; the launcher
+    # prepends their bin dir (see GAMEVAULT_PG_BIN).
     environment_variables PATH:        std_service_path_env,
                           DB_SYSTEM:   "SQLITE",
                           SERVER_PORT: "18024"
@@ -385,6 +442,15 @@ class Gamevault < Formula
     assert_match 'GAMEVAULT_NODE_MAJOR="24"', launcher
     assert_match 'VOLUMES_SQLITEDB="${VOLUMES_SQLITEDB:-$GAMEVAULT_VAR_DEFAULT/db}"', launcher
     assert_match 'DB_SYSTEM="${DB_SYSTEM:-SQLITE}"', launcher
+
+    # PostgreSQL clients: the launcher prepends the libpq bin dir,
+    # and the built database service preserves PATH in the
+    # pg_dump/pg_restore subprocess env (upstream passes only
+    # PGPASSWORD otherwise).
+    assert_match 'GAMEVAULT_PG_BIN="', launcher
+    assert_match "process.env.PATH",
+                 (libexec/"dist/src/modules/database/database.service.js").read
+    assert_match "effective SERVER_PORT", caveats
 
     # Cold start: boot against a throwaway SQLite-backed tree in the
     # test sandbox (real var/ is never touched) and require the
