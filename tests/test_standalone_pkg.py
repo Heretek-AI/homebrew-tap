@@ -92,14 +92,21 @@ class TestPackagesJson(unittest.TestCase):
         self.assertTrue({"rocm-runtime", "libosmos", "gufo", "kyojin"}.issubset(packages))
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
         rocm = pins["rocm"]["pinned_version"]
+        # ROCm packages are identified independently of the packages.json
+        # field itself: an enabled upstream-pins "rocm" variant means the
+        # package must carry rocm_version (CodeRabbit #160 OLp). Keying off
+        # field presence would silently pass a ROCm package that lost it.
+        rocm_packages = {
+            name
+            for name, pin in pins["packages"].items()
+            if (pin.get("variants") or {}).get("rocm", {}).get("status") == "enabled"
+        }
         for name, entry in packages.items():
             with self.subTest(package=name):
                 self.assertEqual(entry["arch"], "linux-x86_64")
                 self.assertEqual(entry["rpath_mode"], "origin")
-                # Non-ROCm packages (e.g. hickory-dns, a CPU-only Rust DNS
-                # server) carry no rocm_version; ROCm packages must pin the
-                # ledger's ROCm version.
-                if "rocm_version" in entry:
+                if name in rocm_packages:
+                    self.assertIn("rocm_version", entry)
                     self.assertEqual(entry["rocm_version"], rocm)
                 self.assertEqual(entry["repo"], pins["packages"][name]["repo"])
                 self.assertEqual(entry["formula"], pins["packages"][name]["formula"])
@@ -254,6 +261,34 @@ class TestValidateStandalone(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("does not match", result.stderr)
 
+    def test_homebrew_interp_fixture_rejected(self):
+        # OLl: a binary whose PT_INTERP is the Homebrew loader (as baked in
+        # by source builds on a brew host) must fail validation even with a
+        # valid $ORIGIN RPATH -- it cannot start in a bare LXC.
+        tiny = Path("/bin/true")
+        if not (CC and PATCHELF and READELF and ZSTD and TAR and tiny.is_file()):
+            self.skipTest("needs /bin/true + gcc/patchelf/readelf/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            fake_loader = "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+            demo = prefix / "bin" / "heretek-demo"
+            shutil.copy(tiny, demo)
+            demo.chmod(0o755)
+            rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
+            self.assertEqual(rewrite.returncode, 0, rewrite.stderr)
+            rewrite_rpath = run([PATCHELF, "--set-rpath", "$ORIGIN/../lib", str(demo)])
+            self.assertEqual(rewrite_rpath.returncode, 0, rewrite_rpath.stderr)
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("PT_INTERP", result.stderr)
+
     def test_tampered_tarball_rejected_by_sums(self):
         with tempfile.TemporaryDirectory() as td:
             release = self._release_dir(Path(td), rpath="$ORIGIN/../lib")
@@ -287,6 +322,40 @@ class TestBuildStandalone(unittest.TestCase):
             rpath = run([READELF, "-d", str(extracted_bin)])
             self.assertIn("$ORIGIN/../lib", rpath.stdout)
             self.assertNotIn("linuxbrew", rpath.stdout)
+            ran = run([str(extracted_bin)])
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+    def test_build_rewrites_homebrew_interp_to_system_loader(self):
+        # OLl: a prefix built against the Homebrew loader must come out of
+        # build-standalone.sh with the system loader as PT_INTERP (and
+        # $ORIGIN RPATH), and the result must validate.
+        tiny = Path("/bin/true")
+        if not tiny.is_file():
+            self.skipTest("needs /bin/true")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            fake_loader = "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+            demo = prefix / "bin" / "heretek-demo"
+            shutil.copy(tiny, demo)
+            demo.chmod(0o755)
+            rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
+            self.assertEqual(rewrite.returncode, 0, rewrite.stderr)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash", str(BUILD),
+                    "--package", "heretek-demo", "--version", "1.0.0",
+                    "--input-dir", str(prefix), "--out-dir", str(out),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted_bin = out / "extracted" / "bin" / "heretek-demo"
+            interp = run([READELF, "-l", str(extracted_bin)])
+            self.assertIn("/lib64/ld-linux-x86-64.so.2", interp.stdout)
+            self.assertNotIn("linuxbrew", interp.stdout)
             ran = run([str(extracted_bin)])
             self.assertEqual(ran.returncode, 0, ran.stderr)
 

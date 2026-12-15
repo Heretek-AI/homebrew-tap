@@ -32,9 +32,15 @@ class HickoryDns < Formula
 
     # Ship a loopback forwarding config so the server runs out of the box on
     # an unprivileged port (upstream defaults bind 0.0.0.0:53 and reference
-    # zone files that are not installed). The caveats below show how to run
+    # zone files that are not installed). The immutable sample stays in the
+    # versioned keg (pkgshare) for the standalone package; the editable
+    # Homebrew config lives under etc (the `post_install_steps` block below seeds
+    # it from this sample on first install). The caveats show how to edit
     # it; replace the upstream 8.8.8.8 forwarders with your own resolvers.
-    (pkgshare/"named.toml").write <<~TOML
+    # Both UDP and TCP connections are configured: in v0.26.4 a truncated
+    # UDP response disables UDP for the retry, so without TCP the resolver
+    # cannot obtain the complete answer.
+    named_toml = <<~TOML
       listen_addrs_ipv4 = ["127.0.0.1"]
       listen_port = 18053
 
@@ -49,11 +55,19 @@ class HickoryDns < Formula
       ip = "8.8.8.8"
       connections = [
           { protocol = { type = "udp" } },
+          { protocol = { type = "tcp" } },
       ]
 
       [zones.stores.options]
       timeout = 5
     TOML
+    (pkgshare/"named.toml").write named_toml
+    (etc/"hickory-dns").mkpath
+    # Never overwrite an existing editable config on upgrade; only the
+    # post_install_steps seed (bottle pours) plus this first-install write
+    # create it.
+    etc_config = etc/"hickory-dns/named.toml"
+    etc_config.write named_toml unless etc_config.exist?
     (var/"hickory-dns").mkpath
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
@@ -61,12 +75,23 @@ class HickoryDns < Formula
       version: version,
       arch:    Hardware::CPU.arch.to_s,
       builder: "cargo install --locked --path bin (upstream default features: sqlite, resolver)",
-      config:  "pkgshare/named.toml (loopback forwarder on 127.0.0.1:18053)",
+      config:  "etc/hickory-dns/named.toml (loopback forwarder on 127.0.0.1:18053)",
     )
   end
 
+  # Seed the editable config under etc on first install only. Upgrades must
+  # never overwrite a user's edited resolvers/zones (CodeRabbit #160 OLS);
+  # the packaged sample in pkgshare is the pristine reference for resets.
+  post_install_steps do
+    mkdir_p "hickory-dns", base: :var
+    unless_path_exists "hickory-dns/named.toml", base: :etc do
+      mkdir_p "hickory-dns", base: :etc
+      copy "share/hickory-dns/named.toml", "hickory-dns/named.toml", source_base: :prefix, target_base: :etc
+    end
+  end
+
   service do
-    run [opt_bin/"hickory-dns", "-c", opt_pkgshare/"named.toml", "-z", var/"hickory-dns"]
+    run [opt_bin/"hickory-dns", "-c", etc/"hickory-dns/named.toml", "-z", var/"hickory-dns"]
     keep_alive true
     working_dir var
     log_path var/"log/hickory-dns.log"
@@ -79,14 +104,16 @@ class HickoryDns < Formula
       `hickory-dns` binary from the pinned v#{version} source tarball (upstream
       publishes no binary assets) with its default features (sqlite, resolver).
 
-      A loopback forwarding configuration is installed at:
-        #{pkgshare}/named.toml
+      The editable loopback forwarding configuration lives at:
+        #{etc}/hickory-dns/named.toml
 
-      It listens on 127.0.0.1:18053 (an unprivileged port; upstream defaults to
-      0.0.0.0:53) and forwards to 8.8.8.8. Edit it to point at your own
-      resolvers and zones, then manage the service with:
+      It persists across upgrades (upgrades never overwrite etc); the
+      pristine packaged sample is kept at #{pkgshare}/named.toml. It
+      listens on 127.0.0.1:18053 (an unprivileged port; upstream defaults to
+      0.0.0.0:53) and forwards to 8.8.8.8 over UDP and TCP. Edit it to point
+      at your own resolvers and zones, then manage the service with:
         brew services start heretek-ai/tap/hickory-dns
-        hickory-dns --validate -c #{pkgshare}/named.toml -z #{var}/hickory-dns
+        hickory-dns --validate -c #{etc}/hickory-dns/named.toml -z #{var}/hickory-dns
 
       The service logs to #{var}/log/hickory-dns.log. Binding the standard
       DNS port 53 requires privileges a Homebrew service does not have; the
@@ -108,14 +135,29 @@ class HickoryDns < Formula
     assert_match(/Usage:/, help_out)
     assert_match(/--validate/, help_out)
 
-    # 2. Configuration validation: the shipped loopback forwarder config must
-    #    parse and load cleanly without binding any socket.
-    assert_match(/configuration files are validated/,
-                 shell_output("#{bin}/hickory-dns --validate -c #{pkgshare}/named.toml -z #{testpath} 2>&1"))
+    # 2. Configuration validation: the shipped configs (editable etc copy
+    #    and pristine pkgshare sample) must parse and load cleanly without
+    #    binding any socket, and must carry both UDP and TCP connections so
+    #    truncated UDP answers can be retried over TCP (v0.26.4 disables UDP
+    #    for the retry after truncation).
+    [etc/"hickory-dns/named.toml", pkgshare/"named.toml"].each do |config|
+      assert_match(/configuration files are validated/,
+                   shell_output("#{bin}/hickory-dns --validate -c #{config} -z #{testpath} 2>&1"))
+      config_text = config.read
+      assert_includes config_text, 'type = "udp"'
+      assert_includes config_text, 'type = "tcp"'
+    end
 
     # 3. Dynamic linker audit: the Rust binary must not have unresolved libs.
-    ldd_out = shell_output("ldd #{bin}/hickory-dns 2>&1")
-    refute_match(/not found/, ldd_out)
+    #    macOS has no `ldd`; use platform-conditional linkage display
+    #    (same pattern as Formula/project-maya.rb).
+    if OS.linux?
+      ldd_out = shell_output("ldd #{bin}/hickory-dns 2>&1")
+      refute_match(/not found/, ldd_out)
+    elsif OS.mac?
+      otool_out = shell_output("otool -L #{bin}/hickory-dns")
+      refute_match(/not found/, otool_out)
+    end
 
     # 4. Build metadata.
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)

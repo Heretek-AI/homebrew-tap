@@ -15,7 +15,9 @@ Checks (docs/ARCHITECTURE_SPEC.md sections 3-4):
   * SHA256SUMS on disk matches the tarball bytes
   * extracted ELF binaries have $ORIGIN in RUNPATH/RPATH (readelf -d) and
     never reference the Homebrew prefix; every DT_NEEDED entry resolves
-    inside the package or on the host default loader search path
+    inside the package or on the host default loader search path; every
+    PT_INTERP is a system loader (never a Homebrew-prefix interpreter,
+    which would not exist in a bare LXC)
 
 Exit 0 = valid; non-zero = at least one check failed (all failures printed).
 """
@@ -391,6 +393,41 @@ def check_needed(
             )
 
 
+def readelf_interp(path: Path) -> str | None:
+    """Return the PT_INTERP loader path from readelf -l, or None.
+
+    The path is passed after `--` so a leading dash can never be read as an
+    option (S8705 argument injection). Static binaries have no PT_INTERP.
+    """
+    result = subprocess.run(
+        ["readelf", "-l", "--", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        match = re.search(r"\[Requesting program interpreter: ([^\]]+)\]", line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def check_elf_interp(path: Path, rel: str, errors: list[str]) -> None:
+    """Fail when PT_INTERP points at the Homebrew prefix (OLl).
+
+    Source builds on a Homebrew host can bake Homebrew's loader in as the
+    ELF interpreter; build-standalone.sh rewrites it to the system loader,
+    and this check keeps any raw or regressed binary from shipping.
+    """
+    interp = readelf_interp(path)
+    if interp is not None and FORBIDDEN_RPATH in interp:
+        errors.append(
+            f"{rel}: PT_INTERP references the Homebrew prefix: {interp!r}"
+        )
+
+
 def check_elf_rpath(path: Path, rel: str, errors: list[str]) -> None:
     rpath = readelf_rpath(path)
     if rpath is None:
@@ -425,6 +462,7 @@ def validate_one_binary(
         # relocatability does not depend on RPATH.
         return False
     check_elf_rpath(target, rel, errors)
+    check_elf_interp(target, rel, errors)
     check_needed(target, rel, extract_dir, errors, host_dirs)
     return True
 

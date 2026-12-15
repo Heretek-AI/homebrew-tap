@@ -56,7 +56,7 @@
           "info"
         ],
         "device_ok_regex": "(?i)(gfx1151|strix halo|radeon|device|compute unit)",
-        "no_device_ok_regex": "(?i)(no .*device|no devices? (found|available)|unable to .*device|failed to .*device|hip error|hipErrorNoDevice|error|usage|help)",
+        "no_device_ok_regex": "(?i)(no .*device|no devices? (found|available)|unable to .*device|failed to .*device|hip error|hipErrorNoDevice)",
         "golden_cmd": [
           "bin/gufo",
           "test",
@@ -299,8 +299,7 @@
           "-z",
           "."
         ],
-        "device_ok_regex": "(?i)(configuration files are validated|hickory dns)",
-        "no_device_ok_regex": "(?i)(hickory dns|usage|error)"
+        "device_ok_regex": "(?i)(configuration files are validated)"
       }
     }
   }

@@ -233,12 +233,12 @@ The service listens on `127.0.0.1:18011`. hipfire has no `--port` flag; the serv
 **Upstream:** [hickory-dns/hickory-dns](https://github.com/hickory-dns/hickory-dns)
 **Purpose:** Safe and secure DNS server with a variety of protocol features (DNSSEC, TSIG, SIG(0), DoT, DoQ, DoH), operable as an authoritative server, forwarding resolver, stub resolver, or experimental recursor.
 **Platforms/backends:** Linux and macOS; CPU only. Upstream publishes no binary release assets, so the formula builds the `hickory-dns` server binary from the pinned source tarball with Cargo using the upstream default features (`sqlite`, `resolver`).
-**Options:** None. The formula installs a loopback forwarding configuration at `share/hickory-dns/named.toml` (`127.0.0.1:18053`, forwarding to `8.8.8.8`); edit it to point at your own resolvers and zones.
+**Options:** None. The formula installs a loopback forwarding configuration at `etc/hickory-dns/named.toml` (`127.0.0.1:18053`, forwarding to `8.8.8.8` over UDP and TCP); that editable copy persists across upgrades, and `share/hickory-dns/named.toml` keeps the pristine packaged sample. Edit the etc copy to point at your own resolvers and zones.
 **Commands:** `hickory-dns`.
 
 ```bash
 hickory-dns --version
-hickory-dns --validate -c "$(brew --prefix hickory-dns)/share/hickory-dns/named.toml" -z var/hickory-dns
+hickory-dns --validate -c "$(brew --prefix hickory-dns)/etc/hickory-dns/named.toml" -z var/hickory-dns
 brew services start heretek-ai/tap/hickory-dns
 ```
 
@@ -485,7 +485,7 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 | `hipfire` | `hipfire serve 127.0.0.1:18011 --no-prewarm` | `127.0.0.1:18011` | Loads the configured default model on demand; port uses the positional bind |
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
-| `hickory-dns` | `hickory-dns -c <pkgshare>/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the shipped `pkgshare/named.toml`; logs to `$(brew --prefix)/var/log/hickory-dns.log` |
+| `hickory-dns` | `hickory-dns -c <etc>/hickory-dns/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the editable `etc/hickory-dns/named.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/hickory-dns.log` |
 
 `libosmos` and `nib` have no service block and must be launched manually.
 
@@ -514,7 +514,7 @@ The table between the generated markers is maintained from the registry.
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
-| [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the shipped pkgshare/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053); the service block passes -c opt_pkgshare/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
+| [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
 <!-- END GENERATED: port-registry -->
 
 ## Updating
