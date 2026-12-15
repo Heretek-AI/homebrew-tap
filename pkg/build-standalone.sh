@@ -146,6 +146,11 @@ mkdir -p "$OUT_DIR"
 # Stage a private copy so the caller's prefix is never mutated in place.
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
+# Canonicalize the staging root once: with a symlinked or relative TMPDIR,
+# mktemp's lexical path differs from the physical paths readlink -f
+# returns in rewrite_rpath, whose containment compare would then skip
+# every ELF. All later containment and relative derivations use this root.
+STAGE_DIR="$(readlink -f -- "$STAGE_DIR")"
 cp -a "$INPUT_DIR"/. "$STAGE_DIR"/
 
 # Co-install layout (Thread 9): ROCm-consuming packages (libosmos, gufo)
@@ -415,7 +420,7 @@ rewrite_rpath() {
     if [[ -z "$rel" ]]; then
       continue
     fi
-    if ! readelf -h "$target" >/dev/null 2>&1; then
+    if ! readelf -h -- "$target" >/dev/null 2>&1; then
       continue
     fi
     seen[$target]=1

@@ -452,6 +452,14 @@ class Whishper < Formula
         exit 0
       fi
 
+      # Explicit setup/check/repair rejects CUDA before any bootstrap can
+      # download CPU dependencies, like the launch commands. The read-only
+      # --status/--log/--help exits above and --reset cleanup stay usable.
+      if [[ "${ANYSUB_DEVICE:-cpu}" == "cuda" ]]; then
+        printf 'whishper-setup: CUDA transcription is not packaged in this tap build; use the upstream CUDA container image\n' >&2
+        exit 3
+      fi
+
       if [[ $EUID -eq 0 && "${WHISHPER_ALLOW_ROOT:-0}" != "1" ]]; then
         printf 'whishper-setup: do not run the bootstrap as root (Homebrew keg; the standalone package sets WHISHPER_ALLOW_ROOT=1 for root/LXC consumers)\n' >&2
         exit 1
@@ -460,9 +468,23 @@ class Whishper < Formula
       # Fast path: no network, no writes. --check still verifies the adapters.
       if (( ! REPAIR )) && is_ready; then
         if (( CHECK )); then
-          "$READY_SRC/.venv/bin/anysub-adapters" >/dev/null
+          # Hold the shared lock across readiness + adapter execution so a
+          # concurrent --repair (exclusive; it removes .ready and reinstalls
+          # the venv) cannot replace packages underneath the check. The
+          # lock is released by process exit, or explicitly below before
+          # falling through to the exclusive path when the runtime changed
+          # while waiting for it.
+          mkdir -p "$WHISHPER_VAR_ROOT"
+          exec 9>"$LOCK"
+          flock -s 9
+          if is_ready; then
+            "$READY_SRC/.venv/bin/anysub-adapters" >/dev/null
+            exit 0
+          fi
+          exec 9>&-
+        else
+          exit 0
         fi
-        exit 0
       fi
 
       if (( ! QUIET )); then
@@ -594,7 +616,24 @@ class Whishper < Formula
       esac
 
       whishper_validate_device
-      whishper_lock_shared
+      # Take the lifetime shared lock only for a ready runtime. A cold
+      # web-only serve holds no lock: the web payload does not use the
+      # worker venv, and holding shared for the web lifetime would block
+      # whishper-setup/worker bootstrap until this process exits. The
+      # recheck releases the lock again if a repair/reset changed
+      # readiness while waiting for it.
+      WHISHPER_SERVE_LOCKED=0
+      if whishper_is_ready; then
+        whishper_lock_shared
+        WHISHPER_SERVE_LOCKED=1
+      fi
+      if (( WHISHPER_SERVE_LOCKED )) && ! whishper_is_ready; then
+        exec 9>&-
+        WHISHPER_SERVE_LOCKED=0
+      fi
+      if (( ! WHISHPER_SERVE_LOCKED )); then
+        printf 'whishper-serve: worker runtime not ready; serving web UI without the setup lock (run whishper-setup to create it)\n' >&2
+      fi
       whishper_export_env "${WHISHPER_VAR_ROOT}/app"
       cd "$WHISHPER_WEB_DIR"
       exec "$WHISHPER_NODE" build/index.js "$@"

@@ -404,6 +404,118 @@ class TestBuildStandalone(unittest.TestCase):
             check = run(["sha256sum", "-c", "SHA256SUMS"], cwd=str(out))
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
 
+    def test_symlinked_tmpdir_rewrites_rpath(self):
+        # EUEN_: with TMPDIR through a symlink (absolute or relative),
+        # mktemp's lexical STAGE_DIR differs from readlink -f targets;
+        # the builder must canonicalize STAGE_DIR or every ELF is
+        # silently skipped and validation rejects the Homebrew RPATH.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_fixture(tmp, rpath=FAKE_RPATH)
+            real_tmp = tmp / "real-tmp"
+            real_tmp.mkdir()
+            (tmp / "link-tmp").symlink_to(real_tmp, target_is_directory=True)
+            for label, tmpdir_value, cwd in (
+                ("abs-link", str(tmp / "link-tmp"), None),
+                ("rel-link", "link-tmp", str(tmp)),
+            ):
+                with self.subTest(tmpdir=label):
+                    out = tmp / f"out-{label}"
+                    result = run(
+                        [
+                            "bash",
+                            str(BUILD),
+                            "--package",
+                            "heretek-demo",
+                            "--version",
+                            "1.0.0",
+                            "--input-dir",
+                            str(prefix),
+                            "--out-dir",
+                            str(out),
+                        ],
+                        env={**os.environ, "TMPDIR": tmpdir_value},
+                        cwd=cwd,
+                    )
+                    self.assertEqual(
+                        result.returncode, 0, result.stdout + result.stderr
+                    )
+                    extracted_bin = out / "extracted" / "bin" / "heretek-demo"
+                    rpath = run([READELF, "-d", str(extracted_bin)])
+                    self.assertIn("$ORIGIN/../lib", rpath.stdout)
+                    self.assertNotIn("linuxbrew", rpath.stdout)
+
+    def test_nested_elf_needed_resolves_via_runpath(self):
+        # EUEOY: a nested ELF (libexec/web/addon.node) whose DT_NEEDED
+        # soname ships only in the package lib/ must resolve via its
+        # $ORIGIN/../../lib RUNPATH, not via ../lib from its own dir.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir()
+            (prefix / "libexec" / "web").mkdir(parents=True)
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            lib = prefix / "lib" / "libheretekdemo.so"
+            built_lib = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    "-Wl,-soname,libheretekdemo.so",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(lib),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            self.assertEqual(built_lib.returncode, 0, built_lib.stderr)
+            (tmp / "addon.c").write_text(
+                "extern int demo_answer(void);\n"
+                "int addon_answer(void){return demo_answer();}\n",
+                encoding="utf-8",
+            )
+            addon = prefix / "libexec" / "web" / "addon.node"
+            built_addon = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    str(tmp / "addon.c"),
+                    f"-L{prefix / 'lib'}",
+                    "-lheretekdemo",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(addon),
+                ]
+            )
+            self.assertEqual(built_addon.returncode, 0, built_addon.stderr)
+            needed = run([READELF, "-d", str(addon)])
+            self.assertIn("libheretekdemo.so", needed.stdout)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "nested-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted" / "libexec" / "web" / "addon.node"
+            rpath = run([READELF, "-d", str(extracted)])
+            self.assertIn("$ORIGIN/../../lib", rpath.stdout)
+
     def test_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

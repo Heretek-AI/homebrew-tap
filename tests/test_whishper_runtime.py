@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+import time
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -107,6 +109,139 @@ class TestWhishperRuntime(unittest.TestCase):
             text=True,
             env=env,
         )
+
+    def _make_ready_runtime(self, adapters_body: str | None = None) -> Path:
+        state = self.var_root / "cpu"
+        shutil.rmtree(state, ignore_errors=True)
+        venv_bin = state / f"src-{FORMULA_VERSION}" / ".venv" / "bin"
+        venv_bin.mkdir(parents=True)
+        worker = venv_bin / "anysub-worker"
+        worker.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        worker.chmod(0o755)
+        adapters = venv_bin / "anysub-adapters"
+        adapters.write_text(adapters_body or "#!/bin/sh\nexit 0\n", encoding="utf-8")
+        adapters.chmod(0o755)
+        (state / "state.json").write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "formula_version": FORMULA_VERSION,
+                    "runtime_id": RUNTIME_ID,
+                    "status": "ready",
+                    "step": "",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (state / ".ready").write_text(RUNTIME_ID, encoding="utf-8")
+        return state
+
+    def _write_lock_probe_node(self) -> None:
+        # Fake `node` for whishper-serve: report whether an exclusive lock
+        # can be taken on the variant lockfile while the web process runs.
+        node = self.libexec.parent / "fakebin" / "node"
+        node.write_text(
+            "#!/usr/bin/env python3\n"
+            "import fcntl, os\n"
+            "lock = os.path.join(os.environ['WHISHPER_VAR'], '.cpu.lock')\n"
+            "handle = open(lock, 'a+')\n"
+            "try:\n"
+            "    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "    print('acquired')\n"
+            "except BlockingIOError:\n"
+            "    print('blocked')\n",
+            encoding="utf-8",
+        )
+        node.chmod(0o755)
+
+    def test_check_holds_shared_lock_against_exclusive_repair(self) -> None:
+        # EUENm: --check must hold the shared lock across readiness +
+        # adapter execution; a concurrent exclusive --repair (which
+        # removes .ready and reinstalls the venv) must not swap packages
+        # underneath it.
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            self.skipTest("bootstrap refuses root without WHISHPER_ALLOW_ROOT")
+        marker = Path(self.temp.name) / "adapter-ran"
+        self._make_ready_runtime(adapters_body=f"#!/bin/sh\nprintf ran > {marker}\n")
+        lock_handle = open(self.var_root / ".cpu.lock", "a+")
+        fcntl.flock(lock_handle, fcntl.LOCK_EX)
+        proc = subprocess.Popen(
+            ["bash", str(self.paths["whishper-setup"]), "--check"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=self.env,
+        )
+        try:
+            time.sleep(1.5)
+            completed_early = proc.poll()
+            marker_early = marker.exists()
+        finally:
+            fcntl.flock(lock_handle, fcntl.LOCK_UN)
+            lock_handle.close()
+        _, err = proc.communicate(timeout=15)
+        self.assertIsNone(
+            completed_early,
+            "--check ran while the exclusive repair lock was held",
+        )
+        self.assertFalse(marker_early)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertTrue(marker.exists())
+
+    def test_cold_serve_does_not_block_setup(self) -> None:
+        # EUEN0: a cold (runtime-absent) whishper-serve must not hold the
+        # shared variant lock for its lifetime, or whishper-setup waits
+        # forever. A ready-runtime serve keeps the lifetime shared lock.
+        self._write_lock_probe_node()
+        (self.libexec / "web").mkdir(exist_ok=True)
+        shutil.rmtree(self.var_root / "cpu", ignore_errors=True)
+        res = subprocess.run(
+            ["bash", str(self.paths["whishper-serve"])],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=30,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("acquired", res.stdout)
+
+        self._make_ready_runtime()
+        res = subprocess.run(
+            ["bash", str(self.paths["whishper-serve"])],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=30,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("blocked", res.stdout)
+
+    def test_cuda_setup_paths_rejected_before_bootstrap(self) -> None:
+        # EUEOl: explicit setup paths (whishper-setup, --repair, and
+        # `whishper setup`) reject ANYSUB_DEVICE=cuda before installing
+        # any CPU dependencies; --status/--help stay read-only.
+        shutil.rmtree(self.var_root / "cpu", ignore_errors=True)
+        cuda = {"ANYSUB_DEVICE": "cuda"}
+        for args in ([], ["--repair"]):
+            res = self.run_script(*args, env_extra=cuda)
+            self.assertEqual(res.returncode, 3, f"{args}: {res.stdout} {res.stderr}")
+            self.assertIn("CUDA transcription is not packaged", res.stderr)
+            self.assertFalse((self.var_root / "cpu").exists())
+        res = subprocess.run(
+            ["bash", str(self.paths["whishper"]), "setup"],
+            capture_output=True,
+            text=True,
+            env={**self.env, **cuda},
+        )
+        self.assertEqual(res.returncode, 3, f"{res.stdout} {res.stderr}")
+        self.assertFalse((self.var_root / "cpu").exists())
+
+        res = self.run_script("--status", "--json", env_extra=cuda)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(json.loads(res.stdout)["ready"])
+        res = self.run_script("--help", env_extra=cuda)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse((self.var_root / "cpu").exists())
 
     def test_generated_scripts_parse(self) -> None:
         for path in self.paths.values():
@@ -267,10 +402,17 @@ class TestWhishperRuntime(unittest.TestCase):
         self.assertIn("whishper_ensure_runtime_and_lock", main)
         serve = self.paths["whishper-serve"].read_text(encoding="utf-8")
         self.assertIn("whishper_lock_shared", serve)
+        # EUEN0: the lifetime shared lock is taken only for a ready
+        # runtime, and released again if readiness changed under it.
+        self.assertIn("if whishper_is_ready; then", serve)
+        self.assertIn("WHISHPER_SERVE_LOCKED=0", serve)
         self.assertIn('exec "$WHISHPER_NODE" build/index.js', serve)
         boot = self.paths["whishper-bootstrap"].read_text(encoding="utf-8")
         # setup/reset exclusive, launch shared (no exclusive in launch paths)
         self.assertIn("flock 9", boot)
+        # EUENm: --check holds shared across readiness + adapter execution.
+        self.assertIn("flock -s 9", boot)
+        self.assertIn("exec 9>&-", boot)
 
     def test_repair_forces_reinstall(self) -> None:
         boot = self.paths["whishper-bootstrap"].read_text(encoding="utf-8")

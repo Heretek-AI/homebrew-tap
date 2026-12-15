@@ -381,14 +381,38 @@ def host_library_dirs() -> list[Path]:
     return dirs
 
 
-def needed_resolves_in_package(soname: str, origin_lib: Path, host_dirs: list[Path]) -> bool:
-    if resolve_under(origin_lib.parent, f"lib/{soname}") is not None and (origin_lib / soname).is_file():
+def runpath_dirs(path: Path, extract_dir: Path) -> list[Path]:
+    """In-package directories the loader searches via the ELF's RUNPATH.
+
+    $ORIGIN (and ${ORIGIN}) expands to the ELF's own resolved directory,
+    so each layout resolves exactly where the builder's RUNPATH points:
+    bin/ -> $ORIGIN/../lib, lib/ -> $ORIGIN, and nested ELFs such as
+    libexec/web/addon.node -> $ORIGIN/../../lib (the package lib/).
+    Entries resolving outside the package are ignored here; host loader
+    directories are checked separately by the caller.
+    """
+    rpath = readelf_rpath(path)
+    if not rpath:
+        return []
+    origin = path.resolve().parent
+    base = extract_dir.resolve()
+    dirs: list[Path] = []
+    for entry in rpath.split(":"):
+        if not entry:
+            continue
+        expanded = entry.replace("${ORIGIN}", str(origin)).replace("$ORIGIN", str(origin))
+        candidate = Path(expanded)
+        if not candidate.is_absolute():
+            continue
+        resolved = candidate.resolve()
+        if resolved == base or base in resolved.parents:
+            dirs.append(resolved)
+    return dirs
+
+
+def needed_resolves(soname: str, path: Path, extract_dir: Path, host_dirs: list[Path]) -> bool:
+    if any((d / soname).is_file() for d in runpath_dirs(path, extract_dir)):
         return True
-    parent = origin_lib.parent
-    if parent.is_dir():
-        for candidate in parent.iterdir():
-            if candidate.is_file() and candidate.name == soname:
-                return True
     return any((d / soname).is_file() for d in host_dirs)
 
 
@@ -397,15 +421,15 @@ def check_needed(
 ) -> None:
     """Fail when a DT_NEEDED soname cannot resolve (Thread 9).
 
-    A needed library resolves if it ships in the package ``lib/`` directory
-    (reached via the $ORIGIN RUNPATH) or on the host default loader path.
+    A needed library resolves if it is found in a directory from the
+    ELF's own $ORIGIN RUNPATH (the package ``lib/`` for bin/, lib/ and
+    nested layouts) or on the host default loader path.
     """
-    origin_lib = (extract_dir / Path(rel).parent / ".." / "lib").resolve()
     for soname in readelf_needed(path):
         if "/" in soname:
             errors.append(f"{rel}: DT_NEEDED {soname!r} is an absolute/relative path; expected a soname")
             continue
-        if not needed_resolves_in_package(soname, origin_lib, host_dirs):
+        if not needed_resolves(soname, path, extract_dir, host_dirs):
             errors.append(
                 f"{rel}: required shared library {soname!r} does not resolve "
                 "from the package layout or the host loader path"
