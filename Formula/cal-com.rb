@@ -50,8 +50,10 @@ class CalCom < Formula
   # DATABASE_URL / NEXTAUTH_SECRET / CALENDSO_ENCRYPTION_KEY values
   # are supplied via the per-service `brew services` env file
   # documented in caveats, never committed here and never seeded.
+  depends_on "patchelf" => :build
   depends_on :linux
   depends_on "node"
+  depends_on "openssl@3"
 
   def install
     yarn_release = buildpath/".yarn/releases/yarn-4.12.0.cjs"
@@ -180,6 +182,26 @@ class CalCom < Formula
     end
     if Dir[app/"**/deasync/bin/#{host_abi_dir}/*.node"].empty?
       odie "deasync prebuild missing for build node major version #{node_major}"
+    end
+
+    # Prisma's engines are upstream *-openssl-3.0.x prebuilds: the
+    # libquery_engine .so.node and schema-engine binaries staged above
+    # (top-level @prisma/engines, the copy nested under the prisma CLI,
+    # and any copy the standalone trace ships) NEED libssl.so.3 and
+    # libcrypto.so.3 but carry no RPATH, so they resolve against the
+    # host's system OpenSSL. `brew linkage --test` flags every
+    # non-allowlisted system library, and Homebrew's node carries
+    # openssl@4 (libssl.so.4), not 3 -- so declare openssl@3 above and
+    # point each offending ELF at it, preserving any existing RPATH.
+    openssl_lib = formula_opt_lib("openssl@3").to_s
+    Dir[app/"**/*"].each do |path|
+      next if File.directory?(path) || File.symlink?(path)
+      next if File.binread(path, 4) != "\x7FELF"
+
+      needed = Utils.safe_popen_read("patchelf", "--print-needed", path)
+      next unless needed.match?(/^lib(?:ssl|crypto)\.so\.3$/)
+
+      system "patchelf", "--add-rpath", openssl_lib, path
     end
 
     # Pinned Prisma schema + migrations for the one-time
@@ -454,6 +476,27 @@ class CalCom < Formula
     # Homebrew's Hardware::CPU.arch (x86_64 / arm64).
     node_arch = Hardware::CPU.intel? ? "x64" : Hardware::CPU.arch.to_s
     assert_path_exists Dir[libexec/"app/node_modules/deasync/bin/linux-#{node_arch}-node-*/*.node"].first
+
+    # Regression (linkage): the staged Prisma engines are
+    # *-openssl-3.0.x prebuilds whose libssl.so.3/libcrypto.so.3 must
+    # resolve from the brewed openssl@3, not the host system libraries
+    # (where `brew linkage --test` flags them as unwanted). Covers
+    # both engine kinds in the top-level @prisma/engines copy and the
+    # copy nested under the bundled prisma CLI.
+    if OS.linux?
+      prisma_engines = Dir[
+        libexec/"app/node_modules/@prisma/engines/libquery_engine-*",
+        libexec/"app/node_modules/@prisma/engines/schema-engine-*",
+        libexec/"app/node_modules/prisma/node_modules/@prisma/engines/libquery_engine-*",
+        libexec/"app/node_modules/prisma/node_modules/@prisma/engines/schema-engine-*",
+      ]
+      refute_empty prisma_engines
+      prisma_engines.each do |engine|
+        ldd_output = shell_output("ldd #{engine} 2>&1")
+        assert_match(%r{libssl\.so\.3 => \S*openssl@3/lib/libssl\.so\.3}, ldd_output)
+        assert_match(%r{libcrypto\.so\.3 => \S*openssl@3/lib/libcrypto\.so\.3}, ldd_output)
+      end
+    end
 
     # Service credentials are supplied via the `brew services` env file
     # documented in caveats, never via environment_variables.
