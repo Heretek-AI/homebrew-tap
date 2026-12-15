@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -641,6 +642,41 @@ class TestWorkflow(unittest.TestCase):
         self.assertNotIn("go install", text)
         self.assertNotIn("pip install", text)
         self.assertNotIn("download-actionlint", text)
+
+    def test_workflow_dispatch_package_choices(self):
+        # Regression: a package merged without being listed here 422s on
+        # workflow_dispatch ("not in allowed values", e.g. lemmy after #167).
+        # kanidm is deliberately absent: its standalone registration is held
+        # (PR #169) and must not be listed until that lands.
+        lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
+        options: list[str] = []
+        in_options = False
+        for line in lines:
+            if re.match(r"\s*options:\s*$", line):
+                in_options = True
+                continue
+            if in_options:
+                item = re.match(r"\s+- (.+)$", line)
+                if not item:
+                    break
+                options.append(item.group(1).strip())
+        self.assertTrue(options, "workflow_dispatch package choices not found")
+        for expected in (
+            "libosmos",
+            "gufo",
+            "kyojin",
+            "rocm-runtime",
+            "hickory-dns",
+            "whishper",
+            "bluesky-pds",
+            "lemmy",
+            "mcaptcha",
+            "crawlab",
+            "cal-com",
+        ):
+            self.assertIn(expected, options)
+        self.assertNotIn("kanidm", options)
+        self.assertEqual(len(options), len(set(options)), f"duplicate choices: {options}")
 
 
 class TestScriptOnlyAndTraversal(unittest.TestCase):
