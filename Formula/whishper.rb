@@ -188,6 +188,40 @@ class Whishper < Formula
         [[ "$(cat "$WHISHPER_READY" 2>/dev/null || true)" == "$WHISHPER_RUNTIME_ID" ]]
       }
 
+      whishper_validate_device() {
+        if [[ "${ANYSUB_DEVICE:-cpu}" == "cuda" ]]; then
+          printf 'whishper: CUDA transcription is not packaged in this tap build; use the upstream CUDA container image\n' >&2
+          return 3
+        fi
+      }
+
+      whishper_lock_shared() {
+        mkdir -p "$WHISHPER_VAR_ROOT" || return $?
+        exec 9>"$WHISHPER_VAR_ROOT/.$WHISHPER_VARIANT_DEFAULT.lock" || return $?
+        flock -s 9 || return $?
+      }
+
+      whishper_ensure_runtime_and_lock() {
+        whishper_validate_device || return $?
+        local attempt=0
+        for _ in 1 2 3; do
+          attempt=$((attempt + 1))
+          whishper_ensure_runtime || return $?
+          whishper_lock_shared || return $?
+          if whishper_is_ready; then
+            return 0
+          fi
+          exec 9>&-
+          printf 'whishper: runtime changed while waiting for its lock; retrying setup\n' >&2
+          if [[ "${WHISHPER_NO_BOOTSTRAP:-0}" == "1" ]]; then
+            printf 'whishper: runtime not initialized. Run: whishper-setup\n' >&2
+            return 2
+          fi
+        done
+        printf 'whishper: runtime did not stabilize after setup retries\n' >&2
+        return 2
+      }
+
       whishper_ensure_runtime() {
         if whishper_is_ready; then
           return 0
@@ -418,8 +452,8 @@ class Whishper < Formula
         exit 0
       fi
 
-      if [[ $EUID -eq 0 ]]; then
-        printf 'whishper-setup: do not run the bootstrap as root\n' >&2
+      if [[ $EUID -eq 0 && "${WHISHPER_ALLOW_ROOT:-0}" != "1" ]]; then
+        printf 'whishper-setup: do not run the bootstrap as root (Homebrew keg; the standalone package sets WHISHPER_ALLOW_ROOT=1 for root/LXC consumers)\n' >&2
         exit 1
       fi
 
@@ -513,7 +547,12 @@ class Whishper < Formula
       CURRENT_STEP=venv
       stage 2 "creating venv and installing locked worker (network)"
       cd "$NEW_SRC"
+      REINSTALL_ARGS=()
+      if (( REPAIR )); then
+        REINSTALL_ARGS+=(--reinstall)
+      fi
       "$WHISHPER_UV" sync --locked --no-dev --extra speech --extra cpu \
+        "${REINSTALL_ARGS[@]}" \
         --python "$WHISHPER_PYTHON" --python-preference only-system
       VENV="$NEW_SRC/.venv"
 
@@ -554,6 +593,8 @@ class Whishper < Formula
           exit 0 ;;
       esac
 
+      whishper_validate_device
+      whishper_lock_shared
       whishper_export_env "${WHISHPER_VAR_ROOT}/app"
       cd "$WHISHPER_WEB_DIR"
       exec "$WHISHPER_NODE" build/index.js "$@"
@@ -572,7 +613,7 @@ class Whishper < Formula
           exit 0 ;;
       esac
 
-      whishper_ensure_runtime
+      whishper_ensure_runtime_and_lock
       whishper_export_env "${WHISHPER_VAR_ROOT}/app"
       exec "$WHISHPER_VENV/bin/anysub-worker" "$@"
     WWORKER
@@ -595,7 +636,7 @@ class Whishper < Formula
         *) printf 'whishper: unknown command: %s\n' "$1" >&2; exit 2 ;;
       esac
 
-      whishper_ensure_runtime
+      whishper_ensure_runtime_and_lock
       whishper_export_env "${WHISHPER_VAR_ROOT}/app"
       cd "$WHISHPER_WEB_DIR"
 

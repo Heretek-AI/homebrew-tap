@@ -268,8 +268,11 @@ jobs:
               exit 1
             fi
           fi
-          # Thread 10: kyojin and whishper are text-keg script-only packages
-          # (their listed binaries are shell wrappers, not ELF).
+          # Thread 10: kyojin and whishper listed binaries are shell
+          # wrappers, so --script-only forwards --allow-no-elf for the
+          # wrappers; the builder still inventories and rewrites every ELF
+          # in the package (incl. libexec/**/*.node) and the validator
+          # scans every extracted ELF, so no ELF ships unchecked (ETCv5).
           if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ]; then
             extra_args+=(--script-only)
           fi

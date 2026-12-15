@@ -513,6 +513,137 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             entry = manifest["releases"]["1.0.0"]["linux-x86_64"]
             self.assertIn("bin/tool-cmd", entry["binaries"])
 
+    def test_libexec_elf_is_inventoried_and_validated(self):
+        # ETCv5: a better-sqlite3-style .node ELF under libexec/web must be
+        # listed in the manifest, $ORIGIN-rewritten, and checked -- even
+        # with --script-only for the shell wrappers.
+        if not (CC and PATCHELF and READELF):
+            self.skipTest("needs gcc/patchelf/readelf")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir()
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (tmp / "addon.c").write_text(LIB_C, encoding="utf-8")
+            addon = prefix / "libexec" / "web" / "node_modules" / "better-sqlite3" / "prebuilds" / "linux-x64.node"
+            addon.parent.mkdir(parents=True)
+            built = run([CC, "-shared", "-fPIC", f"-Wl,-rpath,{FAKE_RPATH}", "-o", str(addon), str(tmp / "addon.c")])
+            self.assertEqual(built.returncode, 0, built.stderr)
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "tool-pkg", "--version", "1.0.0",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            entry = manifest["releases"]["1.0.0"]["linux-x86_64"]
+            rel = "libexec/web/node_modules/better-sqlite3/prebuilds/linux-x64.node"
+            self.assertIn(rel, entry["binaries"])
+            extracted = out / "extracted" / rel
+            rpath = run([READELF, "-d", str(extracted)])
+            self.assertIn("$ORIGIN/", rpath.stdout)
+            self.assertNotIn("linuxbrew", rpath.stdout)
+
+    def test_unlisted_bad_elf_rejected_even_script_only(self):
+        # ETCv5 backstop: an ELF absent from the manifest inventory must
+        # fail validation even under --allow-no-elf.
+        if not (CC and READELF and ZSTD):
+            self.skipTest("needs gcc/readelf/zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir()
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (tmp / "addon.c").write_text(LIB_C, encoding="utf-8")
+            addon = prefix / "libexec" / "evil.node"
+            addon.parent.mkdir(parents=True, exist_ok=True)
+            built = run([CC, "-shared", "-fPIC", f"-Wl,-rpath,{FAKE_RPATH}", "-o", str(addon), str(tmp / "addon.c")])
+            self.assertEqual(built.returncode, 0, built.stderr)
+            release = tmp / "release"
+            release.mkdir()
+            # Tar the whole prefix (as build-standalone.sh does), not just
+            # bin/+lib/: the point is an ELF the manifest never lists.
+            raw = tmp / "full.tar"
+            packed = run([TAR, "-C", str(prefix), "-cf", str(raw), "."])
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            tarball = release / "tool-pkg-1.0.0-linux-x86_64.tar.zst"
+            comp = run([ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)])
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            generate(tarball, release, binaries="bin/tool", package="tool-pkg")
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release), "--allow-no-elf"])
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("evil.node", result.stderr)
+
+    def test_relocate_whishper_nondefault_prefix_and_root(self):
+        # ETCwV/ETCv9: non-/home/linuxbrew prefix still relocates; the
+        # standalone build gains WHISHPER_ALLOW_ROOT=1 (keg keeps guard).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "whishper"
+            tool.write_text("#!/bin/sh\necho w\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "whishper-version").write_text(
+                'WHISHPER_PYTHON="/opt/brew/opt/python@3.12/bin/python3.12"\n'
+                'WHISHPER_UV="/opt/brew/opt/uv/bin/uv"\n'
+                'WHISHPER_NODE="/opt/brew/opt/node/bin/node"\n'
+                'WHISHPER_VAR_ROOT="${WHISHPER_VAR:-/opt/brew/var/whishper}"\n'
+                'WHISHPER_WEB_DIR="/opt/brew/opt/whishper/libexec/web"\n'
+                'WHISHPER_WORKER_SRC="/opt/brew/opt/whishper/libexec/worker-src"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "whishper", "--version", "4.4.0",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "whishper-version").read_text(encoding="utf-8")
+            self.assertIn('WHISHPER_PYTHON="python3.12"', extracted)
+            self.assertIn('WHISHPER_ALLOW_ROOT=1', extracted)
+            self.assertIn('WHISHPER_PACKAGE_ROOT=', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_kyojin_nondefault_prefix(self):
+        # ETCwV: relocate_kyojin must not gate on the literal default
+        # prefix either; a /opt/brew-built keg still relocates.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "kyojin-serve"
+            tool.write_text("#!/bin/sh\necho k\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "kyojin-version").write_text(
+                'KYOJIN_PYTHON="/opt/brew/opt/python@3.12/bin/python3.12"\n'
+                'KYOJIN_SOURCE_DIR="/opt/brew/opt/kyojin/libexec/kyojin-src"\n'
+                'KYOJIN_VAR_ROOT="${KYOJIN_VAR:-/opt/brew/var/kyojin}"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "kyojin", "--version", "1.0.0",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "kyojin-version").read_text(encoding="utf-8")
+            self.assertIn('KYOJIN_PYTHON="python3.12"', extracted)
+            self.assertIn('KYOJIN_PACKAGE_ROOT=', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+
     def test_traversal_binary_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

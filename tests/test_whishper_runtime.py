@@ -192,11 +192,14 @@ class TestWhishperRuntime(unittest.TestCase):
             encoding="utf-8",
         )
         (state / ".ready").write_text("other-runtime", encoding="utf-8")
-        # Even with a matching identity, readiness requires the worker venv
-        # inside the versioned source copy (uv sync creates src-*/.venv).
+        # Even with matching state/.ready AND an executable worker venv
+        # inside the versioned source copy (uv sync creates src-*/.venv),
+        # readiness must fail on the runtime_id mismatch alone.
         venv_bin = state / f"src-{FORMULA_VERSION}" / ".venv" / "bin"
         venv_bin.mkdir(parents=True, exist_ok=True)
-        (venv_bin / "anysub-worker").touch()
+        worker_bin = venv_bin / "anysub-worker"
+        worker_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        worker_bin.chmod(0o755)
         res = subprocess.run(
             [
                 "bash",
@@ -209,6 +212,76 @@ class TestWhishperRuntime(unittest.TestCase):
             env=self.env,
         )
         self.assertEqual(res.stdout.strip(), "not-ready")
+
+        # Matching identity + executable worker -> ready (guards an
+        # always-not-ready regression); then drop only executability.
+        state_json = json.loads((state / "state.json").read_text(encoding="utf-8"))
+        state_json["runtime_id"] = RUNTIME_ID
+        (state / "state.json").write_text(json.dumps(state_json), encoding="utf-8")
+        (state / ".ready").write_text(RUNTIME_ID, encoding="utf-8")
+        self.assertEqual(self._is_ready(), "ready")
+        worker_bin.chmod(0o644)
+        self.assertEqual(self._is_ready(), "not-ready")
+
+    def _is_ready(self) -> str:
+        res = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$0"; whishper_is_ready && echo ready || echo not-ready',
+                str(self.paths["whishper-common.sh"]),
+            ],
+            capture_output=True,
+            text=True,
+            env=self.env,
+        )
+        return res.stdout.strip()
+
+    def test_cuda_validated_before_bootstrap(self) -> None:
+        # ANYSUB_DEVICE=cuda must fail (exit 3) before any bootstrap writes,
+        # on worker and supervisor paths; --help stays read-only.
+        env = {**self.env, "ANYSUB_DEVICE": "cuda"}
+        help_res = subprocess.run(
+            ["bash", str(self.paths["whishper-worker"]), "--help"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        for name in ("whishper-worker", "whishper"):
+            res = subprocess.run(
+                ["bash", str(self.paths[name])],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(res.returncode, 3, f"{name}: {res.stdout} {res.stderr}")
+            self.assertIn("CUDA transcription is not packaged", res.stderr)
+        self.assertFalse((self.var_root / "cpu").exists())
+        self.assertFalse((self.var_root / "cpu" / "setup.log").exists())
+
+    def test_launch_holds_shared_lock_through_exec(self) -> None:
+        common = self.paths["whishper-common.sh"].read_text(encoding="utf-8")
+        self.assertIn("flock -s 9", common)
+        self.assertIn("whishper_ensure_runtime_and_lock", common)
+        worker = self.paths["whishper-worker"].read_text(encoding="utf-8")
+        self.assertIn("whishper_ensure_runtime_and_lock", worker)
+        self.assertIn('exec "$WHISHPER_VENV/bin/anysub-worker"', worker)
+        main = self.paths["whishper"].read_text(encoding="utf-8")
+        self.assertIn("whishper_ensure_runtime_and_lock", main)
+        serve = self.paths["whishper-serve"].read_text(encoding="utf-8")
+        self.assertIn("whishper_lock_shared", serve)
+        self.assertIn('exec "$WHISHPER_NODE" build/index.js', serve)
+        boot = self.paths["whishper-bootstrap"].read_text(encoding="utf-8")
+        # setup/reset exclusive, launch shared (no exclusive in launch paths)
+        self.assertIn("flock 9", boot)
+
+    def test_repair_forces_reinstall(self) -> None:
+        boot = self.paths["whishper-bootstrap"].read_text(encoding="utf-8")
+        self.assertIn("--reinstall", boot)
+        self.assertIn("if (( REPAIR )); then", boot)
+        self.assertIn('REINSTALL_ARGS+=(--reinstall)', boot)
+
+    def test_root_guard_allows_standalone_override(self) -> None:
+        boot = self.paths["whishper-bootstrap"].read_text(encoding="utf-8")
+        self.assertIn('WHISHPER_ALLOW_ROOT', boot)
+        self.assertIn('[[ $EUID -eq 0 && "${WHISHPER_ALLOW_ROOT:-0}" != "1" ]]', boot)
 
     def test_cuda_device_is_rejected(self) -> None:
         res = subprocess.run(

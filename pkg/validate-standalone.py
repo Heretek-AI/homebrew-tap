@@ -500,6 +500,51 @@ def validate_one_binary(
     return True
 
 
+def listed_targets(extract_dir: Path, binaries: list) -> set[Path]:
+    targets: set[Path] = set()
+    for rel in binaries:
+        if not is_valid_binary_rel(rel):
+            continue
+        target = resolve_under(extract_dir, rel)
+        if target is not None and target.exists():
+            targets.add(target.resolve())
+    return targets
+
+
+def scan_all_elfs(
+    extract_dir: Path, errors: list[str], host_dirs: list[Path], skip: set[Path]
+) -> int:
+    """Validate every ELF in the extracted tree (ETCv5).
+
+    The manifest inventory lists ELFs the builder found; this scan is the
+    backstop that fails the build when an ELF ships unlisted (e.g. a
+    ``.node`` addon under ``libexec/``), even under ``--allow-no-elf``.
+    Returns the number of distinct ELF targets checked.
+    """
+    base = extract_dir.resolve()
+    seen: set[Path] = set()
+    checked = 0
+    for path in sorted(base.rglob("*")):
+        if not path.is_file():
+            continue
+        target = path.resolve()
+        if target in skip:
+            continue
+        if base not in target.parents and target != base:
+            errors.append(f"{path.relative_to(base)}: file escapes the extracted package: {target}")
+            continue
+        if target in seen:
+            continue
+        seen.add(target)
+        if not is_elf(target):
+            continue
+        rel = str(target.relative_to(base))
+        check_elf_rpath(target, rel, errors)
+        check_needed(target, rel, extract_dir, errors, host_dirs)
+        checked += 1
+    return checked
+
+
 def validate_binaries(
     extract_dir: Path, entry: dict, errors: list[str], allow_no_elf: bool
 ) -> None:
@@ -515,7 +560,8 @@ def validate_binaries(
             continue
         if validate_one_binary(rel, extract_dir, errors, host_dirs):
             checked += 1
-    if checked == 0 and not allow_no_elf and binaries:
+    scanned = scan_all_elfs(extract_dir, errors, host_dirs, listed_targets(extract_dir, binaries))
+    if checked == 0 and scanned == 0 and not allow_no_elf and binaries:
         errors.append("no ELF binaries were checked; pass --allow-no-elf for script-only packages")
 
 
