@@ -689,6 +689,74 @@ class TestSyncPackagesEntry(unittest.TestCase):
             data = json.loads(packages.read_text(encoding="utf-8"))
             self.assertEqual(data["packages"]["mcaptcha"]["version"], "1.47.0")
 
+    def test_syncs_registry_version_from_github_tag_archive_url(self):
+        # CodeRabbit PR #179: URL-only formulae (fider) have no explicit
+        # version line and the upstream-release updater only rewrites the
+        # tag-archive URL + sha256, so the registry version must be
+        # derived from the GitHub tag in the URL (leading v stripped).
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                "class Mcaptcha < Formula\n"
+                '  url "https://github.com/getfider/fider/archive/refs/tags/v0.43.0.tar.gz"\n'
+                '  sha256 "abc"\n'
+                "end\n",
+                "0.42.0",
+            )
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            data = json.loads(packages.read_text(encoding="utf-8"))
+            self.assertEqual(data["packages"]["mcaptcha"]["version"], "0.43.0")
+            self.assertEqual(data["packages"]["other"]["version"], "9.9.9")
+
+    def test_syncs_registry_version_from_unprefixed_tag_and_download_url(self):
+        cases = [
+            (
+                'url "https://github.com/LemmyNet/lemmy/archive/refs/tags/0.19.23.tar.gz"',
+                "0.19.23",
+            ),
+            (
+                'url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.22.0/osmos-0.22.0.tar.gz"',
+                "0.22.0",
+            ),
+        ]
+        for url_line, expected in cases:
+            with self.subTest(url_line=url_line), tempfile.TemporaryDirectory() as td:
+                formula, packages = self._write(
+                    Path(td),
+                    f"class Mcaptcha < Formula\n  {url_line}\nend\n",
+                    "0.42.0",
+                )
+                update_formulae.sync_packages_entry(str(packages), str(formula))
+                data = json.loads(packages.read_text(encoding="utf-8"))
+                self.assertEqual(data["packages"]["mcaptcha"]["version"], expected)
+
+    def test_explicit_version_wins_over_url_tag(self):
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                "class Mcaptcha < Formula\n"
+                '  url "https://github.com/getfider/fider/archive/refs/tags/v0.43.0.tar.gz"\n'
+                '  version "9.9.9-explicit"\n'
+                "end\n",
+                "0.42.0",
+            )
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            data = json.loads(packages.read_text(encoding="utf-8"))
+            self.assertEqual(data["packages"]["mcaptcha"]["version"], "9.9.9-explicit")
+
+    def test_nonnumeric_github_tag_leaves_registry_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                "class Mcaptcha < Formula\n"
+                '  url "https://github.com/getfider/fider/archive/refs/tags/stable.tar.gz"\n'
+                "end\n",
+                "0.42.0",
+            )
+            before = packages.read_text(encoding="utf-8")
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            self.assertEqual(packages.read_text(encoding="utf-8"), before)
+
     def test_no_explicit_version_leaves_registry_unchanged(self):
         with tempfile.TemporaryDirectory() as td:
             formula, packages = self._write(

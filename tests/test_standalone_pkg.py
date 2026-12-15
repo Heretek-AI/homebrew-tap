@@ -241,6 +241,54 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18021", formula)
         self.assertIn("18022", formula)
 
+    def test_fider_layout_and_migrate_caveats(self):
+        # Fider's Go binary resolves migrations/, dist/, views/,
+        # locale/, static/ and ssr.js relative to its working
+        # directory, so the keg mirrors the upstream Docker /app tree
+        # under libexec/fider-app and the launcher cds there; the
+        # server never runs migrations itself, so the explicit
+        # `fider migrate` step must stay documented.
+        formula = (REPO_ROOT / "Formula" / "fider.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn("libexec/\"fider-app\"", formula)
+        self.assertIn('app_dir.install "migrations", "views", "locale", "static", "dist"', formula)
+        self.assertIn("fider migrate", formula)
+        self.assertIn("DATABASE_URL", formula)
+        self.assertIn("127.0.0.1:18026", formula)
+        # CodeRabbit PR #179: fider must not reuse openregex's internal
+        # backend port (OPENREGEX_BACKEND_PORT default) -- both services
+        # bind 127.0.0.1, so the second to start would fail to bind. The
+        # registry port and the formula service PORT must agree and
+        # differ from the openregex backend default.
+        openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
+        backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
+        self.assertIsNotNone(backend)
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        fider_port = int(ports["services"]["fider"]["port"])
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(fider_port, int(service.group(1)))
+        self.assertNotEqual(fider_port, int(backend.group(1)))
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["fider"]
+        # CodeRabbit PR #179: fider has no explicit version line, so
+        # compare against the version sync_packages_entry derives
+        # from the GitHub tag in the formula URL (a bump to v0.43.0
+        # rewrites both together; a fixed "0.42.0" would fail then).
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertEqual(entry["binaries"], ["bin/fider", "libexec/fider-app/fider"])
+        self.assertIn("fider migrate", entry["note"])
+        self.assertIn("PORT=18026", entry["note"])
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -865,6 +913,7 @@ class TestWorkflow(unittest.TestCase):
             "crawlab",
             "cal-com",
             "openregex",
+            "fider",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
@@ -874,12 +923,21 @@ class TestWorkflow(unittest.TestCase):
         # CodeRabbit PR #170: a default standalone dispatch must not
         # read a stale pkg/packages.json version after autobump advances
         # the formula. The resolve step derives the default from the
-        # formula's explicit version (registry as fallback), and the
-        # autobump per-formula loop stages pkg/packages.json so the
-        # registry is bumped together with the formula and pin.
+        # formula's explicit version (or, for URL-only formulae such as
+        # fider, the GitHub tag in its URL; registry as last-resort
+        # fallback), and the autobump per-formula loop stages
+        # pkg/packages.json so the registry is bumped together with the
+        # formula and pin.
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("default_version()", text)
         self.assertIn('Formula/${formula_name}.rb', text)
+        # CodeRabbit PR #179: URL-only formulae (fider) have no explicit
+        # version line, so default_version must also derive the version
+        # from the GitHub tag in the formula URL (leading v stripped for
+        # numeric tags) before falling back to the registry.
+        self.assertIn("archive/refs/tags/", text)
+        self.assertIn("releases/download/", text)
+        self.assertIn('v[0-9]*', text)
         autobump = (
             REPO_ROOT / ".github" / "workflows" / "autobump.yml"
         ).read_text(encoding="utf-8")
@@ -1420,6 +1478,32 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
 @unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")
 class TestValidatorSelection(unittest.TestCase):
     """Thread 12/13/14 validator regressions (fresh extract, symlink ELF, --version/--arch)."""
+
+    def test_host_library_dirs_include_loader_lib64(self):
+        # The validator allowlists /lib64/ld-linux-x86-64.so.2 as a
+        # system PT_INTERP, so DT_NEEDED resolution must search /lib64
+        # (and /usr/lib64) too: v8go-linked binaries (fider) carry an
+        # explicit DT_NEEDED on the loader, which lives there on
+        # Fedora-family hosts instead of the multiarch directories.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        dirs = module.host_library_dirs()
+        self.assertIn(Path("/lib64"), dirs)
+        self.assertIn(Path("/usr/lib64"), dirs)
+        loader = Path("/lib64/ld-linux-x86-64.so.2")
+        if loader.is_file():
+            with tempfile.TemporaryDirectory() as td:
+                extract = Path(td)
+                binary = extract / "demo"
+                binary.write_bytes(b"")
+                self.assertTrue(
+                    module.needed_resolves(
+                        "ld-linux-x86-64.so.2", binary, extract, dirs
+                    )
+                )
 
     def _release_with_two_versions(self, tmp: Path) -> Path:
         prefix = compile_fixture(tmp, rpath="$ORIGIN/../lib")

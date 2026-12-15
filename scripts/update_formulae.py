@@ -874,35 +874,49 @@ def _matching_packages_entry(packages: dict, formula_name: str) -> dict | None:
     return None
 
 
-def _formula_registry_version(content: str) -> str | None:
-    """Return the registry version for a formula's text, or None.
+_GITHUB_TAG_URL_RES = (
+    # Tag-archive URLs rewritten by update_upstream_release_formula:
+    #   url "https://github.com/<owner>/<repo>/archive/refs/tags/<tag>.tar.gz"
+    re.compile(
+        r'url\s+"https://github\.com/[^/"]+/[^/"]+/archive/refs/tags/'
+        r'([^/"]+?)\.(?:tar\.gz|tgz|zip)"'
+    ),
+    # Release-asset URLs rewritten by the builder/rolling updaters:
+    #   url "https://github.com/<owner>/<repo>/releases/download/<tag>/<file>"
+    re.compile(r'url\s+"https://github\.com/[^/"]+/[^/"]+/releases/download/([^/"]+)/'),
+)
 
-    An explicit ``version "..."`` line wins. Formulae without one
-    (e.g. peergos, whose version Homebrew derives from its jar URL)
-    fall back to the tag of the first GitHub release-asset URL
-    (``releases/download/v<version>/...``), with the leading ``v``
-    stripped. Other URL shapes are not guessed at.
+
+def _url_derived_version(content: str) -> Optional[str]:
+    """Derive a version from the GitHub tag in a formula's URL, or None.
+
+    URL-only formulae (e.g. fider's tag-archive URL, peergos's
+    release-asset jar URL) have no explicit ``version`` line and the
+    updater rewrites only that GitHub tag URL and its sha256, so the
+    tag is the release the updater selected. A
+    leading ``v`` is stripped (via ``_release_version``); tags that do
+    not start with a digit after stripping are not guessed at.
     """
-    explicit = re.search(r'^\s*version\s+"([^"]+)"', content, re.MULTILINE)
-    if explicit:
-        return explicit.group(1)
-    release = re.search(
-        r'url\s+"https://github\.com/[^/"]+/[^/"]+/releases/download/'
-        r'v?(\d[^/"]*)/[^"]+"',
-        content,
-    )
-    return release.group(1) if release else None
+    for pattern in _GITHUB_TAG_URL_RES:
+        match = pattern.search(content)
+        if not match:
+            continue
+        version = _release_version(match.group(1))
+        return version if re.match(r"\d", version) else None
+    return None
 
 
 def sync_packages_entry(packages_path: str, formula_path: str) -> None:
     """Update ``version`` in ``pkg/packages.json`` for an updated formula.
 
-    The version comes from an explicit ``version "..."`` line, or —
-    for formulae without one — from the GitHub release-asset URL tag
-    (see :func:`_formula_registry_version`). Keeps the standalone
-    registry in step with formula bumps so a default standalone
-    dispatch does not read a stale version (and then rejects the keg
-    installed from the bumped formula).
+    An explicit ``version "..."`` line wins; URL-only formulae fall back
+    to the version derived from the GitHub tag in their URL (see
+    ``_url_derived_version``; this covers both fider's tag-archive URL
+    and peergos's release-asset URL). Formulae whose version cannot
+    be derived either way leave the registry entry unchanged.
+    Keeps the standalone registry in step with formula bumps so a
+    default standalone dispatch does not read a stale version (and
+    then rejects the keg installed from the bumped formula).
 
     ``packages_path`` is the trusted anchor: in ``main()`` it is derived
     from this script's location (``<tap>/pkg/packages.json``), so the
@@ -924,8 +938,10 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
     if not packages_file.is_file() or not formula_file.is_file():
         return
     with open(formula_file, "r", encoding="utf-8") as f:
-        version = _formula_registry_version(f.read())
-    if version is None:
+        content = f.read()
+    match = re.search(r'^\s*version\s+"([^"]+)"', content, re.MULTILINE)
+    version = match.group(1) if match else _url_derived_version(content)
+    if not version:
         return
     formula_name = formula_file.stem
     with open(packages_file, "r", encoding="utf-8") as f:

@@ -380,7 +380,11 @@ def host_library_dirs() -> list[Path]:
     # /lib64 and /usr/lib64 are part of the default trusted loader path
     # on x86_64 hosts (the loader itself lives there as
     # ld-linux-x86-64.so.2, and some wheels carry a DT_NEEDED on it);
-    # they are distinct directories from /lib on Debian/Ubuntu.
+    # they are distinct directories from /lib on Debian/Ubuntu and the
+    # canonical loader directories on Fedora-family hosts. A DT_NEEDED
+    # on the loader itself (e.g. ld-linux-x86-64.so.2 in v8go-linked
+    # binaries such as fider) must resolve from them instead of
+    # failing on those hosts.
     dirs.extend([Path("/lib"), Path("/usr/lib"), Path("/lib64"), Path("/usr/lib64"), Path("/lib/x86_64-linux-gnu"), Path("/usr/lib/x86_64-linux-gnu")])
     return dirs
 

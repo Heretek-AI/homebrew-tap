@@ -817,6 +817,44 @@
           "reason": "Python/Node regex web application; no Vulkan backend upstream"
         }
       }
+    },
+    "fider": {
+      "formula": "fider",
+      "remote": "https://github.com/getfider/fider.git",
+      "repo": "getfider/fider",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "fdf1246fb5e517ab428b8ab404499969073b3630b1d2ac1e116e9dec269c03a9",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.42.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
