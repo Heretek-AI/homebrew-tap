@@ -289,6 +289,28 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("fider migrate", entry["note"])
         self.assertIn("PORT=18026", entry["note"])
 
+    def test_stump_standalone_registration_and_pinned_binary(self):
+        # Stump installs the pinned upstream v0.1.16 binary bundle
+        # (stump_server + client web bundle), unlike lemmy which has
+        # no release assets and builds with cargo. The standalone
+        # registry entry must match that pin: the binary, the
+        # loopback port 18027, and the host-supplied PDFium caveat
+        # the formula documents.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("stump", data["packages"])
+        entry = data["packages"]["stump"]
+        formula = (REPO_ROOT / "Formula" / "stump.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "stump")
+        self.assertEqual(entry["repo"], "stumpapp/stump")
+        self.assertEqual(entry["binaries"], ["bin/stump_server"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("/v0.1.16/linux-build-results.zip", formula)
+        self.assertEqual(entry["version"], "0.1.16")
+        self.assertIn("18027", formula)
+        self.assertIn("PDFIUM_PATH", formula)
+        self.assertIn("STUMP_CLIENT_DIR", entry["note"])
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -914,6 +936,7 @@ class TestWorkflow(unittest.TestCase):
             "cal-com",
             "openregex",
             "fider",
+            "stump",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)

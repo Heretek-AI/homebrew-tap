@@ -108,6 +108,12 @@
       "host": "localhost",
       "configurable": true,
       "notes": "Set with -port 18023 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is openregex's internal backend port, so peergos uses 18023."
+    },
+    "stump": {
+      "port": 18027,
+      "executable": "stump_server",
+      "configurable": true,
+      "notes": "Set with STUMP_IP=127.0.0.1 STUMP_PORT=18027 in the service environment (environment overrides var/stump/Stump.toml; STUMP_CONFIG_DIR=var/stump, STUMP_CLIENT_DIR=share/stump/client). Upstream default is 0.0.0.0:10801. 18027 is the next free tap port: main uses 18021 openregex (18022 is its internal backend, not a tap-facing port), 18023 peergos and 18026 fider, and open branches claim 18024 (feat/gamevault-standalone) and 18025 (feat/yac-reader-library-standalone)."
     }
   }
 }
