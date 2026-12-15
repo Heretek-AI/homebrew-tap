@@ -17,12 +17,25 @@ class Pgbackweb < Formula
   depends_on "go" => :build
   depends_on "node" => :build
   depends_on "sqlc" => :build
+  # Upstream RestoreZip execs wget and unzip by name
+  # (internal/integration/postgres/postgres.go) and migrations are applied
+  # with the goose CLI, so all three are runtime dependencies, not build-only.
+  depends_on "goose"
+  depends_on "unzip"
+  depends_on "wget"
 
   # Upstream hardcodes Debian psql/pg_dump paths under /usr/lib/postgresql/
-  # (internal/integration/postgres/postgres.go) and ships no release assets,
-  # so the Go binary is built from the pinned source tarball. The required
-  # PBW_ENCRYPTION_KEY / PBW_POSTGRES_CONN_STRING environment variables are
-  # documented in caveats; the service block only sets the loopback bind.
+  # (internal/integration/postgres/postgres.go) with no PATH/env lookup, and
+  # local backups under the fixed /backups directory
+  # (internal/integration/storage/local.go). Neither path has an upstream
+  # configuration knob, and upstream ships no release assets, so the Go
+  # binary is built from the pinned source tarball. The brew postgresql
+  # formulae install clients under the Homebrew prefix rather than the
+  # Debian paths, so a depends_on would not resolve them; the caveats
+  # document the honest Linux requirement and the macOS limitation. The
+  # required PBW_ENCRYPTION_KEY / PBW_POSTGRES_CONN_STRING environment
+  # variables are documented in caveats; the service block only sets the
+  # loopback bind.
 
   def install
     # Upstream's build (Taskfile.yml: gen:db + build:static) generates the
@@ -51,6 +64,13 @@ class Pgbackweb < Formula
     system "go", "build", *std_go_args(output: bin/"pgbackweb"), "./cmd/app"
     system "go", "build", *std_go_args(output: libexec/"change-password"), "./cmd/changepw"
 
+    # Upstream applies schema changes with an external goose invocation
+    # (Taskfile.yml servem/goose tasks) against internal/database/migrations;
+    # the app binary never reads that directory. Install the pinned SQL
+    # migrations into the keg so users can run them with the declared
+    # goose runtime dependency (see caveats) instead of needing a checkout.
+    pkgshare.install "internal/database/migrations"
+
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant: "cpu",
       version: version.to_s,
@@ -59,14 +79,33 @@ class Pgbackweb < Formula
     )
   end
 
+  # Local backups go to the fixed /backups directory (upstream
+  # internal/integration/storage/local.go); there is no upstream env
+  # knob to relocate it. Create the writable Homebrew target directory
+  # here; on Linux the caveats document linking /backups to it, and on
+  # macOS / is a sealed system volume so /backups cannot be created
+  # there (see caveats).
+  post_install_steps do
+    mkdir_p "pgbackweb/backups", base: :var
+  end
+
   def caveats
     <<~EOS
       PG Back Web stores its own data in PostgreSQL and shells out to
-      versioned psql/pg_dump clients at the Debian paths
-      /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-18).
-      On Linux, install the matching postgresql-client packages for the
-      servers you back up; on macOS, point those paths at a local
-      PostgreSQL installation before scheduling backups.
+      versioned psql/pg_dump clients at the hardcoded Debian paths
+      /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-18,
+      upstream internal/integration/postgres/postgres.go). There is no
+      PATH or environment lookup: installing Homebrew's postgresql or
+      postgresql@<major> formulae does NOT satisfy this, because their
+      clients live under the Homebrew prefix (e.g.
+      #{HOMEBREW_PREFIX}/opt/postgresql@17/bin), not the Debian paths.
+      On Linux, install the matching postgresql-client-<major> packages
+      for the servers you back up. On macOS the Debian paths do not
+      exist and cannot be populated without privileged writes to roots
+      outside the Homebrew prefix, so backups/restores cannot run
+      against local clients until upstream adds a configurable client
+      path; use the Linux bottle/service, or back up remote servers
+      from there.
 
       Two environment variables are required before the service can start:
         PBW_ENCRYPTION_KEY         strong random key encrypting stored secrets
@@ -75,9 +114,26 @@ class Pgbackweb < Formula
       Optional: PBW_LISTEN_HOST (default 0.0.0.0), PBW_LISTEN_PORT
       (default 8085), PBW_PATH_PREFIX, TZ. The brew service binds
       127.0.0.1:18015; override PBW_LISTEN_HOST/PBW_LISTEN_PORT in the
-      service environment to change it. Run the database migrations
-      (goose up against internal/database/migrations) before first use,
-      and reset a forgotten password with:
+      service environment to change it.
+
+      Local ("local") backup destinations write to the fixed /backups
+      directory (upstream internal/integration/storage/local.go); there
+      is no environment variable to relocate it. On Linux, create the
+      link once (the directory #{var}/pgbackweb/backups is created on
+      install):
+        sudo ln -s #{var}/pgbackweb/backups /backups
+      On macOS /backups cannot be created on the sealed system volume,
+      so either create it with sufficient privilege before scheduling
+      local backups or use S3 destinations only.
+
+      Apply the database migrations once, before first use. The pinned
+      SQL lives in the keg at #{pkgshare}/migrations and goose is a
+      runtime dependency of this formula:
+        goose -dir #{pkgshare}/migrations postgres "$PBW_POSTGRES_CONN_STRING" up
+
+      Remote restores shell out to wget and unzip, which are declared
+      runtime dependencies of this formula. Reset a forgotten password
+      with:
         #{libexec}/change-password
     EOS
   end
@@ -108,6 +164,18 @@ class Pgbackweb < Formula
     output = shell_output("#{bin}/pgbackweb 2>&1", 1)
     assert_match "PBW_ENCRYPTION_KEY", output
     assert_match "PBW_POSTGRES_CONN_STRING", output
+
+    # 2b. Runtime dependencies: RestoreZip execs wget/unzip by name and
+    # migrations are applied with goose (see caveats). They live in their
+    # own kegs, so resolve them through the test PATH rather than bin/.
+    assert_path_exists which("wget")
+    assert_path_exists which("unzip")
+    assert_path_exists which("goose")
+
+    # 2c. Pinned goose migrations ship in the keg under pkgshare.
+    assert_path_exists pkgshare/"migrations"
+    assert_predicate pkgshare/"migrations", :directory?
+    refute_empty Dir[pkgshare/"migrations/*.sql"]
 
     # 3. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)

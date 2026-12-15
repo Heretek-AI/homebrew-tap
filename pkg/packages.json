@@ -109,7 +109,7 @@
         "libexec/change-password"
       ],
       "libraries": [],
-      "note": "Go/HTML web UI built from source (no upstream release assets). Requires a reachable PostgreSQL instance (PBW_POSTGRES_CONN_STRING) and Debian postgresql-client binaries at runtime."
+      "note": "Go/HTML web UI built from source (no upstream release assets). Requires a reachable PostgreSQL instance (PBW_POSTGRES_CONN_STRING), Debian postgresql-client binaries at the hardcoded /usr/lib/postgresql/<major>/bin paths, wget/unzip for remote restores, and goose with the keg migrations under share/pgbackweb/migrations; local destinations write to the fixed /backups directory (link it to a writable dir inside the LXC)."
     }
   }
 }
