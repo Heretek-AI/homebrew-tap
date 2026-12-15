@@ -319,29 +319,24 @@ def test_gufo_probe_passes_hw_absent(tmp_path):
     assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
 
 
-def test_project_maya_help_passes_hw_absent(tmp_path):
-    # Upstream `maya` (src/program/generate.cpp) accepts --help/-h (usage,
-    # exit 0); any other flag, including the spec's former --info device_cmd,
-    # is rejected as "unknown argument" with exit 2. The usage banner even
-    # contains the word "device" (--expert-cache-device1), so pre-fix the
-    # banner could not rescue the nonzero exit once tier 2 stopped letting
-    # device_ok_regex matches pass nonzero exits hardware-absent.
-    res, data = _run_tier2(
-        tmp_path,
-        "project-maya",
-        "rocm",
+def _maya_help_script():
+    # Upstream `maya` (src/program/generate.cpp) handles --help/-h before any
+    # device discovery (usage(); return 0) and rejects --info/--version as
+    # "unknown argument" with exit 2. The usage text mentions
+    # --expert-cache-device1, CUDA1 and M3.1, so it must never count as
+    # device-discovery evidence for any variant. Upstream offers no
+    # standalone device-probe flag on bin/maya, so tier 2 is SKIPPED (no
+    # device_cmd in the spec); --help remains the startup smoke check via
+    # the spec's help_cmd and the formula test.
+    return (
         "#!/bin/sh\n"
         'if [ "$1" = "--help" ] || [ "$1" = "-h" ]; then\n'
-        "  echo 'usage: maya [options] --expert-cache-device1 N'\n"
+        "  echo 'usage: maya [options] --expert-cache-device1 N (CUDA1, M3.1)'\n"
         "  exit 0\n"
         "fi\n"
         'echo "unknown argument: $1" >&2\n'
-        "echo 'usage: maya [options] --expert-cache-device1 N' >&2\n"
-        "exit 2\n",
-        binary_name="maya",
+        "exit 2\n"
     )
-    assert res.returncode == 0, res.stderr
-    assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
 
 
 def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
@@ -361,22 +356,20 @@ def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
     assert data["tiers"]["tier2_device"]["status"] == "FAILED"
 
 
-def test_project_maya_nonzero_with_device_banner_fails_hw_absent(tmp_path):
-    # A nonzero exit whose output merely mentions "device" (here via the
-    # usage banner's --expert-cache-device1) must still FAIL: only a genuine
-    # no-device signal may pass a nonzero exit hardware-absent.
+def test_project_maya_tier2_skipped_hw_present(tmp_path):
+    # With --hardware present, the --help banner must not report PASSED
+    # without discovering an accelerator: tier 2 is SKIPPED, not PASSED.
     res, data = _run_tier2(
         tmp_path,
         "project-maya",
         "rocm",
-        "#!/bin/sh\n"
-        "echo 'usage: maya [options] --expert-cache-device1 N' >&2\n"
-        "exit 2\n",
+        _maya_help_script(),
+        hardware="present",
         binary_name="maya",
     )
-    assert res.returncode != 0
-    assert data["overall_status"] == "FAILED"
-    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "SKIPPED"
+    assert data["overall_status"] != "FAILED"
 
 
 def test_gufo_probe_greeting_only_fails_hw_present(tmp_path):
@@ -429,3 +422,19 @@ def test_gufo_probe_enumeration_passes_hw_present(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert data["tiers"]["tier2_device"]["status"] == "PASSED"
+
+
+def test_project_maya_tier2_skipped_hw_absent(tmp_path):
+    # Hardware-absent CI previously counted the same --help exit 0 as
+    # PASSED_HW_ABSENT device evidence; it is now honestly SKIPPED.
+    res, data = _run_tier2(
+        tmp_path,
+        "project-maya",
+        "rocm",
+        _maya_help_script(),
+        hardware="absent",
+        binary_name="maya",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "SKIPPED"
+    assert data["overall_status"] != "FAILED"
