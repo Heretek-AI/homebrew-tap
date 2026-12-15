@@ -290,3 +290,97 @@ def test_gufo_no_device_nonzero_still_passes_hw_absent(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
+
+
+def test_gufo_probe_passes_hw_absent(tmp_path):
+    # Upstream `gufo probe` (src/cli/dispatch) is the device smoke command:
+    # it prints the banner and "Hello, Strix Halo!", then reports the absent
+    # HIP device and exits 0. The spec's former device_cmd `gufo info` is not
+    # a subcommand at all: dispatch prints the banner, then an
+    # unrecognized-subcommand error with exit 2, which the banner's
+    # gfx1151/Strix Halo text must not rescue hardware-absent.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        "echo 'gufo banner: AMD RDNA 3.5 APU (gfx1151 Strix Halo)'\n"
+        'if [ "$1" = "probe" ]; then\n'
+        "  echo 'Hello, Strix Halo!'\n"
+        "  echo 'No HIP device found - is kfd loaded / device in render group?'\n"
+        "  exit 0\n"
+        "fi\n"
+        "echo \"error: unrecognized subcommand '$1'\" >&2\n"
+        "exit 2\n",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
+
+
+def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
+    # A nonzero exit (e.g. the unrecognized-subcommand path) must FAIL
+    # hardware-absent even though the banner text mentions gfx1151.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        "echo 'gufo banner: AMD RDNA 3.5 APU (gfx1151 Strix Halo)'\n"
+        "echo \"error: unrecognized subcommand 'info'\" >&2\n"
+        "exit 2\n",
+    )
+    assert res.returncode != 0
+    assert data["overall_status"] == "FAILED"
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_gufo_probe_greeting_only_fails_hw_present(tmp_path):
+    # Upstream RunProbe (src/cli/diagnose/diagnose.cpp) prints the banner,
+    # "Hello, Strix Halo!" and "OK" and returns 0 even when HIP device
+    # discovery fails gracefully (GUFO_REQUIRE_* unset: "SKIP: HIP device
+    # discovery failed"). Hardware-present validation must require actual
+    # device-enumeration output, not the greeting/banner.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        'if [ "$1" = "probe" ]; then\n'
+        "  echo 'gufo banner: AMD RDNA 3.5 APU (gfx1151 Strix Halo)'\n"
+        "  echo 'Hello, Strix Halo!'\n"
+        "  echo 'ROCm version: 7.0.0'\n"
+        "  echo 'HIP error on hipGetDeviceCount: hipErrorNoDevice' >&2\n"
+        "  echo 'SKIP: HIP device discovery failed'\n"
+        "  echo 'OK'\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 2\n",
+        hardware="present",
+    )
+    assert res.returncode != 0, res.stderr
+    assert data["overall_status"] == "FAILED"
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_gufo_probe_enumeration_passes_hw_present(tmp_path):
+    # Actual enumeration from RunProbe/CheckGpu: a positive HIP device
+    # count followed by per-device lines. This must PASS hardware-present.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        'if [ "$1" = "probe" ]; then\n'
+        "  echo 'Hello, Strix Halo!'\n"
+        "  echo 'ROCm version: 7.0.0'\n"
+        "  echo 'HIP device count: 1'\n"
+        "  echo 'device[0]: AMD Radeon(TM) 8060S Graphics'\n"
+        "  echo '  arch:        gfx1151'\n"
+        "  echo 'OK'\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 2\n",
+        hardware="present",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "PASSED"
