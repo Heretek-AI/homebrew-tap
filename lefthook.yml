@@ -130,6 +130,38 @@ pre-commit:
           done
         fi
 
+    - name: port-uniqueness
+      glob: "{Formula/*.rb,scripts/port_registry.json}"
+      run: |
+        # test_service_ports_are_unique_and_registered needs PyYAML; skip
+        # gracefully when it (or python3) is missing locally, hard-fail in CI
+        # where LEFTHOOK_STRICT=1. Stdlib-only pin-sync below needs no PyYAML.
+        if ! command -v python3 >/dev/null 2>&1; then
+          echo "WARN: python3 not installed; skipping port uniqueness check."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+          echo "WARN: PyYAML not installed for python3; skipping port uniqueness check (install PyYAML locally, or set LEFTHOOK_STRICT=1 to hard-fail)."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        python3 -m unittest discover -s tests -p 'test_repo_consistency.py' -k test_service_ports_are_unique_and_registered -v
+
+    - name: pin-sync-check
+      glob: "Formula/*.rb"
+      run: |
+        if ! command -v python3 >/dev/null 2>&1; then
+          echo "WARN: python3 not installed; skipping formula pin sync check."
+          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          exit 0
+        fi
+        python3 scripts/pin_sync.py --check || {
+          echo "ERROR: formula_sha256 in .github/upstream-pins.json is out of sync with Formula/*.rb."
+          echo "Run 'python3 scripts/pin_sync.py' and stage the updated .github/upstream-pins.json with this commit."
+          exit 1
+        }
+
     - name: workflow-audit
       glob: ".github/workflows/*.{yml,yaml}"
       run: |
