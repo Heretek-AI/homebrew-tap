@@ -108,8 +108,9 @@ class Rtorrent < Formula
 
       The C++ library half of the pair, libtorrent-rakshasa, is a declared
       dependency on the Homebrew core bottle of the same upstream version
-      (0.16.29 lineage); `brew install --build-from-source` rebuilds the
-      whole dependency graph, this formula included, from source.
+      (0.16.29 lineage); `brew install --build-from-source` builds only
+      this formula from source and may still pour available dependency
+      bottles (including libtorrent-rakshasa).
     EOS
   end
 
