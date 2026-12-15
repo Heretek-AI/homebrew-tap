@@ -177,3 +177,30 @@ MISSING:1
 ```
 
 Acceptance: **PASS**.
+
+## Milestone 4: Implement `pkg/validate-standalone.py`
+
+Wrote `pkg/validate-standalone.py`: validates contract-v1 manifest shape
+(schema_version, package allowlist, safe filename, 64-hex sha256,
+size_bytes, binaries list), `SHA256SUMS` against tarball bytes, extracts the
+tarball, and checks every listed ELF binary for `$ORIGIN` in `RUNPATH`/`RPATH`
+(via `readelf -d`) with zero Homebrew-prefix references. Non-ELF entries
+(scripts such as kyojin's wrappers, symlinks) are skipped for the RPATH check;
+`--allow-no-elf` opts script-only packages in explicitly.
+
+Acceptance (fixtures built with gcc + a simulated Linuxbrew RUNPATH):
+
+```text
+$ python3 -B -m py_compile pkg/validate-standalone.py
+PYCOMPILE:0
+--- good fixture ($ORIGIN/../lib) ---
+OK: .../good/manifest.json (heretek-demo-1.0.0-linux-x86_64.tar.zst)
+GOOD:0
+--- bad fixture (/home/linuxbrew RPATH) ---
+FAIL: bin/heretek-demo: RUNPATH/RPATH references the Homebrew prefix: '/home/linuxbrew/.linuxbrew/opt/rocm-runtime/lib'
+FAIL: bin/heretek-demo: RUNPATH/RPATH lacks $ORIGIN: '/home/linuxbrew/.linuxbrew/opt/rocm-runtime/lib'
+BAD:1
+```
+
+Acceptance: **PASS**.
+
