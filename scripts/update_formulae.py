@@ -15,6 +15,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 GITHUB_API_BASE = "https://api.github.com/repos"
@@ -843,6 +844,83 @@ def sync_pin_entry(ledger_path: str, target: str, formula_path: str) -> None:
         f.write("\n")
 
 
+def _resolve_contained(path: str | Path, base: Path) -> Optional[Path]:
+    """Resolve ``path``; return it only if it stays inside ``base``.
+
+    Canonicalising with ``Path.resolve()`` collapses ``..`` components
+    and symlinks before the containment check, so a CLI-supplied path
+    (e.g. ``--formula-dir``) cannot escape the trusted base directory
+    (S8707 path-injection hardening).
+    """
+    resolved = Path(path).resolve()
+    if resolved == base or base not in resolved.parents:
+        return None
+    return resolved
+
+
+def _matching_packages_entry(packages: dict, formula_name: str) -> dict | None:
+    """Return the first registry entry matching ``formula_name``, or None.
+
+    An entry matches when its registry key equals ``formula_name`` or its
+    ``formula`` field does. Non-dict entries are skipped. Extracted from
+    ``sync_packages_entry`` to keep that function's cognitive complexity
+    within the repository limit (S3776) without suppression.
+    """
+    for name, entry in packages.items():
+        if not isinstance(entry, dict):
+            continue
+        if name == formula_name or entry.get("formula") == formula_name:
+            return entry
+    return None
+
+
+def sync_packages_entry(packages_path: str, formula_path: str) -> None:
+    """Update ``version`` in ``pkg/packages.json`` for an updated formula.
+
+    Only formulae with an explicit ``version "..."`` line can be synced
+    this way; URL-derived versions leave the registry entry unchanged.
+    Keeps the standalone registry in step with formula bumps so a
+    default standalone dispatch does not read a stale version (and
+    then rejects the keg installed from the bumped formula).
+
+    ``packages_path`` is the trusted anchor: in ``main()`` it is derived
+    from this script's location (``<tap>/pkg/packages.json``), so the
+    tap root is its grandparent (or its parent when a caller keeps the
+    registry file directly at the root). The CLI-derived
+    ``formula_path`` must resolve inside that root; paths escaping it
+    (via ``..`` or symlinks) are refused instead of being opened.
+    """
+    packages_resolved = Path(packages_path).resolve()
+    tap_root = (
+        packages_resolved.parent.parent
+        if packages_resolved.parent.name == "pkg"
+        else packages_resolved.parent
+    )
+    packages_file = _resolve_contained(packages_resolved, tap_root)
+    formula_file = _resolve_contained(formula_path, tap_root)
+    if packages_file is None or formula_file is None:
+        return
+    if not packages_file.is_file() or not formula_file.is_file():
+        return
+    with open(formula_file, "r", encoding="utf-8") as f:
+        match = re.search(r'^\s*version\s+"([^"]+)"', f.read(), re.MULTILINE)
+    if not match:
+        return
+    formula_name = formula_file.stem
+    with open(packages_file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    packages = data.get("packages", {})
+    if not isinstance(packages, dict):
+        return
+    entry = _matching_packages_entry(packages, formula_name)
+    if entry is None or entry.get("version") == match.group(1):
+        return
+    entry["version"] = match.group(1)
+    with open(packages_file, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Update Homebrew Tap Formulae with new releases and commits"
@@ -916,6 +994,9 @@ def main():
 
     ledger_path = os.path.join(
         os.path.dirname(__file__), "..", ".github", "upstream-pins.json"
+    )
+    packages_path = os.path.join(
+        os.path.dirname(__file__), "..", "pkg", "packages.json"
     )
     updated_targets = []
     updated_records = []
@@ -1014,6 +1095,7 @@ def main():
             if changed:
                 if args.sync_pins and not args.dry_run:
                     sync_pin_entry(ledger_path, target, formula_path)
+                    sync_packages_entry(packages_path, formula_path)
                 if target not in updated_targets:
                     updated_targets.append(target)
                     updated_records.append(

@@ -5,6 +5,7 @@
 Unit tests for update_formulae.py on the latest-main formula set.
 """
 
+import json
 import sys
 import tempfile
 import unittest
@@ -602,6 +603,101 @@ end
                 "0.33.1-gitaac3e48",
             )
         )
+
+
+class TestSyncPackagesEntry(unittest.TestCase):
+    """pkg/packages.json version sync on formula bumps (CodeRabbit PR #170)."""
+
+    def _write(
+        self, td: Path, formula_text: str, registry_version: str
+    ) -> tuple[Path, Path]:
+        formula = td / "mcaptcha.rb"
+        formula.write_text(formula_text, encoding="utf-8")
+        packages = td / "packages.json"
+        packages.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "packages": {
+                        "mcaptcha": {
+                            "formula": "mcaptcha",
+                            "version": registry_version,
+                        },
+                        "other": {"formula": "other", "version": "9.9.9"},
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return formula, packages
+
+    def test_syncs_registry_version_from_explicit_formula_version(self):
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                'class Mcaptcha < Formula\n  version "0.2.0.20260101000000-gitabc1234"\nend\n',
+                "0.1.0.20251007083441-gitb215a41",
+            )
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            data = json.loads(packages.read_text(encoding="utf-8"))
+            self.assertEqual(
+                data["packages"]["mcaptcha"]["version"],
+                "0.2.0.20260101000000-gitabc1234",
+            )
+            self.assertEqual(data["packages"]["other"]["version"], "9.9.9")
+
+    def test_formula_outside_packages_root_is_not_synced(self):
+        # S8707 regression: a CLI-supplied formula path (--formula-dir)
+        # that resolves outside the tap root anchored by packages.json
+        # must be refused, not opened and synced into the registry.
+        with (
+            tempfile.TemporaryDirectory() as td,
+            tempfile.TemporaryDirectory() as outside,
+        ):
+            _, packages = self._write(
+                Path(td),
+                'class Mcaptcha < Formula\n  version "0.1.0"\nend\n',
+                "0.1.0.20251007083441-gitb215a41",
+            )
+            outside_formula = Path(outside) / "mcaptcha.rb"
+            outside_formula.write_text(
+                'class Mcaptcha < Formula\n  version "9.9.9"\nend\n',
+                encoding="utf-8",
+            )
+            before = packages.read_text(encoding="utf-8")
+            update_formulae.sync_packages_entry(str(packages), str(outside_formula))
+            self.assertEqual(packages.read_text(encoding="utf-8"), before)
+
+    def test_no_explicit_version_leaves_registry_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                'class X < Formula\n  url "https://example.com/x-1.2.3.tar.gz"\nend\n',
+                "0.1.0.20251007083441-gitb215a41",
+            )
+            before = packages.read_text(encoding="utf-8")
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            self.assertEqual(packages.read_text(encoding="utf-8"), before)
+            self.assertEqual(
+                json.loads(before)["packages"]["mcaptcha"]["version"],
+                "0.1.0.20251007083441-gitb215a41",
+            )
+
+    def test_matching_registry_version_is_not_rewritten(self):
+        # Preservation for the S3776 helper extraction: when the first
+        # matching entry already carries the formula version, the
+        # registry file must be left byte-identical (no write).
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                'class Mcaptcha < Formula\n  version "0.2.0"\nend\n',
+                "0.2.0",
+            )
+            before = packages.read_text(encoding="utf-8")
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            self.assertEqual(packages.read_text(encoding="utf-8"), before)
 
 
 if __name__ == "__main__":

@@ -77,6 +77,12 @@
       "executable": "kanidmd server",
       "configurable": true,
       "notes": "Set in the editable etc/kanidm/server.toml (bindaddress = \"127.0.0.1:18044\"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443."
+    },
+    "mcaptcha": {
+      "port": 18018,
+      "executable": "mcaptcha",
+      "configurable": true,
+      "notes": "Set in the editable etc/mcaptcha/config.toml (ip = \"127.0.0.1\", port = 18018; the pkgshare copy is the pristine packaged sample); the service sets MCAPTCHA_CONFIG. Upstream default is 0.0.0.0:7000."
     }
   }
 }

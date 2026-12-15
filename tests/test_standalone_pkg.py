@@ -169,6 +169,24 @@ class TestPackagesJson(unittest.TestCase):
             section.index("kanidmd cert-generate"),
         )
 
+    def test_mcaptcha_license_and_smtp_caveats(self):
+        # CodeRabbit PR #170: the pinned upstream Cargo.toml declares
+        # "AGPLv3 or later version", and its verification() email helper
+        # is private and called only by its own test, so the formula
+        # must neither narrow the licence nor promise that configuring
+        # SMTP enables email verification.
+        formula = (REPO_ROOT / "Formula" / "mcaptcha.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-or-later"', formula)
+        self.assertNotIn('license "AGPL-3.0-only"', formula)
+        self.assertIn("Email verification is not available in this revision", formula)
+        self.assertNotIn("point it at a real SMTP server to use it", formula)
+        # The standalone registry version must match the formula's
+        # explicit version at the pin.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(data["packages"]["mcaptcha"]["version"], match.group(1))
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -746,6 +764,24 @@ class TestWorkflow(unittest.TestCase):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
         self.assertEqual(len(options), len(set(options)), f"duplicate choices: {options}")
+
+    def test_default_version_derived_from_formula_and_autobump_syncs_registry(self):
+        # CodeRabbit PR #170: a default standalone dispatch must not
+        # read a stale pkg/packages.json version after autobump advances
+        # the formula. The resolve step derives the default from the
+        # formula's explicit version (registry as fallback), and the
+        # autobump per-formula loop stages pkg/packages.json so the
+        # registry is bumped together with the formula and pin.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("default_version()", text)
+        self.assertIn('Formula/${formula_name}.rb', text)
+        autobump = (
+            REPO_ROOT / ".github" / "workflows" / "autobump.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            'git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json',
+            autobump,
+        )
 
 
 class TestScriptOnlyAndTraversal(unittest.TestCase):
