@@ -94,8 +94,10 @@ class Lemmy < Formula
 
         pictrs: {
           # No pict-rs image server is packaged here. "None" leaves
-          # remote images as direct links; run pict-rs separately and set
-          # its url (and api_key) here to enable local image hosting.
+          # remote images as direct links; run pict-rs separately, set
+          # its url (and api_key) here, and set image_mode to
+          # "StoreLinkPreviews" to enable local image hosting and
+          # thumbnail generation.
           url: "http://127.0.0.1:8080"
           image_mode: "None"
         }
@@ -105,9 +107,13 @@ class Lemmy < Formula
     (etc/"lemmy").mkpath
     # Never overwrite an existing editable config on upgrade; only the
     # post_install_steps seed (bottle pours) plus this first-install write
-    # create it.
+    # create it. The editable copy will hold the database password, so
+    # create it owner-only (0600) instead of the umask default (0644).
     etc_config = etc/"lemmy/config.hjson"
-    etc_config.write config_hjson unless etc_config.exist?
+    unless etc_config.exist?
+      etc_config.write config_hjson
+      etc_config.chmod 0600
+    end
     (var/"lemmy").mkpath
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
@@ -127,6 +133,9 @@ class Lemmy < Formula
     unless_path_exists "lemmy/config.hjson", base: :etc do
       mkdir_p "lemmy", base: :etc
       copy "share/lemmy/config.hjson", "lemmy/config.hjson", source_base: :prefix, target_base: :etc
+      # The editable copy will hold the database password; keep it
+      # owner-only (0600) rather than the copy's umask-default mode.
+      set_permissions "lemmy/config.hjson", "0600", base: :etc, recursive: false
     end
   end
 
@@ -160,9 +169,11 @@ class Lemmy < Formula
       from `hostname`.
 
       The sample config sets pictrs `image_mode: "None"` because no
-      pict-rs image server is packaged here; run pict-rs separately and
-      point `pictrs.url` (and `api_key`) at it to enable local image
-      hosting and thumbnails.
+      pict-rs image server is packaged here; run pict-rs separately,
+      point `pictrs.url` (and `api_key`) at it, and set
+      `image_mode: "StoreLinkPreviews"` to enable local image hosting
+      and thumbnails (with `"None"`, no thumbnails are generated and
+      the original remote image URL is used instead).
 
       Manage the service with:
         brew services start heretek-ai/tap/lemmy
@@ -208,6 +219,7 @@ class Lemmy < Formula
     assert_match(/PostgreSQL is required/, caveats)
     assert_match(/LEMMY_CONFIG_LOCATION/, caveats)
     assert_match(/LEMMY_DATABASE_URL/, caveats)
+    assert_match(/StoreLinkPreviews/, caveats)
 
     # 4. Dynamic linker audit: the Rust binary links libpq and must not
     #    have unresolved libraries.
