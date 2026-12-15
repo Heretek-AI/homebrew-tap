@@ -142,9 +142,7 @@ def readelf_rpath(path: Path) -> str | None:
     if output is None:
         return None
     for line in output.splitlines():
-        match = re.search(
-            r"\((?:RUNPATH|RPATH)\)\s+Library (?:runpath|rpath): \[(.*)\]", line
-        )
+        match = re.search(r"\((?:RUNPATH|RPATH)\)\s+Library (?:runpath|rpath): \[(.*)\]", line)
         if match:
             return match.group(1)
     return None
@@ -179,16 +177,12 @@ def select_entry(
     latest = manifest.get("latest")
     version = version_req if version_req is not None else latest
     if not isinstance(version, str) or version not in releases:
-        errors.append(
-            f"manifest.json: selected version {version!r} has no releases entry"
-        )
+        errors.append(f"manifest.json: selected version {version!r} has no releases entry")
         return None
     arch = arch_req if arch_req is not None else DEFAULT_ARCH
     by_arch = releases.get(version)
     if not isinstance(by_arch, dict) or not by_arch:
-        errors.append(
-            f"manifest.json: releases[{version!r}] must be a non-empty object"
-        )
+        errors.append(f"manifest.json: releases[{version!r}] must be a non-empty object")
         return None
     if arch_req is not None and arch not in by_arch:
         errors.append(f"manifest.json: no {arch!r} entry for version {version!r}")
@@ -212,11 +206,7 @@ def validate_manifest(
     if not isinstance(package, str) or not PACKAGE_RE.fullmatch(package):
         errors.append(f"manifest.json: invalid package name {package!r}")
     latest = manifest.get("latest")
-    if (
-        not isinstance(latest, str)
-        or not VERSION_RE.fullmatch(latest)
-        or ".." in latest
-    ):
+    if not isinstance(latest, str) or not VERSION_RE.fullmatch(latest) or ".." in latest:
         errors.append(f"manifest.json: invalid latest version {latest!r}")
     releases = manifest.get("releases")
     if not isinstance(releases, dict) or not releases:
@@ -234,9 +224,7 @@ def validate_version_block(version: object, by_arch: object, errors: list[str]) 
     if not VERSION_RE.fullmatch(str(version)) or ".." in str(version):
         errors.append(f"manifest.json: invalid release version key {version!r}")
     if not isinstance(by_arch, dict) or not by_arch:
-        errors.append(
-            f"manifest.json: releases[{version!r}] must be a non-empty object"
-        )
+        errors.append(f"manifest.json: releases[{version!r}] must be a non-empty object")
         return
     for arch, entry in by_arch.items():
         if not ARCH_RE.fullmatch(str(arch)):
@@ -262,26 +250,16 @@ def validate_entry(entry: object, errors: list[str], version: str, arch: str) ->
         return
     filename = entry.get("filename")
     if not is_safe_basename(filename):
-        errors.append(
-            f"manifest.json: {where}.filename is not a safe basename: {filename!r}"
-        )
+        errors.append(f"manifest.json: {where}.filename is not a safe basename: {filename!r}")
     sha256 = entry.get("sha256")
     if not isinstance(sha256, str) or not SHA256_RE.fullmatch(sha256):
-        errors.append(
-            f"manifest.json: {where}.sha256 must be 64 lowercase hex: {sha256!r}"
-        )
+        errors.append(f"manifest.json: {where}.sha256 must be 64 lowercase hex: {sha256!r}")
     size = entry.get("size_bytes")
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:
-        errors.append(
-            f"manifest.json: {where}.size_bytes must be a non-negative int: {size!r}"
-        )
+        errors.append(f"manifest.json: {where}.size_bytes must be a non-negative int: {size!r}")
     binaries = entry.get("binaries")
-    if not isinstance(binaries, list) or not all(
-        is_valid_binary_rel(b) for b in binaries
-    ):
-        errors.append(
-            f"manifest.json: {where}.binaries must be tar-relative paths inside the package"
-        )
+    if not isinstance(binaries, list) or not all(is_valid_binary_rel(b) for b in binaries):
+        errors.append(f"manifest.json: {where}.binaries must be tar-relative paths inside the package")
 
 
 def _resolve_existing_file(path: Path) -> Path | None:
@@ -317,9 +295,7 @@ def parse_sums(sums_path: Path, errors: list[str]) -> dict[str, str]:
     return seen
 
 
-def validate_sums(
-    sums_path: Path, release_dir: Path, entry: dict, errors: list[str]
-) -> None:
+def validate_sums(sums_path: Path, release_dir: Path, entry: dict, errors: list[str]) -> None:
     if not sums_path.is_file():
         errors.append(f"SHA256SUMS not found: {sums_path}")
         return
@@ -329,9 +305,7 @@ def validate_sums(
         return
     tarball = resolve_under(release_dir, str(filename))
     if tarball is None or not tarball.is_file():
-        errors.append(
-            f"tarball not found next to manifest: {release_dir / str(filename)}"
-        )
+        errors.append(f"tarball not found next to manifest: {release_dir / str(filename)}")
         return
     seen = parse_sums(sums_path, errors)
     if filename not in seen:
@@ -391,12 +365,8 @@ def extract(tarball: Path, dest: Path, errors: list[str]) -> bool:
         return False
     proc.wait()
     if proc.returncode != 0:
-        detail = (
-            proc.stderr.read().decode("utf-8", "replace").strip() if proc.stderr else ""
-        )
-        errors.append(
-            f"failed to extract {tarball}: zstd exited {proc.returncode} {detail}"
-        )
+        detail = proc.stderr.read().decode("utf-8", "replace").strip() if proc.stderr else ""
+        errors.append(f"failed to extract {tarball}: zstd exited {proc.returncode} {detail}")
         return False
     return True
 
@@ -414,16 +384,7 @@ def host_library_dirs() -> list[Path]:
     # Debian/Ubuntu) and some prebuilt addons/wheels (better-sqlite3's
     # linux-x64.node, openregex's wheels) DT_NEEDED that soname, which
     # only resolves when the 64-bit loader dirs are searched.
-    dirs.extend(
-        [
-            Path("/lib"),
-            Path("/usr/lib"),
-            Path("/lib64"),
-            Path("/usr/lib64"),
-            Path("/lib/x86_64-linux-gnu"),
-            Path("/usr/lib/x86_64-linux-gnu"),
-        ]
-    )
+    dirs.extend([Path("/lib"), Path("/usr/lib"), Path("/lib64"), Path("/usr/lib64"), Path("/lib/x86_64-linux-gnu"), Path("/usr/lib/x86_64-linux-gnu")])
     return dirs
 
 
@@ -446,9 +407,7 @@ def runpath_dirs(path: Path, extract_dir: Path) -> list[Path]:
     for entry in rpath.split(":"):
         if not entry:
             continue
-        expanded = entry.replace("${ORIGIN}", str(origin)).replace(
-            "$ORIGIN", str(origin)
-        )
+        expanded = entry.replace("${ORIGIN}", str(origin)).replace("$ORIGIN", str(origin))
         candidate = Path(expanded)
         if not candidate.is_absolute():
             continue
@@ -458,9 +417,7 @@ def runpath_dirs(path: Path, extract_dir: Path) -> list[Path]:
     return dirs
 
 
-def needed_resolves(
-    soname: str, path: Path, extract_dir: Path, host_dirs: list[Path]
-) -> bool:
+def needed_resolves(soname: str, path: Path, extract_dir: Path, host_dirs: list[Path]) -> bool:
     if any((d / soname).is_file() for d in runpath_dirs(path, extract_dir)):
         return True
     return any((d / soname).is_file() for d in host_dirs)
@@ -477,9 +434,7 @@ def check_needed(
     """
     for soname in readelf_needed(path):
         if "/" in soname:
-            errors.append(
-                f"{rel}: DT_NEEDED {soname!r} is an absolute/relative path; expected a soname"
-            )
+            errors.append(f"{rel}: DT_NEEDED {soname!r} is an absolute/relative path; expected a soname")
             continue
         if not needed_resolves(soname, path, extract_dir, host_dirs):
             errors.append(
@@ -532,7 +487,9 @@ def check_elf_interp(path: Path, rel: str, errors: list[str]) -> None:
     if interp is None:
         return
     if interp and not is_system_interp(interp):
-        errors.append(f"{rel}: PT_INTERP is not a supported system loader: {interp!r}")
+        errors.append(
+            f"{rel}: PT_INTERP is not a supported system loader: {interp!r}"
+        )
 
 
 def check_elf_rpath(path: Path, rel: str, errors: list[str]) -> None:
@@ -561,9 +518,7 @@ def validate_one_binary(
     if target.is_symlink():
         resolved = target.resolve()
         if extract_dir.resolve() not in resolved.parents:
-            errors.append(
-                f"{rel}: symlink target escapes the extracted package: {resolved}"
-            )
+            errors.append(f"{rel}: symlink target escapes the extracted package: {resolved}")
             return False
         target = resolved
     if not is_elf(target):
@@ -607,9 +562,7 @@ def scan_all_elfs(
         if target in skip:
             continue
         if base not in target.parents and target != base:
-            errors.append(
-                f"{path.relative_to(base)}: file escapes the extracted package: {target}"
-            )
+            errors.append(f"{path.relative_to(base)}: file escapes the extracted package: {target}")
             continue
         if target in seen:
             continue
@@ -638,13 +591,9 @@ def validate_binaries(
             continue
         if validate_one_binary(rel, extract_dir, errors, host_dirs):
             checked += 1
-    scanned = scan_all_elfs(
-        extract_dir, errors, host_dirs, listed_targets(extract_dir, binaries)
-    )
+    scanned = scan_all_elfs(extract_dir, errors, host_dirs, listed_targets(extract_dir, binaries))
     if checked == 0 and scanned == 0 and not allow_no_elf and binaries:
-        errors.append(
-            "no ELF binaries were checked; pass --allow-no-elf for script-only packages"
-        )
+        errors.append("no ELF binaries were checked; pass --allow-no-elf for script-only packages")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -653,9 +602,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sums", default=None, help="path to SHA256SUMS")
     parser.add_argument("--dir", default=".", help="release directory")
     parser.add_argument(
-        "--extract-dir",
-        default=None,
-        help="where to extract the tarball (default: <dir>/extracted)",
+        "--extract-dir", default=None, help="where to extract the tarball (default: <dir>/extracted)"
     )
     parser.add_argument("--package", default=None)
     parser.add_argument("--version", default=None)
@@ -671,18 +618,12 @@ def build_parser() -> argparse.ArgumentParser:
 def load_manifest(manifest_path: Path) -> dict | None:
     resolved = _resolve_existing_file(manifest_path)
     if resolved is None:
-        print(
-            f"validate-standalone: error: manifest not found: {manifest_path}",
-            file=sys.stderr,
-        )
+        print(f"validate-standalone: error: manifest not found: {manifest_path}", file=sys.stderr)
         return None
     try:
         data = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        print(
-            f"validate-standalone: error: cannot parse {manifest_path}: {exc}",
-            file=sys.stderr,
-        )
+        print(f"validate-standalone: error: cannot parse {manifest_path}: {exc}", file=sys.stderr)
         return None
     return data if isinstance(data, dict) else None
 
@@ -699,22 +640,14 @@ def main(argv: list[str] | None = None) -> int:
         print("validate-standalone: error: readelf not found on PATH", file=sys.stderr)
         return 2
     release_dir = Path(args.dir)
-    manifest_path = (
-        Path(args.manifest) if args.manifest else release_dir / "manifest.json"
-    )
+    manifest_path = Path(args.manifest) if args.manifest else release_dir / "manifest.json"
     sums_path = Path(args.sums) if args.sums else release_dir / "SHA256SUMS"
     if not manifest_path.is_file():
-        print(
-            f"validate-standalone: error: manifest not found: {manifest_path}",
-            file=sys.stderr,
-        )
+        print(f"validate-standalone: error: manifest not found: {manifest_path}", file=sys.stderr)
         return 1
     manifest = load_manifest(manifest_path)
     if manifest is None:
-        print(
-            f"validate-standalone: error: manifest not an object: {manifest_path}",
-            file=sys.stderr,
-        )
+        print(f"validate-standalone: error: manifest not an object: {manifest_path}", file=sys.stderr)
         return 1
     errors: list[str] = []
     entry = validate_manifest(manifest, errors, args.version, args.arch)
@@ -728,9 +661,7 @@ def main(argv: list[str] | None = None) -> int:
     if errors:
         return fail(errors)
     tarball = resolve_under(release_dir, str(entry.get("filename", "")))
-    extract_dir = (
-        Path(args.extract_dir) if args.extract_dir else release_dir / "extracted"
-    )
+    extract_dir = Path(args.extract_dir) if args.extract_dir else release_dir / "extracted"
     if tarball is not None and extract(tarball, extract_dir, errors):
         validate_binaries(extract_dir, entry, errors, args.allow_no_elf)
     if errors:
