@@ -13,6 +13,11 @@ pinned crawlab-core (25ed70356f13) and Homebrew's service.rb:
 * Task/spider storage must use the `fs.workspace.path` /
   `fs.repo.path` keys the pinned core reads, not the unread
   `spider.*` keys.
+* Task logs must not default to the pinned core's unwritable
+  `/var/log/crawlab`: the task-log file driver (writer in
+  `task/stats`, reader in `controllers/task`, both passing nil
+  options) must honour `log.dir` / `CRAWLAB_LOG_DIR`, and the
+  service must point it under `var/crawlab/logs`.
 """
 
 from __future__ import annotations
@@ -56,6 +61,9 @@ class TestCrawlabService(unittest.TestCase):
         cls.caveats = _section(cls.source, "  def caveats\n", "\n  service do")
         cls.post_install = _section(
             cls.source, "  post_install_steps do\n", "\n  def caveats"
+        )
+        cls.install = _section(
+            cls.source, "  def install\n", "\n  post_install_steps do"
         )
         cls.env = dict(re.findall(r'(CRAWLAB_[A-Z_]+):\s+"([^"]*)"', cls.service_block))
         readme = README.read_text(encoding="utf-8")
@@ -141,6 +149,35 @@ class TestCrawlabService(unittest.TestCase):
         self.assertIn('mkdir_p "crawlab/repo", base: :var', self.post_install)
         self.assertNotIn("crawlab/spiders", self.post_install)
         self.assertIn("fs.workspace.path/fs.repo.path", _normalized(self.caveats))
+
+    def test_task_logs_redirected_under_var(self) -> None:
+        # The pinned core's file log driver defaults BaseDir to
+        # /var/log/crawlab when callers pass nil options (both the
+        # task-stats writer and the task controller reader do), and
+        # no config key redirects it. The build must patch the
+        # driver to honour log.dir (the same viper pattern it
+        # already uses for log.ttl), keeping /var/log/crawlab only
+        # as the unset fallback.
+        self.assertIn("task/log/file_driver.go", self.install)
+        self.assertIn('viper.GetString("log.dir")', self.install)
+        self.assertIn('"/var/log/crawlab"', self.install)
+        # The service (not the 0644 generated unit's secrets, and
+        # not log_path, which only covers daemon output) points
+        # both writer and reader at a writable dir under var via
+        # the env mapping for log.dir: CRAWLAB_LOG_DIR.
+        self.assertEqual(
+            self.env.get("CRAWLAB_LOG_DIR"),
+            "#{var}/crawlab/logs",
+        )
+        self.assertIn('mkdir_p "crawlab/logs", base: :var', self.post_install)
+        caveats = _normalized(self.caveats)
+        self.assertIn("CRAWLAB_LOG_DIR=#{var}/crawlab/logs", caveats)
+        self.assertIn("/var/log/crawlab", caveats)
+        self.assertIn("CRAWLAB_LOG_DIR", _normalized(self.readme_section))
+        self.assertIn("var/crawlab/logs", _normalized(self.readme_section))
+        # The formula's own brew test guards the generated unit.
+        self.assertIn('assert_match "CRAWLAB_LOG_DIR", generated', self.source)
+        self.assertIn('assert_match "crawlab/logs", generated', self.source)
 
 
 if __name__ == "__main__":

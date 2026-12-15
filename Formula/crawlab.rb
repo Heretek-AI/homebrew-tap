@@ -49,6 +49,28 @@ class Crawlab < Formula
 
       patch_file = buildpath/".private-community/v0.6.3/core.patch"
       system "patch", "-d", core_dir.to_s, "-p1", "--input=#{patch_file}"
+
+      # The pinned core's task-log file driver defaults BaseDir to
+      # /var/log/crawlab (task/log/file_driver.go) and neither
+      # caller passes options: the task-stats writer
+      # (task/stats/service.go) and the task controller reader
+      # (controllers/task.go) both call GetLogDriver(DriverTypeFile,
+      # nil). A normal user cannot write /var/log/crawlab, so task
+      # output would be lost and the task-log API would return
+      # empty. Honour log.dir first, mirroring the driver's
+      # existing log.ttl viper lookup: the service sets it via
+      # CRAWLAB_LOG_DIR, and config.yml can set log.dir. The driver
+      # is a process-wide singleton, so writer and reader share
+      # the same directory. log_path/error_log_path in the service
+      # block only redirect daemon output, not task logs.
+      task_log_dir_fallback = [
+        'baseDir = viper.GetString("log.dir")',
+        'if baseDir == "" {',
+        'baseDir = "/var/log/crawlab"',
+        "}",
+      ].join("\n")
+      inreplace core_dir/"task/log/file_driver.go",
+                'baseDir = "/var/log/crawlab"', task_log_dir_fallback
       system "go", "mod", "edit", "-replace", "#{core_module}=#{core_dir}"
 
       system "go", "build", *std_go_args(output: bin/"crawlab"), "."
@@ -71,10 +93,13 @@ class Crawlab < Formula
   # remote SeaweedFS "/fs" prefix, not a local directory. Create
   # only the two local targets the core actually reads; the service
   # block points CRAWLAB_FS_WORKSPACE_PATH and
-  # CRAWLAB_FS_REPO_PATH at them (see caveats).
+  # CRAWLAB_FS_REPO_PATH at them (see caveats). Also create the
+  # task-log directory the patched file log driver writes under
+  # (service CRAWLAB_LOG_DIR; see install).
   post_install_steps do
     mkdir_p "crawlab/workspace", base: :var
     mkdir_p "crawlab/repo", base: :var
+    mkdir_p "crawlab/logs", base: :var
   end
 
   def caveats
@@ -152,7 +177,7 @@ class Crawlab < Formula
 
       For non-secret overrides of keys the service sets (API
       host/port, filer URL, master/worker flag, workspace/repo
-      paths), use that same per-service env file (Homebrew 6.0.15+;
+      paths, task-log dir), use that same per-service env file (Homebrew 6.0.15+;
       it persists across upgrades). Resolve the config home the way
       brew does (XDG vars win over ~/.homebrew):
         if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
@@ -196,6 +221,21 @@ class Crawlab < Formula
       binary is run without this service. There is no local spiders
       directory to point at: the core's fs path base is the remote
       SeaweedFS "/fs" prefix.
+
+      Task logs (per-task output served by the task-log API) are
+      not the daemon log above: the pinned core's file log driver
+      defaults to /var/log/crawlab, which a normal user cannot
+      write, so task output would be lost on a clean host. This
+      build patches the driver to honour log.dir (mirroring its
+      existing log.ttl lookup), and the service sets
+      CRAWLAB_LOG_DIR=#{var}/crawlab/logs (the env mapping for
+      log.dir), with that directory created at install time. The
+      task-stats writer and the task-log API reader share the one
+      driver instance, so both use the same directory. To move
+      task logs, override CRAWLAB_LOG_DIR in the env file above
+      (non-secret) or set log.dir in the private config file;
+      running `crawlab server` directly without either keeps the
+      /var/log/crawlab default.
     EOS
   end
 
@@ -213,7 +253,8 @@ class Crawlab < Formula
                           CRAWLAB_GRPC_SERVER_ADDRESS: "127.0.0.1:9666",
                           CRAWLAB_FS_FILER_URL:        "http://127.0.0.1:18019/filer",
                           CRAWLAB_FS_WORKSPACE_PATH:   "#{var}/crawlab/workspace",
-                          CRAWLAB_FS_REPO_PATH:        "#{var}/crawlab/repo"
+                          CRAWLAB_FS_REPO_PATH:        "#{var}/crawlab/repo",
+                          CRAWLAB_LOG_DIR:             "#{var}/crawlab/logs"
     log_path var/"log/crawlab.log"
     error_log_path var/"log/crawlab.log"
   end
@@ -240,8 +281,8 @@ class Crawlab < Formula
     # Secrets belong in the private config file (chmod 600), not the
     # brew services env file, which Homebrew serializes into the
     # generated (0644) service file. The generated unit must carry
-    # the non-secret filer/workspace/repo settings aligned with the
-    # API port, and no secret keys at all.
+    # the non-secret filer/workspace/repo/task-log settings aligned
+    # with the API port, and no secret keys at all.
     assert_match "conf/config.yml", caveats
     assert_match "chmod 600", caveats
     assert_match "0644", caveats
@@ -255,6 +296,10 @@ class Crawlab < Formula
     assert_match "http://127.0.0.1:18019/filer", generated
     assert_match "CRAWLAB_FS_WORKSPACE_PATH", generated
     assert_match "CRAWLAB_FS_REPO_PATH", generated
+    assert_match "CRAWLAB_LOG_DIR", caveats
+    assert_match "/var/log/crawlab", caveats
+    assert_match "CRAWLAB_LOG_DIR", generated
+    assert_match "crawlab/logs", generated
 
     # 4. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
