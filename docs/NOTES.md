@@ -249,3 +249,41 @@ OVERWRITE_GUARD:1   # refused to overwrite an existing tarball
 Acceptance: **PASS** (the end-to-end build lives in
 `tests/test_standalone_pkg.py` from Milestone 7).
 
+## Milestone 6: Add `.github/workflows/build-standalone.yml`
+
+Created the workflow: `workflow_dispatch` (package choice + optional
+version), `push` on `pkg/**`/`Formula/**`/workflow path, `pull_request` on
+`pkg/**`/tests/workflow path, and `release: published`. Actions are
+SHA-pinned: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`
+(repo convention), `actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0`
+(repo convention), `actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2`
+(verified via GitHub API; no prior use in this repo). Top-level
+`permissions: {}`; `validate` job is `contents: read`, `publish` is
+`contents: write` only.
+
+- `validate` job (ubuntu-latest): checkout (`persist-credentials: false`),
+  registry jq check, `tests/test_standalone_pkg.py` (lands in M7),
+  shellcheck, actionlint, and a `--dry-run` smoke build + `sha256sum -c`.
+- `publish` job (dispatch/release only, `needs: validate`): resolves
+  package/version from inputs or `pkg/packages.json`, builds from a
+  Homebrew prefix under `RUNNER_TEMP`, uploads artifacts, and publishes
+  versioned + rolling `latest` GitHub Releases via `gh release`
+  (`--clobber` on re-runs). **Bottle-prefix ingestion is not wired yet**: if
+  no built prefix exists the job fails loudly rather than publishing an
+  empty package. First live publish is `not verified`.
+
+Acceptance:
+
+```text
+$ python3 -c 'import yaml; yaml.safe_load(open(".github/workflows/build-standalone.yml"))'
+YAML OK
+$ actionlint .github/workflows/build-standalone.yml
+ACTIONLINT:0
+jobs: ['publish', 'validate']
+validate perms: {'contents': 'read'}
+publish perms: {'contents': 'write'}
+```
+
+actionlint initially flagged SC2129 (style) in the resolve step; fixed by
+grouping the `${GITHUB_OUTPUT}` appends. Acceptance: **PASS**.
+

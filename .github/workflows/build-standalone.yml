@@ -1,0 +1,219 @@
+name: Build Standalone Packages
+
+# Dual-output standalone pipeline (docs/ARCHITECTURE_SPEC.md contract v1):
+# builds relocatable .tar.zst packages with $ORIGIN/../lib RPATHs and
+# publishes them to GitHub Releases alongside SHA256SUMS + manifest.json.
+# Bottle builds are untouched (build-*.yml); this workflow only adds the
+# root-friendly standalone artifacts for ProxmoxVE consumption.
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin)
+        type: choice
+        options:
+          - libosmos
+          - gufo
+          - kyojin
+          - rocm-runtime
+        required: true
+      version:
+        description: Release version (defaults to pkg/packages.json when empty)
+        type: string
+        required: false
+        default: ""
+  push:
+    paths:
+      - "pkg/**"
+      - "Formula/**"
+      - ".github/workflows/build-standalone.yml"
+  pull_request:
+    paths:
+      - "pkg/**"
+      - "tests/test_standalone_pkg.py"
+      - ".github/workflows/build-standalone.yml"
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
+jobs:
+  validate:
+    name: Validate standalone pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: |
+          pip install pytest pyyaml
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            patchelf shellcheck binutils zstd jq
+
+      - name: Install actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest /tmp/actionlint-bin
+          echo "/tmp/actionlint-bin" >> "${GITHUB_PATH}"
+
+      - name: Validate package registry
+        run: |
+          jq empty pkg/packages.json
+          python3 -c 'import json; d=json.load(open("pkg/packages.json")); assert set(["rocm-runtime","libosmos","gufo","kyojin"]).issubset(d["packages"])'
+
+      - name: Run standalone package tests
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python3 -m unittest tests.test_standalone_pkg -v
+
+      - name: ShellCheck packaging scripts
+        run: |
+          shellcheck pkg/build-standalone.sh scripts/test_local_tap.sh
+
+      - name: actionlint
+        run: |
+          actionlint .github/workflows/build-standalone.yml
+
+      - name: Dry-run smoke build
+        run: |
+          smoke="$(mktemp -d)"
+          mkdir -p "${smoke}/prefix/bin" "${smoke}/prefix/lib"
+          printf '#!/bin/sh\necho smoke\n' > "${smoke}/prefix/bin/smoke-tool"
+          chmod +x "${smoke}/prefix/bin/smoke-tool"
+          bash pkg/build-standalone.sh \
+            --package smoke-tool --version 0.0.0-smoke \
+            --input-dir "${smoke}/prefix" --out-dir "${smoke}/out" \
+            --dry-run
+          (cd "${smoke}/out" && sha256sum -c SHA256SUMS)
+
+  publish:
+    name: Publish standalone release
+    needs: validate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            patchelf shellcheck binutils zstd jq
+
+      - name: Resolve package and version
+        id: resolve
+        env:
+          INPUT_PACKAGE: ${{ inputs.package }}
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "${EVENT_NAME}" = "release" ]; then
+            # Release tags look like "<pkg>-<version>" or "<pkg>-latest".
+            tag="${RELEASE_TAG}"
+            package="${tag%-*}"
+            package="${package%%-*}"
+          else
+            package="${INPUT_PACKAGE}"
+            tag=""
+          fi
+          version="${INPUT_VERSION}"
+          if [ -z "${version}" ]; then
+            version="$(jq -r --arg pkg "${package}" '.packages[$pkg].version' pkg/packages.json)"
+          fi
+          if [ -z "${version}" ] || [ "${version}" = "null" ]; then
+            echo "::error::Could not resolve a version for package '${package}'."
+            exit 1
+          fi
+          {
+            echo "package=${package}"
+            echo "version=${version}"
+            echo "tag=${package}-${version}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build standalone tarball from Homebrew prefix
+        env:
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          # The publish path consumes a previously built Homebrew prefix.
+          # When no bottle prefix is available on this runner the build
+          # fails loudly instead of publishing an empty package; wire the
+          # hosted-rocm builder output here before first dispatch.
+          prefix="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
+          if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
+            echo "::error::No built prefix found at ${prefix}; bottle artifact ingestion is not wired yet."
+            exit 1
+          fi
+          bash pkg/build-standalone.sh \
+            --package "${PACKAGE}" --version "${VERSION}" \
+            --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out"
+
+      - name: Upload standalone artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: standalone-${{ steps.resolve.outputs.package }}-${{ steps.resolve.outputs.version }}
+          path: |
+            ${{ runner.temp }}/standalone-out/*.tar.zst
+            ${{ runner.temp }}/standalone-out/SHA256SUMS
+            ${{ runner.temp }}/standalone-out/manifest.json
+
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          out="${RUNNER_TEMP}/standalone-out"
+          tarball="${out}/${PACKAGE}-${VERSION}-linux-x86_64.tar.zst"
+          # Versioned release (contract: releases/download/<pkg>-<version>/)
+          gh release create "${TAG}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" \
+            --title "${PACKAGE} ${VERSION}" \
+            --notes "Standalone ${PACKAGE} ${VERSION} (linux-x86_64): ${PACKAGE}-${VERSION}-linux-x86_64.tar.zst with \$ORIGIN/../lib RPATHs. Verified by pkg/validate-standalone.py." \
+            --latest=false || \
+          gh release upload "${TAG}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
+          # Rolling latest release (contract: releases/download/<pkg>-latest/)
+          latest_tag="${PACKAGE}-latest"
+          gh release create "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" \
+            --title "${PACKAGE} latest (${VERSION})" \
+            --notes "Rolling latest standalone ${PACKAGE} release (currently ${VERSION})." \
+            --latest=false || \
+          gh release upload "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
