@@ -64,7 +64,6 @@ class Gufo < Formula
     end
     unless xrt_path
       top_level = "CMakeLists.txt"
-      npu_level = "src/core/npu/CMakeLists.txt"
       upstream_xrt = <<~CMAKE
         find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
           HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include REQUIRED)
@@ -85,9 +84,6 @@ class Gufo < Formula
         set_target_properties(XRT::xrt_coreutil PROPERTIES
           IMPORTED_LOCATION "${GUFO_XRT_COREUTIL_LIBRARY}"
           INTERFACE_INCLUDE_DIRECTORIES "${GUFO_XRT_INCLUDE_DIR}")
-        if(NOT WIN32)
-          set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)
-        endif()
       CMAKE
       optional_xrt = <<~CMAKE
         find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
@@ -120,6 +116,34 @@ class Gufo < Formula
           endif()
         endif()
       CMAKE
+      # Newer upstream also publishes libuuid's header/library directories on
+      # XRT::xrt_coreutil (XRT's public headers include <uuid/uuid.h>). With no
+      # XRT installed that block is dead too, so the optional replacement must
+      # swallow it along with the REQUIRED lookups above.
+      upstream_uuid = <<~CMAKE
+        if(NOT WIN32)
+          # XRT's public headers include <uuid/uuid.h>. Publish libuuid's header and
+          # library directories with the target so compilers that do not inherit the
+          # Nix wrapper's include and library flags (hipcc as CMAKE_CXX_COMPILER) find
+          # them too. CMake drops either directory where the compiler already
+          # searches it implicitly.
+          find_path(GUFO_UUID_INCLUDE_DIR NAMES uuid/uuid.h REQUIRED)
+          find_library(GUFO_UUID_LIBRARY NAMES uuid REQUIRED)
+          get_filename_component(_GUFO_UUID_LIBRARY_DIR "${GUFO_UUID_LIBRARY}"
+            DIRECTORY)
+          set_property(TARGET XRT::xrt_coreutil APPEND PROPERTY
+            INTERFACE_INCLUDE_DIRECTORIES "${GUFO_UUID_INCLUDE_DIR}")
+          set_property(TARGET XRT::xrt_coreutil PROPERTY
+            INTERFACE_LINK_DIRECTORIES "${_GUFO_UUID_LIBRARY_DIR}")
+          set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)
+          unset(_GUFO_UUID_LIBRARY_DIR)
+        endif()
+      CMAKE
+      upstream_uuid_minimal = <<~CMAKE
+        if(NOT WIN32)
+          set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)
+        endif()
+      CMAKE
 
       upstream_module = <<~CMAKE
         if(WIN32)
@@ -140,16 +164,30 @@ class Gufo < Formula
         # Host operators: AVX2 + FMA (every Strix Halo and development x86 CPU).
       CMAKE
 
-      { top_level => [[upstream_xrt, optional_xrt]],
-        npu_level => [[upstream_module, guarded_module], [upstream_end, guarded_end]] }.each do |path, edits|
-        content = File.read(path)
-        edits.each do |before, after|
-          unless content.include?(before)
-            raise "gufo: unexpected upstream CMake in #{path}; refusing to disable the XRT backend"
-          end
+      top_content = File.read(top_level)
+      xrt_before, xrt_after = if top_content.include?("#{upstream_xrt}#{upstream_uuid}")
+        ["#{upstream_xrt}#{upstream_uuid}", optional_xrt]
+      elsif top_content.include?("#{upstream_xrt}#{upstream_uuid_minimal}")
+        ["#{upstream_xrt}#{upstream_uuid_minimal}", optional_xrt]
+      else
+        raise "gufo: unexpected upstream CMake in #{top_level}; refusing to disable the XRT backend"
+      end
+      inreplace top_level, xrt_before, xrt_after
 
-          inreplace path, before, after
+      # Newer upstream moved the NPU backend from src/core/npu to
+      # src/platform/npu; accept either known location, fail closed otherwise.
+      npu_level = %w[src/platform/npu/CMakeLists.txt src/core/npu/CMakeLists.txt]
+                  .find { |path| File.exist?(path) }
+      unless npu_level
+        raise "gufo: unexpected upstream CMake; refusing to disable the XRT backend"
+      end
+
+      [[upstream_module, guarded_module], [upstream_end, guarded_end]].each do |before, after|
+        unless File.read(npu_level).include?(before)
+          raise "gufo: unexpected upstream CMake in #{npu_level}; refusing to disable the XRT backend"
         end
+
+        inreplace npu_level, before, after
       end
     end
     ENV["XILINX_XRT"] = xrt_path if xrt_path

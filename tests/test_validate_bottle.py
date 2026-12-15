@@ -290,3 +290,45 @@ def test_gufo_no_device_nonzero_still_passes_hw_absent(tmp_path):
     )
     assert res.returncode == 0, res.stderr
     assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
+
+
+def test_gufo_probe_passes_hw_absent(tmp_path):
+    # Upstream `gufo probe` (src/cli/dispatch) is the device smoke command:
+    # it prints the banner and "Hello, Strix Halo!", then reports the absent
+    # HIP device and exits 0. The spec's former device_cmd `gufo info` is not
+    # a subcommand at all: dispatch prints the banner, then an
+    # unrecognized-subcommand error with exit 2, which the banner's
+    # gfx1151/Strix Halo text must not rescue hardware-absent.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        "echo 'gufo banner: AMD RDNA 3.5 APU (gfx1151 Strix Halo)'\n"
+        'if [ "$1" = "probe" ]; then\n'
+        "  echo 'Hello, Strix Halo!'\n"
+        "  echo 'No HIP device found - is kfd loaded / device in render group?'\n"
+        "  exit 0\n"
+        "fi\n"
+        "echo \"error: unrecognized subcommand '$1'\" >&2\n"
+        "exit 2\n",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "PASSED_HW_ABSENT"
+
+
+def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
+    # The banner matches device_ok_regex, but a nonzero exit (e.g. the
+    # unrecognized-subcommand path) must still FAIL hardware-absent.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        "echo 'gufo banner: AMD RDNA 3.5 APU (gfx1151 Strix Halo)'\n"
+        "echo \"error: unrecognized subcommand 'info'\" >&2\n"
+        "exit 2\n",
+    )
+    assert res.returncode != 0
+    assert data["overall_status"] == "FAILED"
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"

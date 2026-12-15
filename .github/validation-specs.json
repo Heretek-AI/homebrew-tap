@@ -45,7 +45,7 @@
         ],
         "version_cmd": [
           "bin/gufo",
-          "version"
+          "--version"
         ],
         "help_cmd": [
           "bin/gufo",
@@ -53,7 +53,7 @@
         ],
         "device_cmd": [
           "bin/gufo",
-          "info"
+          "probe"
         ],
         "device_ok_regex": "(?i)(gfx1151|strix halo|radeon|device|compute unit)",
         "no_device_ok_regex": "(?i)(no .*device|no devices? (found|available)|unable to .*device|failed to .*device|hip error|hipErrorNoDevice)",
