@@ -397,6 +397,37 @@ class TestBuildStandalone(unittest.TestCase):
             ran = run([str(extracted_bin)])
             self.assertEqual(ran.returncode, 0, ran.stderr)
 
+    def test_readonly_keg_elf_build_rewrites_rpath(self):
+        # Regression (crawlab standalone publish, run 49643557476): Homebrew
+        # kegs install regular files read-only (0555 binaries / 0444 libs),
+        # and `cp -a` preserves those modes into the stage, so patchelf's
+        # in-place rewrite failed with "patchelf: open: Permission denied"
+        # on the first keg ELF. The builder must make its private staged
+        # copy owner-writable without mutating the caller's prefix.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_fixture(tmp, rpath=FAKE_RPATH)
+            (prefix / "bin" / "heretek-demo").chmod(0o555)
+            (prefix / "lib" / "libdemo.so").chmod(0o444)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash", str(BUILD),
+                    "--package", "heretek-demo", "--version", "1.0.0",
+                    "--input-dir", str(prefix), "--out-dir", str(out),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted_bin = out / "extracted" / "bin" / "heretek-demo"
+            self.assertTrue(extracted_bin.is_file())
+            rpath = run([READELF, "-d", str(extracted_bin)])
+            self.assertIn("$ORIGIN/../lib", rpath.stdout)
+            self.assertNotIn("linuxbrew", rpath.stdout)
+            ran = run([str(extracted_bin)])
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            # The caller's prefix is never mutated in place.
+            self.assertEqual((prefix / "bin" / "heretek-demo").stat().st_mode & 0o222, 0)
+
     def test_build_rewrites_homebrew_interp_to_system_loader(self):
         # OLl: a prefix built against the Homebrew loader must come out of
         # build-standalone.sh with the system loader as PT_INTERP (and
