@@ -107,7 +107,7 @@
         "bin/bluesky-pds"
       ],
       "libraries": [],
-      "note": "Node service built from the pinned source tarball mirroring the upstream Dockerfile (service/ + pnpm install --production --frozen-lockfile, @atproto/pds 0.5.69; better-sqlite3 .node addon under libexec/service/node_modules). Text launcher with baked node/var paths; standalone relocation (relocate_bluesky_pds in pkg/build-standalone.sh) rewrites them to PATH node plus <package>/var/bluesky-pds. Requires operator-supplied PDS_HOSTNAME/PDS_JWT_SECRET/PDS_ADMIN_PASSWORD/PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX (never seeded); sqlite data under var/bluesky-pds. Caddy TLS proxy, goat CLI and watchtower from the upstream compose stack are not bundled. Host needs node (>=22.22) on PATH."
+      "note": "Node service built from the pinned source tarball mirroring the upstream Dockerfile (service/ + pnpm install --production --frozen-lockfile, @atproto/pds 0.5.69; better-sqlite3 .node addon under libexec/service/node_modules). Text launcher with baked node/var paths; standalone relocation (relocate_bluesky_pds in pkg/build-standalone.sh) rewrites them to PATH node plus <package>/var/bluesky-pds. Requires operator-supplied PDS_HOSTNAME/PDS_JWT_SECRET/PDS_ADMIN_PASSWORD/PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX (never seeded); sqlite data under var/bluesky-pds. Caddy TLS proxy, goat CLI and watchtower from the upstream compose stack are not bundled. Host needs Node 24.x on PATH (the packaged better-sqlite3 addon ABI; the launcher enforces major 24)."
     },
     "pgbackweb": {
       "formula": "pgbackweb",

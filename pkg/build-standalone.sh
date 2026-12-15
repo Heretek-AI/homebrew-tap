@@ -269,7 +269,10 @@ relocate_whishper
 # under libexec/service) and a self-locating launcher; only two baked
 # absolute paths need rewriting for a standalone host:
 #   * BLUESKY_PDS_NODE: the keg's node opt-bin path -> "node" from PATH
-#     (the standalone host provides Node >= 22.22; no Homebrew prefix).
+#     (the standalone host must provide Node 24: the packaged
+#     better-sqlite3 addon is a non-N-API module built for the
+#     upstream Dockerfile's Node 24 major, and the launcher refuses
+#     any other major before starting; no Homebrew prefix).
 #   * BLUESKY_PDS_VAR_DEFAULT: the keg var path -> <package>/var/
 #     bluesky-pds derived from the launcher's own real location
 #     (BLUESKY_PDS_VAR still overrides it, like WHISHPER_VAR).

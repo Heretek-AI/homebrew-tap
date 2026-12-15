@@ -25,9 +25,11 @@ class BlueskyPds < Formula
   # production node_modules (better-sqlite3 is the one native addon,
   # built/fetched by pnpm as upstream package.json allows), a thin
   # launcher sets the Docker defaults (production env, data and blob
-  # directories under var/, registry port), and the brew node formula
-  # is the runtime. The compose-only pieces are NOT bundled: the Caddy
-  # TLS terminator, the goat admin CLI, and watchtower stay upstream's
+  # directories under var/, registry port), and the brew node@24
+  # formula is the runtime (the same major the Dockerfile builds and
+  # runs on, so the better-sqlite3 addon ABI matches). The compose-only
+  # pieces are NOT bundled: the Caddy TLS terminator, the goat admin
+  # CLI, and watchtower stay upstream's
   # Docker concern, so a public deployment fronts this service with
   # the operator's own TLS reverse proxy (see caveats). The required
   # PDS_JWT_SECRET / PDS_ADMIN_PASSWORD / PDS_HOSTNAME /
@@ -36,7 +38,9 @@ class BlueskyPds < Formula
   # never committed here and never seeded by this formula.
   depends_on "pnpm" => :build
   depends_on :linux
-  depends_on "node"
+  # Pinned to the upstream Dockerfile major (node:24): better-sqlite3
+  # is a non-N-API addon, so build and runtime majors must match.
+  depends_on "node@24"
 
   def install
     var_root = var/"bluesky-pds"
@@ -44,6 +48,10 @@ class BlueskyPds < Formula
     # Mirror the Dockerfile build stage exactly: production-only,
     # lockfile-frozen install inside service/ (this also fetches or
     # builds the better-sqlite3 native addon for the build node).
+    # pnpm's lifecycle scripts resolve `node` from PATH, and node@24
+    # is keg-only (not linked into the prefix), so prepend its bin to
+    # the build PATH to build the addon for Node 24 explicitly.
+    ENV.prepend_path "PATH", (formula_opt_bin("node@24")/"node").dirname
     cd "service" do
       system "pnpm", "install", "--production", "--frozen-lockfile"
     end
@@ -63,6 +71,7 @@ class BlueskyPds < Formula
 
       BLUESKY_PDS_VERSION="__VERSION__"
       BLUESKY_PDS_NODE="__NODE__"
+      BLUESKY_PDS_NODE_MAJOR="24"
       BLUESKY_PDS_VAR_DEFAULT="__VAR__"
 
       case "${1:-}" in
@@ -79,6 +88,7 @@ class BlueskyPds < Formula
       Defaults applied here when unset: PDS_DATA_DIRECTORY under var/,
       PDS_BLOBSTORE_DISK_LOCATION=$PDS_DATA_DIRECTORY/blocks (unless an
       S3 blobstore is configured), PDS_PORT=18017, NODE_ENV=production.
+      Requires Node 24.x (the packaged better-sqlite3 addon ABI).
       USAGE
           exit 0
           ;;
@@ -89,6 +99,23 @@ class BlueskyPds < Formula
           ;;
       esac
 
+      # The packaged better-sqlite3 addon is a non-N-API native module
+      # built for Node "$BLUESKY_PDS_NODE_MAJOR" (the upstream Dockerfile
+      # pin; keep in sync with depends_on "node@24" above). Refuse any
+      # other major up front instead of dying with NODE_MODULE_VERSION
+      # when SQLite first opens.
+      BLUESKY_PDS_NODE_VERSION="$("$BLUESKY_PDS_NODE" --version 2>/dev/null || true)"
+      if [[ "$BLUESKY_PDS_NODE_VERSION" != v"$BLUESKY_PDS_NODE_MAJOR".* ]]; then
+        printf 'bluesky-pds: error: requires Node %s.x (the packaged better-sqlite3 addon was built for it); found %s (%s). Install Node %s.x and retry.\n' \
+          "$BLUESKY_PDS_NODE_MAJOR" "${BLUESKY_PDS_NODE_VERSION:-none}" "$BLUESKY_PDS_NODE" "$BLUESKY_PDS_NODE_MAJOR" >&2
+        exit 1
+      fi
+      # Actor signing keys and SQLite state under PDS_DATA_DIRECTORY
+      # must not be readable by other local users. Upstream writes the
+      # exported signing keys without an explicit file mode, so they
+      # (and every other state file) inherit this umask.
+      umask 077
+
       export PDS_DATA_DIRECTORY="${PDS_DATA_DIRECTORY:-$BLUESKY_PDS_VAR_DEFAULT}"
       if [[ -z "${PDS_BLOBSTORE_S3_BUCKET:-}" ]]; then
         export PDS_BLOBSTORE_DISK_LOCATION="${PDS_BLOBSTORE_DISK_LOCATION:-$PDS_DATA_DIRECTORY/blocks}"
@@ -98,9 +125,14 @@ class BlueskyPds < Formula
       # Same pin as the upstream Dockerfile image (io_uring perf issues
       # on its Node build); harmless when already set by the operator.
       export UV_USE_IO_URING="${UV_USE_IO_URING:-0}"
+      # mkdir -p alone does not repair a pre-existing permissive
+      # directory, so chmod both the data directory (default or
+      # operator-overridden) and the blobstore directory explicitly.
       mkdir -p "$PDS_DATA_DIRECTORY"
+      chmod 700 "$PDS_DATA_DIRECTORY"
       if [[ -n "${PDS_BLOBSTORE_DISK_LOCATION:-}" ]]; then
         mkdir -p "$PDS_BLOBSTORE_DISK_LOCATION"
+        chmod 700 "$PDS_BLOBSTORE_DISK_LOCATION"
       fi
       # Self-locating so the same launcher works from the Homebrew keg
       # (bin/ symlink) and from the standalone package: resolve this
@@ -112,7 +144,7 @@ class BlueskyPds < Formula
     (libexec/"bluesky-pds").chmod 0755
     {
       "__VERSION__" => version.to_s,
-      "__NODE__"    => (formula_opt_bin("node")/"node").to_s,
+      "__NODE__"    => (formula_opt_bin("node@24")/"node").to_s,
       "__VAR__"     => var_root.to_s,
     }.each do |placeholder, value|
       escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
@@ -131,9 +163,12 @@ class BlueskyPds < Formula
 
   # SQLite account/sequencer/did-cache databases, the actor store and
   # the disk blobstore live under var/bluesky-pds (the launcher's
-  # PDS_DATA_DIRECTORY default); create the tree on install.
+  # PDS_DATA_DIRECTORY default); create the tree on install with
+  # private permissions (actor signing keys live in this state).
   post_install_steps do
     mkdir_p "bluesky-pds/blocks", base: :var
+    set_permissions %w[bluesky-pds bluesky-pds/blocks], "0700",
+                    recursive: false, base: :var
   end
 
   def caveats
@@ -177,13 +212,30 @@ class BlueskyPds < Formula
         PDS_JWT_SECRET=<64 hex chars>
         PDS_ADMIN_PASSWORD=<strong password>
         PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX=<64 hex chars>
+      The env file persists those generated values across restarts:
+      reuse exactly the same PDS_JWT_SECRET and PLC key for an
+      existing data directory. Regenerating them in a new shell
+      invalidates existing access tokens (new JWT secret) and
+      mismatches the rotation key recorded for existing accounts
+      (new PLC key).
       Then restart the (non-sudo) user service:
         brew services restart bluesky-pds
       Homebrew skips the file if it is group- or world-writable (hence
       600 above) and ignores overrides for root/`sudo` services, so
-      keep the default user service. On Homebrew < 6.0.15 the env file
-      is ignored: upgrade Homebrew, or run `bluesky-pds` directly with
-      the four variables set in your shell instead of via the service.
+      keep the default user service. WARNING (Linux): that mode 600
+      is only the condition for Homebrew to accept the file; it does
+      not keep the values confidential under `brew services`.
+      Homebrew merges the file's values into the generated systemd
+      user unit and installs that unit mode 0644, so any local user
+      who can traverse your home directory can read the admin
+      password, JWT secret and PLC rotation key from the unit. Keep
+      those values out of any file other local users can read: on a
+      multi-user host, do not use the brew service with real secrets;
+      run `bluesky-pds` directly with the four variables in a
+      mode-600 file sourced by your own shell instead. On
+      Homebrew < 6.0.15 the env file is ignored: upgrade Homebrew,
+      or run `bluesky-pds` directly with the four variables set in
+      your shell instead of via the service.
 
       The service listens on PDS_PORT=18017 (tap registry port;
       upstream's Docker default is 3000, the library default 2583).
@@ -197,7 +249,8 @@ class BlueskyPds < Formula
       set the process exits immediately naming the missing secret.
 
       Data lives under #{var}/bluesky-pds (account.sqlite,
-      sequencer.sqlite, did_cache.sqlite, actors/, blocks/); override
+      sequencer.sqlite, did_cache.sqlite, actors/, blocks/; kept
+      mode 0700 by the launcher and post-install steps); override
       with PDS_DATA_DIRECTORY / PDS_BLOBSTORE_DISK_LOCATION (or use an
       S3 blobstore via PDS_BLOBSTORE_S3_*). Invite codes are required
       by default (PDS_INVITE_REQUIRED); create accounts and invites
@@ -206,7 +259,13 @@ class BlueskyPds < Formula
       packaged here). Optional upstream variables include
       PDS_EMAIL_SMTP_URL / PDS_EMAIL_FROM_ADDRESS for mail delivery.
       A pristine upstream sample configuration is installed at
-      #{pkgshare}/sample.env. Verify a deployment with:
+      #{pkgshare}/sample.env. Verify a deployment from another
+      terminal while the service is running (a directly-run
+      `bluesky-pds` stays in the foreground):
+        curl http://127.0.0.1:18017/xrpc/_health
+      The HTTPS form requires your own TLS reverse proxy (not
+      bundled) in front of port 18017 with the domain's DNS pointing
+      at this host:
         curl https://pds.example.com/xrpc/_health
     EOS
   end
@@ -246,13 +305,25 @@ class BlueskyPds < Formula
     # documented in caveats, never via environment_variables.
     assert_match "bluesky-pds.env", caveats
     assert_match "chmod 600", caveats
+    assert_match "generated systemd", caveats
     assert_match "PDS_HOSTNAME", caveats
     assert_match "PDS_JWT_SECRET", caveats
     assert_match "openssl rand -hex 32", caveats
 
+    # Private state: the launcher sets umask 077 and chmods the data
+    # and blobstore directories 0700, including a pre-existing
+    # permissive overridden PDS_DATA_DIRECTORY (mkdir -p alone would
+    # leave it traversable/readable by other local users).
+    launcher = (libexec/"bluesky-pds").read
+    assert_match "umask 077", launcher
+    assert_match 'BLUESKY_PDS_NODE_MAJOR="24"', launcher
+
     # Without the required secrets the service exits 1 naming the
     # first missing one (upstream envToSecrets); keep the data dir in
     # the test sandbox so the real var/ tree is never touched.
+    test_data = testpath/"data"
+    test_data.mkpath
+    test_data.chmod 0755
     output = shell_output(
       "env -u PDS_JWT_SECRET -u PDS_ADMIN_PASSWORD " \
       "PDS_DATA_DIRECTORY=#{testpath}/data " \
@@ -261,6 +332,8 @@ class BlueskyPds < Formula
       1,
     )
     assert_match "Must provide a JWT secret", output
+    assert_equal 0700, test_data.stat.mode & 0777
+    assert_equal 0700, (test_data/"blocks").stat.mode & 0777
 
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
     assert_equal version.to_s, manifest["version"]

@@ -58,7 +58,7 @@
       "port": 18017,
       "executable": "bluesky-pds",
       "configurable": true,
-      "notes": "Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) binds all interfaces, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy."
+      "notes": "Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy."
     }
   }
 }
