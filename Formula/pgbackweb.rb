@@ -34,8 +34,9 @@ class Pgbackweb < Formula
   # Debian paths, so a depends_on would not resolve them; the caveats
   # document the honest Linux requirement and the macOS limitation. The
   # required PBW_ENCRYPTION_KEY / PBW_POSTGRES_CONN_STRING environment
-  # variables are documented in caveats; the service block only sets the
-  # loopback bind.
+  # variables are documented in caveats (supplied via the per-service
+  # `brew services` env file, never committed here); the service block
+  # only sets PATH and the loopback bind.
 
   def install
     # Upstream's build (Taskfile.yml: gen:db + build:static) generates the
@@ -111,10 +112,37 @@ class Pgbackweb < Formula
         PBW_ENCRYPTION_KEY         strong random key encrypting stored secrets
         PBW_POSTGRES_CONN_STRING   postgresql://user:pass@host:5432/pgbackweb?sslmode=disable
 
+      For the brew-managed service, supply both variables through the
+      per-service environment file that `brew services` reads on every
+      (re)start (Homebrew 6.0.15+; it persists across upgrades). Never
+      commit them to this formula's `environment_variables`. Resolve
+      the config home the way brew does (XDG vars win over ~/.homebrew):
+        if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+          config_home="$XDG_CONFIG_HOME/homebrew"
+        elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
+          config_home="$HOMEBREW_XDG_CONFIG_HOME/homebrew"
+        else
+          config_home="$HOME/.homebrew"
+        fi
+        env_file="$config_home/services/pgbackweb.env"
+        mkdir -p "$(dirname -- "$env_file")"
+        touch "$env_file" && chmod 600 "$env_file"
+        $EDITOR "$env_file"
+      Add one KEY=value line per variable (no quotes):
+        PBW_ENCRYPTION_KEY=<strong random key>
+        PBW_POSTGRES_CONN_STRING=postgresql://user:pass@host:5432/pgbackweb?sslmode=disable
+      Then restart the (non-sudo) user service:
+        brew services restart pgbackweb
+      Homebrew skips the file if it is group- or world-writable (hence
+      600 above) and ignores overrides for root/`sudo` services, so
+      keep the default user service. On Homebrew < 6.0.15 the env file
+      is ignored: upgrade Homebrew, or run `pgbackweb` directly with
+      both variables set in your shell instead of via the service.
+
       Optional: PBW_LISTEN_HOST (default 0.0.0.0), PBW_LISTEN_PORT
       (default 8085), PBW_PATH_PREFIX, TZ. The brew service binds
       127.0.0.1:18015; override PBW_LISTEN_HOST/PBW_LISTEN_PORT in the
-      service environment to change it.
+      same service env file to change it.
 
       Local ("local") backup destinations write to the fixed /backups
       directory (upstream internal/integration/storage/local.go); there
@@ -167,6 +195,10 @@ class Pgbackweb < Formula
     # required environment unset the binary exits 1 naming both variables.
     assert_predicate bin/"pgbackweb", :executable?
     assert_predicate libexec/"change-password", :executable?
+    # Service credentials are supplied via the `brew services` env file
+    # documented in caveats, never via environment_variables.
+    assert_match "pgbackweb.env", caveats
+    assert_match "chmod 600", caveats
     output = shell_output("#{bin}/pgbackweb 2>&1", 1)
     assert_match "PBW_ENCRYPTION_KEY", output
     assert_match "PBW_POSTGRES_CONN_STRING", output
