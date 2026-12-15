@@ -28,7 +28,7 @@ Conducts a disciplined, evidence-backed security review modeled on a threat-mode
 2. **Run fast deterministic checks first (if available locally).**
    - Secrets & hygiene — pick the scanner mode that matches what you are reviewing:
      - Pre-commit or staged-change check: `gitleaks protect --staged --redact --no-banner`
-     - PR branch or repository review (scans commits in range, not just the index): `gitleaks detect --source . --log-opts="$(git merge-base origin/main HEAD)..HEAD" --redact --no-banner`. Substitute the real upstream base ref (for example `origin/trunk`) and omit `--log-opts` only when you intend to scan the entire history. `--no-git` (directory mode) remains available for non-git artifacts such as release tarballs.
+     - PR branch or repository review (scans commits in range, including merge-resolution diffs, not just the index): `gitleaks detect --source . --log-opts="--diff-merges=separate $(git merge-base origin/main HEAD)..HEAD" --redact --no-banner`. Substitute the real upstream base ref (for example `origin/trunk`) and omit `--log-opts` only when you intend to scan the entire history. `--no-git` (directory mode) remains available for non-git artifacts such as release tarballs.
      - Both `protect --staged` and `detect --log-opts` are current `gitleaks` v8 flags (verified against 8.30.1). `--redact` already defaults to 100% but pass it explicitly so a future default change cannot leak secret material into the review log.
    - Dependencies & IaC: `trivy fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL .`
    - GitHub Actions: `actionlint` and `uvx zizmor@1.33.1 --format=plain .`
@@ -36,6 +36,7 @@ Conducts a disciplined, evidence-backed security review modeled on a threat-mode
 3. **Trace untrusted sources to dangerous sinks.**
    Check each changed or targeted component for:
    - **Injection:** shell/command (`exec`, `spawn`, `subprocess`, `eval`, template injection in GitHub Actions `run:` blocks), SQL, path traversal (`../`), SSRF, regex DoS.
+   - **Path containment & symlink safety:** check for `existsSync` returning early before `lstatSync` (dangling-symlink write escape), lexical `path.resolve()` fallbacks on `ENOENT`, bare `!rel.startsWith("..")` rejecting valid `..foo` siblings (require `rel !== "" && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel)`), file opens/writes missing `O_NOFOLLOW` + `fstatSync`, and cross-OS canonicalization missing `realpathSync.native` (Windows 8.3 short paths / macOS `/var` -> `/private/var`).
    - **AuthN/AuthZ:** missing permission checks, IDOR, default-allow fallbacks, weak token comparison, overly broad `GITHUB_TOKEN` permissions.
    - **Secrets & data exposure:** hardcoded keys, secrets logged to stdout/stderr, unredacted error traces, `persist-credentials: true` on untrusted checkouts.
    - **Supply chain & deserialization:** unpinned third-party actions or downloads, unsafe YAML/pickle/JSON deserialization, prototype pollution.

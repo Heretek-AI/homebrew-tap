@@ -85,8 +85,15 @@ Every pull request in a `Heretek-AI` repository must prove its claims with execu
    gh pr checks --watch
    ```
 
+   Before merge, run the `ocr-thread-resolution` skill: Tier 1 rulesets set
+   `required_review_thread_resolution: true`, so any unresolved review thread
+   (including OCR inline threads) blocks merge.
+
 ## Gotchas
 
 - Never claim a test passed without executing it in the current working tree.
+- Never bypass hooks with `--no-verify`, `LEFTHOOK=0`, `LEFTHOOK_EXCLUDE=...`, or `git -c core.hooksPath=...` (`pre-bash-guard.sh` blocks these).
+- Never silence findings with `NOSONAR` or newly skipped/focused tests (`.skip(`, `.only(`, `xit(`, `@pytest.mark.skip`); fix the root cause and include a fail-before/pass-after regression test (`stop-verify-gate.sh` blocks newly added suppressions and skips).
+- After any rewrite or deletion of symbols/files, grep across `agents/`, `docs/`, `skills/`, and `tests/` to remove stale references before pushing.
 - Never reference another repository by local filesystem path (`../other-repo` or `/Users/...`); always use `Heretek-AI/<repo>`.
 - Merging to `main` and cutting releases are human maintainer actions unless explicitly delegated.
