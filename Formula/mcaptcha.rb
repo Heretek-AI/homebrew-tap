@@ -314,10 +314,14 @@ class Mcaptcha < Formula
 
       The service logs to #{var}/log/mcaptcha.log. The standalone package
       (pkg/packages.json) ships the same binary with a $ORIGIN/../lib
-      RPATH for root consumption inside LXCs; it still needs the external
-      database and the secrets above, supplied through its environment
-      (MCAPTCHA_CONFIG, DATABASE_URL, MCAPTCHA__server_COOKIE_SECRET,
-      MCAPTCHA_captcha_SALT).
+      RPATH for root consumption inside LXCs; it does not run Homebrew's
+      post_install step, so it does not create etc/mcaptcha/config.toml,
+      and the server does not search share/mcaptcha/config.toml. Copy
+      that sample to a writable location that does not depend on
+      Homebrew, edit server.domain in the copy, point MCAPTCHA_CONFIG
+      at the copy, and supply the external database and the secrets
+      above through the environment (DATABASE_URL,
+      MCAPTCHA__server_COOKIE_SECRET, MCAPTCHA_captcha_SALT).
     EOS
   end
 
