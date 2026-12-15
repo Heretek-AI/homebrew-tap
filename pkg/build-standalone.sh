@@ -34,7 +34,7 @@ GENERATE_MANIFEST="$PKG_DIR/generate-manifest.py"
 VALIDATE_STANDALONE="$PKG_DIR/validate-standalone.py"
 
 usage() {
-    cat >&2 <<'EOF'
+  cat >&2 <<'EOF'
 Usage: build-standalone.sh --package <name> --version <ver> \
            --input-dir <prefix> --out-dir <dir> [--arch linux-x86_64] \
            [--rocm-version <ver>] [--dry-run] [--merge-manifest <file>] \
@@ -58,8 +58,8 @@ EOF
 }
 
 die() {
-    printf 'build-standalone: error: %s\n' "$*" >&2
-    exit 1
+  printf 'build-standalone: error: %s\n' "$*" >&2
+  exit 1
 }
 
 PACKAGE=""
@@ -73,41 +73,53 @@ SCRIPT_ONLY=0
 WITH_ROCM_RUNTIME=""
 MERGE_MANIFEST=""
 
-while (( $# )); do
-    case "$1" in
-        --package)
-            (( $# >= 2 )) || die "--package requires a value"
-            PACKAGE="$2"; shift 2 ;;
-        --version)
-            (( $# >= 2 )) || die "--version requires a value"
-            VERSION="$2"; shift 2 ;;
-        --arch)
-            (( $# >= 2 )) || die "--arch requires a value"
-            ARCH="$2"; shift 2 ;;
-        --input-dir)
-            (( $# >= 2 )) || die "--input-dir requires a value"
-            INPUT_DIR="$2"; shift 2 ;;
-        --out-dir)
-            (( $# >= 2 )) || die "--out-dir requires a value"
-            OUT_DIR="$2"; shift 2 ;;
-        --rocm-version)
-            (( $# >= 2 )) || die "--rocm-version requires a value"
-            ROCM_VERSION="$2"; shift 2 ;;
-        --merge-manifest)
-            (( $# >= 2 )) || die "--merge-manifest requires a value"
-            MERGE_MANIFEST="$2"; shift 2 ;;
-        --with-rocm-runtime)
-            (( $# >= 2 )) || die "--with-rocm-runtime requires a value"
-            WITH_ROCM_RUNTIME="$2"; shift 2 ;;
-        --dry-run)
-            DRY_RUN=1; shift ;;
-        --script-only)
-            SCRIPT_ONLY=1; shift ;;
-        -h|--help)
-            usage; exit 0 ;;
-        *)
-            die "unknown argument: $1 (see --help)" ;;
-    esac
+while (($#)); do
+  case "$1" in
+  --package)
+    (($# >= 2)) || die "--package requires a value"
+    PACKAGE="$2"; shift 2
+    ;;
+  --version)
+    (($# >= 2)) || die "--version requires a value"
+    VERSION="$2"; shift 2
+    ;;
+  --arch)
+    (($# >= 2)) || die "--arch requires a value"
+    ARCH="$2"; shift 2
+    ;;
+  --input-dir)
+    (($# >= 2)) || die "--input-dir requires a value"
+    INPUT_DIR="$2"; shift 2
+    ;;
+  --out-dir)
+    (($# >= 2)) || die "--out-dir requires a value"
+    OUT_DIR="$2"; shift 2
+    ;;
+  --rocm-version)
+    (($# >= 2)) || die "--rocm-version requires a value"
+    ROCM_VERSION="$2"; shift 2
+    ;;
+  --merge-manifest)
+    (($# >= 2)) || die "--merge-manifest requires a value"
+    MERGE_MANIFEST="$2"; shift 2
+    ;;
+  --with-rocm-runtime)
+    (($# >= 2)) || die "--with-rocm-runtime requires a value"
+    WITH_ROCM_RUNTIME="$2"; shift 2
+    ;;
+  --dry-run)
+    DRY_RUN=1; shift
+    ;;
+  --script-only)
+    SCRIPT_ONLY=1; shift
+    ;;
+  -h | --help)
+    usage; exit 0
+    ;;
+  *)
+    die "unknown argument: $1 (see --help)"
+    ;;
+  esac
 done
 
 [[ -n "$PACKAGE" ]] || die "--package is required"
@@ -118,15 +130,15 @@ done
 [[ -f "$GENERATE_MANIFEST" ]] || die "missing generator: $GENERATE_MANIFEST"
 [[ -f "$VALIDATE_STANDALONE" ]] || die "missing validator: $VALIDATE_STANDALONE"
 if [[ -n "$WITH_ROCM_RUNTIME" ]]; then
-    [[ -d "$WITH_ROCM_RUNTIME/lib" ]] || die "--with-rocm-runtime prefix has no lib/: $WITH_ROCM_RUNTIME"
+  [[ -d "$WITH_ROCM_RUNTIME/lib" ]] || die "--with-rocm-runtime prefix has no lib/: $WITH_ROCM_RUNTIME"
 fi
 
 for tool in tar zstd python3; do
-    command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
+  command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
 done
-if (( DRY_RUN == 0 )); then
-    command -v patchelf >/dev/null 2>&1 || die "required tool not found: patchelf (or pass --dry-run)"
-    command -v readelf >/dev/null 2>&1 || die "required tool not found: readelf (or pass --dry-run)"
+if ((DRY_RUN == 0)); then
+  command -v patchelf >/dev/null 2>&1 || die "required tool not found: patchelf (or pass --dry-run)"
+  command -v readelf >/dev/null 2>&1 || die "required tool not found: readelf (or pass --dry-run)"
 fi
 
 mkdir -p "$OUT_DIR"
@@ -134,15 +146,20 @@ mkdir -p "$OUT_DIR"
 # Stage a private copy so the caller's prefix is never mutated in place.
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
+# Canonicalize the staging root once: with a symlinked or relative TMPDIR,
+# mktemp's lexical path differs from the physical paths readlink -f
+# returns in rewrite_rpath, whose containment compare would then skip
+# every ELF. All later containment and relative derivations use this root.
+STAGE_DIR="$(readlink -f -- "$STAGE_DIR")"
 cp -a "$INPUT_DIR"/. "$STAGE_DIR"/
 
 # Co-install layout (Thread 9): ROCm-consuming packages (libosmos, gufo)
 # link libamdhip64.so etc. Copy the rocm-runtime libraries into the staged
 # lib/ so $ORIGIN/../lib resolves them at runtime.
 if [[ -n "$WITH_ROCM_RUNTIME" ]]; then
-    mkdir -p "$STAGE_DIR/lib"
-    cp -a "$WITH_ROCM_RUNTIME"/lib/. "$STAGE_DIR/lib"/
-    printf 'co-install: copied ROCm libraries from %s into %s\n' "$WITH_ROCM_RUNTIME" "$STAGE_DIR/lib"
+  mkdir -p "$STAGE_DIR/lib"
+  cp -a "$WITH_ROCM_RUNTIME"/lib/. "$STAGE_DIR/lib"/
+  printf 'co-install: copied ROCm libraries from %s into %s\n' "$WITH_ROCM_RUNTIME" "$STAGE_DIR/lib"
 fi
 
 # Kyojin standalone relocation (Thread 7). The Homebrew keg is text-only and
@@ -160,37 +177,92 @@ fi
 # Only files that actually carry the Homebrew prefix are touched; the
 # package stays text-only (no Python/ROCm runtime is baked in).
 relocate_kyojin() {
-    local keg="$STAGE_DIR"
-    local version_file="$keg/libexec/kyojin-version"
-    [[ -f "$version_file" ]] || return 0
-    local origin_version='/home/'"linuxbrew"
-    if grep -qF "$origin_version" "$version_file" 2>/dev/null; then
-        # Standalone config: derive the package root from this file's own
-        # location, take python3.12 from PATH, keep the packaged source in
-        # libexec/kyojin-src and state under var/kyojin next to the package.
-        # shellcheck disable=SC2016 # $(...) must reach the file literally
-        sed -i \
-            -e '1i KYOJIN_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
-            -e 's|^KYOJIN_PYTHON=.*|KYOJIN_PYTHON="python3.12"|' \
-            -e 's|^KYOJIN_SOURCE_DIR=.*|KYOJIN_SOURCE_DIR="$KYOJIN_PACKAGE_ROOT/libexec/kyojin-src"|' \
-            -e 's|^KYOJIN_VAR_ROOT=.*|KYOJIN_VAR_ROOT="$KYOJIN_PACKAGE_ROOT/var/kyojin"|' \
-            "$version_file"
-        printf 'relocated: %s (standalone Python/source/state paths)\n' "$version_file"
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/kyojin-version"
+  [[ -f "$version_file" ]] || return 0
+  # Rewrite whenever the version file exists: a keg built under a
+  # non-default HOMEBREW_PREFIX (e.g. /opt/brew) must relocate too, not
+  # only the default /home/linuxbrew prefix (ETCwV).
+  if true; then
+    # Standalone config: derive the package root from this file's own
+    # location, take python3.12 from PATH, keep the packaged source in
+    # libexec/kyojin-src and state under var/kyojin next to the package.
+    # shellcheck disable=SC2016 # $(...) must reach the file literally
+    sed -i \
+      -e '1i KYOJIN_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+      -e 's|^KYOJIN_PYTHON=.*|KYOJIN_PYTHON="$(command -v python3.12)"|' \
+      -e 's|^KYOJIN_SOURCE_DIR=.*|KYOJIN_SOURCE_DIR="$KYOJIN_PACKAGE_ROOT/libexec/kyojin-src"|' \
+      -e 's|^KYOJIN_VAR_ROOT=.*|KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_PACKAGE_ROOT/var/kyojin}"|' \
+      "$version_file"
+    printf 'relocated: %s (standalone Python/source/state paths)\n' "$version_file"
+  fi
+  local wrapper
+  for wrapper in kyojin-common.sh kyojin-bootstrap kyojin-setup kyojin-serve kyojin-bench kyojin-convert kyojin-chat; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # Replace absolute libexec helper paths with paths derived from
+      # the wrapper's own location at runtime (package-relative).
+      # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
+      sed -i \
+        -e 's|source "[^"]*/libexec/\([^"]*\)"|source "$(dirname -- "${BASH_SOURCE[0]}")/\1"|' \
+        "$keg/libexec/$wrapper"
     fi
-    local wrapper
-    for wrapper in kyojin-common.sh kyojin-bootstrap kyojin-setup kyojin-serve kyojin-bench kyojin-convert kyojin-chat; do
-        if [[ -f "$keg/libexec/$wrapper" ]]; then
-            # Replace absolute libexec helper paths with paths derived from
-            # the wrapper's own location at runtime (package-relative).
-            # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
-            sed -i \
-                -e 's|source "[^"]*/libexec/\([^"]*\)"|source "$(dirname -- "${BASH_SOURCE[0]}")/\1"|' \
-                "$keg/libexec/$wrapper"
-        fi
-    done
-    printf 'relocated: kyojin wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+  done
+  printf 'relocated: kyojin wrappers under %s use package-relative helper paths\n' "$keg/libexec"
 }
 relocate_kyojin
+
+# Whishper standalone relocation. The Homebrew keg is text plus the prebuilt
+# web payload (libexec/web); whishper-version embeds absolute var/tool paths
+# (WHISHPER_VAR_ROOT default, python3.12/uv/node opt bins). On a standalone
+# host those paths do not exist, so rewrite them like kyojin:
+#   * WHISHPER_PACKAGE_ROOT is derived from whishper-version's own location;
+#     the var root defaults to <package>/var/whishper (WHISHPER_VAR still
+#     overrides it via the ${WHISHPER_VAR:-...} expansion on the same line).
+#   * python3.12/uv/node resolve from PATH at runtime.
+#   * The wrappers bake the keg libexec path (__LIBEXEC__ inreplace) into
+#     source/exec/helper invocations; relativize them to the wrapper's own
+#     directory so the extracted package sources its siblings, not the keg
+#     it was built from. bin/<cmd> are symlinks into libexec/, so resolve
+#     BASH_SOURCE through readlink -f: dirname of the invoked bin/ path
+#     would otherwise point at bin/ instead of libexec/.
+# Only files that actually carry the Homebrew prefix are touched; the worker
+# venv still bootstraps under var/whishper on first use and is never baked in.
+# The standalone tarball is consumed as root inside LXCs, so relocation also
+# sets WHISHPER_ALLOW_ROOT=1 in whishper-version: the bootstrap EUID guard
+# then permits root only in the standalone build, while the Homebrew keg
+# keeps the root refusal. The version-file rewrites run whenever the file
+# exists, for kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9).
+relocate_whishper() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/whishper-version"
+  [[ -f "$version_file" ]] || return 0
+  if true; then
+    # shellcheck disable=SC2016 # $(...) must reach the file literally
+    sed -i \
+      -e '1i WHISHPER_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+      -e 's|^WHISHPER_VAR_ROOT=.*|WHISHPER_VAR_ROOT="${WHISHPER_VAR:-$WHISHPER_PACKAGE_ROOT/var/whishper}"|' \
+      -e 's|^WHISHPER_WEB_DIR=.*|WHISHPER_WEB_DIR="$WHISHPER_PACKAGE_ROOT/libexec/web"|' \
+      -e 's|^WHISHPER_WORKER_SRC=.*|WHISHPER_WORKER_SRC="$WHISHPER_PACKAGE_ROOT/libexec/worker-src"|' \
+      -e 's|^WHISHPER_PYTHON=.*|WHISHPER_PYTHON="python3.12"|' \
+      -e 's|^WHISHPER_UV=.*|WHISHPER_UV="uv"|' \
+      -e 's|^WHISHPER_NODE=.*|WHISHPER_NODE="node"|' \
+      -e 's|^WHISHPER_ALLOW_ROOT=.*|WHISHPER_ALLOW_ROOT=1|' \
+      "$version_file"
+    grep -q '^WHISHPER_ALLOW_ROOT=' "$version_file" || printf 'WHISHPER_ALLOW_ROOT=1\n' >>"$version_file"
+    printf 'relocated: %s (standalone tool/state paths)\n' "$version_file"
+  fi
+  local wrapper
+  for wrapper in whishper whishper-serve whishper-worker whishper-setup whishper-common.sh whishper-bootstrap; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
+      sed -i \
+        -e 's|"/[^"]*/libexec/|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: whishper wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_whishper
 
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
@@ -199,177 +271,237 @@ relocate_kyojin
 # prefix it was copied from — to a package-relative link, and die on
 # dangling links or links escaping the package.
 relativize_links() {
-    local root="$1" source_root="$2" f target rel_target deeper
-    [[ -d "$root" ]] || return 0
-    while IFS= read -r -d '' f; do
-        target="$(readlink -- "$f")"
-        case "$target" in
-            /*)
-                # Resolve into package-relative form when the target lives
-                # under the staged root or the source prefix it came from
-                # (cp -a preserves absolute links into the source tree).
-                local in_pkg=""
-                if [[ "$target" == "$root"/* ]]; then
-                    in_pkg="${target#"$root"/}"
-                elif [[ -n "$source_root" && "$target" == "$source_root"/* ]]; then
-                    in_pkg="${target#"$source_root"/}"
-                else
-                    die "symlink escapes staged package: $f -> $target"
-                fi
-                # One ../ per directory level between the link and the root.
-                deeper="${f#"$root"/}"
-                deeper="${deeper%/*}"
-                rel_target=""
-                if [[ -n "$deeper" && "$deeper" != "$f" ]]; then
-                    local -a parts
-                    IFS='/' read -ra parts <<< "$deeper"
-                    local part
-                    for part in "${parts[@]}"; do
-                        [[ -n "$part" ]] && rel_target+="../"
-                    done
-                fi
-                rel_target+="$in_pkg"
-                rm -f -- "$f"
-                ln -s -- "$rel_target" "$f"
-                ;;
-            *)
-                # Non-absolute symlink already relative to package tree
-                continue
-                ;;
-        esac
-        if [[ -L "$f" && ! -e "$f" ]]; then
-            die "dangling symlink: $f -> $(readlink "$f")"
-        fi
-        # Containment: the resolved target must stay inside the staged root.
-        if [[ -L "$f" ]]; then
-            local resolved
-            resolved="$(readlink -f -- "$f")"
-            case "$resolved" in
-                "$root"|"$root"/*) ;;
-                *) die "symlink escapes staged package: $f -> $(readlink "$f")" ;;
-            esac
-        fi
-    done < <(find "$root" -type l -print0 | sort -z)
+  local root="$1" source_root="$2" f target rel_target deeper
+  [[ -d "$root" ]] || return 0
+  while IFS= read -r -d '' f; do
+    target="$(readlink -- "$f")"
+    case "$target" in
+    /*)
+      # Resolve into package-relative form when the target lives
+      # under the staged root or the source prefix it came from
+      # (cp -a preserves absolute links into the source tree).
+      local in_pkg=""
+      if [[ "$target" == "$root"/* ]]; then
+        in_pkg="${target#"$root"/}"
+      elif [[ -n "$source_root" && "$target" == "$source_root"/* ]]; then
+        in_pkg="${target#"$source_root"/}"
+      else
+        die "symlink escapes staged package: $f -> $target"
+      fi
+      # One ../ per directory level between the link and the root.
+      deeper="${f#"$root"/}"
+      deeper="${deeper%/*}"
+      rel_target=""
+      if [[ -n "$deeper" && "$deeper" != "$f" ]]; then
+        local -a parts
+        IFS='/' read -ra parts <<<"$deeper"
+        local part
+        for part in "${parts[@]}"; do
+          [[ -n "$part" ]] && rel_target+="../"
+        done
+      fi
+      rel_target+="$in_pkg"
+      rm -f -- "$f"
+      ln -s -- "$rel_target" "$f"
+      ;;
+    *)
+      # Non-absolute symlink already relative to package tree
+      continue
+      ;;
+    esac
+    if [[ -L "$f" && ! -e "$f" ]]; then
+      die "dangling symlink: $f -> $(readlink "$f")"
+    fi
+    # Containment: the resolved target must stay inside the staged root.
+    if [[ -L "$f" ]]; then
+      local resolved
+      resolved="$(readlink -f -- "$f")"
+      case "$resolved" in
+      "$root" | "$root"/*) ;;
+      *) die "symlink escapes staged package: $f -> $(readlink "$f")" ;;
+      esac
+    fi
+  done < <(find "$root" -type l -print0 | sort -z)
 }
 relativize_links "$STAGE_DIR" "$(cd "$INPUT_DIR" && pwd -P)"
 
 # Collect manifest inventory: regular files AND symlinked commands (Thread 8).
 # Kyojin installs bin/<cmd> as symlinks to libexec/<cmd>; `find -type f`
 # alone would miss them and produce an empty binaries list.
+# Whishper also ships ELF outside bin/ (the better-sqlite3 .node addon
+# under libexec/web/.../prebuilds/). Every ELF anywhere in the staged
+# package -- and only ELFs, so shell wrappers stay listed but are not
+# mistaken for binaries to rewrite -- joins the inventory, so the
+# validator checks it and the build fails if an ELF is unlisted (ETCv5).
+# ELFs are detected by magic via head -c 4 (no readelf dependency here).
 BINARIES_CSV=""
+is_elf_file() {
+  local magic
+  magic="$(head -c 4 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+  [[ "$magic" == "7f454c46" ]]
+}
+append_binary() {
+  if [[ -n "$BINARIES_CSV" ]]; then
+    BINARIES_CSV+=",$1"
+  else
+    BINARIES_CSV="$1"
+  fi
+}
 if [[ -d "$STAGE_DIR/bin" ]]; then
-    while IFS= read -r -d '' f; do
-        # Validate symlink targets stay inside the staged package.
-        if [[ -L "$f" && ! -e "$f" ]]; then
-            die "dangling symlink in bin/: $f -> $(readlink "$f")"
-        fi
-        rel="bin/${f#"$STAGE_DIR"/bin/}"
-        if [[ -n "$BINARIES_CSV" ]]; then
-            BINARIES_CSV+=",$rel"
-        else
-            BINARIES_CSV="$rel"
-        fi
-    done < <(find "$STAGE_DIR/bin" \( -type f -o -type l \) -print0 | sort -z)
+  while IFS= read -r -d '' f; do
+    # Validate symlink targets stay inside the staged package.
+    if [[ -L "$f" && ! -e "$f" ]]; then
+      die "dangling symlink in bin/: $f -> $(readlink "$f")"
+    fi
+    append_binary "bin/${f#"$STAGE_DIR"/bin/}"
+  done < <(find "$STAGE_DIR/bin" \( -type f -o -type l \) -print0 | sort -z)
 fi
+# ELF payloads outside bin/ (libexec/**/*.node, lib/**/*.so beyond the
+# declared libraries, ...): list every ELF regular file not already in
+# bin/ so manifest validation covers it. Symlinked ELFs resolve to their
+# targets, which are already covered when the target is a regular file.
+while IFS= read -r -d '' f; do
+  rel="${f#"$STAGE_DIR"/}"
+  case ",$BINARIES_CSV," in
+  *",$rel,"*) continue ;;
+  esac
+  if is_elf_file "$f"; then
+    append_binary "$rel"
+  fi
+done < <(find "$STAGE_DIR" -type f -print0 | sort -z)
 
 # System loader for PT_INTERP normalization (linux-x86_64 builds are
 # produced on the packaging host; the standalone runs on the same glibc).
 SYSTEM_LOADER="/lib64/ld-linux-x86-64.so.2"
 
 normalize_interp() {
-    # $1 = ELF file. Rewrite a non-system PT_INTERP (e.g. the Homebrew loader
-    # baked in by source builds on a brew host) to the system loader so the
-    # binary starts in an LXC without Homebrew (CodeRabbit #160 OLl). Static
-    # binaries have no PT_INTERP and are left untouched.
-    local target="$1" interp
-    interp="$(readelf -l -- "$target" 2>/dev/null | sed -n 's/.*Requesting program interpreter: \([^]]*\).*/\1/p' | head -n 1)"
-    [[ -n "$interp" ]] || return 0
-    case "$interp" in
-        "$SYSTEM_LOADER"|/lib/ld-linux*.so.*|/usr/lib/ld-linux*.so.*|/lib64/ld-linux*.so.*)
-            return 0
-            ;;
-        *)
-            ;;
-    esac
-    if (( DRY_RUN )); then
-        printf 'dry-run: would patchelf --set-interpreter %s %s (was %s)\n' "$SYSTEM_LOADER" "$target" "$interp"
-        return 0
-    fi
-    patchelf --set-interpreter "$SYSTEM_LOADER" "$target"
-    printf 'interp: %s -> %s (was %s)\n' "$target" "$SYSTEM_LOADER" "$interp"
+  # $1 = ELF file. Rewrite a non-system PT_INTERP (e.g. the Homebrew loader
+  # baked in by source builds on a brew host) to the system loader so the
+  # binary starts in an LXC without Homebrew (CodeRabbit #160 OLl). Static
+  # binaries have no PT_INTERP and are left untouched.
+  local target="$1" interp
+  interp="$(readelf -l -- "$target" 2>/dev/null | sed -n 's/.*Requesting program interpreter: \([^]]*\).*/\1/p' | head -n 1)"
+  [[ -n "$interp" ]] || return 0
+  case "$interp" in
+  "$SYSTEM_LOADER" | /lib/ld-linux*.so.* | /usr/lib/ld-linux*.so.* | /lib64/ld-linux*.so.*)
+    return 0
+    ;;
+  *)
+    ;;
+  esac
+  if ((DRY_RUN)); then
+    printf 'dry-run: would patchelf --set-interpreter %s %s (was %s)\n' "$SYSTEM_LOADER" "$target" "$interp"
+    return 0
+  fi
+  patchelf --set-interpreter "$SYSTEM_LOADER" "$target"
+  printf 'interp: %s -> %s (was %s)\n' "$target" "$SYSTEM_LOADER" "$interp"
 }
 
 rewrite_rpath() {
-    # $1 = directory to scan, $2 = new rpath ('$ORIGIN...' single-quoted by caller)
-    local dir="$1" rpath="$2" f
-    [[ -d "$dir" ]] || return 0
-    while IFS= read -r -d '' f; do
-        # Follow symlinks to their ELF targets so symlinked commands are
-        # rewritten too; realpath -m resolves without requiring patchelf on
-        # the link itself.
-        local target
-        target="$(readlink -f -- "$f" 2>/dev/null || printf '%s' "$f")"
-        [[ -f "$target" ]] || continue
-        if readelf -h "$target" >/dev/null 2>&1; then
-            if (( DRY_RUN )); then
-                printf 'dry-run: would patchelf --set-rpath %s %s\n' "$rpath" "$f"
-            else
-                patchelf --set-rpath "$rpath" "$target"
-                printf 'rpath: %s -> %s\n' "$rpath" "$f"
-            fi
-            normalize_interp "$target"
-        fi
-    done < <(find "$dir" \( -type f -o -type l \) -print0 | sort -z)
+  # $1 = directory to scan (whole staged package), $2 = mode:
+  #   bin/lib  legacy: bin -> $ORIGIN/../lib, lib -> $ORIGIN
+  #   deep     every other ELF (libexec/**): rpath reaches the package
+  #            lib/ from the ELF's own directory: $ORIGIN/<../ * depth>lib
+  # Symlinked commands resolve to their ELF targets; each real target is
+  # rewritten once (a bin/ symlink and its libexec/ target share a path).
+  local dir="$1" mode="$2" f target rel rpath depth ups
+  [[ -d "$dir" ]] || return 0
+  local -A seen=()
+  while IFS= read -r -d '' f; do
+    target="$(readlink -f -- "$f" 2>/dev/null || printf '%s' "$f")"
+    [[ -f "$target" ]] || continue
+    if [[ -n "${seen[$target]:-}" ]]; then
+      continue
+    fi
+    case "$target" in
+    "$STAGE_DIR"/*) rel="${target#"$STAGE_DIR"/}" ;;
+    *) rel="" ;;
+    esac
+    if [[ -z "$rel" ]]; then
+      continue
+    fi
+    if ! readelf -h -- "$target" >/dev/null 2>&1; then
+      continue
+    fi
+    seen[$target]=1
+    if [[ "$mode" == "deep" ]]; then
+      # shellcheck disable=SC2016 # literal $ORIGIN for patchelf
+      case "$rel" in
+      bin/*) rpath='$ORIGIN/../lib' ;;
+      lib/*) rpath='$ORIGIN' ;;
+      */*)
+        depth="${rel%/*}"
+        ups=""
+        while [[ "$depth" == */* ]]; do
+          ups+="../"
+          depth="${depth#*/}"
+        done
+        ups+="../"
+        rpath='$ORIGIN/'"${ups}lib"
+        ;;
+      *) rpath='$ORIGIN/lib' ;;
+      esac
+    else
+      rpath="$2"
+    fi
+    if ((DRY_RUN)); then
+      printf 'dry-run: would patchelf --set-rpath %s %s\n' "$rpath" "$f"
+    else
+      patchelf --set-rpath "$rpath" "$target"
+      printf 'rpath: %s -> %s\n' "$rpath" "$f"
+    fi
+    normalize_interp "$target"
+  done < <(find "$dir" \( -type f -o -type l \) -print0 | sort -z)
 }
 
 # SC2016 is intentional here: '$ORIGIN...' must reach patchelf literally,
-# never expanded by bash (see the header note).
+# never expanded by bash (see the header note). The real (non-dry-run) pass
+# scans the whole staged package in deep mode: bin/ -> $ORIGIN/../lib,
+# lib/ -> $ORIGIN, and every other ELF (libexec/**/*.node) gets a ../ chain
+# back to the package lib/ (ETCv5). --dry-run keeps the legacy
+# bin/-only and lib/-only passes so smoke builds print the historical lines.
 # shellcheck disable=SC2016
-if (( DRY_RUN == 0 )) && [[ -d "$STAGE_DIR/bin" ]]; then
-    rewrite_rpath "$STAGE_DIR/bin" '$ORIGIN/../lib'
+if ((DRY_RUN == 0)); then
+  rewrite_rpath "$STAGE_DIR" deep
 fi
-# shellcheck disable=SC2016
-if (( DRY_RUN == 0 )) && [[ -d "$STAGE_DIR/lib" ]]; then
-    rewrite_rpath "$STAGE_DIR/lib" '$ORIGIN'
-fi
-if (( DRY_RUN )); then
-    # shellcheck disable=SC2016
-    rewrite_rpath "$STAGE_DIR/bin" '$ORIGIN/../lib'
-    # shellcheck disable=SC2016
-    rewrite_rpath "$STAGE_DIR/lib" '$ORIGIN'
+if ((DRY_RUN)); then
+  # shellcheck disable=SC2016
+  rewrite_rpath "$STAGE_DIR/bin" '$ORIGIN/../lib'
+  # shellcheck disable=SC2016
+  rewrite_rpath "$STAGE_DIR/lib" '$ORIGIN'
 fi
 
 TARBALL_NAME="${PACKAGE}-${VERSION}-${ARCH}.tar.zst"
 TARBALL_PATH="$OUT_DIR/$TARBALL_NAME"
 if [[ -e "$TARBALL_PATH" ]]; then
-    die "output tarball already exists: $TARBALL_PATH (remove it or bump --version)"
+  die "output tarball already exists: $TARBALL_PATH (remove it or bump --version)"
 fi
 
 tar -C "$STAGE_DIR" -cf - . | zstd -T0 -19 -o "$TARBALL_PATH"
 printf 'built %s\n' "$TARBALL_PATH"
 
 GEN_ARGS=(
-    --package "$PACKAGE"
-    --version "$VERSION"
-    --arch "$ARCH"
-    --tarball "$TARBALL_PATH"
-    --binaries "$BINARIES_CSV"
-    --out-dir "$OUT_DIR"
+  --package "$PACKAGE"
+  --version "$VERSION"
+  --arch "$ARCH"
+  --tarball "$TARBALL_PATH"
+  --binaries "$BINARIES_CSV"
+  --out-dir "$OUT_DIR"
 )
 if [[ -n "$ROCM_VERSION" ]]; then
-    GEN_ARGS+=(--rocm-version "$ROCM_VERSION")
+  GEN_ARGS+=(--rocm-version "$ROCM_VERSION")
 fi
 if [[ -n "$MERGE_MANIFEST" ]]; then
-    GEN_ARGS+=(--merge-manifest "$MERGE_MANIFEST")
+  GEN_ARGS+=(--merge-manifest "$MERGE_MANIFEST")
 fi
 python3 "$GENERATE_MANIFEST" "${GEN_ARGS[@]}"
 
 VALIDATE_ARGS=(--dir "$OUT_DIR" --package "$PACKAGE" --version "$VERSION" --arch "$ARCH")
-if (( DRY_RUN || SCRIPT_ONLY )); then
-    # Explicit script-only option (Thread 10): real builds of script-only
-    # packages (e.g. kyojin) pass --allow-no-elf, while ELF RPATH and
-    # DT_NEEDED checks stay enabled for any ELF entries present.
-    VALIDATE_ARGS+=(--allow-no-elf)
+if ((DRY_RUN || SCRIPT_ONLY)); then
+  # Explicit script-only option (Thread 10): real builds of script-only
+  # packages (e.g. kyojin) pass --allow-no-elf, while ELF RPATH and
+  # DT_NEEDED checks stay enabled for any ELF entries present.
+  VALIDATE_ARGS+=(--allow-no-elf)
 fi
 python3 "$VALIDATE_STANDALONE" "${VALIDATE_ARGS[@]}"
 printf 'done: %s (binaries: %s)\n' "$TARBALL_NAME" "${BINARIES_CSV:-none}"

@@ -301,6 +301,25 @@
         ],
         "device_ok_regex": "(?i)(configuration files are validated)"
       }
+    },
+    "whishper": {
+      "binaries": [
+        "bin/whishper",
+        "bin/whishper-serve",
+        "bin/whishper-worker",
+        "bin/whishper-setup"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/whishper",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/whishper",
+          "--help"
+        ]
+      }
     }
   }
 }
