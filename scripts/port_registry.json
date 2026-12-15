@@ -119,7 +119,7 @@
       "port": 18021,
       "executable": "gamevault",
       "configurable": true,
-      "notes": "Set with SERVER_PORT=18021 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy and/or host firewall. Next free after 18015 (pgbackweb), 18016 (whishper), 18017 (bluesky-pds), 18018 (mcaptcha) and 18019 (crawlab) on main, and the 18020 claim on the open cal-com branch (feat/cal-com-standalone)."
+      "notes": "Set with SERVER_PORT=18021 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy. A host firewall must restrict port 18021 to the proxy host; the proxy alone leaves the port reachable. Next free after 18015 (pgbackweb), 18016 (whishper), 18017 (bluesky-pds), 18018 (mcaptcha) and 18019 (crawlab) on main, and the 18020 claim on the open cal-com branch (feat/cal-com-standalone)."
     }
   }
 }

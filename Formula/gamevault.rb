@@ -148,8 +148,12 @@ class Gamevault < Formula
       # Upstream's Docker volume defaults are the absolute roots
       # /config, /files, /media, /logs, /db, /plugins, /savefiles; map
       # them under the Homebrew var root unless the operator overrode
-      # any of them (VOLUMES_*_FILE secret variants keep working, as
-      # upstream resolves them itself).
+      # any of them. Upstream resolves each VOLUMES_*_FILE secret file
+      # in precedence over the direct VOLUMES_* variable (trimmed), so
+      # resolve the effective paths here too: mkdir below must create
+      # the directories the server will actually use, and relative
+      # values must be anchored at the caller's directory before the
+      # cd into libexec (plugin loading uses a relative dist/ path).
       export VOLUMES_CONFIG="${VOLUMES_CONFIG:-$GAMEVAULT_VAR_DEFAULT/config}"
       export VOLUMES_FILES="${VOLUMES_FILES:-$GAMEVAULT_VAR_DEFAULT/files}"
       export VOLUMES_MEDIA="${VOLUMES_MEDIA:-$GAMEVAULT_VAR_DEFAULT/media}"
@@ -157,6 +161,23 @@ class Gamevault < Formula
       export VOLUMES_SQLITEDB="${VOLUMES_SQLITEDB:-$GAMEVAULT_VAR_DEFAULT/db}"
       export VOLUMES_PLUGINS="${VOLUMES_PLUGINS:-$GAMEVAULT_VAR_DEFAULT/plugins}"
       export VOLUMES_SAVEFILES="${VOLUMES_SAVEFILES:-$GAMEVAULT_VAR_DEFAULT/savefiles}"
+      for _gamevault_volume in VOLUMES_CONFIG VOLUMES_FILES VOLUMES_MEDIA \
+        VOLUMES_LOGS VOLUMES_SQLITEDB VOLUMES_PLUGINS VOLUMES_SAVEFILES; do
+        _gamevault_file_var="${_gamevault_volume}_FILE"
+        if [[ -n "${!_gamevault_file_var:-}" ]]; then
+          _gamevault_value="$(cat -- "${!_gamevault_file_var}")"
+          _gamevault_value="$(printf '%s' "$_gamevault_value" \
+            | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [[ -n "$_gamevault_value" ]]; then
+            export "${_gamevault_volume}=${_gamevault_value}"
+          fi
+        fi
+        _gamevault_value="${!_gamevault_volume:-}"
+        if [[ -n "$_gamevault_value" && "$_gamevault_value" != /* ]]; then
+          export "${_gamevault_volume}=$PWD/$_gamevault_value"
+        fi
+      done
+      unset _gamevault_volume _gamevault_file_var _gamevault_value
       # Packaged default is upstream's SQLite mode (no database server
       # to provision); PostgreSQL stays one env file away (see caveats).
       export DB_SYSTEM="${DB_SYSTEM:-SQLITE}"
@@ -275,8 +296,10 @@ class Gamevault < Formula
       listen(), so there is no host knob to bind loopback the way
       other tap services do: the port binds all interfaces. Do not
       expose it raw to the internet; front it with your own TLS
-      reverse proxy and/or a host firewall (upstream's HTTPS mode is
-      SERVER_HTTPS_ENABLED=true with SERVER_HTTPS_KEY_PATH /
+      reverse proxy, and restrict port 18021 to the proxy host with
+      a host firewall -- the proxy alone leaves the port reachable.
+      (Upstream's HTTPS mode is SERVER_HTTPS_ENABLED=true with
+      SERVER_HTTPS_KEY_PATH /
       SERVER_HTTPS_CERT_PATH). Verify a running service from another
       terminal (a directly-run `gamevault` stays in the foreground):
         curl http://127.0.0.1:18021/api/status

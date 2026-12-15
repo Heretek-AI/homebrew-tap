@@ -180,6 +180,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `cal-com` | `cal-com` | None |
 | `crawlab` | `crawlab` (`crawlab server`) | None |
 | `fider` | `fider` (server; `fider migrate`, `fider ping`) | None |
+| `gamevault` | `gamevault` | None |
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
@@ -295,6 +296,22 @@ HOST=127.0.0.1 PORT=18026 fider
 ```
 
 The brew service binds `127.0.0.1:18026` (`HOST`/`PORT` in the service environment); upstream's default binds all interfaces on port 3000. Keep `BASE_URL` matching how users reach the service and front public deployments with your own TLS reverse proxy (not bundled). Verify a running instance with `PORT=18026 fider ping` or `curl http://127.0.0.1:18026/_health`. The standalone package (`fider-0.42.0-linux-x86_64.tar.zst`) carries the same launcher, server binary and app tree with `$ORIGIN` RPATHs for root consumption inside LXCs: export the same variables in the shell, run `./bin/fider migrate`, then start it with `HOST=127.0.0.1 PORT=18026 ./bin/fider`.
+
+### gamevault
+
+**Upstream:** [Phalcode/gamevault-backend](https://github.com/Phalcode/gamevault-backend)
+**Purpose:** Self-hosted gaming platform for DRM-free games (backend server): game library indexing, media, savefiles, and user accounts over SQLite or an external PostgreSQL instance.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream ships this service only as a Docker image; the formula mirrors the upstream Dockerfile build from the pinned `17.2.0` source tarball (`pnpm install --frozen-lockfile`, `pnpm run build`, then a production-dependencies install) and runs it on the pinned Homebrew `node@24` runtime, so the `better-sqlite3`/`bcrypt` native-addon ABI matches. The compose-only PostgreSQL service is not bundled: the launcher defaults to upstream's SQLite mode (`DB_SYSTEM=SQLITE`, database under `VOLUMES_SQLITEDB`), and PostgreSQL stays available via `DB_SYSTEM=POSTGRESQL` plus `DB_HOST`/`DB_USERNAME`/`DB_PASSWORD`/`DB_DATABASE`.
+**Options:** None.
+**Commands:** `gamevault` (service launcher).
+
+```bash
+gamevault --help
+gamevault --version
+curl http://127.0.0.1:18021/api/status
+```
+
+Volumes (`config`, `files`, `media`, `logs`, `db`, `plugins`, `savefiles`) live under `var/gamevault` by default, mirroring upstream's Docker volume roots; put DRM-free games under `var/gamevault/files` (indexed recursively). Each `VOLUMES_*` root can be overridden directly or through its `VOLUMES_*_FILE` secret file (the `_FILE` value takes precedence, as upstream resolves it); relative overrides are resolved from the directory the launcher is started in. Set a stable `AUTH_SEED` before first use (`openssl rand -hex 32`) through the brew service environment file documented in `brew info heretek-ai/tap/gamevault` caveats — without one, every restart invalidates sessions and access tokens. The service listens on `0.0.0.0:18021` (`SERVER_PORT=18021`; upstream has no host knob, so no loopback bind is possible): front it with a TLS reverse proxy, and restrict port 18021 to the proxy host with a host firewall — the proxy alone leaves the port reachable. Game archives are indexed with a `7z` binary from PATH (the `p7zip` runtime dependency; brew's `p7zip` may lack the RAR codec upstream's Docker `p7zip-rar` provides, so `.rar` archives can fail to index). Set `WEB_UI_ENABLED=false` for an offline API-only server and `ANALYTICS_ENABLED=false` to opt out of upstream's default analytics. The standalone package carries the same built `dist/` tree and production `node_modules` with the launcher relocated to PATH `node` (the host must provide Node 24.x) and `<package>/var/gamevault` state; it has no brew service, so supply `AUTH_SEED` and any `VOLUMES_*` overrides in the launch environment.
 
 ### gufo
 
@@ -804,7 +821,7 @@ The table between the generated markers is maintained from the registry.
 | [`openregex`](#openregex) | `openregex` | `127.0.0.1:18021` | Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000. |
 | [`peergos`](#peergos) | `peergos daemon` | `localhost:18023` | Set with -port 18023 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is openregex's internal backend port, so peergos uses 18023. |
 | [`fider`](#fider) | `fider` | `127.0.0.1:18026` | Set with HOST=127.0.0.1 PORT=18026 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential tap-facing port after peergos 18023 (18024 gamevault PR #175, 18025 yac-reader-library PR #181; 18022 is openregex's internal backend port, so fider must not use it). |
-| [`gamevault`](#gamevault) | `gamevault` | `0.0.0.0:18021` | Set with SERVER_PORT=18021 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy and/or host firewall. Next free after 18015 (pgbackweb), 18016 (whishper), 18017 (bluesky-pds), 18018 (mcaptcha), 18019 (crawlab) and 18020 (cal-com) on main. |
+| [`gamevault`](#gamevault) | `gamevault` | `0.0.0.0:18021` | Set with SERVER_PORT=18021 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy. A host firewall must restrict port 18021 to the proxy host; the proxy alone leaves the port reachable. Next free after 18015 (pgbackweb), 18016 (whishper), 18017 (bluesky-pds), 18018 (mcaptcha), 18019 (crawlab) and 18020 (cal-com) on main. |
 | [`stump`](#stump) | `stump_server` | `127.0.0.1:18027` | Set with STUMP_IP=127.0.0.1 STUMP_PORT=18027 in the service environment (environment overrides var/stump/Stump.toml; STUMP_CONFIG_DIR=var/stump, STUMP_CLIENT_DIR=share/stump/client). Upstream default is 0.0.0.0:10801. 18027 is the next free tap port: main uses 18021 openregex (18022 is its internal backend, not a tap-facing port), 18023 peergos and 18026 fider, and open branches claim 18024 (feat/gamevault-standalone) and 18025 (feat/yac-reader-library-standalone). |
 | [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
 | [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |

@@ -5,8 +5,10 @@ the packaged native addons (better-sqlite3, bcrypt) were built for
 (Node 24), before creating any state, (b) default DB_SYSTEM=SQLITE
 and SERVER_PORT=18021, (c) map upstream's absolute Docker volume
 roots (/config, /files, /media, /logs, /db, /plugins, /savefiles)
-under the var default while honoring VOLUMES_* overrides, and
-(d) create no runtime directory for --help/--version.
+under the var default while honoring VOLUMES_* overrides (with
+VOLUMES_*_FILE taking precedence and relative paths anchored at
+the launch directory), and (d) create no runtime directory for
+--help/--version.
 """
 
 from __future__ import annotations
@@ -88,6 +90,7 @@ class TestGamevaultRuntime(unittest.TestCase):
         self,
         *args: str,
         env: dict[str, str] | None = None,
+        cwd: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
         run_env = {
             k: v
@@ -98,7 +101,7 @@ class TestGamevaultRuntime(unittest.TestCase):
         run_env.update(env or {})
         return subprocess.run(
             [str(self.launcher), *args],
-            cwd=self.root,
+            cwd=cwd or self.root,
             env=run_env,
             text=True,
             stdout=subprocess.PIPE,
@@ -134,24 +137,82 @@ class TestGamevaultRuntime(unittest.TestCase):
         self.assertIn(f"VOLUMES_FILES={override}\n", recorded)
         self.assertTrue(override.is_dir())
 
+    def test_volume_file_override_takes_precedence_for_all_volumes(self) -> None:
+        # Upstream resolveEnv gives VOLUMES_*_FILE precedence over
+        # VOLUMES_*: the launcher must create (and export) the
+        # file-backed directory, not the direct/default one, for
+        # every volume -- equivalently to setting it directly.
+        for name in (
+            "VOLUMES_CONFIG",
+            "VOLUMES_FILES",
+            "VOLUMES_MEDIA",
+            "VOLUMES_LOGS",
+            "VOLUMES_SQLITEDB",
+            "VOLUMES_PLUGINS",
+            "VOLUMES_SAVEFILES",
+        ):
+            with self.subTest(name=name):
+                external = self.root / "file-override" / name.lower()
+                decoy = self.root / "file-override-decoy" / name.lower()
+                secret = self.root / "file-override" / f"{name.lower()}.secret"
+                secret.parent.mkdir(parents=True, exist_ok=True)
+                secret.write_text(f"{external}\n", encoding="utf-8")
+                self.marker_path().unlink(missing_ok=True)
+                result = self.run_launcher(
+                    env={f"{name}_FILE": str(secret), name: str(decoy)}
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                recorded = self.marker_path().read_text(encoding="utf-8")
+                self.assertIn(f"{name}={external}\n", recorded)
+                self.assertTrue(external.is_dir(), name)
+                self.assertFalse(decoy.exists(), name)
+                # Equivalent direct override reaches the same path.
+                self.marker_path().unlink(missing_ok=True)
+                result = self.run_launcher(env={name: str(external)})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                recorded = self.marker_path().read_text(encoding="utf-8")
+                self.assertIn(f"{name}={external}\n", recorded)
+                self.assertTrue(external.is_dir(), name)
+
+    def test_relative_volume_override_resolved_from_launch_dir(self) -> None:
+        # A relative override is anchored at the caller's directory
+        # before the launcher cds into libexec; the server must not
+        # end up searching libexec/<relative>.
+        caller = self.root / "caller"
+        caller.mkdir(parents=True, exist_ok=True)
+        result = self.run_launcher(env={"VOLUMES_FILES": "./games"}, cwd=caller)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"VOLUMES_FILES={caller.resolve()}/./games\n", recorded)
+        self.assertTrue((caller / "games").is_dir())
+        self.assertFalse((self.libexec / "games").exists())
+        # A relative _FILE contents path resolves the same way.
+        secret = caller / "files.secret"
+        secret.write_text("./file-games\n", encoding="utf-8")
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher(env={"VOLUMES_FILES_FILE": str(secret)}, cwd=caller)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"VOLUMES_FILES={caller.resolve()}/./file-games\n", recorded)
+        self.assertTrue((caller / "file-games").is_dir())
+        self.assertFalse((self.libexec / "file-games").exists())
+
     def test_node_major_mismatch_rejected_before_state(self) -> None:
-        # A fresh var root proves the refusal happens before mkdir:
-        # the packaged addons are built for Node 24, so a Node 26
-        # runtime must fail fast instead of dying at SQLite open.
-        fresh = self.root / "fresh-var" / "gamevault"
-        result = self.run_launcher(
-            env={
-                "FAKE_NODE_VERSION": "v26.15.0",
-                "GAMEVAULT_VAR": str(fresh.parent),
-            }
-        )
-        # The keg launcher has no GAMEVAULT_VAR override (that is the
-        # standalone relocation only), so point the check at the
-        # default tree instead: it must stay uncreated on mismatch.
+        # Clear the actual default var tree the keg launcher uses
+        # (GAMEVAULT_VAR_DEFAULT; the keg launcher has no
+        # GAMEVAULT_VAR override -- that is the standalone relocation
+        # only): the refusal must happen before mkdir, so the tree
+        # must stay absent. The packaged addons are built for
+        # Node 24, so a Node 26 runtime must fail fast instead of
+        # dying at SQLite open.
+        import shutil
+
+        shutil.rmtree(self.var_default, ignore_errors=True)
+        result = self.run_launcher(env={"FAKE_NODE_VERSION": "v26.15.0"})
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Node 24", result.stderr)
         self.assertFalse(self.marker_path().exists())
-        self.assertFalse(fresh.exists())
+        self.assertFalse(self.var_default.exists())
 
     def test_help_and_version_create_no_state(self) -> None:
         for arg in ("--help", "--version"):
