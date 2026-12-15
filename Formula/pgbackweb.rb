@@ -142,7 +142,13 @@ class Pgbackweb < Formula
     run [opt_bin/"pgbackweb"]
     keep_alive true
     working_dir var
-    environment_variables PBW_LISTEN_HOST: "127.0.0.1", PBW_LISTEN_PORT: "18015"
+    # std_service_path_env = "#{HOMEBREW_PREFIX}/bin:#{HOMEBREW_PREFIX}/sbin:/usr/bin:/bin:/usr/sbin:/sbin".
+    # Without it the generated systemd unit (Homebrew 6+ emits only the
+    # specified env) has no PATH pointing at the prefix, so RestoreZip's
+    # exec of wget/unzip by name (runtime deps in their own kegs) fails.
+    environment_variables PATH:            std_service_path_env,
+                          PBW_LISTEN_HOST: "127.0.0.1",
+                          PBW_LISTEN_PORT: "18015"
     log_path var/"log/pgbackweb.log"
     error_log_path var/"log/pgbackweb.log"
   end
