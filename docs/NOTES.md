@@ -126,3 +126,54 @@ registry cross-check OK: ['gufo', 'kyojin', 'libosmos', 'rocm-runtime']
 The cross-check also verified every entry's `repo`/`formula` against
 `.github/upstream-pins.json` and `rocm_version` against `rocm.pinned_version`.
 Acceptance: **PASS**.
+
+## Milestone 3: Implement `pkg/generate-manifest.py`
+
+Wrote `pkg/generate-manifest.py` with `--package`, `--version`, `--arch`,
+`--tarball`, `--binaries`, `--rocm-version`, `--out-dir`, `--merge-manifest`
+(plus `--rpath-mode`, default `origin`). Validates the package allowlist
+(`^[a-z0-9][a-z0-9-]*$`, per spec §3), safe tarball basename (no `/`, `..`,
+whitespace), and that the basename matches
+`<pkg>-<version>-<arch>.tar.zst`; computes SHA256 + `size_bytes`; writes
+`SHA256SUMS` and contract-v1 `manifest.json`. `--merge-manifest` preserves
+prior releases of the same package and refuses a manifest for a different
+package (starts fresh with a warning instead of mixing packages).
+
+**Bug found by running the acceptance check:** the arch allowlist initially
+reused the package pattern `^[a-z0-9][a-z0-9-]*$`, which rejects
+`linux-x86_64` (underscore):
+
+```text
+generate-manifest: error: invalid --arch 'linux-x86_64': must match ^[a-z0-9][a-z0-9-]*$
+GEN:1
+```
+
+Fixed with a dedicated arch pattern `^[a-z0-9][a-z0-9_-]*$` (regression test
+lands in Milestone 7). After the fix:
+
+```text
+$ python3 -B -m py_compile pkg/generate-manifest.py
+PYCOMPILE:0
+$ python3 pkg/generate-manifest.py --package libosmos --version 0.21.1 \
+    --arch linux-x86_64 --tarball .../libosmos-0.21.1-linux-x86_64.tar.zst \
+    --binaries bin/osmos-api,bin/osmos-serve \
+    --rocm-version 10.3.0a20261126 --out-dir ...
+wrote .../out/manifest.json
+wrote .../out/SHA256SUMS
+GEN:0
+$ (cd out && sha256sum -c SHA256SUMS)
+libosmos-0.21.1-linux-x86_64.tar.zst: OK
+SUMCHECK:0
+```
+
+Merge/invalid-input spot checks:
+
+```text
+MERGE:0            # releases keys after merge: ["0.21.1", "0.22.0"]
+generate-manifest: error: invalid --package 'Bad_Pkg': must match ^[a-z0-9][a-z0-9-]*$
+BADPKG:1
+generate-manifest: error: tarball not found: .../nope.tar.zst
+MISSING:1
+```
+
+Acceptance: **PASS**.
