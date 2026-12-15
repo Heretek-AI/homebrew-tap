@@ -96,6 +96,20 @@
       ],
       "libraries": [],
       "note": "Text keg with prebuilt web payload (better-sqlite3 .node addon under libexec/web). Python/WhisperX CPU runtime is created on first use under var/whishper via uv; CUDA is upstream-only as a container image and is not packaged. Standalone relocation (relocate_whishper in pkg/build-standalone.sh) rewrites baked brew-prefix tool/var paths to PATH tools plus <package>/var/whishper and sets WHISHPER_ALLOW_ROOT=1 for root/LXC consumers (Homebrew keg keeps the root refusal); the builder inventories and $ORIGIN-rewrites every ELF incl. the libexec/web better-sqlite3 .node addon and the validator scans all extracted ELFs; host needs node/python3.12/uv/ffmpeg on PATH."
+    },
+    "pgbackweb": {
+      "formula": "pgbackweb",
+      "repo": "eduardolat/pgbackweb",
+      "version": "0.5.2",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [
+        "bin/pgbackweb",
+        "libexec/change-password"
+      ],
+      "libraries": [],
+      "note": "Go/HTML web UI built from source (no upstream release assets). Requires a reachable PostgreSQL instance (PBW_POSTGRES_CONN_STRING), Debian postgresql-client binaries at the hardcoded /usr/lib/postgresql/<major>/bin paths, wget/unzip for remote restores, and goose with the keg migrations under share/pgbackweb/migrations; local destinations write to the fixed /backups directory (link it to a writable dir inside the LXC)."
     }
   }
 }

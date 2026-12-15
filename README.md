@@ -147,6 +147,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux x86_64, ROCm |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
+| [`pgbackweb`](#pgbackweb) | [eduardolat/pgbackweb](https://github.com/eduardolat/pgbackweb) | Effortless PostgreSQL backups with a user-friendly web interface | Linux + macOS, CPU |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
 | [`whishper`](#whishper) | [pluja/anysub](https://github.com/pluja/anysub) | Turn audio and video into subtitles with an easy web UI | Linux x86_64, CPU |
@@ -171,6 +172,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
 | `nib` | `nib` | None |
 | `project-maya` | Linux build outputs: `maya`, `maya-ds4`, `maya-mm3`, `maya-vision`; macOS: `maya`, `maya-metal`, `maya-vision`; all: `maya-server`, `maya-cli`, `maya-chat`, `maya-setup`; Linux tools when built: `maya-tune-hipblaslt`, `maya-peer-probe`, `maya-plan`, `maya-device`, `maya-gguf`, `maya-dequant`, `maya-load`, `maya-concurrent`, `maya-overlap` | `--with-wave64`, `--with-all-amdgpu`, `--with-cuda`, `--with-native` |
+| `pgbackweb` | `pgbackweb`; `change-password` under `libexec` | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 
@@ -296,6 +298,26 @@ nib serve -m models/Inkling-2-Mini-NVFP4-Mixed.gguf --host 127.0.0.1 --port 4444
 
 Model packs are not bundled. Download the Inkling 2 Mini Nib pack from Hugging Face (`degenmeowster/Inkling-2-Mini-Nib-Pack`) and pass the GGUF, MTP, and multimodal projector paths as shown in the upstream README. The server requires a `gfx1100` GPU and enough VRAM for the pack (upstream documents 16 GiB as insufficient and 20 GiB as the practical floor).
 
+### pgbackweb
+
+**Upstream:** [eduardolat/pgbackweb](https://github.com/eduardolat/pgbackweb)
+**Purpose:** PostgreSQL backup web UI (Go/Echo) with scheduled backups, local/S3 destinations, restore, webhooks, and PGP encryption, powered by upstream `pg_dump`/`psql`.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream ships no release assets, so the formula builds the Go binary (and `change-password` helper) from the pinned `v0.5.2` source tarball, generating the sqlc bindings and embedded CSS/JS during the build.
+**Options:** None.
+**Commands:** `pgbackweb` (service), `change-password` under `libexec` (password reset helper).
+
+Generate `PBW_ENCRYPTION_KEY` once, store that same key in the service environment file (`PBW_ENCRYPTION_KEY=<strong random key>`, no quotes), and reuse it on every launch: a new key cannot decrypt secrets stored under the old key. A manual launch does not inherit the brew service environment, so bind it to loopback explicitly:
+
+```bash
+export PBW_ENCRYPTION_KEY="<strong random key>"
+export PBW_POSTGRES_CONN_STRING="postgresql://postgres:password@127.0.0.1:5432/pgbackweb?sslmode=disable"
+export PBW_LISTEN_HOST=127.0.0.1
+export PBW_LISTEN_PORT=18015
+pgbackweb
+```
+
+The UI listens on `127.0.0.1:18015` via the brew service (`PBW_LISTEN_HOST`/`PBW_LISTEN_PORT`); upstream's default is `0.0.0.0:8085`. Two environment variables are required before the service can start (`PBW_ENCRYPTION_KEY`, `PBW_POSTGRES_CONN_STRING`); optional variables are `PBW_PATH_PREFIX` and `TZ`. Backups shell out to the Debian `psql`/`pg_dump` clients at the hardcoded `/usr/lib/postgresql/<major>/bin/` paths (PostgreSQL 13–18) with no PATH/env lookup, so Homebrew's `postgresql`/`postgresql@<major>` clients do not satisfy them: on Linux install the matching `postgresql-client-<major>` packages, and on macOS those paths cannot be populated under the sealed system volume, so backup/restore execution is unsupported there until upstream makes the client path configurable. Remote restores also exec `wget`/`unzip`, and migrations are applied with `goose`; all three are declared runtime dependencies. The pinned migrations ship in the keg at `share/pgbackweb/migrations` (`goose -dir <prefix>/share/pgbackweb/migrations postgres "$PBW_POSTGRES_CONN_STRING" up`). Local destinations write to the fixed `/backups` directory with no relocation knob: on Linux link it once to `$(brew --prefix)/var/pgbackweb/backups` (`sudo ln -s ... /backups`), while on macOS create it with sufficient privilege or use S3 destinations only. The standalone package (`pgbackweb-0.5.2-linux-x86_64.tar.zst`) carries the same binaries with `$ORIGIN` RPATHs for root consumption inside LXCs.
+
 ### whishper
 
 **Upstream:** [pluja/anysub](https://github.com/pluja/anysub) (Anysub 4.4.0, formerly Whishper)
@@ -363,8 +385,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/whishper` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -532,6 +554,7 @@ The table between the generated markers is maintained from the registry.
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
+| [`pgbackweb`](#pgbackweb) | `pgbackweb` | `127.0.0.1:18015` | Set with PBW_LISTEN_HOST=127.0.0.1 PBW_LISTEN_PORT=18015 in the service environment. Upstream default is 0.0.0.0:8085. |
 | [`whishper`](#whishper) | `whishper` | `127.0.0.1:18016` | Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
 <!-- END GENERATED: port-registry -->

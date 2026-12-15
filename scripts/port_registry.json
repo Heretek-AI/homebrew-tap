@@ -47,6 +47,12 @@
       "executable": "whishper",
       "configurable": true,
       "notes": "Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173."
+    },
+    "pgbackweb": {
+      "port": 18015,
+      "executable": "pgbackweb",
+      "configurable": true,
+      "notes": "Set with PBW_LISTEN_HOST=127.0.0.1 PBW_LISTEN_PORT=18015 in the service environment. Upstream default is 0.0.0.0:8085."
     }
   }
 }
