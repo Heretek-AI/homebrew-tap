@@ -831,6 +831,15 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 'KYOJIN_VAR_ROOT="${KYOJIN_VAR:-$KYOJIN_PACKAGE_ROOT/var/kyojin}"',
                 extracted,
             )
+            # CodeRabbit #161: sourcing the relocated file resolves
+            # python3.12 via command -v, so provide a synthetic
+            # executable instead of requiring a host python3.12
+            # (dev hosts may run 3.11/3.13+ only).
+            fake_bin = tmp / "fake-bin"
+            fake_bin.mkdir()
+            fake_python = fake_bin / "python3.12"
+            fake_python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_python.chmod(0o755)
             relaunched = run(
                 [
                     "bash",
@@ -842,7 +851,11 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                     "bash",
                     str(out / "extracted" / "libexec" / "kyojin-version"),
                 ],
-                env={**os.environ, "KYOJIN_VAR": "/srv/kyojin"},
+                env={
+                    **os.environ,
+                    "KYOJIN_VAR": "/srv/kyojin",
+                    "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                },
             )
             self.assertEqual(relaunched.returncode, 0, relaunched.stdout + relaunched.stderr)
 
