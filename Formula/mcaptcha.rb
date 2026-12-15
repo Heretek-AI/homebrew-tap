@@ -59,6 +59,15 @@ class Mcaptcha < Formula
   # Pinned contemporary Rust toolchain for the locked dependency graph.
   RUST_TOOLCHAIN = "1.90.0".freeze
 
+  # yarn 1.x flag that skips home rc-file detection (see install).
+  YARN_NO_DEFAULT_RC = "--no-default-rc".freeze
+
+  # Shipped sample config basename (pkgshare). The editable copy under
+  # etc is <etc>/mcaptcha/<CONFIG_FILE>; the post_install_steps block
+  # spells that path out as a literal because the
+  # FormulaAudit/InstallSteps cop only recognises literal step paths.
+  CONFIG_FILE = "config.toml".freeze
+
   def install
     # Homebrew's build sandbox denies reads of credential files such as
     # ~/.npmrc and ~/.yarnrc, and yarn 1.x treats the resulting EACCES
@@ -77,20 +86,20 @@ class Mcaptcha < Formula
     ENV["YARN_CACHE_FOLDER"] = (buildpath/".yarn-cache").to_s
 
     # --- Frontend (upstream Makefile `frontend` target) -----------------
-    system "yarn", "--no-default-rc", "install", "--frozen-lockfile"
+    system "yarn", YARN_NO_DEFAULT_RC, "install", "--frozen-lockfile"
     (buildpath/"docs/openapi").cd do
-      system "yarn", "--no-default-rc", "install", "--frozen-lockfile"
-      system "yarn", "--no-default-rc", "build"
+      system "yarn", YARN_NO_DEFAULT_RC, "install", "--frozen-lockfile"
+      system "yarn", YARN_NO_DEFAULT_RC, "build"
     end
 
     rm_r "static/cache/bundle", force: true
     (buildpath/"static/cache/bundle").mkpath
-    system "yarn", "--no-default-rc", "build"
-    system "yarn", "--no-default-rc", "run", "sass", "-s", "compressed",
+    system "yarn", YARN_NO_DEFAULT_RC, "build"
+    system "yarn", YARN_NO_DEFAULT_RC, "run", "sass", "-s", "compressed",
            "templates/main.scss", "static/cache/bundle/css/main.css"
-    system "yarn", "--no-default-rc", "run", "sass", "-s", "compressed",
+    system "yarn", YARN_NO_DEFAULT_RC, "run", "sass", "-s", "compressed",
            "templates/mobile.scss", "static/cache/bundle/css/mobile.css"
-    system "yarn", "--no-default-rc", "run", "sass", "-s", "compressed",
+    system "yarn", YARN_NO_DEFAULT_RC, "run", "sass", "-s", "compressed",
            "templates/widget/main.scss", "static/cache/bundle/css/widget.css"
     # Upstream shell steps stamp LibreJS license headers and cache-bust
     # the bench bundle reference; they use GNU coreutils (sha256sum,
@@ -196,9 +205,9 @@ class Mcaptcha < Formula
       username = "admin"
       password = "password"
     TOML
-    (pkgshare/"config.toml").write config_toml
+    (pkgshare/CONFIG_FILE).write config_toml
     (etc/"mcaptcha").mkpath
-    etc_config = etc/"mcaptcha/config.toml"
+    etc_config = etc/"mcaptcha"/CONFIG_FILE
     etc_config.write config_toml unless etc_config.exist?
     (var/"mcaptcha").mkpath
 
@@ -216,6 +225,8 @@ class Mcaptcha < Formula
   # Seed the editable config under etc on first install only; upgrades
   # must never overwrite a user's edited domain/database settings. The
   # packaged sample in pkgshare is the pristine reference for resets.
+  # The step paths below stay literals: the FormulaAudit/InstallSteps
+  # cop only recognises literal step arguments.
   post_install_steps do
     mkdir_p "mcaptcha", base: :var
     unless_path_exists "mcaptcha/config.toml", base: :etc do
@@ -234,7 +245,7 @@ class Mcaptcha < Formula
     # /etc/mcaptcha/config.toml. PATH follows the pgbackweb pattern so
     # the generated unit can resolve Homebrew tools by name.
     environment_variables PATH:            std_service_path_env,
-                          MCAPTCHA_CONFIG: (etc/"mcaptcha/config.toml").to_s
+                          MCAPTCHA_CONFIG: (etc/"mcaptcha"/CONFIG_FILE).to_s
     log_path var/"log/mcaptcha.log"
     error_log_path var/"log/mcaptcha.log"
   end
@@ -350,12 +361,12 @@ class Mcaptcha < Formula
     #    etc is operator-owned and deliberately preserved across
     #    installs, so only its existence is checked here — never
     #    reset user settings to make this test pass.
-    assert_path_exists pkgshare/"config.toml"
-    sample = (pkgshare/"config.toml").read
+    assert_path_exists pkgshare/CONFIG_FILE
+    sample = (pkgshare/CONFIG_FILE).read
     assert_includes sample, "port = 18018"
     assert_includes sample, 'ip = "127.0.0.1"'
     refute_match(/^\[redis\]/, sample)
-    assert_path_exists etc/"mcaptcha/config.toml"
+    assert_path_exists etc/"mcaptcha"/CONFIG_FILE
 
     # 4. Secrets are supplied via the brew-services env file documented in
     #    caveats, never via environment_variables.
