@@ -1211,6 +1211,46 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotIn("/opt/brew", extracted)
 
+    def test_relocate_openregex_symlinked_libexec(self):
+        # CodeRabbit #177: if <prefix>/libexec is an absolute symlink,
+        # `cp -a` staging preserves it and relocation's `sed -i` would
+        # edit the caller's original launcher through the link instead
+        # of the staged copy. Relocation must normalize the symlinked
+        # parent first: the staged copy is edited, the original is not.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "openregex"
+            tool.write_text("#!/bin/sh\necho o\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'OPENREGEX_PYTHON="/opt/brew/opt/python@3.14/bin/python3.14"\n'
+                'OPENREGEX_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'OPENREGEX_VAR_DEFAULT="/opt/brew/var/openregex"\n'
+            )
+            (real_libexec / "openregex").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "openregex", "--version", "2.3.1",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "openregex").read_text(encoding="utf-8")
+            self.assertIn('OPENREGEX_PYTHON="python3.14"', extracted)
+            self.assertIn('OPENREGEX_NGINX="nginx"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(
+                (real_libexec / "openregex").read_text(encoding="utf-8"), original
+            )
+
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
         # prefix either; a /opt/brew-built keg still relocates.

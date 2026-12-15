@@ -347,13 +347,36 @@ class Openregex < Formula
         worker) openregex_start_worker ;;
         frontend) openregex_start_frontend ;;
         all)
+          # Install cleanup before the first spawn: a SIGTERM landing
+          # between spawns must not orphan an already-started component
+          # (it would keep holding its port). The PID variables start
+          # empty and `jobs -p` in the cleanup also covers the interval
+          # between a spawn and its PID assignment. INT/TERM exit via
+          # the EXIT trap so cleanup runs on every path.
+          backend_pid=""
+          worker_pid=""
+          frontend_pid=""
+          # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
+          openregex_cleanup() {
+            local pid
+            local job_pids
+            job_pids="$(jobs -p)"
+            # Word-splitting $job_pids is intended: it is a
+            # newline-separated list of bare PIDs.
+            # shellcheck disable=SC2086
+            for pid in "$backend_pid" "$worker_pid" "$frontend_pid" $job_pids; do
+              [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
+            done
+          }
+          trap openregex_cleanup EXIT
+          trap 'exit 143' TERM
+          trap 'exit 130' INT
           openregex_start_backend &
           backend_pid=$!
           openregex_start_worker &
           worker_pid=$!
           openregex_start_frontend &
           frontend_pid=$!
-          trap 'kill "$backend_pid" "$worker_pid" "$frontend_pid" 2>/dev/null || true' EXIT INT TERM
           set +e
           wait -n "$backend_pid" "$worker_pid" "$frontend_pid"
           rc=$?
@@ -584,7 +607,13 @@ class Openregex < Formula
     assert_match "18022", caveats
     assert_match "worker-ai", caveats
     assert_match "0644", caveats
-    generated = OS.mac? ? service.to_plist : service.to_systemd_unit
+    # Linux-only formula (depends_on :linux): only the systemd unit is
+    # ever generated. Keep any macOS-service branch out of this test:
+    # the CI classifier (scripts/classify_changed_formulae.py) scans
+    # the formula text for macOS-only markers and would otherwise
+    # schedule a macOS bottle build that brew test-bot then skips
+    # ("Linux is required"), failing the job on the skipped formula.
+    generated = service.to_systemd_unit
     assert_match "OPENREGEX_PORT", generated
     assert_match "18021", generated
     assert_match "redis://127.0.0.1:6379", generated
