@@ -75,7 +75,10 @@ class TestClassifyChangedFormulae(unittest.TestCase):
 
     def test_linux_only_formulae_are_macos_excluded(self) -> None:
         # Core 7 formulae are all Linux-only; none routes to hosted-macos.
-        for name in ("gufo", "hipfire", "kyojin", "project-maya"):
+        # openregex is Linux-only too (depends_on :linux): the macOS bottle
+        # job must not be scheduled for it, or brew test-bot skips it on
+        # macOS ("Linux is required") and the harness fails on skipped.
+        for name in ("gufo", "hipfire", "kyojin", "openregex", "project-maya"):
             with self.subTest(formula=name):
                 self.assertEqual(classifier.classify([name], "hosted-macos"), [])
         self.assertEqual(

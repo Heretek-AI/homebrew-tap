@@ -153,6 +153,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
 | [`mcaptcha`](#mcaptcha) | [mcaptcha.org](https://mcaptcha.org) | Proof-of-work based, privacy respecting CAPTCHA system | Linux x86_64, CPU |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
+| [`openregex`](#openregex) | [SunneV/OpenRegex](https://github.com/SunneV/OpenRegex) | Self-hosted platform for testing and debugging regular expressions | Linux, CPU |
 | [`pgbackweb`](#pgbackweb) | [eduardolat/pgbackweb](https://github.com/eduardolat/pgbackweb) | Effortless PostgreSQL backups with a user-friendly web interface | Linux + macOS, CPU |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
@@ -444,6 +445,23 @@ nib serve -m models/Inkling-2-Mini-NVFP4-Mixed.gguf --host 127.0.0.1 --port 4444
 
 Model packs are not bundled. Download the Inkling 2 Mini Nib pack from Hugging Face (`degenmeowster/Inkling-2-Mini-Nib-Pack`) and pass the GGUF, MTP, and multimodal projector paths as shown in the upstream README. The server requires a `gfx1100` GPU and enough VRAM for the pack (upstream documents 16 GiB as insufficient and 20 GiB as the practical floor).
 
+### openregex
+
+**Upstream:** [SunneV/OpenRegex](https://github.com/SunneV/OpenRegex)
+**Purpose:** Self-hosted platform for testing and debugging regular expressions with native-engine consistency: pattern inspector UI, cross-engine compatibility reporting, and an optional LLM assistant. Upstream is a polyglot microservices monorepo (nginx frontend, FastAPI backend, Redis job backbone, thirteen regex worker images, PostgreSQL/MySQL-backed workers, optional AI worker) published only as Docker images with per-component git tags.
+**Platforms/backends:** Linux, CPU only. The formula builds from the pinned commit tree where the `apps/openregex-frontend@2.3.0` and `apps/openregex-backend@2.3.1` tags coincide (formula version `2.3.1.20260823075524-git85f0a80`): the React/Vite frontend is npm-built with Node 24 following the upstream frontend Dockerfile (root TERMS/NOTICE/LICENSE docs copied into `public/` first; `ROBOTS_META` baked at build time), and the FastAPI backend plus Python regex worker run from staged sources with the workspace `uv.lock`-pinned dependency closure installed as wheels (CPython 3.14 only — the launcher refuses other minors, matching upstream's `requires-python` floor and Dockerfile). The brew `nginx` formula serves the frontend and proxies `/api`, mirroring upstream's production frontend image.
+**Options:** None. Ports and Redis are environment-driven (see below).
+**Commands:** `openregex` (all components), `openregex backend`, `openregex worker`, `openregex frontend`.
+
+```bash
+openregex --version
+brew services start heretek-ai/tap/openregex
+curl http://127.0.0.1:18021/api/health
+curl http://127.0.0.1:18021/api/engines
+```
+
+The combined service supervises the nginx frontend, the backend, and the Python worker together (the `python3.14_re` and `python3.14_regex` engines). The frontend binds `127.0.0.1:18021` (tap port registry; upstream Docker default 5000) and proxies `/api` to the internal backend on `127.0.0.1:18022` (upstream default 8000); override with `OPENREGEX_HOST`/`OPENREGEX_PORT`/`OPENREGEX_BACKEND_PORT` in the service environment. The launcher renders its nginx configuration under `$(brew --prefix)/var/openregex/run/nginx` on every start, and the service logs to `$(brew --prefix)/var/log/openregex.log`. Redis is required and external — the backend rate limiter, worker discovery, and job queues live there, and the worker registers over `REDIS_URL` (default `redis://127.0.0.1:6379`), so start a Redis first (for example `brew install redis && brew services start redis`); without one the combined service exits and `/api/health` reports degraded. If `REDIS_URL` carries a password, keep it out of the service env file (Homebrew merges it into a mode-0644 generated unit) and run the components directly instead. The other twelve upstream regex workers (C/C++, Go, Rust, JVM, JVM8, .NET, PHP, Ruby, Perl, POSIX/GNU, Vim, V8), the PostgreSQL/MySQL-backed workers, and the optional AI worker are not bundled — they are separate `sunnev/openregex-worker-*` images that self-register on the same `REDIS_URL` when run; the AI endpoint stays disabled upstream-default (`API_AI_ENDPOINT_ENABLE=false`) and its `LLM_API_KEY` must likewise stay out of the service env file. The standalone package (`openregex-2.3.1.20260823075524-git85f0a80-linux-x86_64.tar.zst`) ships the same launcher, sources, wheels, and built frontend with `$ORIGIN` RPATHs on the extension wheels; its relocation resolves `python3.14` and `nginx` from PATH (the host must provide both, plus Redis) and defaults the var tree to `<package>/var/openregex`.
+
 ### pgbackweb
 
 **Upstream:** [eduardolat/pgbackweb](https://github.com/eduardolat/pgbackweb)
@@ -548,7 +566,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/rtorrent` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/whishper` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/openregex`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -723,6 +741,7 @@ The table between the generated markers is maintained from the registry.
 | [`mcaptcha`](#mcaptcha) | `mcaptcha` | `127.0.0.1:18018` | Set in the editable etc/mcaptcha/config.toml (ip = "127.0.0.1", port = 18018; the pkgshare copy is the pristine packaged sample); the service sets MCAPTCHA_CONFIG. Upstream default is 0.0.0.0:7000. |
 | [`crawlab`](#crawlab) | `crawlab server` | `127.0.0.1:18019` | Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000. |
 | [`cal-com`](#cal-com) | `cal-com` | `127.0.0.1:18020` | Set with HOSTNAME=127.0.0.1 PORT=18020 in the service environment (Next standalone server honors HOSTNAME/PORT). Upstream Docker default is 3000. |
+| [`openregex`](#openregex) | `openregex` | `127.0.0.1:18021` | Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000. |
 | [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
 | [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |

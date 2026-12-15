@@ -331,6 +331,57 @@ relocate_cal_com() {
   printf 'relocated: %s (standalone PATH node)\n' "$launcher"
 }
 relocate_cal_com
+# OpenRegex standalone relocation. The keg carries the staged backend/
+# worker-python/libs Python sources, the uv.lock-pinned wheels under
+# libexec/site-packages, the built frontend under libexec/frontend, and a
+# self-locating launcher; only three baked absolute paths need rewriting
+# for a standalone host:
+#   * OPENREGEX_PYTHON: the keg's python@3.14 opt-bin path -> "python3.14"
+#     from PATH (the host must provide CPython 3.14: the packaged
+#     pydantic-core/regex wheels are cp314 builds and the launcher
+#     refuses other minors; no Homebrew prefix).
+#   * OPENREGEX_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx for the frontend server).
+#   * OPENREGEX_VAR_DEFAULT: the keg var path -> <package>/var/openregex
+#     derived from the launcher's own real location (OPENREGEX_VAR still
+#     overrides it, like BLUESKY_PDS_VAR).
+# The launcher already derives libexec from readlink -f of its own path,
+# so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheels.
+# The rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_openregex() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/openregex"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^OPENREGEX_PYTHON=.*|OPENREGEX_PYTHON="python3.14"|' \
+    -e 's|^OPENREGEX_NGINX=.*|OPENREGEX_NGINX="nginx"|' \
+    -e 's|^OPENREGEX_VAR_DEFAULT=.*|OPENREGEX_VAR_DEFAULT="${OPENREGEX_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/openregex}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/nginx/state paths)\n' "$launcher"
+}
+relocate_openregex
 
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)

@@ -741,6 +741,44 @@
           "reason": "C++ torrent client; no Vulkan backend upstream"
         }
       }
+    },
+    "openregex": {
+      "formula": "openregex",
+      "remote": "https://github.com/SunneV/OpenRegex.git",
+      "repo": "SunneV/OpenRegex",
+      "branch": "main",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "f740f31ef123e370cc58f9c35e6d205b721b97a07229741f20cbe8bbc473c481",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "85f0a80154eb6298647c5df2a7263c4e8e985be9",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python/Node regex web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python/Node regex web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python/Node regex web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

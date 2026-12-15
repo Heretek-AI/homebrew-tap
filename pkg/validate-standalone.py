@@ -377,7 +377,11 @@ def host_library_dirs() -> list[Path]:
         for part in os.environ.get(var, "").split(os.pathsep):
             if part:
                 dirs.append(Path(part))
-    dirs.extend([Path("/lib"), Path("/usr/lib"), Path("/lib/x86_64-linux-gnu"), Path("/usr/lib/x86_64-linux-gnu")])
+    # /lib64 and /usr/lib64 are part of the default trusted loader path
+    # on x86_64 hosts (the loader itself lives there as
+    # ld-linux-x86-64.so.2, and some wheels carry a DT_NEEDED on it);
+    # they are distinct directories from /lib on Debian/Ubuntu.
+    dirs.extend([Path("/lib"), Path("/usr/lib"), Path("/lib64"), Path("/usr/lib64"), Path("/lib/x86_64-linux-gnu"), Path("/usr/lib/x86_64-linux-gnu")])
     return dirs
 
 
