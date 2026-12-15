@@ -462,7 +462,7 @@
       "repo": "mw00/project-maya",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "1b2862b474679bb061bf1319f5cd4cfc2d61c9749339e04c49442020bcaf125f",
+      "formula_sha256": "4439b93056c5ba4ad1e4344854512ebed4306d60af62483c824eeab0a295e981",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -587,6 +587,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "No Vulkan backend upstream"
+        }
+      }
+    },
+    "crawlab": {
+      "formula": "crawlab",
+      "remote": "https://github.com/crawlab-team/crawlab.git",
+      "repo": "crawlab-team/crawlab",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "1b1263ae1f9744d54fccec96289344317862ec5856a7ca149c1823490e76f891",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.6.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go crawler management node; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go crawler management node; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go crawler management node; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go crawler management node; no Vulkan backend upstream"
         }
       }
     }

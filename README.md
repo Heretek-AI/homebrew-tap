@@ -168,6 +168,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | Formula | Installed commands | Options |
 | :--- | :--- | :--- |
 | `bluesky-pds` | `bluesky-pds` | None |
+| `crawlab` | `crawlab` (`crawlab server`) | None |
 | `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
 | `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
@@ -224,6 +225,22 @@ curl https://pds.example.com/xrpc/_health
 ```
 
 Four `PDS_*` variables are required before the service can start (the public hostname, the JWT secret, the admin password, and the PLC rotation key, named in the formula caveats); for the brew service they come from the per-service `bluesky-pds.env` file documented in the formula caveats, never from the formula itself, and that file persists the generated secrets across restarts (reuse exactly those values for an existing data directory). Mode 600 on that file is only the condition for Homebrew to accept it: on Linux, `brew services` merges its values into the generated systemd user unit and installs that unit mode `0644`, so mode 600 does not protect the admin password, JWT secret, or PLC rotation key from other local users who can traverse your home directory. Keep those values out of any file other local users can read — on a multi-user host, run `bluesky-pds` directly with a shell-sourced mode-600 env file (as above) instead of via the brew service. Data lives under `var/bluesky-pds` (`account.sqlite`, `sequencer.sqlite`, `did_cache.sqlite`, `actors/`, `blocks/`; kept mode `0700` by the launcher), overridable with `PDS_DATA_DIRECTORY`/`PDS_BLOBSTORE_DISK_LOCATION`. The service listens on `PDS_PORT=18017` via the brew service (upstream Docker default 3000, library default 2583); upstream's `listen(port)` exposes no host knob, so the port binds all interfaces rather than loopback — front it with your own TLS reverse proxy and firewall (upstream's compose stack puts Caddy in front for the same reason) and give the domain an A record plus a wildcard subdomain A record. A pristine upstream `sample.env` installs to `share/bluesky-pds/sample.env`. The standalone package (`bluesky-pds-0.4.5069-linux-x86_64.tar.zst`) carries the same keg with `$ORIGIN` RPATHs on every ELF (including the `better-sqlite3` `.node` addon); it resolves Node 24.x from PATH on the target host (the launcher enforces major 24, matching the packaged `better-sqlite3` addon) and defaults state to `<package>/var/bluesky-pds` (the Homebrew keg defaults to the brew prefix `var/`).
+
+### crawlab
+
+**Upstream:** [crawlab-team/crawlab](https://github.com/crawlab-team/crawlab)
+**Purpose:** Distributed web crawler management platform: API server, gRPC node service, and task scheduler/runner for spiders written in any language.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream ships no release binaries, so the formula builds the Go node binary from the pinned `v0.6.4` source tarball, applying upstream's `v0.6.4` crawlab-core patch (Git-credential redaction) to the pinned core module exactly as upstream's Dockerfile does.
+**Options:** None.
+**Commands:** `crawlab server` (alias `s`) starts a master or worker node (`CRAWLAB_NODE_MASTER=Y|N`, default master).
+
+```bash
+crawlab --help
+crawlab server --help
+```
+
+The keg contains the Go node binary only: upstream's web UI (nginx serving `/app/dist`) and embedded SeaweedFS filer are parts of the upstream container image, not of the Go build, and are not bundled. MongoDB is required and external (all node state lives there; defaults `localhost:27017`, database `crawlab_test`, settable via `CRAWLAB_MONGO_HOST`/`CRAWLAB_MONGO_PORT`/`CRAWLAB_MONGO_DB`/`CRAWLAB_MONGO_USERNAME`/`CRAWLAB_MONGO_PASSWORD`/`CRAWLAB_MONGO_AUTHSOURCE`), and spider file sync needs a reachable SeaweedFS filer (`CRAWLAB_FS_FILER_PROXY`, default `http://localhost:8888`). Supply MongoDB credentials and strong `CRAWLAB_GRPC_AUTHKEY`/`CRAWLAB_FS_FILER_AUTHKEY` values (never the upstream default `"Crawlab2021!"`) through the `brew services` env file `services/crawlab.env` (mode 600); see `brew info heretek-ai/tap/crawlab` caveats. The brew service runs a master node on loopback, API `127.0.0.1:18017` (upstream default `0.0.0.0:8000`) and gRPC `127.0.0.1:9666`; workers on other hosts need those binds overridden in the same env file. Spider storage defaults to the root-absolute `/spiders`, `/workspace`, and `/repo` upstream; the service points `CRAWLAB_SPIDER_FS`/`CRAWLAB_SPIDER_WORKSPACE`/`CRAWLAB_SPIDER_REPO` at `var/crawlab/{spiders,workspace,repo}` instead. The standalone package (`crawlab-0.6.4-linux-x86_64.tar.zst`) carries the same binary with `$ORIGIN` RPATH for root consumption inside LXCs.
+
 
 ### gufo
 

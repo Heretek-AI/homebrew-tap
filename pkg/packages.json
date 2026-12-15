@@ -123,6 +123,19 @@
       "libraries": [],
       "note": "Go/HTML web UI built from source (no upstream release assets). Requires a reachable PostgreSQL instance (PBW_POSTGRES_CONN_STRING), Debian postgresql-client binaries at the hardcoded /usr/lib/postgresql/<major>/bin paths, wget/unzip for remote restores, and goose with the keg migrations under share/pgbackweb/migrations; local destinations write to the fixed /backups directory (link it to a writable dir inside the LXC)."
     },
+    "crawlab": {
+      "formula": "crawlab",
+      "repo": "crawlab-team/crawlab",
+      "version": "0.6.4",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [
+        "bin/crawlab"
+      ],
+      "libraries": [],
+      "note": "Go crawler management node built from source with the upstream v0.6.4 crawlab-core patch applied (no upstream release binaries; the web UI/nginx and SeaweedFS filer from the upstream container image are not bundled). Requires a reachable MongoDB instance (CRAWLAB_MONGO_HOST/PORT/DB) and, for spider file sync, a SeaweedFS filer (CRAWLAB_FS_FILER_PROXY, default http://localhost:8888)."
+    },
     "lemmy": {
       "formula": "lemmy",
       "repo": "LemmyNet/lemmy",
