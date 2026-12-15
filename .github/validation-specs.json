@@ -386,6 +386,22 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "openregex": {
+      "binaries": [
+        "bin/openregex"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/openregex",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/openregex",
+          "--help"
+        ]
+      }
     }
   }
 }

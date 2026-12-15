@@ -89,6 +89,12 @@
       "executable": "mcaptcha",
       "configurable": true,
       "notes": "Set in the editable etc/mcaptcha/config.toml (ip = \"127.0.0.1\", port = 18018; the pkgshare copy is the pristine packaged sample); the service sets MCAPTCHA_CONFIG. Upstream default is 0.0.0.0:7000."
+    },
+    "openregex": {
+      "port": 18021,
+      "executable": "openregex",
+      "configurable": true,
+      "notes": "Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000."
     }
   }
 }

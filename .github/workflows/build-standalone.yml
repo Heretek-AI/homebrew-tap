@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex)
         type: choice
         options:
           - libosmos
@@ -25,6 +25,7 @@ on:
           - crawlab
           - cal-com
           - pgbackweb
+          - openregex
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -293,14 +294,15 @@ jobs:
               exit 1
             fi
           fi
-          # Thread 10: kyojin, whishper, bluesky-pds and cal-com listed
-          # binaries are shell wrappers, so --script-only forwards
-          # --allow-no-elf for the wrappers; the builder still inventories
-          # and rewrites every ELF in the package (incl. libexec/**/*.node
-          # and cal-com's libexec/app Prisma engines/deasync addon) and
-          # the validator scans every extracted ELF, so no ELF ships
-          # unchecked (ETCv5).
-          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ]; then
+          # Thread 10: kyojin, whishper, bluesky-pds, cal-com and
+          # openregex listed binaries are shell wrappers, so
+          # --script-only forwards --allow-no-elf for the wrappers; the
+          # builder still inventories and rewrites every ELF in the
+          # package (incl. libexec/**/*.node, cal-com's libexec/app
+          # Prisma engines/deasync addon and openregex's
+          # site-packages extension wheels) and the validator scans
+          # every extracted ELF, so no ELF ships unchecked (ETCv5).
+          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ]; then
             extra_args+=(--script-only)
           fi
           bash pkg/build-standalone.sh \

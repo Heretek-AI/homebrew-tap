@@ -226,6 +226,20 @@ class TestPackagesJson(unittest.TestCase):
         # like bluesky-pds/whishper; ELF checks stay enabled regardless.
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "cal-com" ]', workflow)
+    def test_openregex_version_and_external_redis(self):
+        # The standalone registry version must match the formula's
+        # explicit (commit-derived) version at the pin, and Redis is an
+        # external requirement the formula must keep documenting (the
+        # backend/worker cannot register without it).
+        formula = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(data["packages"]["openregex"]["version"], match.group(1))
+        self.assertEqual(data["packages"]["openregex"]["binaries"], ["bin/openregex"])
+        self.assertIn("Redis is required", formula)
+        self.assertIn("18021", formula)
+        self.assertIn("18022", formula)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -644,6 +658,56 @@ class TestBuildStandalone(unittest.TestCase):
             rpath = run([READELF, "-d", str(extracted)])
             self.assertIn("$ORIGIN/../../lib", rpath.stdout)
 
+    def test_elf_needing_loader_soname_resolves_via_lib64(self):
+        # A wheel ELF may carry DT_NEEDED ld-linux-x86-64.so.2 (the
+        # loader soname itself, as pydantic-core does). It resolves via
+        # the host loader path, where the loader lives in /lib64 -- a
+        # directory distinct from /lib on Debian/Ubuntu -- so the
+        # validator's host search must include the /lib64 dirs.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir()
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            lib = prefix / "lib" / "libheretekdemo.so"
+            built_lib = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    "-Wl,--no-as-needed",
+                    "-Wl,-soname,libheretekdemo.so",
+                    "-o",
+                    str(lib),
+                    str(tmp / "lib.c"),
+                    "-l:ld-linux-x86-64.so.2",
+                ]
+            )
+            self.assertEqual(built_lib.returncode, 0, built_lib.stderr)
+            needed = run([READELF, "-d", str(lib)])
+            self.assertIn("ld-linux-x86-64.so.2", needed.stdout)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "loader-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_root_level_elf_gets_package_lib_rpath(self):
         # CodeRabbit #161: a root-level ELF (depth has no "/") must get
         # $ORIGIN/lib, not $ORIGIN/../lib -- the latter resolves outside
@@ -800,6 +864,7 @@ class TestWorkflow(unittest.TestCase):
             "mcaptcha",
             "crawlab",
             "cal-com",
+            "openregex",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
@@ -1107,6 +1172,44 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotEqual(short.returncode, 0)
             self.assertIn("must be exactly 32", short.stderr)
+
+    def test_relocate_openregex_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # python3.14 and nginx resolve from PATH and the var default
+        # becomes <package>/var/openregex (OPENREGEX_VAR still
+        # overrides). The packaged cp314 wheels and self-locating
+        # libexec derivation need no other rewrite.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "openregex"
+            tool.write_text("#!/bin/sh\necho o\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "openregex").write_text(
+                "#!/usr/bin/env bash\n"
+                'OPENREGEX_PYTHON="/opt/brew/opt/python@3.14/bin/python3.14"\n'
+                'OPENREGEX_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'OPENREGEX_VAR_DEFAULT="/opt/brew/var/openregex"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "openregex", "--version", "2.3.1",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "openregex").read_text(encoding="utf-8")
+            self.assertIn('OPENREGEX_PYTHON="python3.14"', extracted)
+            self.assertIn('OPENREGEX_NGINX="nginx"', extracted)
+            self.assertIn(
+                'OPENREGEX_VAR_DEFAULT="${OPENREGEX_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/openregex}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
 
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
