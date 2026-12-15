@@ -62,6 +62,44 @@
         }
       }
     },
+    "cal-com": {
+      "formula": "cal-com",
+      "remote": "https://github.com/calcom/cal.com.git",
+      "repo": "calcom/cal.com",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "11019890d1a33e6ddd08f05cf315bbfabfb48c42b88be27b83b7ddaab95a95b5",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v6.2.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "gufo": {
       "formula": "gufo",
       "remote": "https://github.com/gufo-org/gufo.git",
