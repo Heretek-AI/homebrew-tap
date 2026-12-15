@@ -305,6 +305,8 @@ The service listens on `127.0.0.1:18053` (an unprivileged port; upstream default
 **Options:** None. The formula installs an editable server configuration at `etc/kanidm/server.toml` binding `127.0.0.1:18044` (upstream defaults to `[::]:443`), with database, TLS certificates, backups, and the admin socket under `var/kanidm`; that editable copy persists across upgrades, and `share/kanidm/server.toml` keeps the pristine packaged sample.
 **Commands:** `kanidmd`, `kanidm`, `kanidm_ssh_authorizedkeys_direct`. The unixd resolver and PAM/NSS modules are upstream's separate packages and are not shipped.
 
+Set `domain`/`origin` in `server.toml` to your real hostname before running the commands below (the shipped `idm.example.com` placeholder only passes `configtest`): `cert-generate` mints the certificate for the configured `origin`, and changing `origin` afterward does not replace it, so clients would reject the certificate for the real hostname.
+
 ```bash
 kanidmd version
 kanidmd cert-generate -c "$(brew --prefix)/etc/kanidm/server.toml"
@@ -313,7 +315,7 @@ brew services start heretek-ai/tap/kanidm
 kanidmd recover-account admin -c "$(brew --prefix)/etc/kanidm/server.toml"
 ```
 
-Set `domain`/`origin` in `server.toml` to your real hostname before first use (the shipped `idm.example.com` placeholder only passes `configtest`), and replace the self-signed `cert-generate` certificates for production. The service logs to `$(brew --prefix)/var/log/kanidm.log`. No standalone package is registered for kanidm: its Web UI path is compiled into the binary at build time with no package-relative override, so a standalone tarball could not resolve it inside the extracted package.
+Replace the self-signed `cert-generate` certificates for production. The service logs to `$(brew --prefix)/var/log/kanidm.log`. No standalone package is registered for kanidm: its Web UI path is compiled into the binary at build time with no package-relative override, so a standalone tarball could not resolve it inside the extracted package.
 
 ### kyojin
 

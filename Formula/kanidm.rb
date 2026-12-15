@@ -140,6 +140,13 @@ class Kanidm < Formula
     etc_config.write server_toml unless etc_config.exist?
     (var/"kanidm/run").mkpath
     (var/"kanidm/backups").mkpath
+    # cert-generate writes key.pem/cakey.pem under the umask default
+    # (0644 at umask 0022), so the state tree must be owner-only
+    # regardless of umask; the post_install_steps block below
+    # enforces the same modes on bottle pours and upgrades.
+    (var/"kanidm").chmod 0700
+    (var/"kanidm/run").chmod 0700
+    (var/"kanidm/backups").chmod 0700
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant:  "cpu",
@@ -158,6 +165,11 @@ class Kanidm < Formula
   post_install_steps do
     mkdir_p "kanidm/run", base: :var
     mkdir_p "kanidm/backups", base: :var
+    # Enforce owner-only state (see install): cert-generate keys land
+    # here at the umask default, and this also repairs a pre-existing
+    # permissive directory on upgrade.
+    set_permissions %w[kanidm kanidm/run kanidm/backups], "0700",
+                    recursive: false, base: :var
     unless_path_exists "kanidm/server.toml", base: :etc do
       mkdir_p "kanidm", base: :etc
       copy "share/kanidm/server.toml", "kanidm/server.toml", source_base: :prefix, target_base: :etc
