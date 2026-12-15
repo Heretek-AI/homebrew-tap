@@ -157,7 +157,7 @@ jobs:
       head-sha: ${{ steps.verify.outputs.head-sha }}
       base-ref: ${{ steps.verify.outputs.base-ref }}
     env:
-      REQUIRED_LABEL: bottle-bootstrap
+      REQUIRED_LABELS: bottle-bootstrap, pkg-bump
       REQUIRED_BASE_BRANCH: main
       ELIGIBLE_FALSE: eligible=false
     steps:
@@ -242,18 +242,14 @@ jobs:
             exit 0
           fi
 
-          # --- 1. Label gate: exact match against the repository's own list. --
+          # --- 1. Label gate: exact match against allowed bot-merge labels. --
           label_present=false
-          # `.labels[]?.name` tolerates null/missing labels arrays; the
-          # `type == "object"` guard rejects non-object PR JSON. A non-object
-          # response leaves label_present=false (fail closed).
           if jq -e 'type == "object"' <<< "${pr_json}" >/dev/null 2>&1 \
-             && jq -e --arg label "${REQUIRED_LABEL}" \
-                  'any(.labels[]?.name; . == $label)' <<< "${pr_json}" >/dev/null 2>&1; then
+             && jq -e 'any(.labels[]?.name; . == "bottle-bootstrap" or . == "pkg-bump")' <<< "${pr_json}" >/dev/null 2>&1; then
             label_present=true
           fi
           if [[ "${label_present}" != "true" ]]; then
-            echo "::notice::PR #${PR_NUMBER} does not carry '${REQUIRED_LABEL}'; not eligible."
+            echo "::notice::PR #${PR_NUMBER} does not carry 'bottle-bootstrap' or 'pkg-bump'; not eligible."
             echo "${ELIGIBLE_FALSE}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
@@ -336,11 +332,12 @@ jobs:
           bad_status="$(jq '[.[] | select((.status // "") as $s
                                 | ($s != "added" and $s != "modified" and $s != "changed" and $s != "copied"))] | length' <<< "${files_flat}")"
 
-          # Unsafe path: anything not exactly `Formula/<name>.rb` (one level)
-          # or exactly `.github/upstream-pins.json`.
+          # Unsafe path: anything not exactly `Formula/<name>.rb` (one level),
+          # `pkg/packages.json`, or `.github/upstream-pins.json`.
           bad_path="$(jq '[.[] | (.filename // "") as $f
                             | select(
                                   ( $f == ".github/upstream-pins.json" ) or
+                                  ( $f == "pkg/packages.json" ) or
                                   ( ( $f | startswith("Formula/") ) and
                                     ( ($f | sub("^Formula/"; "")) | test("\\.rb$") ) and
                                     ( (($f | sub("^Formula/"; "")) | test("/")) | not ) and
@@ -615,7 +612,7 @@ jobs:
       actions: read
       pull-requests: write
     env:
-      REQUIRED_LABEL: bottle-bootstrap
+      REQUIRED_LABELS: bottle-bootstrap, pkg-bump
       REQUIRED_BASE_BRANCH: main
       # Same required checks as `gate` above; keep in sync.
       REQUIRED_WORKFLOWS: >-
@@ -663,7 +660,7 @@ jobs:
           fi
 
           label_present=false
-          if jq -e --arg label "${REQUIRED_LABEL}" 'any(.labels[]?.name; . == $label)' <<< "${pr_json}" >/dev/null 2>&1; then
+          if jq -e 'any(.labels[]?.name; . == "bottle-bootstrap" or . == "pkg-bump")' <<< "${pr_json}" >/dev/null 2>&1; then
             label_present=true
           fi
           author_type="$(jq -r '.user.type // ""' <<< "${pr_json}")"
@@ -680,7 +677,7 @@ jobs:
           echo "base=${base_ref} state=${pr_state} head=${live_head_sha} mergeable=${mergeable} mergeable_state=${mergeable_state} draft=${draft}"
 
           # Re-apply gates 1, 2, 3, 6 against live data.
-          [[ "${label_present}" == "true" ]]                 || { echo "::error::'${REQUIRED_LABEL}' label missing; refusing."; exit 1; }
+          [[ "${label_present}" == "true" ]]                 || { echo "::error::Required bot-merge label missing; refusing."; exit 1; }
           [[ "${author_type}" == "Bot" ]]                   || { echo "::error::PR author type '${author_type}' is not 'Bot'; refusing."; exit 1; }
           [[ "${head_repository}" == "${GITHUB_REPOSITORY}" ]] || { echo "::error::PR head repository '${head_repository}' is not this repository; refusing."; exit 1; }
           [[ "${base_repository}" == "${GITHUB_REPOSITORY}" ]] || { echo "::error::PR base repository '${base_repository}' is not this repository; refusing."; exit 1; }
@@ -709,6 +706,7 @@ jobs:
               ( [.[] | (.filename // "") as $f
                     | select(
                           ( $f == ".github/upstream-pins.json" ) or
+                          ( $f == "pkg/packages.json" ) or
                           ( ( $f | startswith("Formula/") ) and
                             ( ($f | sub("^Formula/"; "")) | test("\\.rb$") ) and
                             ( (($f | sub("^Formula/"; "")) | test("/")) | not ) and
