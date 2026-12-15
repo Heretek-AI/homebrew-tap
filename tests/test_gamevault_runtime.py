@@ -3,7 +3,7 @@
 The launcher must (a) refuse a Node whose major differs from the one
 the packaged native addons (better-sqlite3, bcrypt) were built for
 (Node 24), before creating any state, (b) default DB_SYSTEM=SQLITE
-and SERVER_PORT=18021, (c) map upstream's absolute Docker volume
+and SERVER_PORT=18024, (c) map upstream's absolute Docker volume
 roots (/config, /files, /media, /logs, /db, /plugins, /savefiles)
 under the var default while honoring VOLUMES_* overrides (with
 VOLUMES_*_FILE taking precedence, whole-string trimmed like
@@ -150,7 +150,7 @@ class TestGamevaultRuntime(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         recorded = self.marker_path().read_text(encoding="utf-8")
         self.assertIn("DB_SYSTEM=SQLITE\n", recorded)
-        self.assertIn("SERVER_PORT=18021\n", recorded)
+        self.assertIn("SERVER_PORT=18024\n", recorded)
         for name in (
             "config",
             "files",
@@ -318,7 +318,7 @@ class TestGamevaultRuntime(unittest.TestCase):
         self.assertIn('depends_on "node@24"', source)
         self.assertIn('GAMEVAULT_NODE_MAJOR="24"', source)
         self.assertIn('DB_SYSTEM="${DB_SYSTEM:-SQLITE}"', source)
-        self.assertIn('SERVER_PORT="${SERVER_PORT:-18021}"', source)
+        self.assertIn('SERVER_PORT="${SERVER_PORT:-18024}"', source)
 
     def test_standalone_packaging_requires_node24(self) -> None:
         build = BUILD_STANDALONE.read_text(encoding="utf-8")

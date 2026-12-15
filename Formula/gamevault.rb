@@ -118,7 +118,7 @@ class Gamevault < Formula
       Runs the GameVault backend server (upstream
       Phalcode/gamevault-backend; NestJS entrypoint dist/src/main.js).
       Defaults applied here when unset: DB_SYSTEM=SQLITE,
-      SERVER_PORT=18021, NODE_ENV=production, and the VOLUMES_* roots
+      SERVER_PORT=18024, NODE_ENV=production, and the VOLUMES_* roots
       under var/ (config, files, media, logs, db, plugins, savefiles).
       Set DB_SYSTEM=POSTGRESQL plus DB_HOST/DB_USERNAME/DB_PASSWORD to
       use an external PostgreSQL instance instead (see the formula
@@ -190,7 +190,7 @@ class Gamevault < Formula
       # Packaged default is upstream's SQLite mode (no database server
       # to provision); PostgreSQL stays one env file away (see caveats).
       export DB_SYSTEM="${DB_SYSTEM:-SQLITE}"
-      export SERVER_PORT="${SERVER_PORT:-18021}"
+      export SERVER_PORT="${SERVER_PORT:-18024}"
       export NODE_ENV="${NODE_ENV:-production}"
       mkdir -p "$VOLUMES_CONFIG" "$VOLUMES_FILES" "$VOLUMES_MEDIA" \
         "$VOLUMES_LOGS" "$VOLUMES_SQLITEDB" "$VOLUMES_PLUGINS" \
@@ -300,18 +300,18 @@ class Gamevault < Formula
       upgrade Homebrew, or run `gamevault` directly with the
       variables set in your shell instead of via the service.
 
-      The service listens on SERVER_PORT=18021 (tap registry port;
+      The service listens on SERVER_PORT=18024 (tap registry port;
       upstream's default is 8080). Upstream passes only the port to
       listen(), so there is no host knob to bind loopback the way
       other tap services do: the port binds all interfaces. Do not
       expose it raw to the internet; front it with your own TLS
-      reverse proxy, and restrict port 18021 to the proxy host with
+      reverse proxy, and restrict port 18024 to the proxy host with
       a host firewall -- the proxy alone leaves the port reachable.
       (Upstream's HTTPS mode is SERVER_HTTPS_ENABLED=true with
       SERVER_HTTPS_KEY_PATH /
       SERVER_HTTPS_CERT_PATH). Verify a running service from another
       terminal (a directly-run `gamevault` stays in the foreground):
-        curl http://127.0.0.1:18021/api/status
+        curl http://127.0.0.1:18024/api/status
 
       Game archives are indexed with a `7z` binary resolved from PATH
       (the p7zip runtime dependency; the brew service PATH includes
@@ -340,7 +340,7 @@ class Gamevault < Formula
     # exec of `7z` by name (p7zip runtime dep in its own keg) fails.
     environment_variables PATH:        std_service_path_env,
                           DB_SYSTEM:   "SQLITE",
-                          SERVER_PORT: "18021"
+                          SERVER_PORT: "18024"
     log_path var/"log/gamevault.log"
     error_log_path var/"log/gamevault.log"
   end

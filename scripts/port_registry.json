@@ -116,10 +116,10 @@
       "notes": "Set with STUMP_IP=127.0.0.1 STUMP_PORT=18027 in the service environment (environment overrides var/stump/Stump.toml; STUMP_CONFIG_DIR=var/stump, STUMP_CLIENT_DIR=share/stump/client). Upstream default is 0.0.0.0:10801. 18027 is the next free tap port: main uses 18021 openregex (18022 is its internal backend, not a tap-facing port), 18023 peergos and 18026 fider, and open branches claim 18024 (feat/gamevault-standalone) and 18025 (feat/yac-reader-library-standalone)."
     },
     "gamevault": {
-      "port": 18021,
+      "port": 18024,
       "executable": "gamevault",
       "configurable": true,
-      "notes": "Set with SERVER_PORT=18021 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy. A host firewall must restrict port 18021 to the proxy host; the proxy alone leaves the port reachable. Next free after 18015 (pgbackweb), 18016 (whishper), 18017 (bluesky-pds), 18018 (mcaptcha), 18019 (crawlab) and 18020 (cal-com) on main."
+      "notes": "Set with SERVER_PORT=18024 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy. A host firewall must restrict port 18024 to the proxy host; the proxy alone leaves the port reachable. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is fider PR #179's claim (and openregex's internal backend port), 18023 is claimed by peergos PR #178 and yac-reader-library PR #181, so gamevault uses 18024."
     }
   }
 }
