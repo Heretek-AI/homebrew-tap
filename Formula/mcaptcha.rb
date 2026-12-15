@@ -182,8 +182,11 @@ class Mcaptcha < Formula
 
       # No [redis] section on purpose: without it the server uses the
       # embedded in-process cache/master (single instance only). For a
-      # multi-instance deployment add a [redis] section with url/pool
-      # (or set MCAPTCHA_redis_URL) pointing at a Redis server.
+      # multi-instance deployment add a complete [redis] section with
+      # url and pool (or set both MCAPTCHA_redis_URL and
+      # MCAPTCHA_redis_POOL), pointing at a Redis server with the
+      # mCaptcha Redis module loaded (upstream's mcaptcha/cache
+      # deployment) — a plain Redis server is not sufficient.
 
       [smtp]
       from = "admin@localhost"
@@ -303,9 +306,11 @@ class Mcaptcha < Formula
       Redis is optional. The shipped config has no [redis] section, so
       the server uses its embedded in-process cache/master, which is
       correct for a single instance. For multiple instances sharing
-      CAPTCHA state, add a [redis] section (url/pool) or set
-      MCAPTCHA_redis_URL to a Redis server (upstream's mcaptcha/cache
-      image is a plain Redis-compatible store for this purpose).
+      CAPTCHA state, add a complete [redis] section with url and pool,
+      or set both MCAPTCHA_redis_URL and MCAPTCHA_redis_POOL. The
+      backend requires a Redis server with the mCaptcha Redis module
+      loaded — use upstream's mcaptcha/cache deployment, not a plain
+      Redis server, which the server rejects at startup.
 
       The service logs to #{var}/log/mcaptcha.log. The standalone package
       (pkg/packages.json) ships the same binary with a $ORIGIN/../lib
@@ -332,15 +337,18 @@ class Mcaptcha < Formula
     output = shell_output("MCAPTCHA_CONFIG=#{testpath}/nonexistent.toml #{bin}/mcaptcha 2>&1", 101)
     assert_match(/No such file/, output)
 
-    # 3. Shipped configuration: loopback bind on the registered port, no
-    #    [redis] section (embedded cache), editable copy under etc.
-    [etc/"mcaptcha/config.toml", pkgshare/"config.toml"].each do |config|
-      assert_path_exists config
-      text = config.read
-      assert_includes text, "port = 18018"
-      assert_includes text, 'ip = "127.0.0.1"'
-      refute_match(/^\[redis\]/, text)
-    end
+    # 3. Shipped configuration: the packaged sample keeps the strict
+    #    shipped defaults (loopback bind on the registered port, no
+    #    [redis] section / embedded cache). The editable copy under
+    #    etc is operator-owned and deliberately preserved across
+    #    installs, so only its existence is checked here — never
+    #    reset user settings to make this test pass.
+    assert_path_exists pkgshare/"config.toml"
+    sample = (pkgshare/"config.toml").read
+    assert_includes sample, "port = 18018"
+    assert_includes sample, 'ip = "127.0.0.1"'
+    refute_match(/^\[redis\]/, sample)
+    assert_path_exists etc/"mcaptcha/config.toml"
 
     # 4. Secrets are supplied via the brew-services env file documented in
     #    caveats, never via environment_variables.
@@ -349,6 +357,8 @@ class Mcaptcha < Formula
     assert_match "DATABASE_URL=", caveats
     assert_match "MCAPTCHA__server_COOKIE_SECRET=", caveats
     assert_match "MCAPTCHA_captcha_SALT=", caveats
+    assert_match "MCAPTCHA_redis_POOL", caveats
+    assert_match "mCaptcha Redis module", caveats
 
     # 5. Build metadata.
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
