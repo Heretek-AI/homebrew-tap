@@ -127,7 +127,11 @@ class Crawlab < Formula
       Spider file sync also needs a reachable SeaweedFS filer. The
       upstream image runs `weed server -filer`; here the
       filer proxy defaults to http://localhost:8888. Run SeaweedFS
-      there or set CRAWLAB_FS_FILER_PROXY in the config file below.
+      there or set fs.filer.proxy in the private config file below
+      (YAML nesting shown there), or set the equivalent environment
+      variable CRAWLAB_FS_FILER_PROXY in the shell or the
+      non-secret service env file. A YAML key literally named
+      CRAWLAB_FS_FILER_PROXY is not read.
       The brew service sets
       CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer so the master
       itself (not only workers) reaches its own API endpoint instead
@@ -168,6 +172,7 @@ class Crawlab < Formula
           authKey: <strong random token>
         fs:
           filer:
+            proxy: http://localhost:8888
             authKey: <strong random token>
       Then restart the (non-sudo) user service:
         brew services restart crawlab
@@ -232,10 +237,38 @@ class Crawlab < Formula
       log.dir), with that directory created at install time. The
       task-stats writer and the task-log API reader share the one
       driver instance, so both use the same directory. To move
-      task logs, override CRAWLAB_LOG_DIR in the env file above
-      (non-secret) or set log.dir in the private config file;
-      running `crawlab server` directly without either keeps the
-      /var/log/crawlab default.
+      task logs under the service, override CRAWLAB_LOG_DIR in
+      the env file above (non-secret): the YAML log.dir key
+      applies only when CRAWLAB_LOG_DIR is unset (direct runs),
+      because the service sets CRAWLAB_LOG_DIR and environment
+      variables take precedence over the private config file.
+      Running `crawlab server` directly with neither set keeps
+      the /var/log/crawlab default.
+
+      Direct runs (`crawlab server` from a shell, including the
+      standalone archive) get none of the service settings above.
+      The pinned core loads ./conf/config.yml relative to its
+      working directory -- the brew service works only because
+      its working directory is #{var}, so #{var}/conf/config.yml
+      is that ./conf/config.yml. From any other directory (your
+      home directory, or a standalone archive root) the node
+      looks for ./conf/config.yml there instead, and without
+      that file it falls back to upstream defaults: binds on
+      0.0.0.0 (API 8000, gRPC 9666) and the "Crawlab2021!" auth
+      keys. Prefer the brew service. If you must run directly,
+      create conf/config.yml (mode 600, with the MongoDB
+      credentials and strong auth keys above) in the directory
+      you launch from, cd into that directory, and export the
+      non-secret loopback settings in your shell first, e.g.:
+        export CRAWLAB_SERVER_HOST=127.0.0.1
+        export CRAWLAB_SERVER_PORT=18019
+        export CRAWLAB_GRPC_SERVER_ADDRESS=127.0.0.1:9666
+        export CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer
+        export CRAWLAB_LOG_DIR="$PWD/crawlab/logs"
+      then run `crawlab server` from that directory. A standalone
+      archive has no #{var}/conf/config.yml and no service env
+      file, so its ./conf/config.yml and these shell variables
+      are the launch path that loads your credentials and binds.
     EOS
   end
 
@@ -297,6 +330,9 @@ class Crawlab < Formula
     assert_match "CRAWLAB_FS_WORKSPACE_PATH", generated
     assert_match "CRAWLAB_FS_REPO_PATH", generated
     assert_match "CRAWLAB_LOG_DIR", caveats
+    assert_match "fs.filer.proxy", caveats
+    assert_match "only when CRAWLAB_LOG_DIR is unset", caveats
+    assert_match "./conf/config.yml", caveats
     assert_match "/var/log/crawlab", caveats
     assert_match "CRAWLAB_LOG_DIR", generated
     assert_match "crawlab/logs", generated

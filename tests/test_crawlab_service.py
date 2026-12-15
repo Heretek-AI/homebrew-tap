@@ -18,6 +18,16 @@ pinned crawlab-core (25ed70356f13) and Homebrew's service.rb:
   `task/stats`, reader in `controllers/task`, both passing nil
   options) must honour `log.dir` / `CRAWLAB_LOG_DIR`, and the
   service must point it under `var/crawlab/logs`.
+* The YAML filer-proxy key is `fs.filer.proxy` (the pinned core
+  reads it via viper); `CRAWLAB_FS_FILER_PROXY` is only the
+  environment-variable spelling, not a YAML key.
+* YAML `log.dir` applies only when `CRAWLAB_LOG_DIR` is unset:
+  the service sets the env var, and env outranks YAML in viper.
+* Direct and standalone launches read `./conf/config.yml`
+  relative to the working directory (only the brew service,
+  with working directory `var`, reads `var/conf/config.yml`)
+  and get no loopback binds or non-default auth keys unless
+  the operator cds to the config directory and exports them.
 """
 
 from __future__ import annotations
@@ -26,9 +36,12 @@ import re
 import unittest
 from pathlib import Path
 
+import json
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FORMULA = REPO_ROOT / "Formula" / "crawlab.rb"
 README = REPO_ROOT / "README.md"
+PACKAGES_JSON = REPO_ROOT / "pkg" / "packages.json"
 
 SECRET_KEYS = (
     "CRAWLAB_MONGO_USERNAME",
@@ -68,6 +81,8 @@ class TestCrawlabService(unittest.TestCase):
         cls.env = dict(re.findall(r'(CRAWLAB_[A-Z_]+):\s+"([^"]*)"', cls.service_block))
         readme = README.read_text(encoding="utf-8")
         cls.readme_section = _section(readme, "### crawlab\n", "\n### ")
+        packages = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        cls.standalone_note = packages["packages"]["crawlab"]["note"]
 
     def test_secret_keys_absent_from_service_environment(self) -> None:
         for key in SECRET_KEYS:
@@ -178,6 +193,56 @@ class TestCrawlabService(unittest.TestCase):
         # The formula's own brew test guards the generated unit.
         self.assertIn('assert_match "CRAWLAB_LOG_DIR", generated', self.source)
         self.assertIn('assert_match "crawlab/logs", generated', self.source)
+
+    def test_filer_proxy_yaml_key_documented(self) -> None:
+        # The pinned core reads fs.filer.proxy (controllers/filer.go
+        # via viper); CRAWLAB_FS_FILER_PROXY is the env spelling
+        # (prefix CRAWLAB, "." -> "_"), not a YAML key.
+        caveats = _normalized(self.caveats)
+        self.assertIn("set fs.filer.proxy in the private config file", caveats)
+        self.assertIn("proxy: http://localhost:8888", caveats)
+        self.assertIn("equivalent environment variable CRAWLAB_FS_FILER_PROXY", caveats)
+        self.assertNotIn(
+            "set CRAWLAB_FS_FILER_PROXY in the config file", _normalized(self.source)
+        )
+        self.assertIn("`fs.filer.proxy` YAML key", _normalized(self.readme_section))
+        self.assertIn("fs.filer.proxy YAML key", self.standalone_note)
+
+    def test_task_log_yaml_applies_only_when_env_unset(self) -> None:
+        caveats = _normalized(self.caveats)
+        self.assertIn("applies only when CRAWLAB_LOG_DIR is unset", caveats)
+        self.assertIn("override CRAWLAB_LOG_DIR in the env file", caveats)
+        readme = _normalized(self.readme_section)
+        self.assertIn("applies only when `CRAWLAB_LOG_DIR` is unset", readme)
+
+    def test_direct_and_standalone_launch_path(self) -> None:
+        # The pinned core loads ./conf/config.yml relative to the
+        # working directory (config/config.go: AddConfigPath
+        # "./conf"); only the brew service (working_dir var)
+        # therefore reads var/conf/config.yml. Direct/standalone
+        # launches must cd to their config dir and export the
+        # loopback binds, or they fall back to upstream defaults
+        # (0.0.0.0 binds, Crawlab2021! auth keys).
+        caveats = _normalized(self.caveats)
+        self.assertIn("./conf/config.yml relative to its working directory", caveats)
+        self.assertIn("CRAWLAB_SERVER_HOST=127.0.0.1", caveats)
+        self.assertIn("CRAWLAB_SERVER_PORT=18019", caveats)
+        self.assertIn("CRAWLAB_GRPC_SERVER_ADDRESS=127.0.0.1:9666", caveats)
+        self.assertIn("standalone archive has no", caveats)
+        readme = _normalized(self.readme_section)
+        self.assertIn("only read when launched from `var`", readme)
+        self.assertIn(
+            "it has no brew service, service env file, or `var/conf/config.yml`", readme
+        )
+        self.assertIn("`./conf/config.yml` (mode 600", readme)
+        self.assertIn("`CRAWLAB_SERVER_PORT=18019`", readme)
+        self.assertIn("falls back to upstream defaults", readme)
+        note = _normalized(self.standalone_note)
+        self.assertIn("no brew service or var/conf/config.yml", note)
+        self.assertIn("./conf/config.yml relative to its working directory", note)
+        self.assertIn("cd there, export loopback binds", note)
+        self.assertIn("CRAWLAB_SERVER_PORT=18019", note)
+        self.assertIn("Crawlab2021! auth keys) apply", note)
 
 
 if __name__ == "__main__":

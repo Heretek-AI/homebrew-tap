@@ -134,7 +134,7 @@
         "bin/crawlab"
       ],
       "libraries": [],
-      "note": "Go crawler management node built from source with the upstream v0.6.4 crawlab-core patch applied (no upstream release binaries; the web UI/nginx and SeaweedFS filer from the upstream container image are not bundled). Requires a reachable MongoDB instance (CRAWLAB_MONGO_HOST/PORT/DB) and, for spider file sync, a SeaweedFS filer (CRAWLAB_FS_FILER_PROXY, default http://localhost:8888)."
+      "note": "Go crawler management node built from source with the upstream v0.6.4 crawlab-core patch applied (no upstream release binaries; the web UI/nginx and SeaweedFS filer from the upstream container image are not bundled). Requires a reachable MongoDB instance (CRAWLAB_MONGO_HOST/PORT/DB) and, for spider file sync, a SeaweedFS filer (CRAWLAB_FS_FILER_PROXY environment variable / fs.filer.proxy YAML key, default http://localhost:8888). Standalone has no brew service or var/conf/config.yml: the core reads ./conf/config.yml relative to its working directory, so create conf/config.yml (mode 600, with MongoDB credentials and strong grpc.authKey/fs.filer.authKey values - never the upstream Crawlab2021! default) in the launch directory, cd there, export loopback binds in the shell (CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 CRAWLAB_GRPC_SERVER_ADDRESS=127.0.0.1:9666 CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer) and run ./bin/crawlab server; otherwise upstream defaults (0.0.0.0 binds, Crawlab2021! auth keys) apply. Prefer the brew service where Homebrew is available."
     },
     "lemmy": {
       "formula": "lemmy",
