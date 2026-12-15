@@ -99,6 +99,7 @@
     "peergos": {
       "port": 18021,
       "executable": "peergos daemon",
+      "host": "localhost",
       "configurable": true,
       "notes": "Set with -port 18021 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos."
     }

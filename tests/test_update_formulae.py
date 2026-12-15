@@ -670,6 +670,25 @@ class TestSyncPackagesEntry(unittest.TestCase):
             update_formulae.sync_packages_entry(str(packages), str(outside_formula))
             self.assertEqual(packages.read_text(encoding="utf-8"), before)
 
+    def test_syncs_registry_version_from_github_release_url(self):
+        # Peergos regression (PR #178): the formula has no explicit
+        # version; its version is derived from the GitHub release-asset
+        # jar URL (releases/download/v<version>/...), so a release bump
+        # that only rewrites that URL must still sync the registry.
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                "class Peergos < Formula\n"
+                '  url "https://github.com/Peergos/web-ui/releases/download/'
+                'v1.47.0/Peergos.jar"\n'
+                '  sha256 "35be6854eac1282b9e057967b45c6eff44ddeb1e1ec0cd508fc566e49efe5bb4"\n'
+                "end\n",
+                "1.46.0",
+            )
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            data = json.loads(packages.read_text(encoding="utf-8"))
+            self.assertEqual(data["packages"]["mcaptcha"]["version"], "1.47.0")
+
     def test_no_explicit_version_leaves_registry_unchanged(self):
         with tempfile.TemporaryDirectory() as td:
             formula, packages = self._write(
