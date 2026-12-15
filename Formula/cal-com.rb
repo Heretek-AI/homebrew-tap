@@ -3,7 +3,7 @@ class CalCom < Formula
   homepage "https://github.com/calcom/cal.com"
   url "https://github.com/calcom/cal.com/archive/refs/tags/v6.2.0.tar.gz"
   sha256 "ca7a7a1ed94312973cf2568e025675669c63ed1a5be0c04e95ec70e763d44d49"
-  license "MIT"
+  license all_of: ["AGPL-3.0-only", :cannot_represent]
 
   livecheck do
     url :stable
@@ -29,6 +29,9 @@ class CalCom < Formula
   # (they never copy its output) and the pruned tree does not build:
   # at v6.2.0 it drops @calcom/emails and packages/embeds/vite.config,
   # which fail the trpc and embed-core builds, so no prune is used.
+  # License: upstream LICENSE is AGPLv3 for the core source plus a
+  # commercial license (no SPDX identifier) for the ee/ directories
+  # it names, hence :cannot_represent alongside AGPL-3.0-only above.
   #
   # The keg stages Next's standalone output (apps/web/.next/
   # standalone, dereferenced: Turbopack emits symlinks escaping the
@@ -127,9 +130,11 @@ class CalCom < Formula
     # Stage Next's standalone output. Locate server.js instead of
     # assuming .next/standalone/apps/web: Turbopack mirrors the
     # detected workspace root into the output path, so the tree root
-    # is wherever apps/web/server.js landed. cp_r follows symlinks
-    # by default, dereferencing the escaping links Turbopack emits
-    # for hoisted deps into real files in the keg.
+    # is wherever apps/web/server.js landed. Stage with
+    # cp_dereferenced, which dereferences every symlink: Ruby's cp_r
+    # only dereferences the root, so its nested copies of the
+    # escaping links Turbopack emits for hoisted deps would dangle
+    # in the installed keg once the build directory is removed.
     server_js = Dir[buildpath/"apps/web/.next/standalone/**/apps/web/server.js"]
                 .min_by(&:length)
     odie "Next standalone server.js not found under apps/web/.next/standalone" if server_js.nil?
@@ -137,9 +142,9 @@ class CalCom < Formula
 
     app = libexec/"app"
     app.mkpath
-    cp_r "#{standalone_root}/.", app
-    cp_r buildpath/"apps/web/.next/static", app/"apps/web/.next/static"
-    cp_r buildpath/"apps/web/public", app/"apps/web/public"
+    cp_dereferenced standalone_root, app
+    cp_dereferenced buildpath/"apps/web/.next/static", app/"apps/web/.next/static"
+    cp_dereferenced buildpath/"apps/web/public", app/"apps/web/public"
     rm_r(app/"apps/web/.next/cache") if (app/"apps/web/.next/cache").exist?
 
     # Merge the pinned prisma CLI (6.16.1, matching the schema) into
@@ -147,24 +152,29 @@ class CalCom < Formula
     # runtime but not the CLI package, while effect/c12/jiti etc.
     # that the CLI needs are already traced. This gives operators a
     # keg-local `migrate deploy` with no network fetch (see caveats).
-    cp_r buildpath/"node_modules/prisma", app/"node_modules/prisma"
+    # Dereferenced like the app tree above, so no staged link can
+    # resolve outside the keg.
+    cp_dereferenced buildpath/"node_modules/prisma", app/"node_modules/prisma"
     (app/"node_modules/@prisma").mkpath
     Dir[buildpath/"node_modules/@prisma/*"].each do |entry|
       name = File.basename(entry)
       next if %w[client adapter-pg extension-accelerate].include?(name)
 
-      cp_r "#{entry}/.", app/"node_modules/@prisma/#{name}"
+      cp_dereferenced entry, app/"node_modules/@prisma/#{name}"
     end
 
     # deasync ships prebuilds for every Node major version (its
-    # bin/ dirs are named linux-x64-node-<major>, not by ABI); keep
-    # only the build/runtime node's dir so the keg carries one .node
+    # bin/ dirs are named linux-<node-arch>-node-<major> using
+    # Node's process.arch names -- linux-x64 / linux-arm64 -- not
+    # Homebrew's Hardware::CPU.arch names x86_64/arm64); keep only
+    # the build/runtime node's dir so the keg carries one .node
     # per copy, as upstream's own containers effectively do
     # (whishper does the same for better-sqlite3).
     node_major = Utils.safe_popen_read(
       "node", "-p", "process.versions.node.split('.')[0]"
     ).strip
-    host_abi_dir = "linux-x64-node-#{node_major}"
+    node_arch = Hardware::CPU.intel? ? "x64" : Hardware::CPU.arch.to_s
+    host_abi_dir = "linux-#{node_arch}-node-#{node_major}"
     Dir[app/"**/deasync/bin/*"].each do |entry|
       rm_r(entry) if File.basename(entry) != host_abi_dir
     end
@@ -177,7 +187,7 @@ class CalCom < Formula
     # .env.example as the operator reference for the env surface.
     (pkgshare/"prisma").mkpath
     cp_r buildpath/"packages/prisma/schema.prisma", pkgshare/"prisma/schema.prisma"
-    cp_r buildpath/"packages/prisma/migrations", pkgshare/"prisma/migrations"
+    cp_dereferenced buildpath/"packages/prisma/migrations", pkgshare/"prisma/migrations"
     cp_r buildpath/".env.example", pkgshare/".env.example"
 
     (libexec/"cal-com").write <<~'EOS'
@@ -225,6 +235,16 @@ class CalCom < Formula
         fi
       done
       if (( missing )); then
+        exit 1
+      fi
+
+      # Upstream (packages/lib/crypto.ts) feeds this value through
+      # Buffer.from(key, "latin1") as the raw 32-byte AES-256 key, so
+      # anything but exactly 32 characters fails later, mid-request,
+      # when encrypting a credential. The documented
+      # `openssl rand -base64 24` output is exactly 32 characters.
+      if [[ "${#CALENDSO_ENCRYPTION_KEY}" -ne 32 ]]; then
+        printf 'cal-com: CALENDSO_ENCRYPTION_KEY must be exactly 32 bytes long as Latin-1 (openssl rand -base64 24)\n' >&2
         exit 1
       fi
 
@@ -276,6 +296,33 @@ class CalCom < Formula
       arch:    Hardware::CPU.arch.to_s,
       runtime: "node",
     )
+  end
+
+  # Recursively copy `src` to `dst` dereferencing every symlink, so
+  # a staged tree never contains a link that resolves outside `dst`
+  # (Ruby's cp_r only dereferences the root). Dangling links and
+  # symlink loops fail the build instead of staging a link that
+  # would dangle in the installed keg.
+  def cp_dereferenced(src, dst, ancestors = [])
+    src = Pathname.new(src)
+    dst = Pathname.new(dst)
+    real_src = begin
+      src.realpath
+    rescue SystemCallError => e
+      odie "cannot dereference #{src}: #{e.message}"
+    end
+    odie "symlink loop while staging #{src} -> #{real_src}" if ancestors.include?(real_src.to_s)
+
+    if real_src.directory?
+      dst.mkpath
+      real_src.children.each do |child|
+        cp_dereferenced(child, dst/child.basename, ancestors + [real_src.to_s])
+      end
+    elsif real_src.file?
+      cp real_src, dst
+    else
+      odie "unsupported special file while staging: #{src}"
+    end
   end
 
   def caveats
@@ -383,8 +430,23 @@ class CalCom < Formula
     refute_empty Dir[pkgshare/"prisma/migrations/*/migration.sql"]
     assert_path_exists pkgshare/".env.example"
 
-    # Only the host Node ABI's deasync prebuild is kept.
-    assert_path_exists Dir[libexec/"app/node_modules/deasync/bin/linux-x64-node-*/*.node"].first
+    # The staged app is dereferenced while staging
+    # (cp_dereferenced), so no symlink in it may resolve outside
+    # the staged tree or dangle in the installed keg.
+    staged_app = (libexec/"app").realpath
+    Dir[libexec/"app/**/*"].each do |path|
+      next unless File.symlink?(path)
+
+      resolved = Pathname.new(path).realpath
+      assert resolved.to_s.start_with?("#{staged_app}/"),
+             "symlink escapes staged app: #{path} -> #{resolved}"
+    end
+
+    # Only the host architecture's deasync prebuild is kept, named
+    # with Node's process.arch (linux-x64 / linux-arm64), not
+    # Homebrew's Hardware::CPU.arch (x86_64 / arm64).
+    node_arch = Hardware::CPU.intel? ? "x64" : Hardware::CPU.arch.to_s
+    assert_path_exists Dir[libexec/"app/node_modules/deasync/bin/linux-#{node_arch}-node-*/*.node"].first
 
     # Service credentials are supplied via the `brew services` env file
     # documented in caveats, never via environment_variables.
@@ -403,6 +465,16 @@ class CalCom < Formula
       1,
     )
     assert_match "DATABASE_URL is not set", output
+
+    # A too-short encryption key is rejected up front: upstream uses
+    # the value as a raw 32-byte Latin-1 AES-256 key, so anything but
+    # exactly 32 bytes (openssl rand -base64 24) fails later on use.
+    output = shell_output(
+      "env DATABASE_URL=postgresql://user:pass@host/db NEXTAUTH_SECRET=secret " \
+      "CALENDSO_ENCRYPTION_KEY=abc #{bin}/cal-com 2>&1",
+      1,
+    )
+    assert_match "CALENDSO_ENCRYPTION_KEY must be exactly 32", output
 
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
     assert_equal version.to_s, manifest["version"]
