@@ -306,9 +306,13 @@ Model packs are not bundled. Download the Inkling 2 Mini Nib pack from Hugging F
 **Options:** None.
 **Commands:** `pgbackweb` (service), `change-password` under `libexec` (password reset helper).
 
+Generate `PBW_ENCRYPTION_KEY` once, store that same key in the service environment file (`PBW_ENCRYPTION_KEY=<strong random key>`, no quotes), and reuse it on every launch: a new key cannot decrypt secrets stored under the old key. A manual launch does not inherit the brew service environment, so bind it to loopback explicitly:
+
 ```bash
-export PBW_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+export PBW_ENCRYPTION_KEY="<strong random key>"
 export PBW_POSTGRES_CONN_STRING="postgresql://postgres:password@127.0.0.1:5432/pgbackweb?sslmode=disable"
+export PBW_LISTEN_HOST=127.0.0.1
+export PBW_LISTEN_PORT=18015
 pgbackweb
 ```
 
@@ -329,7 +333,6 @@ whishper            # web UI on 127.0.0.1:18016
 ```
 
 The keg holds the prebuilt web payload (`libexec/web`, including the `better-sqlite3` addon) plus worker source; the Python runtime is created on first use under `$(brew --prefix)/var/whishper/cpu`: `uv sync --locked --extra speech --extra cpu` installs the PyTorch CPU wheels for WhisperX (about 2 GiB, network, a few minutes; at least 8 GiB free). `whishper --help`/`--version` and `whishper-setup --status` skip setup. Runtime data lives under `var/whishper/app` (`data/`, `database/anysub.db`, `models/`), mirroring the upstream container volumes. The brew service binds `127.0.0.1:18016` (`WHISHPER_HOST`/`WHISHPER_PORT`); open the UI, read the one-time setup code from `var/log/whishper.log`, and create the owner account. Transcription models (`tiny`..`large-v3-turbo`) download on first use via Administration > Transcription. `ffmpeg` is a runtime dependency for media decoding. The standalone package (`whishper-4.4.0-linux-x86_64.tar.zst`) carries the same keg with `$ORIGIN` RPATHs on every ELF (including the `libexec/web` better-sqlite3 `.node` addon); it resolves `node`/`python3.12`/`uv` from PATH on the target host and sets `WHISHPER_ALLOW_ROOT=1` so root/LXC consumers can run first-run setup (the Homebrew keg keeps the root refusal). Launch commands (`whishper`, `whishper-worker`, and ready-runtime `whishper-serve`) hold a shared variant lock through `exec` (a cold `whishper-serve` serves the web UI without the lifetime lock so it cannot block setup); `whishper-setup`/`--reset` take the exclusive lock (`--check` holds the shared lock across readiness validation and adapter execution), and `ANYSUB_DEVICE=cuda` is rejected by the launch commands and by `whishper-setup`/`whishper setup` (including `--check`/`--repair`) before any bootstrap downloads CPU dependencies, while `--help`/`--version`/`--status` stay read-only.
-
 
 ### project-maya
 

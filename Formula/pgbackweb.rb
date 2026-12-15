@@ -156,12 +156,22 @@ class Pgbackweb < Formula
 
       Apply the database migrations once, before first use. The pinned
       SQL lives in the keg at #{pkgshare}/migrations and goose is a
-      runtime dependency of this formula:
+      runtime dependency of this formula. The brew service reads
+      PBW_POSTGRES_CONN_STRING from its env file, but your shell does
+      not, so set it in your shell first, single-quoted so shell
+      operators such as `&` in the password are not interpreted. Do
+      not source the service env file: its unquoted values are not
+      safe to source.
+        export PBW_POSTGRES_CONN_STRING='postgresql://user:pass@host:5432/pgbackweb?sslmode=disable'
         goose -dir #{pkgshare}/migrations postgres "$PBW_POSTGRES_CONN_STRING" up
 
       Remote restores shell out to wget and unzip, which are declared
       runtime dependencies of this formula. Reset a forgotten password
-      with:
+      with (it requires the same PBW_ENCRYPTION_KEY and
+      PBW_POSTGRES_CONN_STRING in your shell, set the same
+      single-quoted way; the service env file alone is not enough):
+        export PBW_ENCRYPTION_KEY='<strong random key>'
+        export PBW_POSTGRES_CONN_STRING='postgresql://user:pass@host:5432/pgbackweb?sslmode=disable'
         #{libexec}/change-password
     EOS
   end
@@ -199,6 +209,10 @@ class Pgbackweb < Formula
     # documented in caveats, never via environment_variables.
     assert_match "pgbackweb.env", caveats
     assert_match "chmod 600", caveats
+    # Migration/reset caveats must set credentials in the user's shell
+    # (single-quoted) instead of assuming the service env file is sourced.
+    assert_match "export PBW_POSTGRES_CONN_STRING='", caveats
+    assert_match "export PBW_ENCRYPTION_KEY='", caveats
     output = shell_output("#{bin}/pgbackweb 2>&1", 1)
     assert_match "PBW_ENCRYPTION_KEY", output
     assert_match "PBW_POSTGRES_CONN_STRING", output
