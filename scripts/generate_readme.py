@@ -15,6 +15,12 @@ Data sources:
   description, homepage, dependencies, options, requirements and version.
 * ``brew info --cask --json=v2 heretek-ai/tap/<cask>`` supplies the cask
   description, homepage, and platform requirements.
+* With ``--tap-path <dir>`` (or ``HERETEK_TAP_PATH``), metadata instead
+  comes from that isolated tap copy: the tap name is derived from its
+  ``.../Taps/<user>/<repo>`` location and queried as
+  ``<user>/<repo-without-homebrew-prefix>/<name>`` for both formulae and
+  casks, so a description changed only in the isolated copy is checked
+  against the isolated copy, not the registered tap.
 * ``.github/validation-specs.json`` supplies backend coverage hints for each
   formula (``rocm``, ``cuda``, ``metal``, ``vulkan`` and ``cpu`` keys).
 * ``.github/upstream-pins.json`` supplies enabled hardware variants, their
@@ -34,6 +40,7 @@ Usage:
     python3 scripts/generate_readme.py --write    # write README.md
     python3 scripts/generate_readme.py --check    # fail if README.md is stale
     python3 scripts/generate_readme.py --readme /path/to/README.md
+    python3 scripts/generate_readme.py --check --tap-path /path/to/isolated-tap
 
 The script resolves the repository root from ``__file__`` and works from any
 working directory. Output is deterministic: catalogues are sorted by name,
@@ -150,11 +157,38 @@ def cask_names() -> list[str]:
     return sorted(path.stem for path in CASK_DIR.glob("*.rb"))
 
 
-def brew_info_json(brew: Path, name: str, cask: bool = False) -> dict:
+def tap_name_for_path(tap_path: Path) -> str:
+    """Derive the Homebrew tap name for an isolated tap directory.
+
+    The directory must sit at ``.../Library/Taps/<user>/<repo>`` (the same
+    location ``scripts/test_local_tap.sh`` requires for ``brew style``);
+    the tap name is ``<user>/<repo>`` with the ``homebrew-`` prefix
+    stripped, exactly as Homebrew derives it. Anything else has no tap
+    name ``brew info`` can query, so it is rejected rather than silently
+    falling back to the registered tap's metadata.
+    """
+    parts = tap_path.expanduser().absolute().parts
+    if len(parts) < 3 or parts[-3] != "Taps":
+        raise GenerateError(
+            f"isolated tap path must be a .../Taps/<user>/<repo> directory "
+            f"(got {tap_path}); point HERETEK_TAP_PATH/--tap-path at a tap "
+            f"copy under brew's Taps directory, as test_local_tap.sh requires"
+        )
+    user, repo = parts[-2], parts[-1]
+    repo_name = repo.removeprefix("homebrew-")
+    if not user or not repo_name:
+        raise GenerateError(f"could not derive a tap name from {tap_path}")
+    return f"{user}/{repo_name}"
+
+
+def brew_info_json(
+    brew: Path, name: str, cask: bool = False, tap_path: Path | None = None
+) -> dict:
+    tap = tap_name_for_path(tap_path) if tap_path is not None else TAP
     command = [str(brew), "info"]
     if cask:
         command.append("--cask")
-    command.extend(["--json=v2", f"{TAP}/{name}"])
+    command.extend(["--json=v2", f"{tap}/{name}"])
 
     environment = os.environ.copy()
     environment.update(
@@ -164,6 +198,14 @@ def brew_info_json(brew: Path, name: str, cask: bool = False) -> dict:
             "HOMEBREW_NO_ENV_HINTS": "1",
         }
     )
+    if tap_path is not None:
+        # The isolated copy is synced from this checkout by
+        # test_local_tap.sh; it is not a third-party tap to persistently
+        # trust under its throwaway name. Scope the bypass to this
+        # subprocess instead of mutating the user's trust store. (Brew
+        # may warn about the deprecated variable on captured stderr;
+        # that does not affect the JSON on stdout.)
+        environment["HOMEBREW_NO_REQUIRE_TAP_TRUST"] = "1"
     result = subprocess.run(
         command,
         capture_output=True,
@@ -184,21 +226,24 @@ def brew_info_json(brew: Path, name: str, cask: bool = False) -> dict:
         ) from exc
 
 
-def find_item(document: dict, key: str, name: str) -> dict:
+def find_item(document: dict, key: str, name: str, tap: str = TAP) -> dict:
     for item in document.get(key, []):
         if item.get("name") == name or item.get("token") == name:
             return item
-        if item.get("full_name") == f"{TAP}/{name}":
+        if item.get("full_name") == f"{tap}/{name}":
             return item
-        if item.get("full_token") == f"{TAP}/{name}":
+        if item.get("full_token") == f"{tap}/{name}":
             return item
-    raise GenerateError(f"brew info did not return {key[:-1]} `{TAP}/{name}`")
+    raise GenerateError(f"brew info did not return {key[:-1]} `{tap}/{name}`")
 
 
-def load_formulae(brew: Path) -> list[dict]:
+def load_formulae(brew: Path, tap_path: Path | None = None) -> list[dict]:
+    tap = tap_name_for_path(tap_path) if tap_path is not None else TAP
     records = []
     for name in formula_names():
-        item = find_item(brew_info_json(brew, name), "formulae", name)
+        item = find_item(
+            brew_info_json(brew, name, tap_path=tap_path), "formulae", name, tap
+        )
         source_path = FORMULA_DIR / f"{name}.rb"
         records.append(
             {
@@ -217,10 +262,16 @@ def load_formulae(brew: Path) -> list[dict]:
     return records
 
 
-def load_casks(brew: Path) -> list[dict]:
+def load_casks(brew: Path, tap_path: Path | None = None) -> list[dict]:
+    tap = tap_name_for_path(tap_path) if tap_path is not None else TAP
     records = []
     for name in cask_names():
-        item = find_item(brew_info_json(brew, name, cask=True), "casks", name)
+        item = find_item(
+            brew_info_json(brew, name, cask=True, tap_path=tap_path),
+            "casks",
+            name,
+            tap,
+        )
         records.append(
             {
                 "name": name,
@@ -636,10 +687,14 @@ def hardware_matrix_table(formulae: list[dict], pins: dict, validation: dict) ->
 
 
 def build_blocks(
-    brew: Path, pins: dict, validation: dict, registry: dict
+    brew: Path,
+    pins: dict,
+    validation: dict,
+    registry: dict,
+    tap_path: Path | None = None,
 ) -> dict[str, str]:
-    formulae = load_formulae(brew)
-    casks = load_casks(brew)
+    formulae = load_formulae(brew, tap_path=tap_path)
+    casks = load_casks(brew, tap_path=tap_path)
     return {
         "formula-catalog": formula_catalog_table(formulae, pins, validation),
         "cask-catalog": cask_catalog_table(casks),
@@ -722,7 +777,28 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         type=Path,
         help="README path to update; relative paths are resolved from the repo root",
     )
+    parser.add_argument(
+        "--tap-path",
+        type=Path,
+        default=None,
+        help=(
+            "isolated tap directory (.../Taps/<user>/<repo>) to query for "
+            "formula/cask metadata instead of the registered tap; relative "
+            "paths are resolved from the repo root (default: HERETEK_TAP_PATH "
+            "environment variable, else the registered tap)"
+        ),
+    )
     return parser.parse_args(argv)
+
+
+def resolve_tap_path(tap_path: Path | None) -> Path | None:
+    """Resolve ``--tap-path``/``HERETEK_TAP_PATH`` to an isolated tap path."""
+    if tap_path is None:
+        env_tap_path = os.environ.get("HERETEK_TAP_PATH")
+        if not env_tap_path:
+            return None
+        tap_path = Path(env_tap_path)
+    return tap_path if tap_path.is_absolute() else REPO_ROOT / tap_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -737,7 +813,13 @@ def main(argv: list[str] | None = None) -> int:
         pins = load_json(PINS_PATH)
         validation = load_json(VALIDATION_PATH)
         registry = load_json(PORT_REGISTRY_PATH)
-        blocks = build_blocks(brew, pins, validation, registry)
+        blocks = build_blocks(
+            brew,
+            pins,
+            validation,
+            registry,
+            tap_path=resolve_tap_path(args.tap_path),
+        )
         original = readme_path.read_text(encoding="utf-8")
         updated = rendered_readme(original, blocks)
 

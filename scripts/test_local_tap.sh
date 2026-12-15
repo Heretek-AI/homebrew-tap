@@ -14,9 +14,12 @@ set -euo pipefail
 # brew style's RuboCop config anchors its tap exclusions to Taps/*/* and
 # loads the styled tap's formulae, so a copy elsewhere (e.g. /tmp) fails
 # style with false duplicate-method/constant offenses against the shared
-# tap. Note `brew audit --tap=heretek-ai/tap` still resolves the installed
-# tap registration (brew audit by path is disabled), so the audit step is
-# not isolated. When unset, behavior is exactly as before.
+# tap. The README check passes this copy as --tap-path so formula and
+# cask metadata come from the isolated copy (via its derived tap name),
+# not the registered tap. Note `brew audit --tap=heretek-ai/tap` still
+# resolves the installed tap registration (brew audit by path is
+# disabled), so the audit step is not isolated. When unset, behavior is
+# exactly as before.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TAP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -37,6 +40,10 @@ if [[ -n "${HERETEK_TAP_PATH:-}" ]]
 then
   TAP_INSTALL_PATH="${HERETEK_TAP_PATH}"
   mkdir -p "${TAP_INSTALL_PATH}"
+  # Absolutize now, while still in the caller's directory: step 5 cd's
+  # into the tap copy, where a relative --tap-path would resolve wrongly
+  # (and could not be recognised as a .../Taps/<user>/<repo> tap).
+  TAP_INSTALL_PATH="$(cd "${TAP_INSTALL_PATH}" && pwd)"
 else
   TAP_INSTALL_PATH="$("${BREW_BIN}" --repository)/Library/Taps/heretek-ai/homebrew-tap"
   if [[ ! -d "${TAP_INSTALL_PATH}" ]]
@@ -144,7 +151,15 @@ echo " 5. Verifying generated README against synced tap metadata"
 echo "=========================================="
 (
   cd "${TAP_INSTALL_PATH}"
-  python3 scripts/generate_readme.py --check
+  # With HERETEK_TAP_PATH set, query metadata from the isolated copy as
+  # well; otherwise generate_readme.py would read descriptions from the
+  # registered heretek-ai/tap and could pass against a stale README.
+  if [[ -n "${HERETEK_TAP_PATH:-}" ]]
+  then
+    python3 scripts/generate_readme.py --check --tap-path "${TAP_INSTALL_PATH}"
+  else
+    python3 scripts/generate_readme.py --check
+  fi
 )
 
 echo ""
