@@ -318,8 +318,8 @@ def test_gufo_probe_passes_hw_absent(tmp_path):
 
 
 def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
-    # The banner matches device_ok_regex, but a nonzero exit (e.g. the
-    # unrecognized-subcommand path) must still FAIL hardware-absent.
+    # A nonzero exit (e.g. the unrecognized-subcommand path) must FAIL
+    # hardware-absent even though the banner text mentions gfx1151.
     res, data = _run_tier2(
         tmp_path,
         "gufo",
@@ -332,3 +332,55 @@ def test_gufo_unknown_subcommand_nonzero_fails_hw_absent(tmp_path):
     assert res.returncode != 0
     assert data["overall_status"] == "FAILED"
     assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_gufo_probe_greeting_only_fails_hw_present(tmp_path):
+    # Upstream RunProbe (src/cli/diagnose/diagnose.cpp) prints the banner,
+    # "Hello, Strix Halo!" and "OK" and returns 0 even when HIP device
+    # discovery fails gracefully (GUFO_REQUIRE_* unset: "SKIP: HIP device
+    # discovery failed"). Hardware-present validation must require actual
+    # device-enumeration output, not the greeting/banner.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        'if [ "$1" = "probe" ]; then\n'
+        "  echo 'gufo banner: AMD RDNA 3.5 APU (gfx1151 Strix Halo)'\n"
+        "  echo 'Hello, Strix Halo!'\n"
+        "  echo 'ROCm version: 7.0.0'\n"
+        "  echo 'HIP error on hipGetDeviceCount: hipErrorNoDevice' >&2\n"
+        "  echo 'SKIP: HIP device discovery failed'\n"
+        "  echo 'OK'\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 2\n",
+        hardware="present",
+    )
+    assert res.returncode != 0, res.stderr
+    assert data["overall_status"] == "FAILED"
+    assert data["tiers"]["tier2_device"]["status"] == "FAILED"
+
+
+def test_gufo_probe_enumeration_passes_hw_present(tmp_path):
+    # Actual enumeration from RunProbe/CheckGpu: a positive HIP device
+    # count followed by per-device lines. This must PASS hardware-present.
+    res, data = _run_tier2(
+        tmp_path,
+        "gufo",
+        "rocm",
+        "#!/bin/sh\n"
+        'if [ "$1" = "probe" ]; then\n'
+        "  echo 'Hello, Strix Halo!'\n"
+        "  echo 'ROCm version: 7.0.0'\n"
+        "  echo 'HIP device count: 1'\n"
+        "  echo 'device[0]: AMD Radeon(TM) 8060S Graphics'\n"
+        "  echo '  arch:        gfx1151'\n"
+        "  echo 'OK'\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 2\n",
+        hardware="present",
+    )
+    assert res.returncode == 0, res.stderr
+    assert data["tiers"]["tier2_device"]["status"] == "PASSED"
