@@ -383,6 +383,30 @@ relocate_openregex() {
 }
 relocate_openregex
 
+# Peergos standalone relocation. The Homebrew keg is the pinned
+# Peergos.jar under share/peergos plus the self-locating bin/peergos
+# shell wrapper; there is no ELF anywhere in the keg. The wrapper
+# already derives the jar path from its own real location
+# (<root>/share/peergos/Peergos.jar), which is identical in the keg
+# and standalone layouts, so the only baked Homebrew path is the
+# PEERGOS_JAVA default naming the keg-only openjdk@25 keg. Rewrite
+# that default to "${PEERGOS_JAVA:-java}" so the standalone host's
+# Java >= 25 on PATH is used (PEERGOS_JAVA still overrides it at
+# runtime); no Homebrew prefix reference ships in the package. The
+# rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_peergos() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/peergos"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^PEERGOS_JAVA=.*|PEERGOS_JAVA="${PEERGOS_JAVA:-java}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java default)\n' "$launcher"
+}
+relocate_peergos
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute
