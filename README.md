@@ -150,6 +150,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux x86_64, ROCm |
 | [`lemmy`](#lemmy) | [join-lemmy.org](https://join-lemmy.org/) | Federated link aggregator and forum server for the fediverse | Linux + macOS, CPU |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
+| [`mcaptcha`](#mcaptcha) | [mcaptcha.org](https://mcaptcha.org) | Proof-of-work based, privacy respecting CAPTCHA system | Linux x86_64, CPU |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
 | [`pgbackweb`](#pgbackweb) | [eduardolat/pgbackweb](https://github.com/eduardolat/pgbackweb) | Effortless PostgreSQL backups with a user-friendly web interface | Linux + macOS, CPU |
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
@@ -178,6 +179,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat`, `kyojin-setup` | `--with-rdna4` |
 | `lemmy` | `lemmy_server` | None |
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
+| `mcaptcha` | `mcaptcha` | None |
 | `nib` | `nib` | None |
 | `project-maya` | Linux build outputs: `maya`, `maya-ds4`, `maya-mm3`, `maya-vision`; macOS: `maya`, `maya-metal`, `maya-vision`; all: `maya-server`, `maya-cli`, `maya-chat`, `maya-setup`; Linux tools when built: `maya-tune-hipblaslt`, `maya-peer-probe`, `maya-plan`, `maya-device`, `maya-gguf`, `maya-dequant`, `maya-load`, `maya-concurrent`, `maya-overlap` | `--with-wave64`, `--with-all-amdgpu`, `--with-cuda`, `--with-native` |
 | `pgbackweb` | `pgbackweb`; `change-password` under `libexec` | None |
@@ -385,6 +387,26 @@ osmos-serve --model /path/to/pack/first-shard.gguf
 
 The formula installs `osmos-api`, `osmos-serve`, the static `libosmos.a`/`libosmos_hip.a` libraries, and the public `osmos` headers. The release tarball bundles `third_party/libevt`, so no submodule checkout is needed.
 
+### mcaptcha
+
+**Upstream:** [mCaptcha/mCaptcha](https://github.com/mCaptcha/mCaptcha)
+**Purpose:** Proof-of-work (SHA-256) CAPTCHA server: issues PoW challenges to a website's visitors, validates solutions, and hands out short-lived single-use verification tokens the protected site checks server-side. Rust/actix-web server with an embedded web frontend and widget.
+**Platforms/backends:** Linux x86_64, CPU only. Upstream publishes no binary release assets (the last GitHub release is `v0.1.0` from 2024 with no assets; the Docker image tracks `master`), so the formula builds the server from the pinned `master` source tarball (`0.1.0.20251007083441-gitb215a41`): the embedded frontend (webpack bundle, including the prebuilt `@mcaptcha/pow-wasm` WASM module from npm — no wasm-pack build) and OpenAPI spec are produced with Yarn 1.x following the upstream Makefile `frontend` steps, the cache-bust helper hashes the assets for `rust-embed`, and the crate then compiles `--locked` with a rustup-pinned contemporary toolchain (1.90.0), because the locked `redis 0.23.3`/`libmcaptcha 0.2.4` no longer compile under current rustc's type inference (rust-lang/rust#148922) and no fixed `libmcaptcha` release exists.
+**Options:** None.
+**Commands:** `mcaptcha` (server; upstream exposes no `--help`/`--version` flags).
+
+The server needs an external PostgreSQL (or MariaDB/MySQL) database reachable via `DATABASE_URL`; it runs its embedded sqlx migrations on startup, so there is no separate migration step — create the role and database once. Three secrets are required before the service starts (`DATABASE_URL`, `MCAPTCHA__server_COOKIE_SECRET`, `MCAPTCHA_captcha_SALT`), supplied through the per-service `brew services` environment file (`mcaptcha.env`, mode 600) exactly as for `pgbackweb`; environment variables override the `CHANGE_ME` placeholders in the shipped config. A manual run does not inherit the service environment, so set `MCAPTCHA_CONFIG` and the three variables explicitly:
+
+```bash
+export MCAPTCHA_CONFIG="$(brew --prefix)/etc/mcaptcha/config.toml"
+export DATABASE_URL="postgres://mcaptcha:<password>@127.0.0.1:5432/mcaptcha"
+export MCAPTCHA__server_COOKIE_SECRET="<long random string>"
+export MCAPTCHA_captcha_SALT="<long random string>"
+mcaptcha
+```
+
+The editable config lives at `$(brew --prefix)/etc/mcaptcha/config.toml` (the pristine packaged sample is `share/mcaptcha/config.toml`) and persists across upgrades. The service binds `127.0.0.1:18018` via that config (`MCAPTCHA_CONFIG` in the service environment); upstream's default is `0.0.0.0:7000`. Set `server.domain` to the public hostname the service is served under — authentication does not work unless it matches — and `server.proxy_has_tls = true` behind a TLS-terminating proxy. Registration is enabled and the demo user is disabled in the shipped config. Redis is optional: the shipped config omits `[redis]`, so the embedded in-process cache is used (single instance); add a `[redis]` section or `MCAPTCHA_redis_URL` for multi-instance deployments. The standalone package (`mcaptcha-0.1.0.20251007083441-gitb215a41-linux-x86_64.tar.zst`) carries the same binary with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs and still needs the external database and secrets through its environment.
+
 ### nib
 
 **Upstream:** [Chromadera/nib](https://github.com/Chromadera/nib)
@@ -488,7 +510,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -502,7 +524,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 ### Prebuilt artifacts and source builds
 
 - **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
-- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
 - **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
 - **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
 
@@ -660,6 +682,7 @@ The table between the generated markers is maintained from the registry.
 | [`pgbackweb`](#pgbackweb) | `pgbackweb` | `127.0.0.1:18015` | Set with PBW_LISTEN_HOST=127.0.0.1 PBW_LISTEN_PORT=18015 in the service environment. Upstream default is 0.0.0.0:8085. |
 | [`whishper`](#whishper) | `whishper` | `127.0.0.1:18016` | Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173. |
 | [`bluesky-pds`](#bluesky-pds) | `bluesky-pds` | `0.0.0.0:18017` | Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy. |
+| [`mcaptcha`](#mcaptcha) | `mcaptcha` | `127.0.0.1:18018` | Set in the editable etc/mcaptcha/config.toml (ip = "127.0.0.1", port = 18018; the pkgshare copy is the pristine packaged sample); the service sets MCAPTCHA_CONFIG. Upstream default is 0.0.0.0:7000. |
 | [`crawlab`](#crawlab) | `crawlab server` | `127.0.0.1:18019` | Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000. |
 | [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
 | [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |

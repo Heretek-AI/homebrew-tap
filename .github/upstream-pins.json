@@ -378,6 +378,44 @@
         }
       }
     },
+    "mcaptcha": {
+      "formula": "mcaptcha",
+      "remote": "https://github.com/mCaptcha/mCaptcha.git",
+      "repo": "mCaptcha/mCaptcha",
+      "branch": "master",
+      "track": "commit",
+      "timeout_minutes": 120,
+      "formula_sha256": "163732fb1432e523b951d8d0ad6e8ad9400e2a78ba3c78882651d16146844852",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "b215a411ed3e53e3c5d77465f73b40d35986ec93",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Rust web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Rust web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Rust web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "nib": {
       "formula": "nib",
       "remote": "https://github.com/Chromadera/nib.git",

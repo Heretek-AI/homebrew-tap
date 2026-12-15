@@ -182,6 +182,14 @@
         "throughput_regex": "(?i)(osmos|0\\.18)"
       }
     },
+    "mcaptcha": {
+      "binaries": [
+        "bin/mcaptcha"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "hipfire": {
       "binaries": [
         "bin/hipfire"
