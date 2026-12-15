@@ -264,6 +264,36 @@ relocate_whishper() {
 }
 relocate_whishper
 
+# Bluesky PDS standalone relocation. The Homebrew keg is the upstream
+# service/ tree plus production node_modules (better-sqlite3 .node addon
+# under libexec/service) and a self-locating launcher; only two baked
+# absolute paths need rewriting for a standalone host:
+#   * BLUESKY_PDS_NODE: the keg's node opt-bin path -> "node" from PATH
+#     (the standalone host must provide Node 24: the packaged
+#     better-sqlite3 addon is a non-N-API module built for the
+#     upstream Dockerfile's Node 24 major, and the launcher refuses
+#     any other major before starting; no Homebrew prefix).
+#   * BLUESKY_PDS_VAR_DEFAULT: the keg var path -> <package>/var/
+#     bluesky-pds derived from the launcher's own real location
+#     (BLUESKY_PDS_VAR still overrides it, like WHISHPER_VAR).
+# The launcher already derives libexec/service from readlink -f of its
+# own path, so no libexec rewrite is needed; the builder inventories
+# and $ORIGIN-rewrites every ELF incl. the better-sqlite3 addon. The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_bluesky_pds() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/bluesky-pds"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^BLUESKY_PDS_NODE=.*|BLUESKY_PDS_NODE="node"|' \
+    -e 's|^BLUESKY_PDS_VAR_DEFAULT=.*|BLUESKY_PDS_VAR_DEFAULT="${BLUESKY_PDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bluesky-pds}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_bluesky_pds
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute
