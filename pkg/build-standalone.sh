@@ -399,6 +399,22 @@ relocate_peergos() {
   local keg="$STAGE_DIR"
   local launcher="$keg/bin/peergos"
   [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before editing: `cp -a` staging preserves an
+  # absolute bin link verbatim, and `sed -i` through it would rewrite the
+  # caller's original launcher instead of the staged copy (the
+  # relativize_links containment check below runs too late, after the
+  # edit). Ordinary kegs install a real bin/ directory.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  # Materialize a symlinked launcher before editing (openregex parity):
+  # only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
   # shellcheck disable=SC2016 # ${...} must reach the file literally
   sed -i \
     -e 's|^PEERGOS_JAVA=.*|PEERGOS_JAVA="${PEERGOS_JAVA:-java}"|' \

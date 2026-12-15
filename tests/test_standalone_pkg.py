@@ -1251,6 +1251,73 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 (real_libexec / "openregex").read_text(encoding="utf-8"), original
             )
 
+    def test_relocate_peergos_symlinked_bin_rejected(self):
+        # CodeRabbit #178: if <prefix>/bin is a symlink, `cp -a` staging
+        # preserves it and relocation's `sed -i` would edit the caller's
+        # original launcher through the link (relativize_links only
+        # rejects the package afterwards, too late). The build must fail
+        # before the edit and leave the original launcher unchanged.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_bin = tmp / "real-bin"
+            real_bin.mkdir()
+            original = (
+                "#!/bin/bash\n"
+                'PEERGOS_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+            )
+            (real_bin / "peergos").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "peergos", "--version", "1.46.0",
+                 "--input-dir", str(prefix), "--out-dir", str(out),
+                 "--script-only", "--dry-run"]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(
+                (real_bin / "peergos").read_text(encoding="utf-8"), original
+            )
+
+    def test_relocate_peergos_symlinked_launcher_materialized(self):
+        # Parity with openregex: a symlinked bin/peergos launcher is
+        # replaced by a private copy before the sed edit, so only the
+        # staged copy is relocated and the original is not modified.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "peergos").mkdir(parents=True)
+            (prefix / "share" / "peergos" / "Peergos.jar").write_bytes(b"jar")
+            real_launcher = tmp / "real-peergos"
+            original = (
+                "#!/bin/bash\n"
+                'PEERGOS_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+                'exec "$PEERGOS_JAVA" -jar Peergos.jar "$@"\n'
+            )
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "bin" / "peergos").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "peergos", "--version", "1.46.0",
+                 "--input-dir", str(prefix), "--out-dir", str(out),
+                 "--script-only", "--dry-run"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "bin" / "peergos").read_text(encoding="utf-8")
+            self.assertIn('PEERGOS_JAVA="${PEERGOS_JAVA:-java}"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
         # prefix either; a /opt/brew-built keg still relocates.
