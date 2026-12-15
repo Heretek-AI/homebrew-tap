@@ -254,7 +254,21 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('app_dir.install "migrations", "views", "locale", "static", "dist"', formula)
         self.assertIn("fider migrate", formula)
         self.assertIn("DATABASE_URL", formula)
-        self.assertIn("127.0.0.1:18022", formula)
+        self.assertIn("127.0.0.1:18026", formula)
+        # CodeRabbit PR #179: fider must not reuse openregex's internal
+        # backend port (OPENREGEX_BACKEND_PORT default) -- both services
+        # bind 127.0.0.1, so the second to start would fail to bind. The
+        # registry port and the formula service PORT must agree and
+        # differ from the openregex backend default.
+        openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
+        backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
+        self.assertIsNotNone(backend)
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        fider_port = int(ports["services"]["fider"]["port"])
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(fider_port, int(service.group(1)))
+        self.assertNotEqual(fider_port, int(backend.group(1)))
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         entry = data["packages"]["fider"]
         # CodeRabbit PR #179: fider has no explicit version line, so
@@ -273,6 +287,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(entry["version"], derived)
         self.assertEqual(entry["binaries"], ["bin/fider", "libexec/fider-app/fider"])
         self.assertIn("fider migrate", entry["note"])
+        self.assertIn("PORT=18026", entry["note"])
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))

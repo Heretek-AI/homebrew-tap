@@ -157,7 +157,7 @@ class Fider < Formula
       naming the first missing one:
         DATABASE_URL   postgresql://user:pass@host:5432/fider?sslmode=disable
         JWT_SECRET     strong random secret (openssl rand -hex 64)
-        BASE_URL       URL users open, e.g. http://127.0.0.1:18022 for
+        BASE_URL       URL users open, e.g. http://127.0.0.1:18026 for
                        loopback-only, or your public https:// URL
                        behind a TLS reverse proxy
         EMAIL_NOREPLY  sender address for notification mail
@@ -188,7 +188,7 @@ class Fider < Formula
       Add one KEY=value line per variable (no quotes):
         DATABASE_URL=postgresql://fider:password@127.0.0.1:5432/fider?sslmode=disable
         JWT_SECRET=<openssl rand -hex 64 output>
-        BASE_URL=http://127.0.0.1:18022
+        BASE_URL=http://127.0.0.1:18026
         EMAIL_NOREPLY=noreply@example.com
         EMAIL_SMTP_HOST=smtp.example.com
         EMAIL_SMTP_PORT=587
@@ -215,20 +215,20 @@ class Fider < Formula
       safe to source:
         export DATABASE_URL='postgresql://fider:password@127.0.0.1:5432/fider?sslmode=disable'
         export JWT_SECRET='<openssl rand -hex 64 output>'
-        export BASE_URL='http://127.0.0.1:18022'
+        export BASE_URL='http://127.0.0.1:18026'
         export EMAIL_NOREPLY='noreply@example.com'
         export EMAIL_SMTP_HOST='smtp.example.com'
         export EMAIL_SMTP_PORT='587'
         fider migrate
 
-      The brew service binds 127.0.0.1:18022 (HOST/PORT in the service
+      The brew service binds 127.0.0.1:18026 (HOST/PORT in the service
       environment; upstream's default is all interfaces on port
       3000). Override HOST/PORT in the same service env file to change
       it, and keep BASE_URL matching how users reach the service.
       For public use, front it with your own TLS reverse proxy; TLS
       termination is not bundled. Verify a running instance with:
-        export PORT=18022; fider ping
-      (or curl http://127.0.0.1:18022/_health). Application data
+        export PORT=18026; fider ping
+      (or curl http://127.0.0.1:18026/_health). Application data
       lives in PostgreSQL by default (BLOB_STORAGE=sql); the fs and
       s3 blob-storage backends are opt-in via BLOB_STORAGE and the
       BLOB_STORAGE_FS_PATH / BLOB_STORAGE_S3_* variables. Service
@@ -246,7 +246,7 @@ class Fider < Formula
     # launcher's `env bash` lookup needs.
     environment_variables PATH: std_service_path_env,
                           HOST: "127.0.0.1",
-                          PORT: "18022"
+                          PORT: "18026"
     log_path var/"log/fider.log"
     error_log_path var/"log/fider.log"
   end
@@ -303,7 +303,7 @@ class Fider < Formula
     assert_match "generated systemd", caveats
     assert_match "DATABASE_URL", caveats
     assert_match "fider migrate", caveats
-    assert_match "127.0.0.1:18022", caveats
+    assert_match "127.0.0.1:18026", caveats
 
     # 3. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)

@@ -283,15 +283,15 @@ PostgreSQL is required and external (the pure-Go driver needs no libpq); all app
 ```bash
 export DATABASE_URL='postgresql://fider:password@127.0.0.1:5432/fider?sslmode=disable'
 export JWT_SECRET='<openssl rand -hex 64 output>'
-export BASE_URL='http://127.0.0.1:18022'
+export BASE_URL='http://127.0.0.1:18026'
 export EMAIL_NOREPLY='noreply@example.com'
 export EMAIL_SMTP_HOST='smtp.example.com'
 export EMAIL_SMTP_PORT='587'
 fider migrate
-HOST=127.0.0.1 PORT=18022 fider
+HOST=127.0.0.1 PORT=18026 fider
 ```
 
-The brew service binds `127.0.0.1:18022` (`HOST`/`PORT` in the service environment); upstream's default binds all interfaces on port 3000. Keep `BASE_URL` matching how users reach the service and front public deployments with your own TLS reverse proxy (not bundled). Verify a running instance with `PORT=18022 fider ping` or `curl http://127.0.0.1:18022/_health`. The standalone package (`fider-0.42.0-linux-x86_64.tar.zst`) carries the same launcher, server binary and app tree with `$ORIGIN` RPATHs for root consumption inside LXCs: export the same variables in the shell, run `./bin/fider migrate`, then start it with `HOST=127.0.0.1 PORT=18022 ./bin/fider`.
+The brew service binds `127.0.0.1:18026` (`HOST`/`PORT` in the service environment); upstream's default binds all interfaces on port 3000. Keep `BASE_URL` matching how users reach the service and front public deployments with your own TLS reverse proxy (not bundled). Verify a running instance with `PORT=18026 fider ping` or `curl http://127.0.0.1:18026/_health`. The standalone package (`fider-0.42.0-linux-x86_64.tar.zst`) carries the same launcher, server binary and app tree with `$ORIGIN` RPATHs for root consumption inside LXCs: export the same variables in the shell, run `./bin/fider migrate`, then start it with `HOST=127.0.0.1 PORT=18026 ./bin/fider`.
 
 ### gufo
 
@@ -783,8 +783,8 @@ The table between the generated markers is maintained from the registry.
 | [`crawlab`](#crawlab) | `crawlab server` | `127.0.0.1:18019` | Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000. |
 | [`cal-com`](#cal-com) | `cal-com` | `127.0.0.1:18020` | Set with HOSTNAME=127.0.0.1 PORT=18020 in the service environment (Next standalone server honors HOSTNAME/PORT). Upstream Docker default is 3000. |
 | [`openregex`](#openregex) | `openregex` | `127.0.0.1:18021` | Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000. |
-| [`fider`](#fider) | `fider` | `127.0.0.1:18022` | Set with HOST=127.0.0.1 PORT=18022 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential port after crawlab 18019 on this base (18020 cal-com, 18021 openregex). |
-| [`peergos`](#peergos) | `peergos daemon` | `localhost:18023` | Set with -port 18023 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is claimed by fider PR #179, so peergos uses 18023. |
+| [`peergos`](#peergos) | `peergos daemon` | `localhost:18023` | Set with -port 18023 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is openregex's internal backend port, so peergos uses 18023. |
+| [`fider`](#fider) | `fider` | `127.0.0.1:18026` | Set with HOST=127.0.0.1 PORT=18026 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential tap-facing port after peergos 18023 (18024 gamevault PR #175, 18025 yac-reader-library PR #181; 18022 is openregex's internal backend port, so fider must not use it). |
 | [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
 | [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
