@@ -320,6 +320,23 @@
         "required_libs": []
       }
     },
+    "crawlab": {
+      "binaries": [
+        "bin/crawlab"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/crawlab",
+          "--help"
+        ],
+        "help_cmd": [
+          "bin/crawlab",
+          "server",
+          "--help"
+        ]
+      }
+    },
     "kanidm": {
       "binaries": [
         "bin/kanidmd",
