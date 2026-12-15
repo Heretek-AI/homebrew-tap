@@ -319,6 +319,14 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "lemmy": {
+      "binaries": [
+        "bin/lemmy_server"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
   }
 }

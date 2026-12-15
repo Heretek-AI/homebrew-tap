@@ -59,6 +59,12 @@
       "executable": "bluesky-pds",
       "configurable": true,
       "notes": "Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy."
+    },
+    "lemmy": {
+      "port": 18036,
+      "executable": "lemmy_server",
+      "configurable": true,
+      "notes": "Set bind = \"127.0.0.1\" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536."
     }
   }
 }
