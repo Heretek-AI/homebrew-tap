@@ -122,6 +122,18 @@
       ],
       "libraries": [],
       "note": "Go/HTML web UI built from source (no upstream release assets). Requires a reachable PostgreSQL instance (PBW_POSTGRES_CONN_STRING), Debian postgresql-client binaries at the hardcoded /usr/lib/postgresql/<major>/bin paths, wget/unzip for remote restores, and goose with the keg migrations under share/pgbackweb/migrations; local destinations write to the fixed /backups directory (link it to a writable dir inside the LXC)."
+    },
+    "lemmy": {
+      "formula": "lemmy",
+      "repo": "LemmyNet/lemmy",
+      "version": "0.19.22",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/lemmy_server"
+      ],
+      "libraries": [],
+      "note": "Rust federated link-aggregator API server (root lemmy_server crate) built from the pinned 0.19.22 source tarball with cargo (upstream publishes no binary release assets, only Docker images). Requires an external PostgreSQL instance (embedded migrations run at startup; no database is bundled), a host libpq.so.5 (e.g. Debian libpq5) that the binary links against, and an edited config: copy share/lemmy/config.hjson to a writable location and point LEMMY_CONFIG_LOCATION at it (hostname, database.uri). The sample sets pictrs image_mode None because no pict-rs image server is packaged; the lemmy-ui web frontend is likewise a separate component."
     }
   }
 }

@@ -146,6 +146,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`hickory-dns`](#hickory-dns) | [hickory-dns/hickory-dns](https://github.com/hickory-dns/hickory-dns) | Safe and secure DNS server (authoritative, forwarding and stub resolver) | Linux + macOS, CPU |
 | [`hipfire`](#hipfire) | [warpfront/hipfire](https://github.com/warpfront/hipfire) | Native LLM inference engine for AMD RDNA and CDNA GPUs | Linux x86_64, ROCm |
 | [`kyojin`](#kyojin) | [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin) | Strix Halo (gfx1151) & RDNA4 EXL3/GGUF inference engine with 5 model servers | Linux x86_64, ROCm |
+| [`lemmy`](#lemmy) | [join-lemmy.org](https://join-lemmy.org/) | Federated link aggregator and forum server for the fediverse | Linux + macOS, CPU |
 | [`libosmos`](#libosmos) | [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos) | HIP inference engine and OpenAI-compatible server for AMD Strix Halo | Linux x86_64, ROCm |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
 | [`pgbackweb`](#pgbackweb) | [eduardolat/pgbackweb](https://github.com/eduardolat/pgbackweb) | Effortless PostgreSQL backups with a user-friendly web interface | Linux + macOS, CPU |
@@ -171,6 +172,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
 | `hickory-dns` | `hickory-dns` | None |
 | `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat`, `kyojin-setup` | `--with-rdna4` |
+| `lemmy` | `lemmy_server` | None |
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
 | `nib` | `nib` | None |
 | `project-maya` | Linux build outputs: `maya`, `maya-ds4`, `maya-mm3`, `maya-vision`; macOS: `maya`, `maya-metal`, `maya-vision`; all: `maya-server`, `maya-cli`, `maya-chat`, `maya-setup`; Linux tools when built: `maya-tune-hipblaslt`, `maya-peer-probe`, `maya-plan`, `maya-device`, `maya-gguf`, `maya-dequant`, `maya-load`, `maya-concurrent`, `maya-overlap` | `--with-wave64`, `--with-all-amdgpu`, `--with-cuda`, `--with-native` |
@@ -312,6 +314,21 @@ kyojin-chat --help
 
 The keg contains only source, wrappers, and metadata. The first runtime-creating invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. `kyojin-serve --help`, `--version`, and `--list-devices`, plus `--help` and `--version` for the other wrappers, skip setup. The runtime is about 20 GB installed; preflight requires at least 25 GiB free, network access, and 8-10 minutes. Run `kyojin-setup` up front, or use `--status`, `--check`, `--repair` (a full runtime repair), and `--reset --yes` to manage it. Running commands hold a shared variant lock, so setup and reset wait until active Kyojin processes exit. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
 
+### lemmy
+
+**Upstream:** [LemmyNet/lemmy](https://github.com/LemmyNet/lemmy)
+**Purpose:** Backend API server for the fediverse link aggregator/forum (ActivityPub federation, communities, posts, comments, users).
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes no binary release assets (only Docker images), so the formula builds the root `lemmy_server` binary from the pinned `0.19.22` source tarball with Cargo using upstream default features; database migrations are embedded in the binary.
+**Options:** None.
+**Commands:** `lemmy_server`.
+
+```bash
+LEMMY_CONFIG_LOCATION="$(brew --prefix)/etc/lemmy/config.hjson" lemmy_server --version
+brew services start heretek-ai/tap/lemmy
+```
+
+The service binds `127.0.0.1:18036` via the editable `etc/lemmy/config.hjson` (upstream defaults to `0.0.0.0:8536` and refuses to start with hostname unset) and logs to `$(brew --prefix)/var/log/lemmy.log`; `share/lemmy/config.hjson` keeps the pristine packaged sample. An external PostgreSQL instance is required (create the database/user, then set `database.uri` or `LEMMY_DATABASE_URL`) — no database is bundled, and embedded migrations run at startup. The sample ships no setup credentials, so the first registered account becomes the admin; register it immediately on the private bind, then restrict registration. For public/federated use keep `tls_enabled: true` and put a TLS reverse proxy in front of loopback. The sample sets pict-rs `image_mode: "None"` because no pict-rs image server is packaged; run pict-rs separately to enable image hosting. The `lemmy-ui` web frontend is a separate component and is not packaged. The standalone package (`lemmy-0.19.22-linux-x86_64.tar.zst`) ships the same binary with `$ORIGIN` RPATHs for root consumption inside LXCs; point `LEMMY_CONFIG_LOCATION` at your edited copy of the sample config there and provide host `libpq.so.5`.
+
 ### libosmos
 
 **Upstream:** [mrsirg97-rgb/libosmos](https://github.com/mrsirg97-rgb/libosmos)
@@ -430,8 +447,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -602,6 +619,7 @@ The table between the generated markers is maintained from the registry.
 | [`pgbackweb`](#pgbackweb) | `pgbackweb` | `127.0.0.1:18015` | Set with PBW_LISTEN_HOST=127.0.0.1 PBW_LISTEN_PORT=18015 in the service environment. Upstream default is 0.0.0.0:8085. |
 | [`whishper`](#whishper) | `whishper` | `127.0.0.1:18016` | Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173. |
 | [`bluesky-pds`](#bluesky-pds) | `bluesky-pds` | `0.0.0.0:18017` | Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy. |
+| [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
 <!-- END GENERATED: port-registry -->
 
