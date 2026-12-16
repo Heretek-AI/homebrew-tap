@@ -1099,6 +1099,8 @@ class TestWhisperAsrWebserviceRuntime(unittest.TestCase):
             "#{runtime_dir}", _shellwords_escape(str(runtime_dir))
         ).replace("#{var}/#{SERVICE_NAME}", str(runtime_dir))
         self.assertNotIn("#{", rendered)
+        self.assertIn("mv -T --", lines)
+        self.assertIn('rm -f -- "$tmp"', lines)
         script = "set -euo pipefail\n" + textwrap.dedent(rendered)
         old_key = runtime_dir / "api_key"
         old_key.write_text("old-secret\n", encoding="utf-8")
@@ -1121,6 +1123,64 @@ class TestWhisperAsrWebserviceRuntime(unittest.TestCase):
         ]
         self.assertEqual(leftovers, [])
 
+        # A directory at api_key must make provisioning fail loudly (mv -T
+        # refuses to place the temporary file inside it) and remove the
+        # temporary file, rather than leaving auth silently disabled.
+        old_key.unlink()
+        old_key.mkdir()
+        res = subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, env=self.env
+        )
+        self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertTrue(old_key.is_dir())
+        self.assertEqual(list(old_key.iterdir()), [])
+        leftovers = [
+            path.name
+            for path in runtime_dir.glob("api_key.*")
+            if path.name != "api_key.tmp"
+        ]
+        self.assertEqual(leftovers, [])
+        old_key.rmdir()
+
+    def test_setup_refuses_unmanaged_populated_runtime_dir(self) -> None:
+        state = self.var_root / "cpu"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir(parents=True)
+        unrelated = state / "unrelated.txt"
+        unrelated.write_text("keep me\n", encoding="utf-8")
+        env_extra = {
+            "WHISPER_ASR_ALLOW_ROOT": "1",
+            "WHISPER_ASR_SKIP_DISK_CHECK": "1",
+        }
+        res = self.run_script(env_extra=env_extra)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("refusing to manage unmanaged runtime", res.stderr)
+        self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep me\n")
+        self.assertFalse((state / ".managed").exists())
+        self.assertFalse((state / "state.json").exists())
+        # Reset must still refuse the unmanaged tree after the attempted setup.
+        reset = self.run_script("--reset", "--yes", env_extra=env_extra)
+        self.assertEqual(reset.returncode, 1, reset.stdout + reset.stderr)
+        self.assertIn("no managed runtime", reset.stderr)
+        self.assertTrue(unrelated.is_file())
+
+    def test_interrupted_managed_setup_remains_retryable(self) -> None:
+        state = self.var_root / "cpu"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir(parents=True)
+        (state / ".managed").touch()
+        (state / "partial-artifact").write_text("partial\n", encoding="utf-8")
+        res = self.run_script(
+            env_extra={
+                "WHISPER_ASR_ALLOW_ROOT": "1",
+                "WHISPER_ASR_SKIP_DISK_CHECK": "1",
+            }
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        published = json.loads((state / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(published["status"], "ready")
+        self.assertTrue((state / ".ready").is_file())
+
     def test_tmp_cleanup_failure_publishes_no_ready(self) -> None:
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             self.skipTest("root bypasses directory write permissions")
@@ -1128,6 +1188,7 @@ class TestWhisperAsrWebserviceRuntime(unittest.TestCase):
         shutil.rmtree(state, ignore_errors=True)
         tmp_dir = state / "tmp"
         tmp_dir.mkdir(parents=True)
+        (state / ".managed").touch()
         victim = tmp_dir / "obstructed"
         victim.write_text("x\n", encoding="utf-8")
         tmp_dir.chmod(0o555)
@@ -1209,6 +1270,7 @@ class TestWhisperAsrWebserviceRuntime(unittest.TestCase):
         state = self.var_root / "cpu"
         shutil.rmtree(state, ignore_errors=True)
         state.mkdir(parents=True)
+        (state / ".managed").touch()
         log = state / "setup.log"
         log.write_text("stale\n", encoding="utf-8")
         log.chmod(0o444)
