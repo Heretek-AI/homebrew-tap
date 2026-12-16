@@ -132,6 +132,15 @@ ASSET_RULES: Dict[str, Dict[str, Tuple[str, ...]]] = {
     },
 }
 
+# Formulae pinned to stable X.Y.Z release tags only. Their livecheck
+# blocks skip upstream "latest" because upstream publishes beta tags
+# as ordinary releases (GitHub's /releases/latest follows them and
+# the prerelease flag is not set), so a dispatched release update
+# must refuse non-stable tags instead of rewriting the formula URL
+# and SHA-256 to a beta the formula deliberately excludes.
+STABLE_TAG_ONLY_FORMULAE = {"taggarr.rb"}
+_STABLE_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+$")
+
 _ARCHIVE_SUFFIX_RE = re.compile(r"\.(?:zip|tar\.gz|tar\.xz|tgz)$", re.IGNORECASE)
 _RELEASE_TAG_PATTERNS = (
     re.compile(r"(?:^|-)llama-ai-b\d+(?=-|$)", re.IGNORECASE),
@@ -168,6 +177,11 @@ _RELEASE_URL_PAIR_RE = re.compile(
 
 def get_asset_rules(formula_path: str) -> Dict[str, Tuple[str, ...]]:
     return ASSET_RULES.get(os.path.basename(formula_path), {})
+
+
+def is_stable_release_tag(tag_name: Optional[str]) -> bool:
+    """True only for plain stable X.Y.Z tags (optional leading v)."""
+    return bool(_STABLE_TAG_RE.match(tag_name or ""))
 
 
 def is_asset_allowed(asset_name: str, rules: Dict[str, Tuple[str, ...]]) -> bool:
@@ -579,6 +593,15 @@ def update_upstream_release_formula(
         print(
             f"[*] Skipping {formula_path}: latest release {tag_name} "
             f"does not advance pinned version {current_version}"
+        )
+        return False
+
+    if os.path.basename(
+        formula_path
+    ) in STABLE_TAG_ONLY_FORMULAE and not is_stable_release_tag(tag_name):
+        print(
+            f"[*] Skipping {formula_path}: {tag_name} is not a stable "
+            "X.Y.Z release tag; this formula tracks stable tags only"
         )
         return False
 

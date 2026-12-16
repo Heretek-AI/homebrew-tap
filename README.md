@@ -736,6 +736,22 @@ curl http://127.0.0.1:18027/
 
 The service binds `127.0.0.1:18027` via `STUMP_IP`/`STUMP_PORT` in its environment (environment overrides `Stump.toml`; upstream defaults to `0.0.0.0:10801`), with `STUMP_CONFIG_DIR` at `$(brew --prefix)/var/stump` and `STUMP_CLIENT_DIR` at the packaged `share/stump/client`; it logs to `$(brew --prefix)/var/log/stump.log`. First start creates `Stump.toml` and `stump.db` in the config directory, and the first registered account becomes the server owner, so register it immediately on the loopback bind and front the service with a TLS reverse proxy for non-loopback use. PDFium is not bundled (only upstream's Docker image ships it); set `PDFIUM_PATH=/path/to/libpdfium.so` (or `pdfium_path` in `Stump.toml`) for PDF rendering/metadata, otherwise opening PDFs fails with `PdfConfigurationError`. The standalone package (`stump-0.1.16-linux-x86_64.tar.zst`) ships the same binary with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs: run it with a writable `STUMP_CONFIG_DIR`, `STUMP_CLIENT_DIR=<package>/share/stump/client` and the loopback bind variables set, with the host loader path resolving `libstdc++.so.6`/`libgcc_s.so.1`/`libm.so.6`/`libc.so.6`.
 
+### taggarr
+
+**Upstream:** [BassHous3/taggarr](https://github.com/BassHous3/taggarr)
+**Purpose:** Scan a TV media library, classify every show by dubbed audio language (dub / semi-dub / wrong-dub / original), write `taggarr.json` plus Kodi/Emby-standard `.nfo` tags, and apply the same tags to Sonarr via its API.
+**Platforms/backends:** Linux + macOS, CPU only. The formula installs the pinned stable `0.4.23` source tarball (one Python daemon, vendored `main.py`), installs upstream's pinned Python requirements as wheels for the brewed `python@3.12`, and removes the wheel-bundled `libmediainfo` in favour of the brewed `libmediainfo` runtime dependency, which the launcher puts on the loader path for `pymediainfo`.
+**Options:** None.
+**Commands:** `taggarr` (periodic service scan by default; one-shot scans with `--dry-run`/`--quick`/`--write-mode` when `START_RUNNING=false`).
+
+```bash
+brew install heretek-ai/tap/taggarr
+brew services start taggarr
+START_RUNNING=false taggarr --dry-run
+```
+
+Three environment variables are required before the service can start (`SONARR_API_KEY`, `SONARR_URL`, `ROOT_TV_PATH`); supply them through the per-service env file documented in `brew info heretek-ai/tap/taggarr` caveats, never in the formula. The stable daemon binds no network socket — tap port `18042` is reserved only, held for a stabilized upstream web UI — so there is no endpoint to visit; it logs under `$(brew --prefix)/var/log/taggarr` (the launcher defaults `LOG_PATH` there when unset). Follow the caveats for the first run: dry run first (`DRY_RUN=true`), inspect `taggarr.json`, then make the first real scan with `WRITE_MODE=1` before restoring normal mode, because the dry run's saved season mtimes would otherwise make the next normal scan skip unchanged shows without applying tags. Upstream's beta UI release `0.6.1b` is intentionally not packaged (it binds `0.0.0.0` with no host knob, so it cannot be restricted to loopback). No standalone `.tar.zst` package is published for taggarr yet; the Homebrew install is the supported path.
+
 ### whishper
 
 **Upstream:** [pluja/anysub](https://github.com/pluja/anysub) (Anysub 4.4.0, formerly Whishper)

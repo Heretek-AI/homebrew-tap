@@ -51,9 +51,14 @@ class Taggarr < Formula
   # paths when the bundled file is absent. The bundled copy links
   # system zlib (`/lib64/libz.so.1`), which `brew linkage` reports as
   # an unwanted system library, so install deletes the bundled copy
-  # and declares the brewed `libmediainfo` formula instead: the loader
-  # then resolves the brewed library through the standard search
-  # paths. Required Sonarr/media settings
+  # and declares the brewed `libmediainfo` formula instead. With the
+  # bundled copy gone, pymediainfo's loader falls back to the bare
+  # library names (`libmediainfo.so.0` / `libmediainfo.0.dylib`), which
+  # neither the Linux loader cache nor macOS dyld finds in the Homebrew
+  # prefix by default, so the launcher prepends the brewed
+  # `libmediainfo` lib directory to `LD_LIBRARY_PATH` (Linux) and
+  # `DYLD_FALLBACK_LIBRARY_PATH` (macOS) before starting Python.
+  # Required Sonarr/media settings
   # (SONARR_API_KEY, SONARR_URL, ROOT_TV_PATH) have no usable defaults —
   # upstream crashes at import when ROOT_TV_PATH is unset — so they are
   # documented in caveats and supplied through the brew-services env
@@ -104,6 +109,12 @@ class Taggarr < Formula
       #!/bin/bash
       PYTHONPATH="#{opt_libexec}/site-packages${PYTHONPATH:+:$PYTHONPATH}"
       export PYTHONPATH
+      DYLD_FALLBACK_LIBRARY_PATH="#{formula_opt_lib("libmediainfo")}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+      export DYLD_FALLBACK_LIBRARY_PATH
+      LD_LIBRARY_PATH="#{formula_opt_lib("libmediainfo")}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      export LD_LIBRARY_PATH
+      LOG_PATH="${LOG_PATH:-#{var}/log/taggarr}"
+      export LOG_PATH
       exec "#{python_bin}" "#{opt_libexec}/main.py" "$@"
     EOS
     chmod 0755, bin/"taggarr"
@@ -163,11 +174,17 @@ class Taggarr < Formula
 
       First run: upstream recommends a dry run before writing any
       tags. Add DRY_RUN=true to the env file, start the service,
-      inspect taggarr.json in ROOT_TV_PATH, then remove DRY_RUN and
-      restart. WRITE_MODE selects 0 = normal, 1 = rewrite all tags
-      and JSON, 2 = remove all tags and JSON. Other optional
-      variables: TARGET_LANGUAGES (default english), TARGET_GENRE,
-      QUICK_MODE, TAG_DUB/TAG_SEMI/TAG_WRONG_DUB, ADD_TAG_TO_GENRE,
+      inspect taggarr.json in ROOT_TV_PATH, then run the first real
+      scan with WRITE_MODE=1 (remove DRY_RUN, add WRITE_MODE=1, and
+      restart the service): the dry run already saved each season's
+      mtime to taggarr.json, so a first normal-mode scan would skip
+      unchanged shows without applying any NFO or Sonarr tags.
+      After that first real scan completes, remove WRITE_MODE=1
+      (restore normal mode) and restart. WRITE_MODE selects
+      0 = normal, 1 = rewrite all tags and JSON, 2 = remove all
+      tags and JSON. Other optional variables: TARGET_LANGUAGES
+      (default english), TARGET_GENRE, QUICK_MODE,
+      TAG_DUB/TAG_SEMI/TAG_WRONG, ADD_TAG_TO_GENRE,
       RUN_INTERVAL_SECONDS (default 7200), LOG_LEVEL. The service
       sets LOG_PATH to #{var}/log/taggarr (upstream writes timestamped
       logs there); the service stream itself goes to
@@ -219,15 +236,29 @@ class Taggarr < Formula
     libmediainfo_libs = Dir[formula_opt_lib("libmediainfo")/"libmediainfo.*"]
     refute_empty libmediainfo_libs
     assert_path_exists Pathname.new(libmediainfo_libs.first)
+    # The launcher must make the brewed library findable by the bare
+    # names pymediainfo's loader falls back to once the bundled copy
+    # is gone, and must default LOG_PATH to a writable path when the
+    # user did not set one (upstream otherwise writes to /logs and
+    # fails as a non-root user before argparse runs).
+    wrapper = (bin/"taggarr").read
+    assert_includes wrapper, "DYLD_FALLBACK_LIBRARY_PATH"
+    assert_includes wrapper, "LD_LIBRARY_PATH"
+    assert_includes wrapper, formula_opt_lib("libmediainfo").to_s
+    assert_includes wrapper, "LOG_PATH="
 
-    # End-to-end loader probe: with the bundled copy removed, the
-    # pymediainfo loader must resolve the brewed libmediainfo and
-    # parse a file. MediaInfo.parse on arbitrary bytes exercises the
-    # same dlopen path analyze_audio uses (returns a General track).
+    # End-to-end loader probe: with the bundled copy removed and the
+    # brewed lib directory on the loader path (as the launcher sets
+    # it), the pymediainfo loader must resolve the brewed libmediainfo
+    # and parse a file. MediaInfo.parse on arbitrary bytes exercises
+    # the same dlopen path analyze_audio uses (returns a General track).
     (testpath/"probe.bin").write "not really media"
     python = formula_opt_bin("python@3.12")/"python3.12"
     probe_out = shell_output(
-      "PYTHONPATH=#{libexec}/site-packages #{python} -c " \
+      "PYTHONPATH=#{libexec}/site-packages " \
+      "DYLD_FALLBACK_LIBRARY_PATH=#{formula_opt_lib("libmediainfo")} " \
+      "LD_LIBRARY_PATH=#{formula_opt_lib("libmediainfo")} " \
+      "#{python} -c " \
       "'from pymediainfo import MediaInfo; " \
       "m = MediaInfo.parse(\"#{testpath}/probe.bin\"); " \
       "print([t.track_type for t in m.tracks])'",
@@ -249,6 +280,14 @@ class Taggarr < Formula
     assert_match "--quick", help_out
     assert_match "--dry-run", help_out
 
+    # 3b. With LOG_PATH unset, the launcher's writable default lets
+    #     upstream's logging setup start instead of failing on /logs
+    #     (it creates that directory before argument parsing).
+    no_log_out = shell_output(
+      "env -u LOG_PATH ROOT_TV_PATH=#{testpath}/tv #{bin}/taggarr --help 2>&1",
+    )
+    assert_match "--dry-run", no_log_out
+
     # 4. One-shot dry-run scan of an empty library writes taggarr.json
     #    and exits 0 without contacting Sonarr (no shows to tag).
     shell_output("#{env} START_RUNNING=false #{bin}/taggarr --dry-run 2>&1")
@@ -263,6 +302,10 @@ class Taggarr < Formula
     assert_match "chmod 600", caveats
     assert_match "ROOT_TV_PATH", caveats
     assert_match "DRY_RUN=true", caveats
+    assert_match "WRITE_MODE=1", caveats
+    assert_match(/first real\s+scan/, caveats)
+    assert_match "TAG_WRONG", caveats
+    refute_match "TAG_WRONG_DUB", caveats
     assert_match "0.6.1b", caveats
     assert_match "18042", caveats
 
