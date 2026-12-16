@@ -198,12 +198,24 @@ That would not be this product:
   establish and reconnect — deny-by-default otherwise (where
   the endpoint is a hostname rather than a literal IP, the
   `eth0` exception must additionally permit UDP/TCP 53 to the
-  configured resolver only — the `OVERRIDE_DNS_1/2` address, or
-  the provision-time upstream resolver — since startup's
-  `nslookup` of `HEALTH_CHECK_HOST` and OpenVPN itself both
-  resolve before `tun0` exists, and reconnects re-resolve, so
-  the resolver rule is persistent rather than a one-shot
-  provision-time hole; all other DNS remains denied). The
+  configured bootstrap resolver only — the `OVERRIDE_DNS_1/2`
+  address, or the provision-time upstream resolver — for the
+  sole purpose of resolving the VPN endpoint hostname before
+  `tun0` exists (startup's `nslookup` of `HEALTH_CHECK_HOST`
+  and OpenVPN itself both resolve before `tun0` exists, and
+  reconnects re-resolve, so the resolver rule is persistent
+  rather than a one-shot provision-time hole). That
+  persistence covers bootstrap resolution only: tracker and
+  all other application DNS must leave solely through `tun0`.
+  In particular, `OVERRIDE_DNS_1/2` must never name a
+  LAN/outside-tunnel resolver — upstream keeps the override
+  after tunnel startup (`tunnelUp.sh` skips both the VPN DNS
+  update and the VPN DNS route pinning when `OVERRIDE_DNS`
+  is set), so Transmission's tracker lookups would egress via
+  `eth0` outside the VPN. Leave `OVERRIDE_DNS` unset so the
+  tunnel installs VPN-provided DNS with per-server routes
+  pinned via `tun0` (or point it only at a tunnel-reachable
+  resolver); all other DNS remains denied on `eth0`). The
   confinement must cover IPv6 as well as IPv4 — IPv6 egress
   deny (or disabled IPv6), since Transmission binds IPv6 by
   default and a v4-only rule set leaves v6 peer traffic
@@ -342,17 +354,32 @@ already live in the ProxmoxVE `install/` layer (cf.
   narrowly scoped `eth0` exception for the VPN server endpoint
   (tunnel establishment + reconnects), with the DNS bootstrap
   from §2 (persistent resolver-scoped 53 on `eth0` where the
-  endpoint is a hostname), and a config-bundle bootstrap:
+  endpoint is a hostname via the configured bootstrap resolver;
+  tracker and all other application DNS egress only through
+  `tun0` — hence leave `OVERRIDE_DNS` unset or tunnel-reachable
+  only, never a LAN/outside resolver), and a config-bundle bootstrap:
   `OPENVPN_PROVIDER=IPVANISH` downloads its bundle over HTTPS
   (`configure-openvpn.sh` fetches `configs.zip` from
   `configs.ipvanish.com`) before OpenVPN starts, so on a fresh
   install the installer must pre-stage the bundle as the
   `custom` provider (mount a directory of `.ovpn` files at
   `/etc/openvpn/custom/` with `OPENVPN_PROVIDER=custom` and
-  `OPENVPN_CONFIG` naming the file — a single-file mount
+  `OPENVPN_CONFIG` naming the config without its `.ovpn`
+  extension (a staged `foo.ovpn` is selected as `foo` —
+  upstream appends `.ovpn` itself and `foo.ovpn` would resolve
+  to a nonexistent `foo.ovpn.ovpn`) — a single-file mount
   fails) rather than widening `eth0` for the download;
   `OPENVPN_CONFIG_URL` single-config fetches likewise require
   `eth0` HTTPS at provision time and must not become a standing
+  exception: upstream `openvpn/start.sh` re-downloads that URL
+  on *every* container start (not just provisioning) with no
+  curl result check, so under default-deny `eth0` egress a
+  restart fails unless an earlier `downloaded_config.ovpn`
+  survives — and a recreated container has none. The
+  installer must therefore pre-stage the single config as a
+  `custom`-provider file as above and drop `OPENVPN_CONFIG_URL`
+  from the deployed environment (the `custom` branch never runs
+  the URL download), so restarts need no `eth0` HTTPS
   exception. No peer traffic leaves outside the tunnel in any
   case. Covering both IPv4 and
   IPv6 (IPv6 egress deny or disabled) —
