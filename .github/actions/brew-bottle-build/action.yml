@@ -206,8 +206,16 @@ runs:
         tap_slug="${tap_slug/homebrew-/}"
         qualify() {
           local list="$1" result="" name
+          if [[ -z "${list}" ]]; then
+            printf '%s' "${result}"
+            return 0
+          fi
           IFS=',' read -ra parts <<< "${list}"
-          for name in "${parts[@]}"; do
+          # macOS /bin/bash is 3.2: under set -u, "${parts[@]}" on an empty
+          # array is an unbound-variable error there (fixed in bash 4.4, so
+          # Linux runners never hit it). The ${parts[@]+...} expansion is
+          # safe on empty arrays in every bash version.
+          for name in "${parts[@]+"${parts[@]}"}"; do
             if [[ -z "${name}" ]]; then
               continue
             fi
@@ -233,7 +241,7 @@ runs:
           # Keep only added names that are part of this testing set.
           keep_added=""
           IFS=',' read -ra added_names <<< "${added_qualified}"
-          for candidate in "${added_names[@]}"; do
+          for candidate in "${added_names[@]+"${added_names[@]}"}"; do
             case ",${qualified}," in
               *",${candidate},"*)
                 keep_added+="${keep_added:+,}${candidate}"

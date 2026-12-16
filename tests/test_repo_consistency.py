@@ -415,6 +415,31 @@ class TestRepoConsistency(unittest.TestCase):
         self.assertIn("cleanup-before", action["inputs"])
         self.assertEqual(action["inputs"]["cleanup-before"].get("default"), "true")
 
+    def test_bottle_build_qualify_is_bash32_safe_on_empty_lists(self) -> None:
+        # macOS runners ship /bin/bash 3.2, where "${arr[@]}" on an empty
+        # array under `set -u` is an unbound-variable error (fixed in bash
+        # 4.4, so Linux never hit it). PR #211's qualify() ran that expansion
+        # on the empty ADDED_FORMULAE, killing every macOS bottle job with
+        # `parts[@]: unbound variable`. The empty-list early return plus the
+        # ${arr[@]+...} expansion keep the step safe on bash 3.2.
+        action = yaml.safe_load(
+            (
+                REPO_ROOT / ".github" / "actions" / "brew-bottle-build" / "action.yml"
+            ).read_text(encoding="utf-8")
+        )
+        build_steps = [
+            step
+            for step in action["runs"]["steps"]
+            if step.get("name") == "Build bottle"
+        ]
+        self.assertEqual(len(build_steps), 1)
+        script = build_steps[0]["run"]
+        self.assertIn('if [[ -z "${list}" ]]', script)
+        self.assertIn("${parts[@]+", script)
+        self.assertIn("${added_names[@]+", script)
+        self.assertNotIn('for name in "${parts[@]}"', script)
+        self.assertNotIn('for candidate in "${added_names[@]}"', script)
+
     def test_publish_workflow_serializes_pr_pull_runs(self) -> None:
         workflow = load_workflow("publish.yml")
         concurrency = workflow.get("concurrency")
