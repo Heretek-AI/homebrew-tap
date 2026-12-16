@@ -1618,6 +1618,23 @@
           "--help"
         ]
       }
+    },
+    "koito": {
+      "binaries": [
+        "bin/koito",
+        "libexec/koito-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/koito",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/koito",
+          "--help"
+        ]
+      }
     }
   }
 }

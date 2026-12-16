@@ -2209,6 +2209,48 @@ relocate_get_iplayer() {
 }
 relocate_get_iplayer
 
+# Koito standalone relocation. The keg is the compiled Go server
+# (libexec/koito-server), the staged static client tree under
+# libexec/koito-app, and a self-locating text launcher; only one baked
+# absolute path needs rewriting for a standalone host:
+#   * KOITO_VAR_DEFAULT: the keg var path -> <package>/var/koito derived
+#     from the launcher's own real location (KOITO_VAR still overrides it,
+#     and KOITO_CONFIG_DIR selects the state directory directly).
+# The launcher already derives libexec from readlink -f of its own path, so
+# no libexec rewrite is needed; the builder inventories the ELF
+# (libexec/koito-server) and $ORIGIN-rewrites its RUNPATH to $ORIGIN/../lib,
+# dropping the baked brewed vips opt path (the host must provide
+# libvips.so.42 from its system loader path). The rewrite runs whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_koito() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/koito"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute libexec/launcher symlink verbatim, and sed -i through it
+  # would rewrite the caller's original launcher instead of the staged
+  # copy (relativize_links containment runs too late).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^KOITO_VAR_DEFAULT=.*|KOITO_VAR_DEFAULT="${KOITO_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/koito}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state paths)\n' "$launcher"
+}
+relocate_koito
+
 # LightRAG standalone relocation. The Homebrew keg is the staged
 # Python sources + built WebUI under libexec/lightrag, the vendored
 # cp312 wheels under libexec/site-packages, and a self-locating text

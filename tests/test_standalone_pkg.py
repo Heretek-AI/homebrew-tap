@@ -4266,6 +4266,124 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("          - farmos\n", wf_text)
         self.assertRegex(wf_text, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])farmos(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
 
+    def test_koito_standalone_registration_and_pinned_source(self):
+        # Koito is a Go + React Router SPA music scrobbler built from the
+        # pinned source tarball (upstream publishes only Docker
+        # images). The standalone registry entry must match: launcher +
+        # compiled server ELF, SQLite-only embedded DB, loopback port
+        # 18117, required KOITO_DEFAULT_PASSWORD, and host libvips.so.42.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("koito", data["packages"])
+        entry = data["packages"]["koito"]
+        formula = (REPO_ROOT / "Formula" / "koito.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "koito")
+        self.assertEqual(entry["repo"], "gabehf/Koito")
+        self.assertEqual(entry["binaries"], ["bin/koito", "libexec/koito-server"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # Derive the release tag from the formula URL rather than pinning a
+        # literal version here: autobump rewrites the URL, its paired sha256
+        # and pkg/packages.json together, so all checks stay version-independent.
+        source_pin = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/gabehf/Koito/archive/refs/'
+            r'tags/v([^"]+)\.tar\.gz"\n\s*sha256\s+"([0-9a-f]{64})"\s*$',
+            formula,
+        )
+        self.assertIsNotNone(source_pin, "koito formula URL+sha256 pin not found")
+        derived = source_pin.group(1)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(f"/archive/refs/tags/v{derived}.tar.gz", formula)
+        self.assertRegex(source_pin.group(2), r"^[0-9a-f]{64}$")
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "go" => :build', formula)
+        self.assertIn('depends_on "node" => :build', formula)
+        self.assertIn('depends_on "pkgconf" => :build', formula)
+        self.assertIn('depends_on "vips"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn("KOITO_DEFAULT_PASSWORD", formula)
+        self.assertIn("KOITO_LISTEN_PORT:-18117", formula)
+        self.assertIn("libexec/koito-server", formula)
+        self.assertIn("libexec/koito-app", formula)
+        self.assertIn("libvips.so.42", entry["note"])
+        self.assertIn("KOITO_DEFAULT_PASSWORD", entry["note"])
+        self.assertIn("SQLite", entry["note"])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["koito"]["port"]), 18117)
+        service = re.search(r'KOITO_LISTEN_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18117)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18117
+        }
+        self.assertEqual(claimed, {"koito": 18117})
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["koito"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["koito"]["formula"])
+        # The authoritative source checksum pin in upstream-pins.json must
+        # match this formula's current bytes (version-independent; refreshed
+        # by pin_sync/autobump together with the formula edit).
+        self.assertEqual(
+            pins["packages"]["koito"]["formula_sha256"],
+            hashlib.sha256(formula.encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(pins["packages"]["koito"]["track"], "release")
+        self.assertEqual(
+            pins["packages"]["koito"]["remote"], "https://github.com/gabehf/Koito.git"
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["koito"]["binaries"],
+            ["bin/koito", "libexec/koito-server"],
+        )
+        self.assertEqual(
+            specs["formulas"]["koito"]["cpu"]["version_cmd"],
+            ["bin/koito", "--version"],
+        )
+        # Script-only publish shape + vips lib dir provisioned for
+        # builder validation + launcher relocation implement the package.
+        workflow_path = REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        self.assertIn("koito", workflow)
+        self.assertIn("- koito", workflow)
+        self.assertIn('[ "${PACKAGE}" = "koito" ]', workflow)
+        self.assertIn("koito_lib_dirs", workflow)
+        self.assertIn("koito|kyojin|whishper", workflow)
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "koito" ]', action)
+        self.assertIn("koito_lib_dirs", action)
+        self.assertIn("for dep in vips glib", action)
+        self.assertIn("for dep in vips glib", workflow)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_koito()", builder)
+        self.assertIn("KOITO_VAR_DEFAULT=", builder)
+        # README manual section sits between kanidm and kyojin.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`koito`](#koito) |", readme)
+        kanidm = readme.index("\n### kanidm\n")
+        koito = readme.index("\n### koito\n")
+        kyojin = readme.index("\n### kyojin\n")
+        self.assertLess(kanidm, koito)
+        self.assertLess(koito, kyojin)
+        section = readme[koito:kyojin]
+        self.assertIn("https://github.com/gabehf/Koito", section)
+        self.assertIn("18117", section)
+        self.assertIn("KOITO_DEFAULT_PASSWORD", section)
+        self.assertIn("SQLite", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -12539,6 +12657,58 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_bin / "janitorr").read_text(encoding="utf-8"), original
             )
+
+    def test_relocate_koito_nondefault_prefix(self):
+        # Standalone relocation rewrites the launcher's baked keg var
+        # default to a package-relative path (KOITO_VAR/KOITO_CONFIG_DIR
+        # still override at runtime) and leaves the self-locating
+        # libexec/app paths intact.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            launcher = prefix / "libexec" / "koito"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'KOITO_VERSION="0.3.2"\n'
+                'KOITO_VAR_DEFAULT="/opt/brew/var/koito"\n'
+                'KOITO_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "koito").symlink_to("../libexec/koito")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "koito",
+                    "--version",
+                    "0.3.2",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "koito").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'KOITO_VAR_DEFAULT="${KOITO_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/koito}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # bin/koito relative symlink survives the build.
+            link = out / "extracted" / "bin" / "koito"
+            self.assertTrue(link.is_symlink())
+
 
 
 

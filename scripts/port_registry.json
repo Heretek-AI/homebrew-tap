@@ -157,12 +157,6 @@
       "configurable": true,
       "notes": "Set in the seeded var/YACReader/YACReaderLibrary/YACReaderLibrary.ini ([listener] host = \"127.0.0.1\", port = 18025; the share/yac-reader-library copy is the pristine packaged sample); the service sets XDG_DATA_HOME=var so the server reads that file. Upstream has no --host flag (--port is temporary) and defaults to any-address 8080. Renumbered from 18023 after peergos (#178) merged on that port; 18022 is openregex's internal backend port, 18024 is claimed by gamevault PR #175 and 18026 is fider (#179), so yac-reader-library uses 18025."
     },
-    "janitorr": {
-      "port": 18139,
-      "executable": "janitorr",
-      "configurable": false,
-      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
-    },
     "prefetcharr": {
       "port": 18045,
       "executable": "prefetcharr --config",
@@ -228,6 +222,12 @@
       "executable": "icecast",
       "configurable": true,
       "notes": "Set in the editable var/icecast/icecast.xml (`<bind-address>`127.0.0.1`</bind-address>`, `<port>`18034`</port>`; the pkgshare copy is the pristine password-free packaged sample; the launcher seeds the editable copy on first run with generated passwords, mode 600); the service block passes -c var/icecast/icecast.xml. Upstream default binds all interfaces on port 8000. Renumbered from 18030 after dasharr (PR #191) claimed 18030 (18031 is dasharr's internal backend port, not a tap-facing port), phanpy (PR #198) claimed 18032 and mybibliotheca's staged package claims 18033, so icecast uses the next free sequential tap-facing port 18034 (18028 photo-gallery PR #184, 18029 mermaid-live-editor PR #185)."
+    },
+    "janitorr": {
+      "port": 18139,
+      "executable": "janitorr",
+      "configurable": false,
+      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
     },
     "tryton": {
       "port": 18062,
@@ -571,6 +571,12 @@
       "executable": "alexandrie",
       "configurable": true,
       "notes": "Set with HOST=127.0.0.1 PORT=18123 in the service environment (launcher defaults; the Nuxt server listens there and proxies /api/** same-origin through its Nitro routeRule to the internal Go backend on 127.0.0.1:18201, patched loopback at build time and not tap-facing). Upstream Docker defaults are frontend 8200 and backend 8201. Requires an external MySQL/MariaDB database (DATABASE_HOST/PORT/NAME/USER/PASSWORD) and JWT_SECRET in the service env file; embedded migrations run at backend startup. Optional S3-compatible storage (MINIO_*) is not bundled. 18123 is the wave54c assigned port (the tap reserved range is extended to 18000-18199 for the wave54c allocation, avoiding the existing 18001-18057 chain)."
+    },
+    "koito": {
+      "port": 18117,
+      "executable": "koito",
+      "configurable": true,
+      "notes": "Set with KOITO_BIND_ADDR=127.0.0.1 KOITO_LISTEN_PORT=18117 in the service environment (launcher defaults; upstream defaults to 0.0.0.0:4110). Upstream has no host knob name but honors KOITO_BIND_ADDR/KOITO_LISTEN_PORT; the launcher validates both and exports them. Assigned tap port 18117 for this wave; no external database is needed (SQLite under KOITO_CONFIG_DIR, default var/koito/config) and the host must provide libvips.so.42 for the Go server. The service env file must supply KOITO_DEFAULT_PASSWORD (>=8 chars); plain HTTP only, front with a TLS reverse proxy."
     }
   }
 }

@@ -3822,6 +3822,44 @@
           "reason": "Kotlin/Java media cleanup daemon; no Vulkan backend upstream"
         }
       }
+    },
+    "koito": {
+      "formula": "koito",
+      "remote": "https://github.com/gabehf/Koito.git",
+      "repo": "gabehf/Koito",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "b025fd33a17c48a35b1aca58a42c3db277bb7a4dc5482a625dbd841921a2e866",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.3.2",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go/libvips web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go/libvips web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go/libvips web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

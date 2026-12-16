@@ -285,6 +285,17 @@ class TestRepoConsistency(unittest.TestCase):
                     "the binding declaration must be visible for the registry check",
                 )
 
+    def test_documented_reserved_port_range_matches_registry(self) -> None:
+        # README and CONTRIBUTING must document the same reserved range as
+        # scripts/port_registry.json so contributors get one allocation rule.
+        reserved = self.ports.get("reserved_range")
+        self.assertEqual(reserved, [18000, 18199])
+        low, high = reserved
+        for rel_path in ("README.md", "CONTRIBUTING.md"):
+            with self.subTest(path=rel_path):
+                text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+                self.assertIn(f"{low}-{high}", text)
+
     def test_port_checker_flags_synthetic_mismatch(self) -> None:
         # Unit-test the checker itself: a formula binding a port other than
         # the registered one must be reported, and an agreeing formula must
