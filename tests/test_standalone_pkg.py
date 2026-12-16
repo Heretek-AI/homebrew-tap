@@ -511,7 +511,21 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('libexec/"site"', formula)
         self.assertIn("pnpm", formula)
         self.assertIn("https://mermaid.ink", formula)
-        self.assertIn("127.0.0.1:18028", formula)
+        self.assertIn("127.0.0.1:18029", formula)
+        # A relative MERMAID_LIVE_EDITOR_VAR must be canonicalized
+        # after mkdir and before the nginx exec: nginx resolves a
+        # relative -c filename against the -p prefix, so a relative
+        # run_dir would double-resolve and fail to start.
+        canonicalize = 'run_dir="$(cd "$run_dir" && pwd -P)"'
+        self.assertIn(canonicalize, formula)
+        self.assertLess(
+            formula.index('mkdir -p "$run_dir/logs"'),
+            formula.index(canonicalize),
+        )
+        self.assertLess(
+            formula.index(canonicalize),
+            formula.index('-c "$run_dir/nginx.conf"'),
+        )
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         entry = data["packages"]["mermaid-live-editor"]
         match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
@@ -525,25 +539,25 @@ class TestPackagesJson(unittest.TestCase):
             pins["packages"]["mermaid-live-editor"]["track"], "commit"
         )
         # Port agreement: registry, formula service and launcher
-        # default must all be 18028, distinct from every other
+        # default must all be 18029, distinct from every other
         # registered tap-facing port (18022 is openregex's internal
         # backend default, not a tap-facing port).
         ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
         self.assertEqual(
-            int(ports["services"]["mermaid-live-editor"]["port"]), 18028
+            int(ports["services"]["mermaid-live-editor"]["port"]), 18029
         )
         service = re.search(r'MERMAID_LIVE_EDITOR_PORT:\s*"([0-9]+)"', formula)
         self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18028)
+        self.assertEqual(int(service.group(1)), 18029)
         launcher_default = re.search(
             r"MERMAID_LIVE_EDITOR_PORT:-([0-9]+)", formula
         )
         self.assertIsNotNone(launcher_default)
-        self.assertEqual(int(launcher_default.group(1)), 18028)
+        self.assertEqual(int(launcher_default.group(1)), 18029)
         openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
         backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
         self.assertIsNotNone(backend)
-        self.assertNotEqual(18028, int(backend.group(1)))
+        self.assertNotEqual(18029, int(backend.group(1)))
         # The listed binary is a shell launcher over a text-only keg,
         # so the publish job must build it --script-only, and the
         # standalone builder must relocate the baked nginx/var paths.

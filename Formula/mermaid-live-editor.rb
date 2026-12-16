@@ -164,7 +164,7 @@ class MermaidLiveEditor < Formula
       caveats.
 
       Binds MERMAID_LIVE_EDITOR_HOST/MERMAID_LIVE_EDITOR_PORT
-      (defaults 127.0.0.1/18028; upstream's Docker image listens on
+      (defaults 127.0.0.1/18029; upstream's Docker image listens on
       all interfaces port 8080). The nginx config and logs render
       under $MERMAID_LIVE_EDITOR_VAR/run/nginx at every launch
       (default var/mermaid-live-editor).
@@ -188,7 +188,7 @@ class MermaidLiveEditor < Formula
       # (bin/ symlink) and from the standalone package.
       MERMAID_LIVE_EDITOR_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
       MERMAID_LIVE_EDITOR_VAR="${MERMAID_LIVE_EDITOR_VAR:-$MERMAID_LIVE_EDITOR_VAR_DEFAULT}"
-      MERMAID_LIVE_EDITOR_PORT="${MERMAID_LIVE_EDITOR_PORT:-18028}"
+      MERMAID_LIVE_EDITOR_PORT="${MERMAID_LIVE_EDITOR_PORT:-18029}"
       MERMAID_LIVE_EDITOR_HOST="${MERMAID_LIVE_EDITOR_HOST:-127.0.0.1}"
       # These values are rendered into the generated nginx.conf below;
       # reject anything that is not a plain host/port before rendering.
@@ -202,6 +202,12 @@ class MermaidLiveEditor < Formula
       mkdir -p "$run_dir/logs" "$run_dir/tmp/client_body" \
         "$run_dir/tmp/proxy" "$run_dir/tmp/fastcgi" \
         "$run_dir/tmp/uwsgi" "$run_dir/tmp/scgi"
+      # Canonicalize run_dir before rendering nginx.conf and passing
+      # it to nginx: nginx resolves a relative -c filename against
+      # the -p prefix, so a relative MERMAID_LIVE_EDITOR_VAR (e.g.
+      # ./state) would look for <run_dir>./state/run/nginx/nginx.conf
+      # and fail to start. Absolute defaults are unchanged.
+      run_dir="$(cd "$run_dir" && pwd -P)"
       cp "$MERMAID_LIVE_EDITOR_LIBEXEC/nginx-mime.types" "$run_dir/mime.types"
       # Rendered on every launch from the current env, so host/port
       # overrides take effect on the next (re)start, with upstream's
@@ -284,7 +290,7 @@ class MermaidLiveEditor < Formula
       Editing and preview render entirely in the browser, and share
       links encode the diagram in the URL itself, so nothing is
       stored on this host. The brew service binds
-      127.0.0.1:18028 (tap port registry); front it with your own
+      127.0.0.1:18029 (tap port registry); front it with your own
       TLS reverse proxy before exposing it beyond loopback.
 
       Build-time baked integrations (upstream .env defaults, exactly
@@ -315,7 +321,7 @@ class MermaidLiveEditor < Formula
       Add one KEY=value line per variable (no quotes), only if you
       need to change the defaults:
         MERMAID_LIVE_EDITOR_HOST=127.0.0.1
-        MERMAID_LIVE_EDITOR_PORT=18028
+        MERMAID_LIVE_EDITOR_PORT=18029
       Then restart the (non-sudo) user service:
         brew services restart mermaid-live-editor
       Homebrew skips the file if it is group- or world-writable
@@ -326,7 +332,7 @@ class MermaidLiveEditor < Formula
       shell instead of via the service.
 
       Verify a running instance with:
-        curl http://127.0.0.1:18028/
+        curl http://127.0.0.1:18029/
       The launcher renders its nginx config under
       #{var}/mermaid-live-editor/run/nginx at every start; service
       logs are at #{var}/log/mermaid-live-editor.log and nginx
@@ -354,7 +360,7 @@ class MermaidLiveEditor < Formula
     # launcher's `env bash` lookup needs.
     environment_variables PATH:                     std_service_path_env,
                           MERMAID_LIVE_EDITOR_HOST: "127.0.0.1",
-                          MERMAID_LIVE_EDITOR_PORT: "18028"
+                          MERMAID_LIVE_EDITOR_PORT: "18029"
     log_path var/"log/mermaid-live-editor.log"
     error_log_path var/"log/mermaid-live-editor.log"
   end
@@ -366,7 +372,7 @@ class MermaidLiveEditor < Formula
     shell_output("bash -n #{libexec}/mermaid-live-editor")
     help = shell_output("#{bin}/mermaid-live-editor --help")
     assert_match "Usage: mermaid-live-editor", help
-    assert_match "18028", help
+    assert_match "18029", help
     version_out = shell_output("#{bin}/mermaid-live-editor --version")
     assert_match "mermaid-live-editor #{version} " \
                  "(upstream mermaid-js/mermaid-live-editor #{version})", version_out
@@ -420,16 +426,30 @@ class MermaidLiveEditor < Formula
     stub_launcher.chmod 0755
     output = shell_output(
       "MERMAID_LIVE_EDITOR_VAR=#{testpath}/stub-var " \
-      "MERMAID_LIVE_EDITOR_PORT=18028 #{stub_launcher} 2>&1",
+      "MERMAID_LIVE_EDITOR_PORT=18029 #{stub_launcher} 2>&1",
     )
     assert_match "daemon off;", output
-    assert_match "listen 127.0.0.1:18028;", output
+    assert_match "listen 127.0.0.1:18029;", output
     assert_match "try_files $uri /index.html;", output
+
+    # A relative MERMAID_LIVE_EDITOR_VAR must be canonicalized
+    # before nginx sees it: nginx resolves a relative -c filename
+    # against the -p prefix, so ./stub-rel-var would look for
+    # <run_dir>./stub-rel-var/run/nginx/nginx.conf and fail.
+    rel_output = shell_output(
+      "cd #{testpath} && MERMAID_LIVE_EDITOR_VAR=./stub-rel-var " \
+      "#{stub_launcher} 2>&1",
+    )
+    rel_run_dir = File.join(
+      File.realpath(testpath.to_s), "stub-rel-var/run/nginx"
+    )
+    assert_match "-c #{rel_run_dir}/nginx.conf -p #{rel_run_dir}", rel_output
+    assert_match "listen 127.0.0.1:18029;", rel_output
 
     # 4. Service wiring and baked-integration honesty stay documented
     # in caveats: loopback tap port, the external renderer/Kroki
     # URLs baked at build time, and the service env file override.
-    assert_match "127.0.0.1:18028", caveats
+    assert_match "127.0.0.1:18029", caveats
     assert_match "mermaid-live-editor.env", caveats
     assert_match "chmod 600", caveats
     assert_match "https://mermaid.ink", caveats
