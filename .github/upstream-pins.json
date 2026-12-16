@@ -1501,6 +1501,44 @@
           "reason": "Ruby on Rails web application; no Vulkan backend upstream"
         }
       }
+    },
+    "stremio-service": {
+      "formula": "stremio-service",
+      "remote": "https://github.com/Stremio/server-docker.git",
+      "repo": "Stremio/server-docker",
+      "branch": "main",
+      "track": "bundle_release",
+      "timeout_minutes": 60,
+      "formula_sha256": "1bb7dd6476ab23ffb4e3da47711a456c9eeb2cdc368497b6fdd1a692d4f9ae24",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v4.23.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js streaming server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js streaming server; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js streaming server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js streaming server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

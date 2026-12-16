@@ -130,6 +130,21 @@ end
 """
 
 
+SAMPLE_BUNDLE_FORMULA = """class StremioService < Formula
+  desc "Stremio streaming server (server.js/EngineFS) for Stremio clients"
+  homepage "https://github.com/Stremio/server-docker"
+  url "https://dl.strem.io/server/v4.23.0/desktop/server.js"
+  sha256 "0a69dfdac6e08845bac3c33fe89c25f14c8c299d8f2bb2744576495a60dc43e8"
+  license "GPL-2.0-only"
+
+  livecheck do
+    url "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+    regex(/^v?(\\d+(?:\\.\\d+)+)$/i)
+  end
+end
+"""
+
+
 class TestUpdateFormulae(unittest.TestCase):
     def _write_formula(self, tmpdir: str, name: str, content: str) -> Path:
         formula_file = Path(tmpdir) / name
@@ -635,6 +650,132 @@ end
             self.assertIn(f'sha256 "{new_digest}"', updated)
             self.assertNotIn("0.4.23.tar.gz", updated)
 
+    def test_stremio_service_pins_track_selects_bundle_strategy(self):
+        # The ledger track must resolve to the bundle updater, not the
+        # GitHub release updater (which cannot rewrite dl.strem.io URLs).
+        self.assertEqual(
+            update_formulae.CONFIG["stremio-service"]["type"], "bundle_release"
+        )
+
+    def test_scheduled_all_targets_keep_bundle_release_for_pin_sync(self):
+        # --skip-upstream-releases only hands upstream_release formulae to
+        # brew bump; bundle_release must stay on the per-formula updater so
+        # --sync-pins refreshes formula_sha256 after a bundle bump.
+        targets = update_formulae.select_targets("all", skip_upstream_releases=True)
+        self.assertIn("stremio-service", targets)
+        self.assertNotIn("hickory-dns", targets)  # upstream_release
+        self.assertNotIn("rocm-runtime", targets)  # runtime
+
+    def test_bundle_version_parser_picks_newest_livecheck_tag(self):
+        data = {
+            "results": [
+                {"name": "latest"},
+                {"name": "v4.23.0"},
+                {"name": "v4.24.1"},
+                {"name": "4.24.0"},
+                {"name": "not-a-version"},
+            ]
+        }
+        self.assertEqual(
+            update_formulae._bundle_version_from_livecheck_json(data), "4.24.1"
+        )
+        self.assertIsNone(update_formulae._bundle_version_from_livecheck_json({}))
+        self.assertIsNone(
+            update_formulae._bundle_version_from_livecheck_json({"results": []})
+        )
+
+    def test_update_bundle_release_formula_rewrites_vendor_url_and_sha(self):
+        # Regression for stremio-service: the GitHub release updater can
+        # only rewrite github.com tag-archive URLs, so the dl.strem.io
+        # bundle URL never advanced. The bundle strategy must select
+        # the newest livecheck version, substitute it into the vendor
+        # URL, and hash the published bundle (without sending the
+        # GitHub token to the vendor host).
+        new_digest = "d" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.fetch_json",
+                    return_value={
+                        "results": [
+                            {"name": "latest"},
+                            {"name": "v4.24.0"},
+                            {"name": "v4.23.0"},
+                        ]
+                    },
+                ) as fetch,
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ) as download,
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                'url "https://dl.strem.io/server/v4.24.0/desktop/server.js"',
+                updated,
+            )
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("v4.23.0/desktop/server.js", updated)
+            fetch.assert_called_once_with(
+                "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+            )
+            download.assert_called_once_with(
+                "https://dl.strem.io/server/v4.24.0/desktop/server.js"
+            )
+
+    def test_update_bundle_release_formula_no_advance_leaves_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.fetch_json",
+                    return_value={"results": [{"name": "v4.23.0"}]},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                ) as download,
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertFalse(changed)
+            download.assert_not_called()
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_BUNDLE_FORMULA
+            )
+
+    def test_update_bundle_release_formula_explicit_tag_wins(self):
+        new_digest = "e" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json") as fetch,
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), tag="v4.25.0", dry_run=False, base_dir=tmpdir
+                )
+            self.assertTrue(changed)
+            fetch.assert_not_called()
+            self.assertIn(
+                "https://dl.strem.io/server/v4.25.0/desktop/server.js",
+                formula_file.read_text(encoding="utf-8"),
+            )
+
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -817,6 +958,154 @@ end
                 "0.33.1-gitaac3e48",
             )
         )
+
+    def test_update_bundle_release_formula_refuses_path_outside_base(self):
+        # S8707: a formula path escaping --formula-dir (or a symlink
+        # target outside it) must be refused untouched.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            other = Path(tmpdir) / "elsewhere"
+            other.mkdir()
+            changed = update_formulae.update_bundle_release_formula(
+                str(formula_file), dry_run=False, base_dir=str(other)
+            )
+            self.assertFalse(changed)
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_BUNDLE_FORMULA
+            )
+
+    def test_update_bundle_release_formula_rejects_unlisted_livecheck_host(self):
+        # The livecheck URL comes from formula content: only https
+        # listings on allowlisted registries may be fetched (SSRF guard).
+        formula = SAMPLE_BUNDLE_FORMULA.replace(
+            "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100",
+            "https://example.com/tags.json",
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "stremio-service.rb", formula)
+            with patch("update_formulae.fetch_json") as fetch:
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertFalse(changed)
+            fetch.assert_not_called()
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), formula)
+
+    def test_bundle_network_helpers_use_explicit_timeouts(self):
+        # CodeRabbit PR #229 (69E3): both bundle network operations
+        # must bound their urlopen calls so a stalled response cannot
+        # block the CLI indefinitely.
+        import urllib.request
+
+        class _Resp:
+            def __init__(self, body: bytes):
+                self._body = body
+                self._sent = False
+
+            def getheader(self, _name, _default=None):
+                return None
+
+            def read(self, _n=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        cases = (
+            (update_formulae.fetch_json, b"{}"),
+            (update_formulae.download_and_compute_sha256, b""),
+        )
+        for helper, body in cases:
+            seen = {}
+
+            def fake_urlopen(req, *args, **kwargs):
+                seen.update(kwargs)
+                return _Resp(body)
+
+            with (
+                patch.object(urllib.request, "urlopen", side_effect=fake_urlopen),
+                patch.object(json, "loads", return_value={}),
+            ):
+                helper("https://example.com/x")
+            self.assertEqual(
+                seen.get("timeout"),
+                update_formulae._BUNDLE_NETWORK_TIMEOUT,
+                f"{helper.__name__} must pass an explicit timeout to urlopen",
+            )
+
+    def test_download_rejects_truncated_body(self):
+        # CodeRabbit PR #229 (69FD): a premature EOF must raise before
+        # the bundle checksum is written, so the no-advance guard can
+        # still repair the formula on retry.
+        import urllib.request
+
+        class _TruncatedResp:
+            def getheader(self, name, default=None):
+                if name == "Content-Length":
+                    return "10"
+                return default
+
+            def read(self, _n=-1):
+                return b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(req, *args, **kwargs):
+            return _TruncatedResp()
+
+        with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+            with self.assertRaises(ValueError):
+                update_formulae.download_and_compute_sha256("https://example.com/x")
+
+    def test_download_accepts_complete_body(self):
+        # The Content-Length guard must not reject a body whose byte
+        # count matches the advertised length.
+        import hashlib
+        import urllib.request
+
+        body = b"abc"
+
+        class _CompleteResp:
+            def getheader(self, name, default=None):
+                if name == "Content-Length":
+                    return str(len(body))
+                return default
+
+            def __init__(self):
+                self._sent = False
+
+            def read(self, _n=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(req, *args, **kwargs):
+            return _CompleteResp()
+
+        with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+            digest = update_formulae.download_and_compute_sha256(
+                "https://example.com/x"
+            )
+        self.assertEqual(digest, hashlib.sha256(body).hexdigest())
 
 
 class TestSyncPackagesEntry(unittest.TestCase):

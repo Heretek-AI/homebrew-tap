@@ -5,6 +5,7 @@ Supports:
 1. Multi-asset BUILDER releases (CachyLLama, ROCmFPX, Ember, etc.)
 2. Upstream GitHub Releases with semantic tags (Shimmy, etc.)
 3. Upstream rolling branch commits (Prima.cpp, etc.)
+4. Direct vendor bundles versioned in the URL (stremio-service server.js)
 """
 
 import argparse
@@ -14,6 +15,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -45,6 +47,8 @@ def load_config_from_ledger():
                     ttype = "runtime"
                 elif track == "builder":
                     ttype = "builder"
+                elif track == "bundle_release":
+                    ttype = "bundle_release"
                 else:
                     ttype = "upstream_commit"
 
@@ -122,6 +126,32 @@ def load_config_from_ledger():
 
 
 CONFIG = load_config_from_ledger()
+
+
+def select_targets(
+    repo: str,
+    *,
+    builders_only: bool = False,
+    skip_upstream_releases: bool = False,
+) -> list[str]:
+    """Resolve the target list from a repo/formula key and CLI filters.
+
+    ``--skip-upstream-releases`` only skips ``upstream_release`` formulae
+    that ``brew bump`` handles on its own. Bundle formulae (``bundle_release``)
+    stay in the per-formula updater so their ``--sync-pins`` step refreshes
+    ``formula_sha256`` alongside the rewritten bundle URL/sha256.
+    """
+    targets = list(CONFIG.keys()) if repo == "all" else [repo]
+    if repo == "all":
+        targets = [target for target in targets if CONFIG[target]["type"] != "runtime"]
+    if builders_only:
+        targets = [target for target in targets if CONFIG[target]["type"] == "builder"]
+    if skip_upstream_releases:
+        targets = [
+            target for target in targets if CONFIG[target]["type"] != "upstream_release"
+        ]
+    return targets
+
 
 # Per-formula release-asset families. Prefixes are intentionally formula
 # specific: rocmfpx must never accept kingjones-rocmfpx or q38rocm assets.
@@ -308,13 +338,19 @@ def find_latest_release_with_assets(
     return None
 
 
+# Network timeout (seconds) for the bundle-listing fetch and bundle
+# download below; without it a stalled response blocks the CLI forever
+# (the autobump job cannot complete the affected update).
+_BUNDLE_NETWORK_TIMEOUT = 60
+
+
 def fetch_json(url: str, token: str = None) -> dict:
     req = urllib.request.Request(url)
     req.add_header("User-Agent", "Homebrew-Tap-Updater")
     req.add_header("Accept", "application/vnd.github+json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -324,9 +360,22 @@ def download_and_compute_sha256(url: str, token: str = None) -> str:
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     hasher = hashlib.sha256()
-    with urllib.request.urlopen(req) as resp:
+    received = 0
+    expected = None
+    with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
+        raw_length = resp.getheader("Content-Length")
+        if raw_length is not None:
+            try:
+                expected = int(raw_length)
+            except ValueError:
+                expected = None
         while chunk := resp.read(65536):
             hasher.update(chunk)
+            received += len(chunk)
+    if expected is not None and received < expected:
+        raise ValueError(
+            f"Incomplete download from {url}: received {received} of {expected} bytes"
+        )
     return hasher.hexdigest()
 
 
@@ -699,6 +748,232 @@ def update_upstream_release_formula(
     else:
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
         return False
+
+
+BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com"}
+
+
+def _bundle_version_from_livecheck_json(data) -> Optional[str]:
+    """Pick the newest dotted-numeric version from a livecheck tag listing.
+
+    The listing shape is the Docker Hub tags API the bundle formulae
+    declare in their ``livecheck`` block (``results[].name``, e.g.
+    ``v4.23.0``); a leading ``v`` is stripped and non-version tags
+    (``latest``) are ignored.
+    """
+    if not isinstance(data, dict):
+        return None
+    versions = []
+    for entry in data.get("results", []) or []:
+        if not isinstance(entry, dict):
+            continue
+        match = re.match(r"^v?(\d+(?:\.\d+)+)$", str(entry.get("name", "")))
+        if match and _dotted_version_tuple(match.group(1)) is not None:
+            versions.append(match.group(1))
+    if not versions:
+        return None
+    return max(versions, key=_dotted_version_tuple)
+
+
+def _livecheck_url(content: str) -> Optional[str]:
+    """URL declared in the first ``livecheck`` block, scanned line by line."""
+    lines = content.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() != "livecheck do":
+            continue
+        for following in lines[index + 1 : index + 4]:
+            match = re.match(r'\s*url\s+"([^"]+)"', following)
+            if match:
+                return match.group(1)
+        return None
+    return None
+
+
+def _validated_bundle_livecheck_url(url: str) -> Optional[str]:
+    """Rebuild a formula-declared livecheck URL from validated parts.
+
+    The URL comes from formula file content, so it is validated
+    before any request (https scheme, no credentials, allowlisted
+    hostname) and then reconstructed from the matched allowlist
+    hostname constant plus the parsed path/query, rather than
+    fetched verbatim.
+    """
+    parsed = urllib.parse.urlparse(url)
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    host = next(
+        (allowed for allowed in BUNDLE_LIVECHECK_HOSTS if allowed == parsed.hostname),
+        None,
+    )
+    if host is None:
+        return None
+    rebuilt = f"https://{host}{parsed.path}"
+    if parsed.query:
+        rebuilt += f"?{parsed.query}"
+    return rebuilt
+
+
+def _formula_current_version(content: str) -> Optional[str]:
+    """Explicit ``version`` line wins; otherwise derive from the first URL."""
+    explicit = re.search(r'^\s*version\s+"([^"]+)"', content, re.MULTILINE)
+    if explicit:
+        return explicit.group(1)
+    url_match = re.search(r'^\s*url\s+"([^"]+)"', content, re.MULTILINE)
+    if url_match:
+        dotted = re.search(r"/v?(\d+(?:\.\d+)+)/", url_match.group(1))
+        if dotted:
+            return dotted.group(1)
+    return None
+
+
+def _bundle_latest_version(content: str, tag: str, formula_path: str) -> Optional[str]:
+    """Newest bundle version: explicit tag wins, else the livecheck listing."""
+    if tag and tag != "latest":
+        return _release_version(tag)
+    url = _livecheck_url(content)
+    if not url:
+        print(f"[-] No livecheck URL in {formula_path}; leaving unchanged")
+        return None
+    safe_url = _validated_bundle_livecheck_url(url)
+    if safe_url is None:
+        print(f"[-] Livecheck URL not allowlisted in {formula_path}; leaving unchanged")
+        return None
+    try:
+        return _bundle_version_from_livecheck_json(fetch_json(safe_url))
+    except Exception as ex:
+        print(f"[-] Failed to fetch livecheck listing for {formula_path}: {ex}")
+        return None
+
+
+_BUNDLE_URL_LINE_RE = re.compile(r'^([ \t]*url[ \t]+")([^"\n]+)("[^\n]*\n?)$')
+_BUNDLE_SHA_LINE_RE = re.compile(r'^([ \t]*sha256[ \t]+")[0-9a-fA-F]+("[^\n]*\n?)$')
+
+
+def _bundle_pair_index(lines, current_version):
+    """Index of the first url line containing the version, sha-paired next."""
+    for index, line in enumerate(lines[:-1]):
+        match = _BUNDLE_URL_LINE_RE.match(line)
+        if (
+            match
+            and current_version in match.group(2)
+            and _BUNDLE_SHA_LINE_RE.match(lines[index + 1])
+        ):
+            return index
+    return None
+
+
+def _rewrite_bundle_pair(content, current_version, latest_version, sha256_digest):
+    """Substitute version + sha256 into the paired url/sha256 lines."""
+    lines = content.splitlines(keepends=True)
+    index = _bundle_pair_index(lines, current_version)
+    if index is None:
+        return None
+    url_match = _BUNDLE_URL_LINE_RE.match(lines[index])
+    sha_match = _BUNDLE_SHA_LINE_RE.match(lines[index + 1])
+    new_url = url_match.group(2).replace(current_version, latest_version, 1)
+    lines[index] = f"{url_match.group(1)}{new_url}{url_match.group(3)}"
+    lines[index + 1] = f"{sha_match.group(1)}{sha256_digest}{sha_match.group(2)}"
+    updated = "".join(lines)
+    if re.search(r'^\s*version\s+"', updated, re.MULTILINE):
+        updated = re.sub(
+            r'^(\s*version\s+")[^"]+(")',
+            lambda m: f"{m.group(1)}{latest_version}{m.group(2)}",
+            updated,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    return new_url, updated
+
+
+def update_bundle_release_formula(
+    formula_path: str,
+    tag: str = "latest",
+    dry_run: bool = False,
+    base_dir: str = None,
+) -> bool:
+    """Update a direct-bundle formula (e.g. stremio-service's server.js).
+
+    Bundle formulae pin a prebuilt artifact published on a vendor host
+    (``dl.strem.io/server/v<version>/desktop/server.js``), not a GitHub
+    tag archive or release asset, so the GitHub release updater cannot
+    rewrite their ``url``/``sha256`` pair. The newest version comes
+    from the formula's own ``livecheck`` URL (the same source
+    ``brew bump`` uses); the bundle URL is produced by substituting
+    the new version into the pinned URL, and its sha256 is computed
+    from the bundle itself. No GitHub token is sent to the vendor
+    host. An explicit ``--tag`` overrides the livecheck listing.
+
+    ``formula_path`` must resolve inside ``base_dir`` (the CLI
+    ``--formula-dir``); paths escaping it are refused.
+    """
+    if not base_dir:
+        print("[-] Bundle update requires a base directory; leaving unchanged")
+        return False
+    resolved_path = _resolve_contained(formula_path, Path(base_dir).resolve())
+    if resolved_path is None or not resolved_path.is_file():
+        print(f"[-] Formula not found under {base_dir}: {formula_path}")
+        return False
+
+    content = resolved_path.read_text(encoding="utf-8")
+    current_version = _formula_current_version(content)
+    if not current_version:
+        print(
+            f"[-] Cannot derive current version for {formula_path}; leaving unchanged"
+        )
+        return False
+
+    latest_version = _bundle_latest_version(content, tag, formula_path)
+    if not latest_version:
+        print(f"[-] No bundle version found for {formula_path}; leaving unchanged")
+        return False
+
+    current_tuple = _dotted_version_tuple(current_version)
+    latest_tuple = _dotted_version_tuple(latest_version)
+    if (
+        current_tuple is not None
+        and latest_tuple is not None
+        and latest_tuple <= current_tuple
+    ):
+        print(
+            f"[*] Skipping {formula_path}: latest bundle {latest_version} "
+            f"does not advance pinned version {current_version}"
+        )
+        return False
+
+    pair = _rewrite_bundle_pair(content, current_version, latest_version, "0" * 64)
+    if pair is None:
+        print(
+            f"[*] No bundle URL containing {current_version} in {formula_path}; left unchanged"
+        )
+        return False
+    new_url = pair[0]
+
+    print(f"[*] Computing SHA256 for bundle release {latest_version} ({new_url})...")
+    try:
+        sha256_digest = download_and_compute_sha256(new_url)
+    except Exception as ex:
+        print(f"[-] Error downloading {new_url}: {ex}")
+        return False
+
+    _, updated = _rewrite_bundle_pair(
+        content, current_version, latest_version, sha256_digest
+    )
+    if updated == content:
+        print(f"[*] No changes needed for {formula_path} (already at {latest_version})")
+        return False
+
+    if dry_run:
+        print(
+            f"[DRY-RUN] Bundle release formula {formula_path} has updates -> version: {latest_version}, sha256: {sha256_digest}"
+        )
+    else:
+        resolved_path.write_text(updated, encoding="utf-8")
+        print(f"[OK] Updated {formula_path} to {latest_version}")
+    return True
 
 
 def update_upstream_commit_formula(
@@ -1101,7 +1376,10 @@ def main():
     parser.add_argument(
         "--skip-upstream-releases",
         action="store_true",
-        help="Skip single-archive upstream release-tag formulae handled by brew bump",
+        help=(
+            "Skip upstream release-tag formulae handled by brew bump "
+            "(bundle formulae stay on the syncing bundle updater)"
+        ),
     )
     parser.add_argument(
         "--sync-pins",
@@ -1122,15 +1400,11 @@ def main():
 
     args = parser.parse_args()
 
-    targets = list(CONFIG.keys()) if args.repo == "all" else [args.repo]
-    if args.repo == "all":
-        targets = [t for t in targets if CONFIG[t]["type"] != "runtime"]
-    if args.builders_only:
-        targets = [target for target in targets if CONFIG[target]["type"] == "builder"]
-    if args.skip_upstream_releases:
-        targets = [
-            target for target in targets if CONFIG[target]["type"] != "upstream_release"
-        ]
+    targets = select_targets(
+        args.repo,
+        builders_only=args.builders_only,
+        skip_upstream_releases=args.skip_upstream_releases,
+    )
 
     ledger_path = os.path.join(
         os.path.dirname(__file__), "..", ".github", "upstream-pins.json"
@@ -1188,6 +1462,19 @@ def main():
                 except Exception as e:
                     print(
                         f"[-] Failed to update upstream release formula {formula_file}: {e}"
+                    )
+
+            elif target_type == "bundle_release":
+                try:
+                    changed = update_bundle_release_formula(
+                        formula_path,
+                        tag=args.tag,
+                        dry_run=args.dry_run,
+                        base_dir=args.formula_dir,
+                    )
+                except Exception as e:
+                    print(
+                        f"[-] Failed to update bundle release formula {formula_file}: {e}"
                     )
 
             elif target_type == "multi_asset_release":
