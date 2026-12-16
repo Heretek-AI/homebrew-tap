@@ -643,7 +643,7 @@ class ImmichPowerTools < Formula
     cred_var.mkpath
     cred_file = cred_var/"credentials.env"
     cred_file.write "JWT_SECRET=credfile-jwt-secret\n" \
-                    "DATABASE_URL=postgresql://user:credb8pass@127.0.0.1:5432/immich\n"
+                    "DATABASE_URL=postgresql://creduser@127.0.0.1:5432/credimmich\n"
     cred_file.chmod 0600
     output = shell_output(
       "env -u JWT_SECRET -u DATABASE_URL " \
@@ -652,25 +652,25 @@ class ImmichPowerTools < Formula
       "#{stub_root}/libexec/immich-power-tools 2>&1",
     )
     assert_match "stub-jwt=credfile-jwt-secret", output
-    assert_match "stub-db=postgresql://user:credb8pass@127.0.0.1:5432/immich", output
+    assert_match "stub-db=postgresql://creduser@127.0.0.1:5432/credimmich", output
 
     if OS.linux?
       generated = service.to_systemd_unit
       refute_match "credfile-jwt-secret", generated
-      refute_match "credb8pass", generated
+      refute_match "credimmich", generated
     end
 
     output = shell_output(
       "env -u DATABASE_URL " \
       "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=env-jwt-secret " \
-      "DATABASE_URL=postgresql://user:envpass@127.0.0.1:5432/immich " \
+      "DATABASE_URL=postgresql://envuser@127.0.0.1:5432/immich " \
       "IMMICH_POWER_TOOLS_VAR=#{cred_var} " \
       "#{stub_root}/libexec/immich-power-tools 2>&1",
     )
     assert_match "stub-jwt=env-jwt-secret", output
 
     cred_file.write "JWT_SECRET=prefix$(touch #{testpath}/pwned)\n" \
-                    "DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/immich\n"
+                    "DATABASE_URL=postgresql://creduser@127.0.0.1:5432/credimmich\n"
     cred_file.chmod 0600
     output = shell_output(
       "env -u JWT_SECRET -u DATABASE_URL " \

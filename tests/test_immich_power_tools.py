@@ -130,7 +130,7 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
             {
                 "IMMICH_URL": "http://127.0.0.1:2283",
                 "JWT_SECRET": "stub-secret",
-                "DATABASE_URL": "postgresql://user:pass@127.0.0.1:5432/immich",
+                "DATABASE_URL": "postgresql://user@127.0.0.1:5432/immich",
             },
             umask_022=True,
         )
@@ -147,7 +147,7 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
             {
                 "IMMICH_URL": "http://127.0.0.1:2283",
                 "JWT_SECRET": "stub-secret",
-                "DATABASE_URL": "postgresql://user:pass@127.0.0.1:5432/immich",
+                "DATABASE_URL": "postgresql://user@127.0.0.1:5432/immich",
                 "APP_DB_PATH": str(override_dir / "app.db"),
             },
             umask_022=True,
@@ -161,7 +161,7 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         self.write_credentials(
             var,
             f"JWT_SECRET=prefix$(touch {pwned})\n"
-            "DATABASE_URL=postgresql://user:credb8pass@127.0.0.1:5432/immich\n"
+            "DATABASE_URL=postgresql://creduser@127.0.0.1:5432/credimmich\n"
             "IMMICH_URL=http://evil.invalid:9999\n"
             "# a comment line\n",
         )
@@ -169,7 +169,7 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"jwt=prefix$(touch {pwned})", result.stdout)
         self.assertIn(
-            "db=postgresql://user:credb8pass@127.0.0.1:5432/immich", result.stdout
+            "db=postgresql://creduser@127.0.0.1:5432/credimmich", result.stdout
         )
         # Non-allowlisted keys in the credentials file are ignored.
         self.assertNotIn("evil.invalid", result.stdout)
@@ -180,7 +180,7 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         self.write_credentials(
             var,
             "JWT_SECRET=stub-secret\n"
-            "DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/immich\n",
+            "DATABASE_URL=postgresql://user@127.0.0.1:5432/immich\n",
             mode=0o644,
         )
         result = self.run_launcher(var, {"IMMICH_URL": "http://127.0.0.1:2283"})
@@ -192,14 +192,14 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         self.write_credentials(
             var,
             "JWT_SECRET=file-secret\n"
-            "DATABASE_URL=postgresql://user:filepass@127.0.0.1:5432/immich\n",
+            "DATABASE_URL=postgresql://fileuser@127.0.0.1:5432/immich\n",
         )
         result = self.run_launcher(
             var,
             {
                 "IMMICH_URL": "http://127.0.0.1:2283",
                 "JWT_SECRET": "env-secret",
-                "DATABASE_URL": "postgresql://user:envpass@127.0.0.1:5432/immich",
+                "DATABASE_URL": "postgresql://envuser@127.0.0.1:5432/immich",
             },
         )
         self.assertEqual(result.returncode, 0, result.stderr)
