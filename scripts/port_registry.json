@@ -523,6 +523,12 @@
       "executable": "bigbluebutton up",
       "configurable": true,
       "notes": "Set with BIGBLUEBUTTON_HOST=127.0.0.1 BIGBLUEBUTTON_PORT=18112 in the launcher/service environment (the rendered compose adds <host>:<port>:48087 to the nginx service next to upstream's 127.0.0.1:48087:48087 mapping). Upstream's documented external-reverse-proxy port is 48087; the fresh seed disables upstream's automatic HTTPS proxy and coturn (ENABLE_HTTPS_PROXY=false, ENABLE_COTURN=false) so the default loopback stack does not bind 80/443 or public UDP ports; enable them in the editable .env for public classrooms. The Docker Compose stack also publishes upstream 127.0.0.1:48081/48082 and host-network media ports. 18112 is the wave54c assigned port (18101-18158 range reserved for wave54c leaves; reserved_range widened accordingly)."
+    },
+    "moodle": {
+      "port": 18128,
+      "executable": "moodle",
+      "configurable": true,
+      "notes": "Set with MOODLE_HOST=127.0.0.1 MOODLE_PORT=18128 in the service environment or the mode-600 env file at var/moodle/moodle.env (MOODLE_WWWROOT carries the matching public URL); the launcher runs PHP's built-in HTTP server on MOODLE_HOST:PORT through a router at the packaged public/ web root. Moodle has no upstream default port (it is normally served by Apache/nginx on 80/443). External PostgreSQL >= 17 is required and not bundled; MOODLE_DB_PASSWORD is supplied through the mode-600 env file. 18128 is this wave's assigned tap port (outside the original 18000-18099 sequential range, which is extended to 18199)."
     }
   }
 }

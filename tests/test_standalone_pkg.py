@@ -6558,6 +6558,121 @@ class TestPackagesJson(unittest.TestCase):
             )
             self.assertNotIn("/opt/brew/var/bigbluebutton", body)
 
+    def test_moodle_standalone_registration_and_pinned_source(self):
+        # Moodle is a PHP web application installed from the pinned
+        # official moodle.org tarball (no build step) with an external
+        # PostgreSQL >= 17, a mode-600 env file for credentials and a
+        # text launcher running PHP's built-in server through a router.
+        # The standalone entry must match the pin, the script-only lists
+        # and the assigned wave port 18128 (outside the original
+        # 18000-18099 range, extended to 18199).
+        formula = (REPO_ROOT / "Formula" / "moodle.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-3.0-or-later"', formula)
+        self.assertIn('depends_on "php@8.4"', formula)
+        self.assertIn("moodle-5.3.2.tgz", formula)
+        self.assertIn(
+            "69ba3599264548129277efa3cc1a728c866d05e6ed67d810b4c04f2986b6d9ce",
+            formula,
+        )
+        self.assertIn("MOODLE_CONFIG_FILE", formula)
+        self.assertIn("MOODLE_ENV_FILE", formula)
+        self.assertIn("MOODLE_DB_PASSWORD", formula)
+        self.assertIn("PostgreSQL", formula)
+        self.assertIn("127.0.0.1:18128", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["moodle"]
+        self.assertEqual(entry["formula"], "moodle")
+        self.assertEqual(entry["repo"], "moodle/moodle")
+        self.assertEqual(entry["version"], "5.3.2")
+        self.assertEqual(entry["binaries"], ["bin/moodle"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["moodle"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["moodle"]["formula"])
+        self.assertIn("relocate_moodle", entry["note"])
+        self.assertIn("127.0.0.1:18128", entry["note"])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["moodle"]["port"]), 18128)
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        service = re.search(r'MOODLE_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18128)
+        launcher_default = re.search(r"MOODLE_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18128)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18128
+        }
+        self.assertEqual(claimed, {"moodle": 18128})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- moodle", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "moodle" ]', composite)
+        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|whishper(?:\|[A-Za-z0-9_.-]+)*\|bluesky\-pds(?:\|[A-Za-z0-9_.-]+)*\|cal\-com(?:\|[A-Za-z0-9_.-]+)*\|openregex(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|gamevault(?:\|[A-Za-z0-9_.-]+)*\|nutify(?:\|[A-Za-z0-9_.-]+)*\|phanpy(?:\|[A-Za-z0-9_.-]+)*\|mermaid\-live\-editor(?:\|[A-Za-z0-9_.-]+)*\|inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|moodle(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["moodle"]
+        self.assertEqual(spec["binaries"], ["bin/moodle"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/moodle", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/moodle", "--help"])
+        # Manual README section exists between mcaptcha and mybibliotheca.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`moodle`](#moodle) |", readme)
+        mcaptcha = readme.index("\n### mcaptcha\n")
+        moodle = readme.index("\n### moodle\n")
+        mybibliotheca = readme.index("\n### mybibliotheca\n")
+        self.assertLess(mcaptcha, moodle)
+        self.assertLess(moodle, mybibliotheca)
+        section = readme[moodle:mybibliotheca]
+        self.assertIn("moodle/moodle", section)
+        self.assertIn("18128", section)
+        # Relocation rewrites the baked PHP path and var default.
+        builder = BUILD.read_text(encoding="utf-8")
+        func = re.search(r"(?ms)^relocate_moodle\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            (stage / "libexec").mkdir(parents=True)
+            launcher = stage / "libexec" / "moodle"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'MOODLE_VERSION="5.3.2"\n'
+                'MOODLE_PHP="/opt/brew/opt/php@8.4/bin/php"\n'
+                'MOODLE_VAR_DEFAULT="/opt/brew/var/moodle"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (stage / "bin").mkdir()
+            (stage / "bin" / "moodle").symlink_to("../libexec/moodle")
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_moodle\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('MOODLE_PHP="${MOODLE_PHP:-php}"', relocated)
+            self.assertIn("MOODLE_VAR_DEFAULT=", relocated)
+            self.assertIn('/../var/moodle"', relocated)
+            self.assertNotIn("/opt/brew/opt/php@8.4", relocated)
+            self.assertTrue((stage / "var" / "moodle").is_dir())
+
+
 
 
 

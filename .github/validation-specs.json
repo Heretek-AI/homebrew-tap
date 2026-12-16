@@ -1488,6 +1488,22 @@
           "--help"
         ]
       }
+    },
+    "moodle": {
+      "binaries": [
+        "bin/moodle"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/moodle",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/moodle",
+          "--help"
+        ]
+      }
     }
   }
 }

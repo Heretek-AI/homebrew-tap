@@ -3622,6 +3622,62 @@ relocate_gerbera() {
 }
 relocate_gerbera
 
+# Moodle standalone relocation. The Homebrew keg carries the upstream
+# Moodle application tree under libexec/moodle-app (web root public/),
+# the PHP built-in server router libexec/moodle-router.php, the editable
+# config sample share/moodle/config.php.sample, and a self-locating text
+# launcher; there are no ELF payloads. Only two baked absolute paths in
+# the launcher need rewriting for a standalone host:
+#   * MOODLE_PHP: the keg-only php@8.4 opt-bin path -> php from PATH
+#     (the host must provide PHP >= 8.3 with the Moodle extensions;
+#     MOODLE_PHP still overrides it, and the ProxmoxVE installer provides
+#     PHP 8.4).
+#   * MOODLE_VAR_DEFAULT: the keg var/moodle path -> <package>/var/moodle
+#     derived from the launcher's own real location (MOODLE_VAR still
+#     overrides it, as the LXC installer points state at /opt/moodle).
+# The launcher resolves libexec/moodle-app, libexec/moodle-router.php and
+# ../share/moodle/config.php.sample relative to its own real path, so no
+# libexec rewrite is needed; the builder still inventories every file
+# and validates the extracted package under --script-only. The rewrite
+# runs whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX.
+relocate_moodle() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/moodle"
+  [[ -e "$launcher" || -L "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute libexec symlink verbatim, and `sed -i` through it would
+  # rewrite the caller's original launcher instead of the staged copy.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a -- "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^MOODLE_PHP=.*|MOODLE_PHP="${MOODLE_PHP:-php}"|' \
+    -e 's|^MOODLE_VAR_DEFAULT=.*|MOODLE_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/moodle"|' \
+    "$launcher"
+  # No post_install runs on a standalone host, so stage the state and
+  # dataroot directories; the launcher seeds config/moodledata on demand.
+  mkdir -p "$keg/var/moodle"
+  chmod u+w -- "$keg/var" "$keg/var/moodle" 2>/dev/null || true
+  printf 'relocated: %s (standalone PATH php/state paths)\n' "$launcher"
+}
+relocate_moodle
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0
