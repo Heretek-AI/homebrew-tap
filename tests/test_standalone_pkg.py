@@ -584,7 +584,9 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "minecraft-server" ]', action)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(workflow, r"(?m)^\s+- minecraft-server\s*$")
-        self.assertRegex(workflow, r"minecraft\-server(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow, r"minecraft\-server(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
+        )
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -2283,6 +2285,7 @@ class TestPackagesJson(unittest.TestCase):
         host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
         for soname in bundled_sonames:
             self.assertNotIn(soname, host_clause)
+
     def test_mantisbt_php_db_and_port(self):
         # MantisBT is a PHP web app (no binary, no bundled DB): the
         # keg stages the source tree under libexec/app (minus the
@@ -2469,6 +2472,7 @@ class TestPackagesJson(unittest.TestCase):
             )
             + "\n"
         )
+
         # Match the formula renderer's escaping for baked path values
         # so temporary paths containing $, quotes, backticks or
         # backslashes stay literal under `set -u` in generated shell.
@@ -2480,6 +2484,7 @@ class TestPackagesJson(unittest.TestCase):
                 .replace("$", "\\$")
                 .replace("`", "\\`")
             )
+
         libexec = stage / "libexec"
         (libexec / "app" / "config").mkdir(parents=True)
         (libexec / "app" / "config" / "config_inc.php.sample").write_text(
@@ -2890,14 +2895,22 @@ class TestPackagesJson(unittest.TestCase):
         # closure. The formula/package name is thirteen-footladder
         # because Homebrew formula class names cannot begin with a
         # digit; the registry port is the wave54c assignment 18156.
-        formula = (REPO_ROOT / "Formula" / "thirteen-footladder.rb").read_text(
-            encoding="utf-8"
-        )
+        formula_bytes = (REPO_ROOT / "Formula" / "thirteen-footladder.rb").read_bytes()
+        formula = formula_bytes.decode("utf-8")
         self.assertIn("class ThirteenFootladder < Formula", formula)
-        self.assertIn("wasi-master/13ft/archive/refs/tags/v0.5.0.tar.gz", formula)
-        self.assertIn(
-            "84940dcd009ba8857d2f09d1bfb362c29c03fae4827ae3aab4e95b742df809f4", formula
+        # CodeRabbit PR #268/#269: derive the selected release from the
+        # formula source URL so a synchronized upstream bump does not fail
+        # these registration checks; validate URL/checksum structure rather
+        # than requiring the initial v0.5.0 pin.
+        source_url = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/wasi-master/13ft/'
+            r'archive/refs/tags/([^"/]+)\.tar\.gz"$',
+            formula,
         )
+        self.assertIsNotNone(source_url)
+        tag = source_url.group(1)
+        self.assertRegex(tag, r"^v\d")
+        self.assertRegex(formula, r'(?m)^\s*sha256\s+"[0-9a-f]{64}"$')
         self.assertIn('license "MIT"', formula)
         self.assertIn("python@3.13", formula)
         self.assertIn("18156", formula)
@@ -2908,7 +2921,20 @@ class TestPackagesJson(unittest.TestCase):
         entry = data["packages"]["thirteen-footladder"]
         self.assertEqual(entry["formula"], "thirteen-footladder")
         self.assertEqual(entry["repo"], "wasi-master/13ft")
-        self.assertEqual(entry["version"], "0.5.0")
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(
+            f"https://github.com/{entry['repo']}/archive/refs/tags/{tag}.tar.gz",
+            formula,
+        )
         self.assertEqual(entry["binaries"], ["bin/thirteen-footladder"])
         self.assertEqual(entry["libraries"], [])
         self.assertEqual(entry["arch"], "linux-x86_64")
@@ -2919,11 +2945,19 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("unauthenticated", entry["note"])
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
         pin = pins["packages"]["thirteen-footladder"]
-        self.assertEqual(pin["formula"], "thirteen-footladder")
-        self.assertEqual(pin["repo"], "wasi-master/13ft")
-        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
-        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
-        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v0.5.0")
+        self.assertEqual(pin["formula"], entry["formula"])
+        self.assertEqual(pin["repo"], entry["repo"])
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(
+            pin["formula_sha256"], hashlib.sha256(formula_bytes).hexdigest()
+        )
+        cpu = pin["variants"]["cpu"]
+        self.assertEqual(cpu["status"], "enabled")
+        self.assertEqual(cpu["backend"], "cpu")
+        # Historical value: it may legitimately lag the formula until the
+        # publish workflow records a successful build.
+        self.assertIsInstance(cpu["last_built_commit"], str)
+        self.assertTrue(cpu["last_built_commit"])
         specs = json.loads(
             (REPO_ROOT / ".github" / "validation-specs.json").read_text(
                 encoding="utf-8"
@@ -2947,7 +2981,9 @@ class TestPackagesJson(unittest.TestCase):
         }
         self.assertEqual(claimed, {"thirteen-footladder": 18156})
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"thirteen\-footladder(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow, r"thirteen\-footladder(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
+        )
         self.assertIn("- thirteen-footladder", workflow)
         composite = (
             REPO_ROOT
@@ -3176,7 +3212,9 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("jellyfin-vue", workflow)
         self.assertRegex(workflow, r"(?m)^\s*- jellyfin-vue$")
-        self.assertRegex(workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
+        )
         action = (
             REPO_ROOT
             / ".github"
@@ -3304,7 +3342,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "linuxgsm" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- linuxgsm", workflow)
-        self.assertRegex(workflow, r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow,
+            r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
+        )
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_linuxgsm\s*$")
         func = re.search(r"(?ms)^relocate_linuxgsm\(\) \{.*?^\}", builder)
@@ -3465,9 +3506,6 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("jaedync/crucible-strix-halo", section)
         self.assertIn("18159", section)
         self.assertIn("CRUCIBLE_PLE_HOST", section)
-
-
-
 
 
 class TestGenerateManifest(unittest.TestCase):
@@ -6382,6 +6420,115 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotIn("/opt/brew", extracted)
 
+    def test_relocate_thirteen_footladder_readonly_symlinked_libexec(self):
+        # CodeRabbit PR #268: a symlinked libexec pointing at a 0555
+        # directory is materialized by cp -a after the stage-wide
+        # writable pass, so relocation must restore owner-write
+        # non-following on the staged copy before sed -i; the source
+        # launcher and its read-only parent stay untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'THIRTEEN_FOOTLADDER_VERSION="0.5.0"\n'
+                'THIRTEEN_FOOTLADDER_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'THIRTEEN_FOOTLADDER_VAR_DEFAULT="/opt/brew/var/thirteen-footladder"\n'
+            )
+            launcher = real_libexec / "thirteen-footladder"
+            launcher.write_text(original, encoding="utf-8")
+            launcher.chmod(0o555)
+            real_libexec.chmod(0o555)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            (prefix / "bin" / "thirteen-footladder").symlink_to(
+                "../libexec/thirteen-footladder"
+            )
+            out = tmp / "out"
+            try:
+                result = run(
+                    [
+                        "bash",
+                        str(BUILD),
+                        "--package",
+                        "thirteen-footladder",
+                        "--version",
+                        "0.5.0",
+                        "--input-dir",
+                        str(prefix),
+                        "--out-dir",
+                        str(out),
+                        "--script-only",
+                    ]
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                extracted = (
+                    out / "extracted" / "libexec" / "thirteen-footladder"
+                ).read_text(encoding="utf-8")
+                self.assertIn('THIRTEEN_FOOTLADDER_PYTHON="python3.13"', extracted)
+                self.assertNotIn("/opt/brew", extracted)
+                self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+                self.assertEqual(real_libexec.stat().st_mode & 0o777, 0o555)
+            finally:
+                real_libexec.chmod(0o755)
+                launcher.chmod(0o755)
+
+    def test_relocate_thirteen_footladder_relative_launcher_link(self):
+        # CodeRabbit PR #268: with libexec -> share/libexec and a relative
+        # launcher link ../real-launcher, materializing libexec at the top
+        # level must copy the launcher target cached before replacement so
+        # the relative link does not resolve to a missing top-level path.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'THIRTEEN_FOOTLADDER_VERSION="0.5.0"\n'
+                'THIRTEEN_FOOTLADDER_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'THIRTEEN_FOOTLADDER_VAR_DEFAULT="/opt/brew/var/thirteen-footladder"\n'
+            )
+            real_launcher = prefix / "share" / "real-launcher"
+            real_launcher.write_text(original, encoding="utf-8")
+            source_link = prefix / "share" / "libexec" / "thirteen-footladder"
+            source_link.symlink_to("../real-launcher")
+            (prefix / "libexec").symlink_to("share/libexec", target_is_directory=True)
+            (prefix / "bin" / "thirteen-footladder").symlink_to(
+                "../libexec/thirteen-footladder"
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "thirteen-footladder",
+                    "--version",
+                    "0.5.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (
+                out / "extracted" / "libexec" / "thirteen-footladder"
+            ).read_text(encoding="utf-8")
+            self.assertIn('THIRTEEN_FOOTLADDER_PYTHON="python3.13"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+            self.assertTrue(source_link.is_symlink())
+            self.assertEqual(os.readlink(source_link), "../real-launcher")
+
     def test_relocate_nutify_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
         # python3.13 and the nut tools resolve from PATH, the paths
@@ -7781,7 +7928,10 @@ class TestGrimmoryRegistration(unittest.TestCase):
             r"case \"\$\{PACKAGE\}\" in\n(.*?)\n\s+esac", workflow, re.S
         )
         self.assertNotIn(case_match.group(1), ("", None))
-        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow,
+            r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
+        )
         action = self.ACTION.read_text(encoding="utf-8")
         self.assertIn(
             '[ "${PACKAGE}" = "grimmory" ]',

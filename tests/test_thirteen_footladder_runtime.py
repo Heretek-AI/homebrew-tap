@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import http.client
+import os
 import shlex
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -106,6 +111,37 @@ class ThirteenFootladderLauncherTests(unittest.TestCase):
         )
         self.assertNotEqual(out_of_range.returncode, 0)
         self.assertIn("out of range", out_of_range.stderr)
+        # Bash arithmetic treats leading zero as octal: 09 is invalid octal
+        # and 070000 parses as octal 28672 while Gunicorn reads decimal
+        # 70000. Validate as decimal, normalize, and reject out of range.
+        leading_zero = self.run_launcher(
+            env_extra={"THIRTEEN_FOOTLADDER_PORT": "09", "STUB_RECORD": str(record)}
+        )
+        self.assertEqual(leading_zero.returncode, 0, leading_zero.stderr)
+        self.assertIn("--bind 127.0.0.1:9", record.read_text(encoding="utf-8"))
+        octal_looking_out_of_range = self.run_launcher(
+            env_extra={
+                "THIRTEEN_FOOTLADDER_PORT": "070000",
+                "STUB_RECORD": str(record),
+            }
+        )
+        self.assertNotEqual(octal_looking_out_of_range.returncode, 0)
+        self.assertIn("out of range", octal_looking_out_of_range.stderr)
+        self.assertNotIn("value too great for base", octal_looking_out_of_range.stderr)
+        zero = self.run_launcher(
+            env_extra={"THIRTEEN_FOOTLADDER_PORT": "000", "STUB_RECORD": str(record)}
+        )
+        self.assertNotEqual(zero.returncode, 0)
+        self.assertIn("out of range", zero.stderr)
+        long_digits = self.run_launcher(
+            env_extra={
+                "THIRTEEN_FOOTLADDER_PORT": "9" * 200,
+                "STUB_RECORD": str(record),
+            }
+        )
+        self.assertNotEqual(long_digits.returncode, 0)
+        self.assertIn("out of range", long_digits.stderr)
+        self.assertNotIn("value too great for base", long_digits.stderr)
         bad_host = self.run_launcher(
             env_extra={
                 "THIRTEEN_FOOTLADDER_HOST": "bad host",
@@ -137,6 +173,9 @@ class ThirteenFootladderLauncherTests(unittest.TestCase):
         self.assertIn(f"cwd={self.libexec / 'app'}", text)
         self.assertIn(f"pythonpath={self.libexec / 'site-packages'}", text)
         self.assertIn("--bind 127.0.0.1:18156", text)
+        self.assertIn("--worker-class gthread", text)
+        self.assertIn("--workers 1", text)
+        self.assertIn("--threads 4", text)
         self.assertIn("portable:app", text)
         self.assertTrue((self.root / "var").is_dir())
 
@@ -177,6 +216,170 @@ class ThirteenFootladderLauncherTests(unittest.TestCase):
         text = record.read_text(encoding="utf-8")
         self.assertIn("--bind 127.0.0.1:18156", text)
         self.assertTrue((self.prefix / "var" / "thirteen-footladder").is_dir())
+
+    def test_status_stream_does_not_block_root_request(self) -> None:
+        # Regression (CodeRabbit PR #269): the streaming /status endpoint
+        # keeps a request open for the whole fetch. The launcher must run
+        # one gthread worker process with multiple threads so a second
+        # client can still request / while /status is streaming. A stub
+        # gunicorn applies gthread concurrency only when the launcher
+        # passes --worker-class gthread with --threads > 1.
+        wrapper = self.root / "python3.13"
+        wrapper.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [[ "${1:-}" == "-c" ]]; then printf \'3.13\\n\'; exit 0; fi\n'
+            f'exec {shlex.quote(sys.executable)} "$@"\n',
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        baked = self.launcher.read_text(encoding="utf-8").replace(
+            "/opt/brew/opt/python@3.13/bin/python3.13", str(wrapper)
+        )
+        self.launcher.write_text(baked, encoding="utf-8")
+
+        stub_gunicorn = self.libexec / "site-packages" / "gunicorn"
+        stub_gunicorn.mkdir()
+        (stub_gunicorn / "__init__.py").write_text("", encoding="utf-8")
+        (stub_gunicorn / "__main__.py").write_text(
+            textwrap.dedent(
+                """\
+                import os
+                import sys
+                from socketserver import ThreadingMixIn
+                from wsgiref.simple_server import (
+                    WSGIRequestHandler,
+                    WSGIServer,
+                    make_server,
+                )
+
+                class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
+                    daemon_threads = True
+
+                class QuietHandler(WSGIRequestHandler):
+                    def log_message(self, *args):
+                        pass
+
+                args = sys.argv[1:]
+
+                def option(name, default=None):
+                    for index, token in enumerate(args):
+                        if token == name:
+                            return args[index + 1]
+                        if token.startswith(name + "="):
+                            return token.split("=", 1)[1]
+                    return default
+
+                bind = option("--bind", "127.0.0.1:8000")
+                host, port = bind.rsplit(":", 1)
+                worker_class = option("--worker-class", "sync")
+                threads = int(option("--threads", "1"))
+                server_cls = (
+                    ThreadingWSGIServer
+                    if worker_class == "gthread" and threads > 1
+                    else WSGIServer
+                )
+                import portable
+
+                httpd = make_server(
+                    host,
+                    int(port),
+                    portable.app,
+                    server_class=server_cls,
+                    handler_class=QuietHandler,
+                )
+                ready = os.environ.get("THIRTEEN_TEST_READY")
+                if ready:
+                    with open(ready, "w", encoding="utf-8") as handle:
+                        handle.write("ready\\n")
+                httpd.serve_forever()
+                """
+            ),
+            encoding="utf-8",
+        )
+        (self.libexec / "app" / "portable.py").write_text(
+            textwrap.dedent(
+                """\
+                import os
+                import time
+
+                def app(environ, start_response):
+                    path = environ.get("PATH_INFO", "/")
+                    if path == "/status":
+                        start_response("200 OK", [("Content-Type", "text/plain")])
+                        def stream():
+                            yield b"open\\n"
+                            release = os.environ.get("THIRTEEN_TEST_RELEASE")
+                            while release and not os.path.exists(release):
+                                time.sleep(0.02)
+                            yield b"done\\n"
+                        return stream()
+                    start_response("200 OK", [("Content-Type", "text/html")])
+                    return [b"13ft Ladder"]
+                """
+            ),
+            encoding="utf-8",
+        )
+
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        ready = self.root / "ready"
+        release = self.root / "release"
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(self.root),
+            "THIRTEEN_FOOTLADDER_VAR": str(self.root / "var"),
+            "THIRTEEN_FOOTLADDER_PORT": str(port),
+            "THIRTEEN_TEST_READY": str(ready),
+            "THIRTEEN_TEST_RELEASE": str(release),
+        }
+        proc = subprocess.Popen(
+            [str(self.launcher)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists():
+                if proc.poll() is not None:
+                    out, err = proc.communicate(timeout=5)
+                    self.fail(f"server exited before ready: {out} {err}")
+                if time.monotonic() >= deadline:
+                    self.fail("timed out waiting for the stub gunicorn server")
+                time.sleep(0.02)
+
+            status_conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                status_conn.request("GET", "/status")
+                status_resp = status_conn.getresponse()
+                self.assertEqual(status_resp.status, 200)
+                self.assertEqual(status_resp.read(5), b"open\n")
+
+                root_conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+                try:
+                    root_conn.request("GET", "/")
+                    root_resp = root_conn.getresponse()
+                    self.assertEqual(root_resp.status, 200)
+                    self.assertIn(b"13ft Ladder", root_resp.read())
+                except (TimeoutError, socket.timeout) as exc:
+                    self.fail(f"streaming /status blocked a concurrent GET /: {exc!r}")
+                finally:
+                    root_conn.close()
+
+                release.write_text("go\n", encoding="utf-8")
+                self.assertEqual(status_resp.read(), b"done\n")
+            finally:
+                status_conn.close()
+        finally:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            proc.communicate(timeout=10)
 
     def test_launcher_source_rejects_non_313_python(self) -> None:
         # The baked interpreter is the real /opt path; a wrapper that

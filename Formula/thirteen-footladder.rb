@@ -42,8 +42,11 @@ class ThirteenFootladder < Formula
   # is provided for operators who want to run upstream's open-source
   # tool; review your own legal/ToS position before use.
   #
-  # State is in-memory only (jobs/page cache); the launcher creates
-  # var/thirteen-footladder for the conventional var tree and logs.
+  # State is in-memory only (jobs/page cache): the launcher runs a single
+  # gunicorn worker process with the gthread worker class so the streaming
+  # /status endpoint does not block other requests while sharing the
+  # per-process job map. It creates var/thirteen-footladder for the
+  # conventional var tree and logs.
   # LOCALE selects the upstream UI locale (app/locales/*.json, default
   # en). Upstream's app/gunicorn.conf.py is deliberately not staged:
   # it hardcodes bind 0.0.0.0:$PORT, while the launcher sets the
@@ -174,10 +177,17 @@ class ThirteenFootladder < Formula
           exit 1
           ;;
       esac
-      if ((port < 1 || port > 65535)); then
+      # Bash arithmetic treats a leading zero as octal (09 is a syntax
+      # error and 070000 becomes octal 28672); normalize the digit string
+      # to decimal and bound its length before arithmetic so a long
+      # digit string cannot overflow.
+      port_decimal="${port#"${port%%[!0]*}"}"
+      if [[ -z "$port_decimal" || ${#port_decimal} -gt 5 ]] ||
+         (( 10#$port_decimal < 1 || 10#$port_decimal > 65535 )); then
         printf 'thirteen-footladder: THIRTEEN_FOOTLADDER_PORT out of range (1-65535): %s\n' "$port" >&2
         exit 1
       fi
+      port="$port_decimal"
       case "$host" in
         ''|*[!A-Za-z0-9.:-]*)
           printf 'thirteen-footladder: invalid THIRTEEN_FOOTLADDER_HOST: %s\n' "$host" >&2
@@ -192,7 +202,9 @@ class ThirteenFootladder < Formula
       cd -- "$THIRTEEN_FOOTLADDER_LIBEXEC/app"
       exec "$THIRTEEN_FOOTLADDER_PYTHON" -m gunicorn \
         --bind "${host}:${port}" \
+        --worker-class gthread \
         --workers 1 \
+        --threads 4 \
         --timeout 120 \
         --access-logfile - \
         --error-logfile - \
@@ -260,8 +272,9 @@ class ThirteenFootladder < Formula
       (#{var}/thirteen-footladder is created for the runtime tree).
       Upstream's app/gunicorn.conf.py (0.0.0.0:$PORT) is not staged; the
       launcher binds ${THIRTEEN_FOOTLADDER_HOST:-127.0.0.1}:
-      ${THIRTEEN_FOOTLADDER_PORT:-18156} with one gunicorn worker
-      (upstream's default in-memory job map is per-process).
+      ${THIRTEEN_FOOTLADDER_PORT:-18156} with one gthread gunicorn worker
+      process and multiple threads (upstream's default in-memory job map
+      is per-process).
 
       Manage the service with:
         brew services start heretek-ai/tap/thirteen-footladder
