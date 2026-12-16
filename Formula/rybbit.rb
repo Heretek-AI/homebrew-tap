@@ -269,6 +269,14 @@ class Rybbit < Formula
       RYBBIT_CLIENT_PORT="${RYBBIT_CLIENT_PORT:-18038}"
       RYBBIT_HOST="${RYBBIT_HOST:-127.0.0.1}"
       RYBBIT_PORT="${RYBBIT_PORT:-18035}"
+      # Grace (seconds) the EXIT-trap cleanup waits before forwarding
+      # SIGTERM to children it has not signalled itself: under systemd's
+      # default KillMode=control-group the service manager TERMs the
+      # children directly, and a forwarded second SIGTERM would force
+      # the backend to exit before its drain completes (see the
+      # all-mode cleanup below). 0 disables the wait (e.g. with a
+      # KillMode=mixed drop-in, which signals only the launcher).
+      RYBBIT_SHUTDOWN_GRACE_SECONDS="${RYBBIT_SHUTDOWN_GRACE_SECONDS:-15}"
       # These values are rendered into the generated nginx.conf below;
       # reject anything that is not a plain host/port before rendering.
       if [[ ! "$RYBBIT_CLIENT_PORT" =~ ^[0-9]+$ ]] \
@@ -462,29 +470,41 @@ class Rybbit < Formula
             CLICKHOUSE_PASSWORD POSTGRES_USER POSTGRES_PASSWORD \
             REDIS_PASSWORD
           rybbit_rewrite_backend_url
+          if [[ ! "$RYBBIT_SHUTDOWN_GRACE_SECONDS" =~ ^[0-9]+$ ]]; then
+            printf 'rybbit: error: invalid RYBBIT_SHUTDOWN_GRACE_SECONDS\n' >&2
+            exit 1
+          fi
           # Install cleanup before the first spawn: a SIGTERM landing
           # between spawns must not orphan an already-started component
           # (it would keep holding its port). The PID variables start
           # empty and `jobs -p` in the cleanup also covers the interval
           # between a spawn and its PID assignment. INT/TERM exit via
           # the EXIT trap so cleanup runs on every path.
+          #
+          # seen_pids is deliberately NOT local to any one function:
+          # the child-exit path below and the EXIT trap must share one
+          # record of which children were already sent SIGTERM. If the
+          # launcher receives SIGTERM while the child-exit waits are
+          # draining the survivors, a fresh local seen_pids would
+          # signal them a second time and the backend would force-exit
+          # instead of draining its queues.
           backend_pid=""
           client_pid=""
           frontend_pid=""
-          # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
-          rybbit_cleanup() {
+          seen_pids=" "
+          # Signal each child once through the shared seen_pids record:
+          # the PID variables duplicate the `jobs -p` entries, and a
+          # second SIGTERM would make the backend force-exit
+          # immediately instead of draining its queues (upstream
+          # shutdown handling). `jobs -p` is retained so signalling
+          # still covers a child terminated between its spawn and its
+          # PID assignment. Word-splitting $job_pids is intended: it
+          # is a newline-separated list of bare PIDs.
+          # shellcheck disable=SC2329 # invoked via traps and the child-exit path
+          rybbit_signal_children() {
             local pid
             local job_pids
-            local seen_pids=" "
             job_pids="$(jobs -p)"
-            # Signal each child once: the PID variables duplicate
-            # the `jobs -p` entries, and a second SIGTERM would make
-            # the backend force-exit immediately instead of draining
-            # its queues (upstream shutdown handling). `jobs -p` is
-            # retained so cleanup still covers a child terminated
-            # between its spawn and its PID assignment. Word-splitting
-            # $job_pids is intended: it is a newline-separated list
-            # of bare PIDs.
             # shellcheck disable=SC2086
             for pid in "$backend_pid" "$client_pid" "$frontend_pid" $job_pids; do
               [[ -n "$pid" ]] || continue
@@ -494,6 +514,95 @@ class Rybbit < Formula
               seen_pids="$seen_pids$pid "
               kill "$pid" 2>/dev/null || true
             done
+            return 0
+          }
+          # True while $1 is a live (non-zombie) process. This formula
+          # is Linux-only, so /proc is available; a zombie child has
+          # already exited and is only awaiting wait(2).
+          rybbit_child_running() {
+            local pid="$1"
+            local content
+            local rest
+            [[ -r "/proc/$pid/stat" ]] || return 1
+            content="$(<"/proc/$pid/stat")" || return 1
+            rest="${content##*) }"
+            [[ "${rest%% *}" != "Z" ]]
+          }
+          # Wait (bounded) for children to finish without signalling
+          # them. Only children absent from seen_pids can still be
+          # running un-signalled by this launcher: under systemd's
+          # default KillMode=control-group a service stop TERMs the
+          # children directly, so the backend is already draining when
+          # this launcher's TERM trap fires, and forwarding TERM right
+          # away would be its second signal. The default grace
+          # exceeds upstream's 10s shutdown force-exit timeout
+          # (v2.10.0 server/src/index.ts), after which the backend
+          # exits by itself either way; the client and the nginx
+          # frontend exit promptly on TERM. Children already recorded
+          # in seen_pids were signalled by the child-exit path and
+          # skip the grace entirely: the cleanup then only waits.
+          # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
+          rybbit_wait_for_direct_signal() {
+            local pid
+            local job_pids
+            local pending=0
+            local waited=0
+            local limit=$(( RYBBIT_SHUTDOWN_GRACE_SECONDS * 10 ))
+            while (( waited < limit )); do
+              pending=0
+              job_pids="$(jobs -p)"
+              # shellcheck disable=SC2086
+              for pid in "$backend_pid" "$client_pid" "$frontend_pid" $job_pids; do
+                [[ -n "$pid" ]] || continue
+                case "$seen_pids" in
+                  *" $pid "*) continue ;;
+                esac
+                if rybbit_child_running "$pid"; then
+                  pending=1
+                  break
+                fi
+              done
+              if (( pending == 0 )); then
+                return 0
+              fi
+              sleep 0.1 || true
+              waited=$(( waited + 1 ))
+            done
+            return 0
+          }
+          # Wait for every child (PID variables plus `jobs -p`, for
+          # the spawn/PID-assignment window) without signalling any
+          # of them. The launcher must stay alive until its children
+          # finish: under KillMode=mixed systemd SIGKILLs whatever
+          # remains in the cgroup once the main process exits, which
+          # would cut a drain short.
+          # shellcheck disable=SC2329 # invoked via traps and the child-exit path
+          rybbit_wait_children() {
+            local pid
+            local job_pids
+            job_pids="$(jobs -p)"
+            # shellcheck disable=SC2086
+            for pid in "$backend_pid" "$client_pid" "$frontend_pid" $job_pids; do
+              [[ -n "$pid" ]] || continue
+              wait "$pid" 2>/dev/null || true
+            done
+            return 0
+          }
+          # EXIT-trap cleanup, the single shutdown path shared with
+          # the child-exit branch below: give directly-signalled
+          # children their grace, signal the rest exactly once via
+          # the shared seen_pids record, then wait for all of them.
+          # Traps are dropped first so a second TERM/INT cannot
+          # re-enter cleanup while it waits (its default action then
+          # force-quits the launcher, leaving the already-signalled
+          # children to drain under init/systemd).
+          # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
+          rybbit_cleanup() {
+            trap - EXIT INT TERM
+            rybbit_wait_for_direct_signal
+            rybbit_signal_children
+            rybbit_wait_children
+            return 0
           }
           trap rybbit_cleanup EXIT
           trap 'exit 143' TERM
@@ -508,10 +617,12 @@ class Rybbit < Formula
           wait -n "$backend_pid" "$client_pid" "$frontend_pid"
           rc=$?
           set -e
-          kill "$backend_pid" "$client_pid" "$frontend_pid" 2>/dev/null || true
-          wait "$backend_pid" 2>/dev/null || true
-          wait "$client_pid" 2>/dev/null || true
-          wait "$frontend_pid" 2>/dev/null || true
+          # Child-exit shutdown through the same shared record: if
+          # SIGTERM lands during these waits, the TERM trap exits via
+          # the EXIT cleanup above, which finds every survivor
+          # already in seen_pids and only waits for it to drain.
+          rybbit_signal_children
+          rybbit_wait_children
           trap - EXIT INT TERM
           exit "$rc"
           ;;
@@ -685,6 +796,29 @@ class Rybbit < Formula
       direct bind, while a remote (non-loopback) proxy's forwarded
       address is ignored and all its visitors would share the
       proxy's own address.
+      Stopping the brew service: systemd's default KillMode for the
+      generated unit is control-group, so a stop signals the launcher
+      and its children together. The launcher therefore waits up to
+      RYBBIT_SHUTDOWN_GRACE_SECONDS (default 15s, exceeding upstream's
+      10s shutdown force-exit timeout) for children it has not
+      signalled itself to finish draining on that signal before
+      forwarding SIGTERM, so the backend is not force-exited by a
+      second signal mid-drain; children it signalled itself are
+      awaited without being re-signalled. The service sets a 90s
+      stop timeout to cover the grace plus the drain. Homebrew's
+      service DSL cannot set KillMode itself; to signal only the
+      launcher (forwarding then happens immediately, so set the
+      grace to 0), install a systemd drop-in once:
+        mkdir -p ~/.config/systemd/user/homebrew.rybbit.service.d
+        cat > ~/.config/systemd/user/homebrew.rybbit.service.d/override.conf <<'EOF'
+        [Service]
+        KillMode=mixed
+        Environment=RYBBIT_SHUTDOWN_GRACE_SECONDS=0
+        EOF
+        systemctl --user daemon-reload
+      With KillMode=mixed the launcher stays alive until its children
+      finish draining; systemd then SIGKILLs anything left in the
+      cgroup at the stop timeout.
       Verify a running instance with:
         curl http://127.0.0.1:18035/api/health
       Service logs are at #{var}/log/rybbit.log. PDF export is the
@@ -697,6 +831,12 @@ class Rybbit < Formula
   service do
     run [opt_bin/"rybbit"]
     keep_alive true
+    # TimeoutStopSec must cover the launcher's shutdown grace (15s
+    # default) plus the backend drain (bounded by upstream's 10s
+    # force-exit) before systemd SIGKILLs the cgroup. Homebrew's
+    # service DSL has no KillMode knob; see caveats for the optional
+    # KillMode=mixed drop-in.
+    stop_timeout 90
     working_dir var
     # std_service_path_env = "#{HOMEBREW_PREFIX}/bin:#{HOMEBREW_PREFIX}/sbin:/usr/bin:/bin:/usr/sbin:/sbin".
     # Without it the generated systemd unit (Homebrew 6+ emits only the
@@ -775,6 +915,12 @@ class Rybbit < Formula
     assert_match "real_ip_recursive on", launcher
     assert_match 'X-Forwarded-For \\$remote_addr', launcher
     refute_match "proxy_add_x_forwarded_for", launcher
+    # Shutdown coordination: one shared seen_pids record serves the
+    # child-exit path and the EXIT trap, and the cleanup waits out a
+    # grace for children systemd already signalled directly.
+    assert_match 'RYBBIT_SHUTDOWN_GRACE_SECONDS="\$\{RYBBIT_SHUTDOWN_GRACE_SECONDS:-15\}"', launcher
+    assert_match "rybbit_signal_children", launcher
+    assert_match "rybbit_wait_for_direct_signal", launcher
 
     # 2d. Service credentials are supplied via the `brew services` env
     # file documented in caveats, never via environment_variables,
@@ -786,6 +932,8 @@ class Rybbit < Formula
     assert_match "ClickHouse", caveats
     assert_match "rybbit migrate", caveats
     assert_match "127.0.0.1:18035", caveats
+    assert_match "KillMode=mixed", caveats
+    assert_match "RYBBIT_SHUTDOWN_GRACE_SECONDS", caveats
 
     # 3. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
