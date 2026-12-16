@@ -163,6 +163,24 @@ runs:
         cp -a "${prefix}/." "${dest}/"
         echo "Ingested Homebrew prefix for ${PACKAGE} ${VERSION} into ${dest}:"
         find "${dest}" -maxdepth 2 | sort | head -n 100
+        # Keila's bundled Erlang crypto NIF links libcrypto.so.4
+        # (OpenSSL 4), which no bare LXC loader path provides; stage
+        # the openssl@4/ncurses/zlib-ng-compat shared libraries into
+        # the prefix lib/ so the $ORIGIN deep RPATH resolves them
+        # standalone. Shared objects only: a staged .a archive makes
+        # the builder's patchelf pass fail ("not an ELF executable").
+        if [ "${PACKAGE}" = "keila" ]; then
+          mkdir -p "${dest}/lib"
+          for keg in openssl@4 ncurses zlib-ng-compat; do
+            keg_path="$(brew --prefix "${keg}")"
+            if [ ! -d "${keg_path}/lib" ]; then
+              echo "::error::${keg} keg lib/ missing; cannot stage shared libraries for keila."
+              exit 1
+            fi
+            find "${keg_path}/lib" -maxdepth 2 -name '*.so*' -exec cp -a {} "${dest}/lib/" \;
+            echo "Staged ${keg} shared libraries for keila standalone (${keg_path}/lib -> ${dest}/lib)."
+          done
+        fi
         if [ "${PACKAGE}" != "rocm-runtime" ]; then
           rocm_keg="$(brew --prefix heretek-ai/tap/rocm-runtime 2>/dev/null || true)"
           if [ -n "${rocm_keg}" ] && [ -d "${rocm_keg}/lib" ]; then
@@ -202,7 +220,7 @@ runs:
         fi
         # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
         # openregex, peergos, gamevault, nutify, phanpy,
-        # mermaid-live-editor, inbox-zero and claper listed
+        # mermaid-live-editor, inbox-zero, claper and keila listed
         # binaries are shell wrappers, so --script-only forwards
         # --allow-no-elf for the wrappers; the builder still
         # inventories and rewrites every ELF in the package (incl.
@@ -211,7 +229,7 @@ runs:
         # site-packages extension wheels and claper's bundled
         # ERTS) and the validator scans every extracted ELF, so
         # no ELF ships unchecked (ETCv5).
-        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ]; then
+        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ] || [ "${PACKAGE}" = "keila" ]; then
           extra_args+=(--script-only)
         fi
         # Real (non-dry-run) pass: patchelf RPATH/interp rewrites run and

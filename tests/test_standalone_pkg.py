@@ -890,6 +890,100 @@ class TestPackagesJson(unittest.TestCase):
         # 18044 on main) and must differ from every other
         # registered tap-facing port.
         formula = (REPO_ROOT / "Formula" / "error-pages.rb").read_text(encoding="utf-8")
+
+    def test_keila_layout_and_migrate_caveats(self):
+        # Keila's release tree resolves priv/, templates and static
+        # assets relative to the packaged app directory, so the keg
+        # stages the upstream mix-release tree under libexec/keila-app
+        # and the launcher cds there; the server never runs migrations
+        # itself, so the explicit Keila.ReleaseTasks.migrate() eval
+        # step must stay documented. The registry port and the formula
+        # service PORT must agree.
+        formula = (REPO_ROOT / "Formula" / "keila.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('libexec/"keila-app"', formula)
+        self.assertIn("Keila.ReleaseTasks.migrate()", formula)
+        self.assertIn("DB_URL", formula)
+        self.assertIn("SECRET_KEY_BASE", formula)
+        self.assertIn("PORT=18040", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        keila_port = int(ports["services"]["keila"]["port"])
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(keila_port, int(service.group(1)))
+        self.assertNotEqual(keila_port, 18022)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["keila"]
+        # Keila has no explicit version line, so compare against the
+        # version sync_packages_entry derives from the GitHub tag in
+        # the formula URL (as fider does).
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertEqual(entry["binaries"], ["bin/keila"])
+        self.assertIn("Keila.ReleaseTasks.migrate()", entry["note"])
+        self.assertIn("PORT=18040", entry["note"])
+        self.assertIn("libcrypto.so.4", entry["note"])
+        # CodeRabbit PR #207: upstream auto-runs ReleaseTasks.init()
+        # (migrate + seed) at boot unless :skip_migrations is set, so
+        # the packaged prod config must set it before `mix release`;
+        # the shipped releases/COOKIE must not be staged (the
+        # launcher generates a per-install cookie under var instead).
+        self.assertIn(":skip_migrations, true", formula)
+        self.assertLess(
+            formula.index(":skip_migrations"),
+            formula.index('system "mix", "release"'),
+        )
+        self.assertIn('app_dir/"releases/COOKIE"', formula)
+        self.assertIn("Keila.ReleaseTasks.init()", formula)
+        self.assertIn("Keila.ReleaseTasks.init()", entry["note"])
+        self.assertIn("skip_migrations", entry["note"])
+        # The standalone tarball bundles the openssl@4 libraries, so
+        # the note must not demand a host OpenSSL 4.
+        self.assertIn("bundles the openssl@4", entry["note"])
+        self.assertNotIn("provide OpenSSL 4 there or use the bottle", entry["note"])
+        # The bind is all-interfaces: the registry must record the
+        # host so the generated table does not claim loopback, and
+        # the README must carry the #keila anchor the links target.
+        self.assertEqual(ports["services"]["keila"].get("host"), "0.0.0.0")
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("\n### keila\n", readme)
+        self.assertIn("0.0.0.0:18040", readme)
+
+    def test_error_pages_mermaid_live_editor_both_present(self):
+        # Union-keep guard (PR #207 rebase onto error-pages #222):
+        # error-pages (Go server) and mermaid-live-editor (static
+        # SvelteKit site on nginx) must both keep their tests. The
+        # error-pages assertions below are main's
+        # test_error_pages_go_server_and_port body verbatim.
+        formula = (REPO_ROOT / "Formula" / "mermaid-live-editor.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn("pnpm", formula)
+        self.assertIn("https://mermaid.ink", formula)
+        self.assertIn("127.0.0.1:18029", formula)
+
+    def test_error_pages_go_server_and_port(self):
+        # Mermaid Live Editor is a static SvelteKit site served by
+        # nginx (upstream's Docker stage), not a Go/Node server and
+        # not the mermaid core library CLI (homebrew-core ships
+        # mermaid-cli). The keg stages the built site under
+        # libexec/site and the launcher renders nginx serving it;
+        # the tap port must be the next free sequential port and
+        # must not reuse openregex's internal backend port.
+        formula = (REPO_ROOT / "Formula" / "error-pages.rb").read_text(encoding="utf-8")
         self.assertIn('license "MIT"', formula)
         self.assertIn('depends_on "go" => :build', formula)
         self.assertNotIn('depends_on "nginx"', formula)
