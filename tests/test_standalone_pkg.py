@@ -170,6 +170,44 @@ def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
     return prefix
 
 
+STATIC_NOLIBC_C = (
+    '__asm__(".globl _start\\n_start:\\n mov $60,%rax\\n xor %rdi,%rdi\\n syscall\\n");\n'
+)
+
+
+def compile_static_prefix(tmp: Path) -> Path | None:
+    """Prefix whose bin/static-tool is a fully static EXEC, or None.
+
+    Mirrors notifuse's CGO_ENABLED=0 Go server: an EXEC with no .dynamic
+    section, which patchelf rejects with "cannot find section
+    '.dynamic'". Built with -nostdlib/-nostartfiles so no static libc
+    is needed; returns None when the toolchain cannot link it (callers
+    skipTest then) instead of failing the suite on such hosts.
+    """
+    prefix = tmp / "prefix"
+    (prefix / "bin").mkdir(parents=True)
+    (tmp / "static-nolibc.c").write_text(STATIC_NOLIBC_C, encoding="utf-8")
+    linked = run(
+        [
+            CC,
+            "-static",
+            "-nostdlib",
+            "-nostartfiles",
+            "-o",
+            str(prefix / "bin" / "static-tool"),
+            str(tmp / "static-nolibc.c"),
+        ]
+    )
+    if linked.returncode != 0:
+        return None
+    tool = prefix / "bin" / "static-tool"
+    probe = run([READELF, "-d", str(tool)])
+    if "There is no dynamic section" not in probe.stdout:
+        return None
+    if run([str(tool)]).returncode != 0:
+        return None
+    return prefix
+
 def pack(prefix: Path, dest: Path) -> Path:
     # Pack via a file (not stdout text) so binary tar bytes survive intact.
     tar_path = dest.with_suffix(".tar")
@@ -2066,6 +2104,41 @@ class TestValidateStandalone(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
 
 
+    def test_static_executable_passes_without_origin_rpath(self):
+        # Regression (notifuse standalone publish, run 49738275852):
+        # a statically linked EXEC (notifuse's CGO_ENABLED=0 Go server)
+        # has no .dynamic section, hence no RUNPATH slot and nothing to
+        # relocate. The validator must accept it without $ORIGIN; only
+        # non-EXEC/DYN types without a dynamic section (ET_REL strays)
+        # are rejected.
+        if not (CC and READELF and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_static_prefix(tmp)
+            if prefix is None:
+                self.skipTest("toolchain cannot link -static -nostdlib")
+            release = tmp / "release"
+            release.mkdir()
+            tar_path = release / "static-demo-1.0.0.tar"
+            packed = run([TAR, "-C", str(prefix), "-cf", str(tar_path), "bin"])
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            tarball = release / "static-demo-1.0.0-linux-x86_64.tar.zst"
+            zstd = run(
+                [ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(tar_path)]
+            )
+            self.assertEqual(zstd.returncode, 0, zstd.stderr)
+            tar_path.unlink()
+            generate(
+                tarball,
+                release,
+                binaries="bin/static-tool",
+                package="static-demo",
+            )
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+
 @unittest.skipUnless(
     CC and PATCHELF and READELF and ZSTD and TAR, "needs gcc/patchelf/readelf/zstd/tar"
 )
@@ -2329,6 +2402,46 @@ class TestBuildStandalone(unittest.TestCase):
             self.assertIn("libexec/node_modules/esbuild/bin/esbuild", binaries)
             ran = run([str(extracted / "bin" / "heretek-demo")])
             self.assertEqual(ran.returncode, 0, ran.stderr)
+    def test_static_executable_build_skips_patchelf_and_validates(self):
+        # Regression (notifuse standalone publish, run 49738275852):
+        # notifuse's CGO_ENABLED=0 Go server is a statically linked
+        # EXEC with no .dynamic section, so patchelf --set-rpath dies
+        # with "cannot find section '.dynamic'". The builder must skip
+        # it loudly (no RUNPATH needed: no DT_NEEDED, no PT_INTERP)
+        # and the in-builder validation must accept it.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_static_prefix(tmp)
+            if prefix is None:
+                self.skipTest("toolchain cannot link -static -nostdlib")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "static-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                ]
+            )
+            combined = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, combined)
+            self.assertNotIn("cannot find section", combined)
+            self.assertIn("statically linked", combined)
+            extracted_bin = out / "extracted" / "bin" / "static-tool"
+            self.assertTrue(extracted_bin.is_file())
+            ran = run([str(extracted_bin)])
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertIn(
+                "bin/static-tool",
+                manifest["releases"]["1.0.0"]["linux-x86_64"]["binaries"],
+            )
 
     def test_existing_origin_rpath_entries_are_preserved(self):
         # Regression (nutify standalone publish, run 49701145806, second
