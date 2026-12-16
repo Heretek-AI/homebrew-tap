@@ -633,7 +633,8 @@ class Icecast < Formula
     placeholder_default = testpath/"placeholder-default.xml"
     cp pkgshare/"icecast.xml", placeholder_default
     assert_match(/Icecast #{version}/,
-                 shell_output("ICECAST_CONFIG=#{placeholder_default} #{bin}/icecast -c #{trailing_version} --version 2>&1"))
+      shell_output("ICECAST_CONFIG=#{placeholder_default} " \
+                   "#{bin}/icecast -c #{trailing_version} --version 2>&1"))
     version_filename = testpath/"-V"
     cp pkgshare/"icecast.xml", version_filename
     dash_c_v_out = shell_output("cd #{testpath} && ICECAST_CONFIG=#{trailing_version} #{bin}/icecast -c -V 2>&1", 1)
@@ -654,7 +655,9 @@ class Icecast < Formula
       "ICECAST_CONFIG=#{trailing_version} #{bin}/icecast -c -config.xml 2>&1; " \
       "status=$?; echo \"---\"; " \
       "ICECAST_CONFIG=#{trailing_version} #{bin}/icecast -c ./-config.xml 2>&1; " \
-      "echo \"status=$status\"; exit $status", 1)
+      "echo \"status=$status\"; exit $status",
+      1,
+    )
     assert_match(/placeholder password/, dash_guard_out)
     assert_includes dash_guard_out, "-config.xml"
 
@@ -677,7 +680,9 @@ class Icecast < Formula
     #     -- and not the clean default. Mirrors the `-c bad.xml`
     #     refusal above.
     dashdash_c_out = shell_output(
-      "ICECAST_CONFIG=#{clean_default} #{bin}/icecast -c -- -c #{bad_c_config} 2>&1", 1)
+      "ICECAST_CONFIG=#{clean_default} #{bin}/icecast -c -- -c #{bad_c_config} 2>&1",
+      1,
+    )
     assert_match(/placeholder password/, dashdash_c_out)
     assert_includes dashdash_c_out, bad_c_config.to_s
 
