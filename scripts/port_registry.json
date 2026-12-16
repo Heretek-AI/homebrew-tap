@@ -102,6 +102,12 @@
       "configurable": true,
       "notes": "Set with HOST=127.0.0.1 PORT=18026 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential tap-facing port after peergos 18023 (18024 gamevault PR #175, 18025 yac-reader-library PR #181; 18022 is openregex's internal backend port, so fider must not use it)."
     },
+    "nutify": {
+      "port": 18039,
+      "executable": "nutify",
+      "configurable": true,
+      "notes": "Set in the generated var/nutify/app/config/settings.txt (SERVER_HOST = 127.0.0.1, SERVER_PORT = 18039; the packaged copy under libexec/config/settings.txt is the pristine sample); the brew service starts the launcher, which materializes the runtime NUT paths file under var/nutify. Upstream default binds 0.0.0.0:5050. Renumbered from 18030 (collides with dasharr PR #191: 18030 tap-facing, 18031 internal backend) and then from 18033 (kept by the in-flight mybibliotheca wave48c leaf); the live chain is 18032 phanpy PR #198, 18034 icecast PR #197 (pushed), 18035 rybbit PR #199 (pushed; internal 18037/18038) and 18036 lemmy on main, so 18039 is the next free tap-facing port (verified against main and the open yac/photo-gallery/mermaid/dasharr/phanpy/photoview/rybbit/icecast branch registries, none of which claim 18039)."
+    },
     "peergos": {
       "port": 18023,
       "executable": "peergos daemon",

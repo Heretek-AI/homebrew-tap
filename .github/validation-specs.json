@@ -451,6 +451,22 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "nutify": {
+      "binaries": [
+        "bin/nutify"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/nutify",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/nutify",
+          "--help"
+        ]
+      }
     }
   }
 }
