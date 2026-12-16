@@ -87,6 +87,11 @@ class Sillytavern < Formula
     # app tree (Homebrew upgrades and tap standalone swaps replace it).
     # The launcher exports SILLYTAVERN_VAR; upstream behaviour without
     # that variable is unchanged.
+    #
+    # Homebrew's WriteMkpathExtension makes Pathname#write refuse to
+    # overwrite existing files; the staged src trees already exist after
+    # cp_r, so both patches below use atomic_write and keep the anchor
+    # checks.
     constants = app_dir/"src/constants.js"
     constants_text = constants.read
     patched = constants_text.sub(
@@ -110,7 +115,7 @@ class Sillytavern < Formula
 
       patched = patched.sub(from, to)
     end
-    constants.write patched
+    constants.atomic_write patched
 
     users_js = app_dir/"src/users.js"
     users_text = users_js.read
@@ -118,7 +123,7 @@ class Sillytavern < Formula
                   "PUBLIC_DIRECTORIES.backups, '_migration', currentDate);"
     odie "sillytavern: src/users.js backup path line not found" unless users_text.include?(backup_line)
 
-    users_js.write users_text.sub(
+    users_js.atomic_write users_text.sub(
       backup_line,
       "const backupDirectory = path.resolve(PUBLIC_DIRECTORIES.backups, '_migration', currentDate);",
     )

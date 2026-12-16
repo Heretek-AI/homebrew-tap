@@ -262,6 +262,36 @@ class TestSillytavernLauncher(unittest.TestCase):
         self.assertFalse(self.default_config.exists())
 
 
+class TestSillytavernFormulaPatches(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        cls.install = source[
+            source.index("  def install") : source.index("\n  # Writable runtime state")
+        ]
+
+    def test_staged_javascript_patches_use_overwrite_safe_writes(self) -> None:
+        # Homebrew activates WriteMkpathExtension, whose Pathname#write
+        # raises "Will not overwrite" on the staged src files copied by
+        # cp_r; both JavaScript patches must overwrite via atomic_write.
+        self.assertNotIn("constants.write ", self.install)
+        self.assertNotIn("users_js.write ", self.install)
+        self.assertIn("constants.atomic_write patched", self.install)
+        self.assertIn("users_js.atomic_write users_text.sub(", self.install)
+
+    def test_staged_javascript_patch_anchor_checks_are_preserved(self) -> None:
+        for anchor in (
+            'odie "sillytavern: src/constants.js PUBLIC_DIRECTORIES '
+            + 'block not found" if patched == constants_text',
+            'odie "sillytavern: src/constants.js missing #{from}" '
+            + "unless patched.include?(from)",
+            'odie "sillytavern: src/users.js backup path line not found" '
+            + "unless users_text.include?(backup_line)",
+        ):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, self.install)
+
+
 @unittest.skipUnless(
     shutil.which("bash") and shutil.which("tar") and shutil.which("zstd"),
     "needs bash/tar/zstd for standalone builder fixture",
