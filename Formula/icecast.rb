@@ -243,12 +243,16 @@ class Icecast < Formula
       USAGE
           exit 0
           ;;
-        --version | -v)
+        --version | -v | -V)
+          # Version queries are answered before any config seeding or
+          # placeholder check ONLY when they arrive as $1: a full
+          # argv scan below handles every other position, so this
+          # fast path stays for the common bare invocation.
+          if [[ "${1:-}" == "-V" ]]; then
+            exec "$ICECAST_REAL_BIN" -V "$@"
+          fi
           echo "Icecast $ICECAST_VERSION"
           exit 0
-          ;;
-        -V)
-          exec "$ICECAST_REAL_BIN" -V "$@"
           ;;
         --export-database)
           # Upstream exports its built-in database during option
@@ -258,6 +262,49 @@ class Icecast < Formula
           exec "$ICECAST_REAL_BIN" --export-database "$@"
           ;;
       esac
+
+      # Version options in any argv position are answered before any
+      # config write or placeholder check (upstream 2.5.0 handles them
+      # during option parsing and exits before loading the config):
+      # `icecast -c fresh.xml -V` must print build info without
+      # creating fresh.xml, even when the selected config carries
+      # placeholders. -c consumes its filename so a version-looking
+      # filename (e.g. -c -V) is never mistaken for the option; `--`
+      # ends option parsing (a later -V is a filename). The -h/--help
+      # and $1 cases above already returned; this scan covers the rest.
+      ICECAST_VERSION_KIND=""
+      ICECAST_SKIP_NEXT=0
+      ICECAST_SEEN_DASHDASH=0
+      for ICECAST_OPT in "$@"; do
+        if [[ "$ICECAST_SKIP_NEXT" -eq 1 ]]; then
+          ICECAST_SKIP_NEXT=0
+          continue
+        fi
+        if [[ "$ICECAST_SEEN_DASHDASH" -eq 1 ]]; then
+          continue
+        fi
+        case "$ICECAST_OPT" in
+          --)
+            ICECAST_SEEN_DASHDASH=1
+            ;;
+          -c)
+            ICECAST_SKIP_NEXT=1
+            ;;
+          -v | --version)
+            ICECAST_VERSION_KIND="short"
+            ;;
+          -V)
+            ICECAST_VERSION_KIND="full"
+            ;;
+        esac
+      done
+      if [[ "$ICECAST_VERSION_KIND" == "short" ]]; then
+        echo "Icecast $ICECAST_VERSION"
+        exit 0
+      fi
+      if [[ "$ICECAST_VERSION_KIND" == "full" ]]; then
+        exec "$ICECAST_REAL_BIN" -V "$@"
+      fi
 
       if [[ ! -x "$ICECAST_REAL_BIN" ]]; then
         echo "icecast: error: server binary not found at $ICECAST_REAL_BIN" >&2
@@ -272,7 +319,19 @@ class Icecast < Formula
       ICECAST_HAS_CONFIG_C=0
       ICECAST_EFFECTIVE_CONFIG=""
       ICECAST_PREV_ARG=""
+      ICECAST_SEEN_DASHDASH_C=0
       for ICECAST_ARG in "$@"; do
+        if [[ "$ICECAST_SEEN_DASHDASH_C" -eq 1 ]]; then
+          ICECAST_PREV_ARG="$ICECAST_ARG"
+          continue
+        fi
+        case "$ICECAST_ARG" in
+          --)
+            ICECAST_SEEN_DASHDASH_C=1
+            ICECAST_PREV_ARG="$ICECAST_ARG"
+            continue
+            ;;
+        esac
         if [[ "$ICECAST_PREV_ARG" == "-c" ]]; then
           ICECAST_HAS_CONFIG_C=1
           ICECAST_EFFECTIVE_CONFIG="$ICECAST_ARG"
@@ -342,11 +401,24 @@ class Icecast < Formula
       # default): the stock upstream password, a verbatim copy of the
       # pristine sample, or a forgotten generate marker would each
       # boot the server with a known/guessable credential. An unused
-      # default config never blocks a valid -c config.
-      if grep -Eq 'hackme|__ICECAST_GENERATE_(source|relay|admin)__' "$ICECAST_EFFECTIVE_CONFIG"; then
+      # default config never blocks a valid -c config. The `--` keeps
+      # a filename starting with `-` (e.g. -c -config.xml, which
+      # upstream accepts verbatim) from being parsed as grep options;
+      # without it GNU grep exits 2 on the missing file and the `if`
+      # skips refusal, booting a placeholder config unchecked. An
+      # inspection error (exit > 1: unreadable/missing file) must also
+      # refuse -- only a clean no-match (exit 1) proceeds.
+      ICECAST_GREP_STATUS=0
+      if grep -Eq -- 'hackme|__ICECAST_GENERATE_(source|relay|admin)__' "$ICECAST_EFFECTIVE_CONFIG"; then
         echo "icecast: error: $ICECAST_EFFECTIVE_CONFIG has a placeholder password" >&2
         echo "icecast: set strong source, relay and admin passwords first" >&2
         exit 1
+      else
+        ICECAST_GREP_STATUS=$?
+        if [[ "$ICECAST_GREP_STATUS" -ne 1 ]]; then
+          echo "icecast: error: cannot inspect $ICECAST_EFFECTIVE_CONFIG (grep exit $ICECAST_GREP_STATUS)" >&2
+          exit 1
+        fi
       fi
 
       # Upstream refuses to run as root (src/main.c root check) unless
@@ -526,6 +598,50 @@ class Icecast < Formula
     assert_match(/Icecast #{version}/,
                  shell_output("ICECAST_CONFIG=#{seeded_config} #{bin}/icecast --version"))
     refute_path_exists seeded_config
+
+    # 2b. Version options in non-leading positions are answered before
+    #     any config write or placeholder check (upstream parses them
+    #     during option parsing and exits before loading the config):
+    #     `-c fresh.xml -V` prints build info without creating the
+    #     file, even when the selected config carries placeholders;
+    #     `-c` consumes its filename so a version-looking filename is
+    #     treated as data. (ICECAST_CONFIG isolation: nothing is
+    #     seeded under the fresh paths.)
+    fresh_version = testpath/"fresh-version/icecast.xml"
+    assert_match(/Icecast #{version}/,
+                 shell_output("ICECAST_CONFIG=#{fresh_version} #{bin}/icecast -c #{fresh_version} -V 2>&1"))
+    refute_path_exists fresh_version
+    trailing_version = testpath/"trailing/icecast.xml"
+    assert_match(/Icecast #{version}/,
+                 shell_output("ICECAST_CONFIG=#{trailing_version} #{bin}/icecast -c #{trailing_version} -v 2>&1"))
+    refute_path_exists trailing_version
+    placeholder_default = testpath/"placeholder-default.xml"
+    cp pkgshare/"icecast.xml", placeholder_default
+    assert_match(/Icecast #{version}/,
+                 shell_output("ICECAST_CONFIG=#{placeholder_default} #{bin}/icecast -c #{trailing_version} --version 2>&1"))
+    version_filename = testpath/"-V"
+    cp pkgshare/"icecast.xml", version_filename
+    dash_c_v_out = shell_output("cd #{testpath} && ICECAST_CONFIG=#{trailing_version} #{bin}/icecast -c -V 2>&1", 1)
+    assert_match(/placeholder password/, dash_c_v_out)
+    refute_match(/Icecast #{version}/, dash_c_v_out)
+
+    # 2c. The placeholder guard terminates grep option parsing: both
+    #     `-c -config.xml` and `-c ./-config.xml` inspect the same
+    #     hyphen-leading filename (upstream accepts it verbatim), so
+    #     both refuse the placeholder config instead of skipping on a
+    #     grep exit-2 option error. The args stay relative (cd testpath)
+    #     so the leading dash reaches the guard; absolute paths would
+    #     never exercise the option-parsing branch. The pristine
+    #     sample copy carries the generate markers, which the guard
+    #     treats as placeholders.
+    dash_guard_out = shell_output(
+      "cd #{testpath} && cp #{pkgshare}/icecast.xml ./-config.xml && " \
+      "ICECAST_CONFIG=#{trailing_version} #{bin}/icecast -c -config.xml 2>&1; " \
+      "status=$?; echo \"---\"; " \
+      "ICECAST_CONFIG=#{trailing_version} #{bin}/icecast -c ./-config.xml 2>&1; " \
+      "echo \"status=$status\"; exit $status", 1)
+    assert_match(/placeholder password/, dash_guard_out)
+    assert_includes dash_guard_out, "-config.xml"
 
     # 3. Placeholder guard: launching with the pristine sample as the
     #    config must refuse to start (a verbatim copy still carries

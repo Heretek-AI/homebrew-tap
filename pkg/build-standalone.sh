@@ -168,8 +168,15 @@ fi
 # Permission denied" on the first keg ELF (crawlab publish run 49643557476;
 # script-only packages such as bluesky-pds never hit it because their ELF
 # payloads are installed writable). Make the private staged copies
-# owner-writable; the caller's prefix is left untouched.
-find "$STAGE_DIR" -type f -exec chmod u+w {} +
+# owner-writable; the caller's prefix is left untouched. -P keeps the
+# mode change on the staged tree when the input prefix contains
+# symlinks: GNU find would otherwise pass each link target to chmod,
+# and chmod dereferences links, so an outside target owned by the
+# builder could be made owner-writable before any containment check.
+# Directories are covered too: a real mode-0555 directory blocks
+# `sed -i` (which creates its replacement inside that directory) and
+# `mkdir -p` under it, not only symlinked ones.
+find -P "$STAGE_DIR" \( -type d -o -type f \) -exec chmod u+w {} +
 
 # Kyojin standalone relocation (Thread 7). The Homebrew keg is text-only and
 # embeds absolute libexec/var paths in kyojin-version and in the __LIBEXEC__
@@ -1088,15 +1095,52 @@ relocate_claper() {
 relocate_claper
 
 relocate_icecast() {
+  # Generic-builder gate (PR #197 follow-up): the builder accepts any
+  # --package name and relocate_icecast keys off libexec/icecast, so a
+  # foreign package shipping a native libexec/icecast (e.g. a
+  # hypothetical radio-tools bundle) would otherwise enter this path,
+  # find no generated assignments, and abort on the library bundling
+  # below. Icecast relocation applies to the icecast package only.
+  [[ "$PACKAGE" == "icecast" ]] || return 0
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/icecast"
-  [[ -f "$launcher" ]] || return 0
+  [[ -e "$launcher" ]] || return 0
   # Normalize symlinked parents before editing: `cp -a` staging preserves
   # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
   # through it would rewrite the caller's original launcher instead of
   # the staged copy (the relativize_links containment check below runs
   # too late, after the edit). Replace staged links with real copies so
   # only the staged tree is ever modified.
+  #
+  # Sample-first ordering (PR #197 follow-up): resolve the sample alias
+  # chain before materializing either parent directory. If
+  # share/icecast -> ../assets/config and its icecast.xml ->
+  # ../icecast.xml, the sample's link text resolves against the chained
+  # target dir (assets/config), not against share/ -- the dir loop below
+  # must materialize share/icecast/... from the already-resolved target.
+  # Kept as shell variables (not a helper): the stages must stay
+  # function-local so other relocations cannot inherit stale paths.
+  local resolved_sample_src=""
+  if [[ -L "$keg/share/icecast/icecast.xml" || -L "$keg/share/icecast" ]]; then
+    local sample_chain sample_link_text sample_dir
+    sample_chain="$keg/share/icecast/icecast.xml"
+    if [[ -L "$keg/share/icecast" ]]; then
+      sample_link_text="$(readlink -- "$keg/share/icecast")"
+      case "$sample_link_text" in
+      /*) sample_dir="$sample_link_text" ;;
+      *) sample_dir="$keg/share/$sample_link_text" ;;
+      esac
+      sample_chain="$sample_dir/icecast.xml"
+    fi
+    while [[ -L "$sample_chain" ]]; do
+      sample_link_text="$(readlink -- "$sample_chain")"
+      case "$sample_link_text" in
+      /*) sample_chain="$sample_link_text" ;;
+      *) sample_chain="$(dirname -- "$sample_chain")/$sample_link_text" ;;
+      esac
+    done
+    resolved_sample_src="$sample_chain"
+  fi
   if [[ -L "$keg/libexec" ]]; then
     local resolved_libexec
     resolved_libexec="$(readlink -f -- "$keg/libexec")"
@@ -1106,8 +1150,15 @@ relocate_icecast() {
     # `cp -a` preserves the source's read-only modes (0555 keg dirs,
     # 0444 files); the launcher edit below would then fail, so make
     # the staged copies owner-writable here -- the caller's source
-    # tree is untouched.
-    find "$keg/libexec" -exec chmod u+w {} + 2>/dev/null || true
+    # tree is untouched. -P keeps chmod on the staged tree: the copy
+    # may contain nested symlinks and chmod dereferences them.
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  else
+    # Real (non-symlink) libexec can itself be mode-0555: `sed -i`
+    # creates its replacement inside this directory, so make the
+    # write target owner-writable after the containment of the
+    # resolved copy (the stage is already a private temp dir).
+    chmod u+w -- "$keg/libexec" 2>/dev/null || true
   fi
   if [[ -L "$launcher" ]]; then
     local resolved_launcher
@@ -1115,14 +1166,15 @@ relocate_icecast() {
     rm -f -- "$launcher"
     cp -a -- "$resolved_launcher" "$launcher"
     chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
   fi
   # Same discipline for every other destination written below: a
   # symlinked share/var/lib parent (or an existing lib/<soname> link)
   # must be materialized as a real entry inside the staged tree
   # before any write, so no relocation write can follow a link out
   # of the package (the relativize_links containment check runs
-  # after the writes and cannot prevent them). Ordinary real
-  # directories are untouched.
+  # after the writes and cannot prevent them).
   local icecast_dir
   for icecast_dir in share share/icecast var lib; do
     if [[ -L "$keg/$icecast_dir" ]]; then
@@ -1135,17 +1187,48 @@ relocate_icecast() {
         # See above: staged copies inherit the source's read-only
         # modes; restore owner-writability so later relocation writes
         # (sample edits, state-dir creation, lib bundling) succeed.
-        find "$keg/$icecast_dir" -exec chmod u+w {} + 2>/dev/null || true
+        # -P keeps the mode change on staged entries only: chmod
+        # dereferences nested symlinks, which would otherwise touch
+        # targets outside the stage before containment rejects them.
+        find -P "$keg/$icecast_dir" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+      fi
+    else
+      # A real directory can be mode-0555 too (keg dirs install
+      # 0555): later writes under it (sample sed, state-dir mkdir,
+      # lib bundling) need owner-writability on the staged copy.
+      # `cp -a` preserved the input mode; the caller's tree is
+      # untouched.
+      if [[ -d "$keg/$icecast_dir" ]]; then
+        chmod u+w -- "$keg/$icecast_dir" 2>/dev/null || true
       fi
     fi
   done
-  if [[ -L "$keg/share/icecast/icecast.xml" ]]; then
+  # When the sample was an alias chain (resolved above before either
+  # parent moved), install the resolved source: the in-place lookup
+  # below would otherwise read share/icecast.xml -- the wrong file
+  # when share/icecast itself was a link into another tree.
+  if [[ -n "$resolved_sample_src" ]]; then
+    rm -f -- "$keg/share/icecast/icecast.xml"
+    mkdir -p "$keg/share/icecast"
+    cp -a -- "$resolved_sample_src" "$keg/share/icecast/icecast.xml"
+    chmod u+w -- "$keg/share/icecast/icecast.xml"
+  elif [[ -L "$keg/share/icecast/icecast.xml" ]]; then
     local resolved_sample
     resolved_sample="$(readlink -f -- "$keg/share/icecast/icecast.xml")"
     rm -f -- "$keg/share/icecast/icecast.xml"
     mkdir -p "$keg/share/icecast"
     cp -a -- "$resolved_sample" "$keg/share/icecast/icecast.xml"
     chmod u+w -- "$keg/share/icecast/icecast.xml"
+  elif [[ -f "$keg/share/icecast/icecast.xml" ]]; then
+    # Real sample file, possibly mode-0444: the relocation sed below
+    # rewrites it in place.
+    chmod u+w -- "$keg/share/icecast/icecast.xml" 2>/dev/null || true
+  else
+    # No sample in the tree: keep the staged sample dir writable for
+    # the state-dir layout without failing a foreign package.
+    if [[ -d "$keg/share/icecast" ]]; then
+      chmod u+w -- "$keg/share/icecast" 2>/dev/null || true
+    fi
   fi
   # Remember the baked keg paths before rewriting the assignments:
   # the packaged sample embeds the same roots (pkgshare and var), and
@@ -1198,8 +1281,12 @@ relocate_icecast() {
   # No post_install runs on a standalone host, so stage the two
   # directories the keg's post_install_steps would create: the
   # editable-config home the launcher seeds into, and the server
-  # <logdir> (missing logdir is fatal at startup).
+  # <logdir> (missing logdir is fatal at startup). The staged var
+  # tree may itself be read-only (0555 keg dirs preserved by cp -a)
+  # while a symlinked var was materialized above, so make the
+  # created dirs owner-writable for the archive.
   mkdir -p "$keg/var/icecast" "$keg/var/log/icecast"
+  chmod u+w -- "$keg/var" "$keg/var/icecast" "$keg/var/log" "$keg/var/log/icecast" 2>/dev/null || true
   printf 'relocated: %s (standalone var/icecast + var/log/icecast)\n' "$keg/var"
   # Bundle the libraries the standalone host cannot be assumed to
   # provide (libigloo, libtheora, and the openssl@4 closure
@@ -1223,6 +1310,10 @@ relocate_icecast() {
     local brew_prefix dep_lib dep_name dep_src candidate
     brew_prefix="$(dirname -- "$baked_var_root")"
     mkdir -p "$keg/lib"
+    # lib/ itself may be a staged mode-0555 dir (keg dirs install
+    # read-only, preserved by cp -a); the soname copies below write
+    # into it, so it must be owner-writable on the staged copy.
+    chmod u+w -- "$keg/lib" 2>/dev/null || true
     for dep_lib in libigloo.so.0 librhash.so.1 libtheora.so.1 libspeex.so.1 libcrypt.so.2 libssl.so.4 libcrypto.so.4; do
       case "$dep_lib" in
       libigloo.so.0) dep_name="libigloo" ;;

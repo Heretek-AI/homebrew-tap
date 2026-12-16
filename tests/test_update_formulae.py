@@ -6,6 +6,7 @@ Unit tests for update_formulae.py on the latest-main formula set.
 """
 
 import hashlib
+import io
 import json
 import sys
 import tempfile
@@ -781,7 +782,10 @@ end
         # archive. A targeted release update must refresh that URL
         # and its paired sha256 from the new tag (regression: the
         # URL was never matched, so the update falsely reported
-        # "No changes needed").
+        # "No changes needed"). The GitHub archive and Xiph tarball
+        # digests differ per URL (side_effect routes by URL); the
+        # updated Xiph pair must carry the Xiph digest, proving the
+        # rewrite used the Xiph download and not the GitHub one.
         sample_icecast = """class Icecast < Formula
   homepage "https://icecast.org/"
   url "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz"
@@ -789,7 +793,15 @@ end
   license "GPL-2.0-only"
 end
 """
-        new_sha = "e" * 64
+        github_sha = "f" * 64
+        xiph_sha = "e" * 64
+        assert github_sha != xiph_sha
+
+        def _sha_for_url(url, token=None):
+            if "downloads.xiph.org" in url:
+                return xiph_sha
+            return github_sha
+
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(tmpdir, "icecast.rb", sample_icecast)
             with (
@@ -798,19 +810,25 @@ end
                     return_value={"tag_name": "2.6.0"},
                 ),
                 patch(
-                    "update_formulae.download_and_compute_sha256", return_value=new_sha
+                    "update_formulae.download_and_compute_sha256",
+                    side_effect=_sha_for_url,
                 ) as mock_sha,
             ):
                 changed = update_formulae.update_upstream_release_formula(
                     str(formula_file), "xiph/icecast-server", dry_run=False
                 )
-            mock_sha.assert_called_with(
+            mock_sha.assert_any_call(
                 "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"
             )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
             self.assertIn("icecast-2.6.0.tar.gz", updated)
-            self.assertIn(new_sha, updated)
+            self.assertIn(
+                f'url "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"\n'
+                f'  sha256 "{xiph_sha}"',
+                updated,
+            )
+            self.assertNotIn(github_sha, updated)
             self.assertNotIn("2.5.0", updated)
 
     def test_is_xiph_tarball_url_accepts_only_exact_xiph_host(self):
@@ -904,7 +922,10 @@ end
 
     def test_update_upstream_release_formula_mixed_lookalike_and_real_url(self):
         # A lookalike url+sha pair earlier in the file must not steal
-        # the one Xiph rewrite from the real exact-host pair.
+        # the one Xiph rewrite from the real exact-host pair. Digests
+        # differ per URL (side_effect routes by URL); the rewritten
+        # Xiph pair must carry the Xiph digest, proving the replacer
+        # did not write the GitHub digest into the Xiph slot.
         sample_mixed = """class Mixed < Formula
   homepage "https://example.com/mixed"
   url "https://downloads.xiph.org@evil.example/releases/icecast/icecast-2.5.0.tar.gz"
@@ -914,7 +935,15 @@ end
   license "GPL-2.0-only"
 end
 """
-        new_sha = "d" * 64
+        github_sha = "c" * 64
+        xiph_sha = "d" * 64
+        assert github_sha != xiph_sha
+
+        def _sha_for_url(url, token=None):
+            if "downloads.xiph.org" in url:
+                return xiph_sha
+            return github_sha
+
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(tmpdir, "mixed.rb", sample_mixed)
             with (
@@ -924,7 +953,7 @@ end
                 ),
                 patch(
                     "update_formulae.download_and_compute_sha256",
-                    return_value=new_sha,
+                    side_effect=_sha_for_url,
                 ) as mock_sha,
             ):
                 changed = update_formulae.update_upstream_release_formula(
@@ -936,10 +965,11 @@ end
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
             self.assertIn(
-                'url "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"',
+                'url "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"\n'
+                f'  sha256 "{xiph_sha}"',
                 updated,
             )
-            self.assertIn(f'sha256 "{new_sha}"', updated)
+            self.assertNotIn(github_sha, updated)
             # The lookalike pair is untouched.
             self.assertIn(
                 'url "https://downloads.xiph.org@evil.example/releases/icecast/icecast-2.5.0.tar.gz"',
@@ -950,7 +980,10 @@ end
     def test_update_upstream_release_formula_unmatched_url_fails_explicitly(self):
         # A formula whose source URL matches neither the GitHub
         # tag-archive nor the Xiph pattern was never checked; the
-        # update must fail explicitly, not report "already at".
+        # update must fail explicitly, not report "already at". Both
+        # paths return False, so the test captures stdout and asserts
+        # the explicit "URL was not checked" diagnostic is present and
+        # the "already at" clean message is absent.
         sample_other = """class Other < Formula
   homepage "https://example.com/other"
   url "https://example.com/other-1.0.0.tar.gz"
@@ -969,10 +1002,14 @@ end
                     "update_formulae.download_and_compute_sha256", return_value="b" * 64
                 ),
             ):
-                changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "example/other", dry_run=False
-                )
+                with patch("sys.stdout", new_callable=io.StringIO) as captured:
+                    changed = update_formulae.update_upstream_release_formula(
+                        str(formula_file), "example/other", dry_run=False
+                    )
             self.assertFalse(changed)
+            output = captured.getvalue()
+            self.assertIn("the formula URL was not checked", output)
+            self.assertNotIn("already at", output)
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
@@ -1472,6 +1509,38 @@ class TestSyncPackagesEntry(unittest.TestCase):
                 json.loads(before)["packages"]["mcaptcha"]["version"],
                 "0.1.0.20251007083441-gitb215a41",
             )
+
+    def test_syncs_registry_version_from_xiph_tarball_url(self):
+        # CodeRabbit PR #197: a Xiph-source formula (icecast) has no
+        # explicit version line and its bump rewrites only the
+        # downloads.xiph.org URL + sha256, so the registry entry must
+        # follow the tarball's version (or the shadow build keeps
+        # requesting the stale one). A lookalike attacker-host URL
+        # must never set the registry version.
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                "class Mcaptcha < Formula\n"
+                '  url "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"\n'
+                '  sha256 "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"\n'
+                "end\n",
+                "2.5.0",
+            )
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            data = json.loads(packages.read_text(encoding="utf-8"))
+            self.assertEqual(data["packages"]["mcaptcha"]["version"], "2.6.0")
+            self.assertEqual(data["packages"]["other"]["version"], "9.9.9")
+        with tempfile.TemporaryDirectory() as td:
+            formula, packages = self._write(
+                Path(td),
+                "class Mcaptcha < Formula\n"
+                '  url "https://downloads.xiph.org@evil.example/releases/icecast/icecast-9.9.9.tar.gz"\n'
+                "end\n",
+                "2.5.0",
+            )
+            before = packages.read_text(encoding="utf-8")
+            update_formulae.sync_packages_entry(str(packages), str(formula))
+            self.assertEqual(packages.read_text(encoding="utf-8"), before)
 
     def test_matching_registry_version_is_not_rewritten(self):
         # Preservation for the S3776 helper extraction: when the first

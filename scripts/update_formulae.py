@@ -1382,23 +1382,41 @@ _GITHUB_TAG_URL_RES = (
     # Release-asset URLs rewritten by the builder/rolling updaters:
     #   url "https://github.com/<owner>/<repo>/releases/download/<tag>/<file>"
     re.compile(r'url\s+"https://github\.com/[^/"]+/[^/"]+/releases/download/([^/"]+)/'),
+    # Xiph release tarballs rewritten by update_upstream_release_formula:
+    #   url "https://downloads.xiph.org/releases/icecast/icecast-<ver>.tar.gz"
+    # (icecast: the formula pins the Xiph source tarball, not a GitHub
+    # archive; a targeted bump rewrites only this URL and its sha256,
+    # so the registry must follow the tarball's version or the shadow
+    # build keeps requesting the stale one). Exact-host validated via
+    # is_xiph_tarball_url at the call site before trusting the match.
+    re.compile(
+        r'url\s+"https://downloads\.xiph\.org/releases/icecast/icecast-([^/"]+?)\.tar\.gz"'
+    ),
 )
 
 
 def _url_derived_version(content: str) -> Optional[str]:
-    """Derive a version from the GitHub tag in a formula's URL, or None.
+    """Derive a version from the release tag in a formula's URL, or None.
 
     URL-only formulae (e.g. fider's tag-archive URL, peergos's
-    release-asset jar URL) have no explicit ``version`` line and the
-    updater rewrites only that GitHub tag URL and its sha256, so the
-    tag is the release the updater selected. A
+    release-asset jar URL, icecast's Xiph tarball URL) have no explicit
+    ``version`` line and the updater rewrites only that URL and its
+    sha256, so the embedded release is the updater's selection. A
     leading ``v`` is stripped (via ``_release_version``); tags that do
-    not start with a digit after stripping are not guessed at.
+    not start with a digit after stripping are not guessed at. Xiph
+    candidates must additionally pass ``is_xiph_tarball_url`` (exact
+    downloads.xiph.org host, expected tarball path) so a lookalike
+    attacker-host URL can never set the registry version.
     """
     for pattern in _GITHUB_TAG_URL_RES:
         match = pattern.search(content)
         if not match:
             continue
+        candidate = match.group(0)
+        url_match = re.search(r'"([^"]+)"', candidate)
+        if url_match and "downloads.xiph.org" in url_match.group(1):
+            if not is_xiph_tarball_url(url_match.group(1)):
+                continue
         version = _release_version(match.group(1))
         return version if re.match(r"\d", version) else None
     return None
