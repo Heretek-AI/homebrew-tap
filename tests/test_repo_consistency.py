@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -33,10 +34,7 @@ def load_workflow(name: str) -> dict:
 
 # Anchored declaration shapes for a formula's own tap-facing bind port.
 # The tap reserves ports listed in scripts/port_registry.json
-# ``reserved_range`` (currently 18000-18199); only ports in that range count
-# as tap-facing declarations. That keeps external-service ports (PostgreSQL 5432,
-# The tap reserves 18000-18199 (scripts/port_registry.json
-# ``reserved_range``); only ports in that range count as tap-facing
+# ``reserved_range``; only ports in that range count as tap-facing
 # declarations. That keeps external-service ports (PostgreSQL 5432,
 # Redis 6379, NUT upsd 3493, IPFS 5001), internal backend ports named
 # ``*_BACKEND_PORT``, and quoted upstream defaults out of the check,
@@ -44,7 +42,7 @@ def load_workflow(name: str) -> dict:
 # still caught. Covers every shape present in this tap:
 #   * service flags:  --port 18001, -port 18023, positional 127.0.0.1:18011
 #   * service env:    PORT: "18026", PBW_LISTEN_PORT=..., STUMP_PORT=...
-#   * config files:   port = 18018 (mcaptcha), port: 18036 (lemmy),
+#   * config files:   port = 18018 (mcaptcha), port = 18036 (lemmy),
 #     listen_port = 18053 (hickory), SERVER_PORT = 18039 (nutify),
 #     bindaddress = "127.0.0.1:18044" (kanidm)
 #   * launcher default: ${SERVER_PORT:-18024} (gamevault)
@@ -57,12 +55,17 @@ PORT_VALUE_PATTERNS = (
     re.compile(r"\blisten_port\s*=\s*(\d{4,5})"),
     re.compile(r"\bSERVER_PORT:?-(\d{4,5})"),
 )
-RESERVED_RANGE = tuple(
-    json.loads(PORTS_PATH.read_text(encoding="utf-8")).get(
+
+
+def load_reserved_range(path: Path = PORTS_PATH) -> tuple[int, int]:
+    """Load the tap-facing reserved port bounds from the port registry."""
+    bounds = json.loads(path.read_text(encoding="utf-8")).get(
         "reserved_range", [18000, 18099]
     )
-)
-RESERVED_RANGE = (18000, 18199)
+    return (int(bounds[0]), int(bounds[1]))
+
+
+RESERVED_RANGE = load_reserved_range()
 # A token is an internal backend port when BACKEND appears in its own
 # identifier (OPENREGEX_BACKEND_PORT), in the env key directly attached to
 # the value, or in the sentence immediately introducing `127.0.0.1:<port>`
@@ -248,6 +251,28 @@ class TestRepoConsistency(unittest.TestCase):
                     f"Formula/{name}.rb never declares its registered port {registered}; "
                     "the binding declaration must be visible for the registry check",
                 )
+
+    def test_reserved_range_comes_from_port_registry(self) -> None:
+        # CodeRabbit PR #260: RESERVED_RANGE must be loaded from
+        # scripts/port_registry.json instead of hardcoded to today's
+        # bounds, so an expanded registry range is honoured.
+        global RESERVED_RANGE
+        with tempfile.TemporaryDirectory() as td:
+            registry = Path(td) / "port_registry.json"
+            registry.write_text(
+                json.dumps({"reserved_range": [18000, 18299]}), encoding="utf-8"
+            )
+            self.assertEqual(load_reserved_range(registry), (18000, 18299))
+        self.assertEqual(RESERVED_RANGE, tuple(self.ports["reserved_range"]))
+        original = RESERVED_RANGE
+        try:
+            RESERVED_RANGE = (18000, 18299)
+            self.assertEqual(
+                formula_declared_ports('environment_variables PORT: "18202"\n'),
+                {18202},
+            )
+        finally:
+            RESERVED_RANGE = original
 
     def test_port_checker_flags_synthetic_mismatch(self) -> None:
         # Unit-test the checker itself: a formula binding a port other than

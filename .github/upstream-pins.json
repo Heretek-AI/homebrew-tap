@@ -1625,7 +1625,7 @@
       "branch": "master",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "37b49d65c5035084c20cdd7bf86d7a7eb6588cf2c9cdd31c7fa867cf98b1e49a",
+      "formula_sha256": "25f681a1a94b97aa89be2e7f107ecaec37675286aec9bfbb4b7d3bce14961e0f",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2157,7 +2157,7 @@
       "branch": "develop",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "8e04ae6292da43e1832b74d31e02c5764286ecf023ab4ef29f0538fa88f14719",
+      "formula_sha256": "9e49b339b1623ff772d4ccf8af24ecb873842757a2cd69448af328efabec4008",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2195,7 +2195,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "22bf5b0a05cbed851688df34b0dfc3cb3fed30f6db0b88e8490bf607ba1d789d",
+      "formula_sha256": "648b4846316bace07f73603272ca3b16be11b45aca896516fdfd4b2b555ad212",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2233,7 +2233,7 @@
       "branch": "master",
       "track": "commit",
       "timeout_minutes": 60,
-      "formula_sha256": "b27b5ba04aaab81a084b0c7ddfff2d3a1665a61f75bc12502f95257263c4f279",
+      "formula_sha256": "cae89eff86df8babb0d390758263d8382a9fbbf213ed04265f625f77f8565980",
       "variants": {
         "cpu": {
           "status": "enabled",

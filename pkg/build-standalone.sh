@@ -516,7 +516,7 @@ relocate_peergos
 # and standalone layouts, so the two baked Homebrew paths are the
 # PEERGOS-style java default naming the keg-only openjdk@25 keg and the
 # var root default. Rewrite GRIMMORY_JAVA to "${GRIMMORY_JAVA:-java}"
-# so the standalone host's Java >= 25 on PATH is used (GRIMMORY_JAVA
+# so the standalone host's Java 25 on PATH is used (GRIMMORY_JAVA
 # still overrides it at runtime) and GRIMMORY_VAR to
 # "$GRIMMORY_ROOT/var/grimmory" so state lives inside the extracted
 # package (GRIMMORY_VAR still overrides it); no Homebrew prefix
@@ -536,10 +536,21 @@ relocate_grimmory() {
     die "symlinked bin/ directory in staged package: $keg/bin"
   fi
   # Materialize a symlinked launcher before editing (openregex/peergos
-  # parity): only the staged copy is ever modified.
+  # parity): only the staged copy is ever modified. Validate the link
+  # target first: unlinking would remove the evidence that
+  # relativize_links needs, and a link escaping both the stage and the
+  # input prefix would import an external file into the package.
   if [[ -L "$launcher" ]]; then
-    local resolved_launcher
-    resolved_launcher="$(readlink -f -- "$launcher")"
+    local resolved_launcher input_root
+    resolved_launcher="$(readlink -f -- "$launcher" 2>/dev/null || true)"
+    if [[ -z "$resolved_launcher" || ! -e "$resolved_launcher" ]]; then
+      die "dangling symlink: $launcher -> $(readlink -- "$launcher")"
+    fi
+    input_root="$(cd "$INPUT_DIR" && pwd -P)"
+    case "$resolved_launcher" in
+    "$STAGE_DIR"/* | "$input_root"/*) ;;
+    *) die "symlink escapes staged package: $launcher -> $(readlink -- "$launcher")" ;;
+    esac
     rm -f -- "$launcher"
     cp -a -- "$resolved_launcher" "$launcher"
   fi
@@ -747,6 +758,22 @@ relocate_mantisbt() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/mantisbt"
   [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked libexec/ before editing: `cp -a` staging preserves
+  # an absolute libexec link verbatim, and `sed -i` through it would edit
+  # the caller's original launcher outside the stage (the relativize_links
+  # containment check below runs too late, after the edit). Ordinary kegs
+  # install a real libexec/ directory.
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
+  # Materialize a symlinked launcher before editing (grimmory/openregex
+  # parity): only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \
     -e 's|^[[:space:]]*MANTISBT_NGINX=.*|MANTISBT_NGINX="nginx"|' \
@@ -792,6 +819,22 @@ relocate_jellyfin_vue() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/jellyfin-vue"
   [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked libexec/ before editing: `cp -a` staging preserves
+  # an absolute libexec link verbatim, and `sed -i` through it would edit
+  # the caller's original launcher outside the stage (the relativize_links
+  # containment check below runs too late, after the edit). Ordinary kegs
+  # install a real libexec/ directory.
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
+  # Materialize a symlinked launcher before editing (mantisbt parity):
+  # only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \
     -e 's|^[[:space:]]*JELLYFIN_VUE_NGINX=.*|JELLYFIN_VUE_NGINX="nginx"|' \
@@ -2055,6 +2098,14 @@ relocate_linuxgsm() {
   local keg="$STAGE_DIR"
   local version_file="$keg/libexec/linuxgsm-version"
   [[ -f "$version_file" ]] || return 0
+  # Reject a symlinked libexec/ before editing: `cp -a` staging preserves
+  # an absolute libexec link verbatim, and `sed -i` through it would edit
+  # the caller's original version file outside the stage (the
+  # relativize_links containment check below runs too late, after the
+  # edit). Ordinary kegs install a real libexec/ directory.
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
   # shellcheck disable=SC2016 # $(...) must reach the file literally
   sed -i \
     -e '1i LINUXGSM_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
