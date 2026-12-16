@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor)
         type: choice
         options:
           - libosmos
@@ -32,6 +32,7 @@ on:
           - gamevault
           - nutify
           - phanpy
+          - mermaid-live-editor
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -416,15 +417,16 @@ jobs:
             fi
           fi
           # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
-          # openregex, peergos, gamevault, nutify and phanpy listed
-          # binaries are shell wrappers, so --script-only forwards
+          # openregex, peergos, gamevault, nutify, phanpy and
+          # mermaid-live-editor listed binaries are shell wrappers, so
+          # --script-only forwards
           # --allow-no-elf for the wrappers; the builder still
           # inventories and rewrites every ELF in the package (incl.
           # libexec/**/*.node, cal-com's libexec/app Prisma
           # engines/deasync addon and openregex's/nutify's
           # site-packages extension wheels) and the validator scans
           # every extracted ELF, so no ELF ships unchecked (ETCv5).
-          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ]; then
+          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ]; then
             extra_args+=(--script-only)
           fi
           bash pkg/build-standalone.sh \

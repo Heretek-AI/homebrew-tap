@@ -497,6 +497,63 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
 
+    def test_mermaid_live_editor_static_site_and_port(self):
+        # Mermaid Live Editor is a static SvelteKit site served by
+        # nginx (upstream's Docker stage), not a Go/Node server and
+        # not the mermaid core library CLI (homebrew-core ships
+        # mermaid-cli). The keg stages the built site under
+        # libexec/site and the launcher renders nginx serving it;
+        # the tap port must be the next free sequential port and
+        # must not reuse openregex's internal backend port.
+        formula = (REPO_ROOT / "Formula" / "mermaid-live-editor.rb").read_text(encoding="utf-8")
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn("pnpm", formula)
+        self.assertIn("https://mermaid.ink", formula)
+        self.assertIn("127.0.0.1:18028", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["mermaid-live-editor"]
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(entry["version"], match.group(1))
+        self.assertEqual(entry["binaries"], ["bin/mermaid-live-editor"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["mermaid-live-editor"]["repo"])
+        self.assertEqual(
+            pins["packages"]["mermaid-live-editor"]["track"], "commit"
+        )
+        # Port agreement: registry, formula service and launcher
+        # default must all be 18028, distinct from every other
+        # registered tap-facing port (18022 is openregex's internal
+        # backend default, not a tap-facing port).
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            int(ports["services"]["mermaid-live-editor"]["port"]), 18028
+        )
+        service = re.search(r'MERMAID_LIVE_EDITOR_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18028)
+        launcher_default = re.search(
+            r"MERMAID_LIVE_EDITOR_PORT:-([0-9]+)", formula
+        )
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18028)
+        openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
+        backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
+        self.assertIsNotNone(backend)
+        self.assertNotEqual(18028, int(backend.group(1)))
+        # The listed binary is a shell launcher over a text-only keg,
+        # so the publish job must build it --script-only, and the
+        # standalone builder must relocate the baked nginx/var paths.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "mermaid-live-editor" ]', workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        self.assertIn("relocate_mermaid_live_editor()", builder)
+        self.assertIn("MERMAID_LIVE_EDITOR_NGINX=", builder)
+        self.assertIn("MERMAID_LIVE_EDITOR_VAR_DEFAULT=", builder)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -1409,6 +1466,7 @@ class TestWorkflow(unittest.TestCase):
             "stump",
             "gamevault",
             "phanpy",
+            "mermaid-live-editor",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)

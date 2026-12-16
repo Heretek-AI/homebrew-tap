@@ -256,6 +256,18 @@
       ],
       "libraries": [],
       "note": "Minimalistic opinionated Mastodon web client (pure static PWA: hash-based URLs, no server process, database, or server-side state) built from the pinned 2026.11.30.d173716 source tarball following upstream's documented custom-build path (Node 24: npm ci + npm run build; vite build into dist/) and served by nginx (the mermaid-live-editor pattern; upstream publishes no Docker image or nginx config). The keg stages the built site under libexec/site with a self-locating launcher that renders an nginx config (index.html fallback, compose/ entry, service-worker no-cache) under var/phanpy/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); Node is build-only. Standalone relocation (relocate_phanpy in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/phanpy (PHANPY_VAR still overrides), so no Homebrew prefix is needed at runtime. Accounts, drafts, and timelines live in the browser against the user's Mastodon instance; nothing is stored on this host. Build-time baked configuration cannot be changed at runtime without rebuilding: client name Phanpy, no canonical website URL, translations default to translang.phanpy.social (contacted only on translate), optional GIPHY/img-alt integrations disabled. Service bind: 127.0.0.1:18032 (PHANPY_HOST/PHANPY_PORT; upstream has no server port); front public use with a TLS reverse proxy."
+    },
+    "mermaid-live-editor": {
+      "formula": "mermaid-live-editor",
+      "repo": "mermaid-js/mermaid-live-editor",
+      "version": "2.0.67.20261210152954-gitccd5ad2",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/mermaid-live-editor"
+      ],
+      "libraries": [],
+      "note": "Mermaid Live Editor (the self-hostable mermaid-js editor app, not the mermaid core library/CLI, which homebrew-core ships as mermaid-cli) built from the pinned master commit tarball ccd5ad2 (package.json 2.0.67; upstream publishes no tags or releases, only the rolling Docker image) following the upstream Dockerfile: Node 26 (the .node-version/Dockerfile pin) + pnpm install --frozen-lockfile + pnpm build into the adapter-static docs/ tree, staged under libexec/site with a self-locating launcher that renders an nginx config (upstream try_files fallback) under var/mermaid-live-editor/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); Node/pnpm are build-only. Standalone relocation (relocate_mermaid_live_editor in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/mermaid-live-editor (MERMAID_LIVE_EDITOR_VAR still overrides), so no Homebrew prefix is needed at runtime. No database or server-side state: editing/preview render client-side and share links encode the diagram in the URL. Renderer/Kroki/Mermaid Chart integrations are baked at build time from the committed .env (https://mermaid.ink, https://kroki.io; analytics disabled) exactly as in the published Docker image and are contacted only for those export actions. Service bind: 127.0.0.1:18028 (MERMAID_LIVE_EDITOR_HOST/MERMAID_LIVE_EDITOR_PORT; upstream Docker default is all interfaces on 8080); front public use with a TLS reverse proxy."
     }
   }
 }

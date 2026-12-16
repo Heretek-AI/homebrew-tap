@@ -598,6 +598,34 @@ relocate_phanpy() {
 }
 relocate_phanpy
 
+# Mermaid Live Editor standalone relocation. The Homebrew keg is the
+# built static site under libexec/site plus a self-locating text
+# launcher; there is no ELF anywhere in the keg. Only two baked
+# absolute paths need rewriting for a standalone host:
+#   * MERMAID_LIVE_EDITOR_NGINX: the keg's nginx opt-bin path ->
+#     "nginx" from PATH (the host must provide nginx for the serving
+#     stage; no Homebrew prefix).
+#   * MERMAID_LIVE_EDITOR_VAR_DEFAULT: the keg var path ->
+#     <package>/var/mermaid-live-editor derived from the launcher's
+#     own real location (MERMAID_LIVE_EDITOR_VAR still overrides it,
+#     like BLUESKY_PDS_VAR).
+# The launcher already derives libexec/site from readlink -f of its
+# own path, so no libexec rewrite is needed. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_mermaid_live_editor() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/mermaid-live-editor"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^MERMAID_LIVE_EDITOR_NGINX=.*|MERMAID_LIVE_EDITOR_NGINX="nginx"|' \
+    -e 's|^MERMAID_LIVE_EDITOR_VAR_DEFAULT=.*|MERMAID_LIVE_EDITOR_VAR_DEFAULT="${MERMAID_LIVE_EDITOR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mermaid-live-editor}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_mermaid_live_editor
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute
