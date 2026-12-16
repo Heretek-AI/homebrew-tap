@@ -2341,6 +2341,43 @@
           "reason": "Plugins target AMD gfx1151 HIP only; CPU fake backend is test-only"
         }
       }
+    },
+    "minecraft-server": {
+      "formula": "minecraft-server",
+      "remote": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+      "repo": "Mojang/minecraft-server",
+      "track": "bundle_release",
+      "timeout_minutes": 60,
+      "formula_sha256": "e42a170f6596938c35101689f5be4ed5ff9a4ff776dca7a87105846a1130c818",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "26.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Java game server (proprietary jar); no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Java game server; CPU-only server jar"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Java game server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Java game server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

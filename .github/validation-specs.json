@@ -697,22 +697,6 @@
         ]
       }
     },
-    "mantisbt": {
-      "binaries": [
-        "bin/mantisbt"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/mantisbt",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/mantisbt",
-          "--help"
-        ]
-      }
-    },
     "tryton": {
       "binaries": [
         "bin/trytond",
@@ -913,6 +897,22 @@
         "required_libs": []
       }
     },
+    "mantisbt": {
+      "binaries": [
+        "bin/mantisbt"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/mantisbt",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/mantisbt",
+          "--help"
+        ]
+      }
+    },
     "grimmory": {
       "binaries": [
         "bin/grimmory"
@@ -967,6 +967,22 @@
         ],
         "help_cmd": [
           "bin/crucible",
+          "--help"
+        ]
+      }
+    },
+    "minecraft-server": {
+      "binaries": [
+        "bin/minecraft-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/minecraft-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/minecraft-server",
           "--help"
         ]
       }

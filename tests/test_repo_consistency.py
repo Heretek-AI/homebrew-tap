@@ -40,6 +40,15 @@ def load_workflow(name: str) -> dict:
 # ``*_BACKEND_PORT``, and quoted upstream defaults out of the check,
 # while any formula accidentally binding another reserved-range port is
 # still caught. Covers every shape present in this tap:
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``; extended from 18000-18099 for the wave54c 181xx
+# assignments such as minecraft-server 18138); only ports in that range
+# count as tap-facing declarations. That keeps external-service ports
+# (PostgreSQL 5432, Redis 6379, NUT upsd 3493, IPFS 5001), internal
+# backend ports named ``*_BACKEND_PORT``, and quoted upstream defaults
+# out of the check, while any formula accidentally binding another
+# reserved-range port is still caught. Covers every shape present in
+# this tap:
 #   * service flags:  --port 18001, -port 18023, positional 127.0.0.1:18011
 #   * service env:    PORT: "18026", PBW_LISTEN_PORT=..., STUMP_PORT=...
 #   * config files:   port = 18018 (mcaptcha), port = 18036 (lemmy),

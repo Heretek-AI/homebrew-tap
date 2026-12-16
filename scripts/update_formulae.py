@@ -372,12 +372,18 @@ def fetch_json(url: str, token: str = None) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def download_and_compute_sha256(url: str, token: str = None) -> str:
+def download_and_compute_sha256(
+    url: str,
+    token: str = None,
+    expected_sha1: str = None,
+    expected_size: int = None,
+) -> str:
     req = urllib.request.Request(url)
     req.add_header("User-Agent", "Homebrew-Tap-Updater")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     hasher = hashlib.sha256()
+    sha1_hasher = hashlib.sha1()
     received = 0
     expected = None
     with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
@@ -389,11 +395,24 @@ def download_and_compute_sha256(url: str, token: str = None) -> str:
                 expected = None
         while chunk := resp.read(65536):
             hasher.update(chunk)
+            sha1_hasher.update(chunk)
             received += len(chunk)
     if expected is not None and received < expected:
         raise ValueError(
             f"Incomplete download from {url}: received {received} of {expected} bytes"
         )
+    if expected_size is not None and received != expected_size:
+        raise ValueError(
+            f"Download size mismatch from {url}: "
+            f"expected {expected_size} bytes, received {received}"
+        )
+    if expected_sha1 is not None:
+        actual_sha1 = sha1_hasher.hexdigest()
+        if actual_sha1 != expected_sha1.lower():
+            raise ValueError(
+                f"SHA-1 mismatch from {url}: "
+                f"expected {expected_sha1}, got {actual_sha1}"
+            )
     return hasher.hexdigest()
 
 
@@ -1177,16 +1196,26 @@ def update_release_lock_formula(
     return True
 
 
-BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com"}
+BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com", "piston-meta.mojang.com"}
+_MOJANG_META_HOST = "piston-meta.mojang.com"
+_MOJANG_DATA_HOST = "piston-data.mojang.com"
+_MOJANG_MANIFEST_PATH_RE = re.compile(r"^/mc/game/version_manifest_v2\.json$")
+_MOJANG_VERSION_PATH_RE = re.compile(r"^/v1/packages/[0-9a-f]{40}/[^/]+\.json$")
+_MOJANG_SERVER_PATH_RE = re.compile(r"^/v1/objects/([0-9a-f]{40})/server\.jar$")
+_MOJANG_SERVER_URL_RE = re.compile(
+    r"^https://piston-data\.mojang\.com/v1/objects/[0-9a-f]{40}/server\.jar$"
+)
+_MOJANG_VERSION_RE = re.compile(r"^v?(\d+(?:\.\d+)+)$")
 
 
 def _bundle_version_from_livecheck_json(data) -> Optional[str]:
     """Pick the newest dotted-numeric version from a livecheck tag listing.
 
-    The listing shape is the Docker Hub tags API the bundle formulae
-    declare in their ``livecheck`` block (``results[].name``, e.g.
-    ``v4.23.0``); a leading ``v`` is stripped and non-version tags
-    (``latest``) are ignored.
+    Supports the two shapes bundle formulae declare in their ``livecheck``
+    block: the Docker Hub tags API (``results[].name``, e.g. ``v4.23.0``)
+    and Mojang's piston-meta version manifest (``latest.release``, e.g.
+    ``26.4`` for minecraft-server). A leading ``v`` is stripped and
+    non-version tags (``latest``) are ignored.
     """
     if not isinstance(data, dict):
         return None
@@ -1197,6 +1226,12 @@ def _bundle_version_from_livecheck_json(data) -> Optional[str]:
         match = re.match(r"^v?(\d+(?:\.\d+)+)$", str(entry.get("name", "")))
         if match and _dotted_version_tuple(match.group(1)) is not None:
             versions.append(match.group(1))
+    if not versions:
+        latest = data.get("latest")
+        if isinstance(latest, dict):
+            match = re.match(r"^v?(\d+(?:\.\d+)+)$", str(latest.get("release", "")))
+            if match and _dotted_version_tuple(match.group(1)) is not None:
+                versions.append(match.group(1))
     if not versions:
         return None
     return max(versions, key=_dotted_version_tuple)
@@ -1280,30 +1315,39 @@ _BUNDLE_URL_LINE_RE = re.compile(r'^([ \t]*url[ \t]+")([^"\n]+)("[^\n]*\n?)$')
 _BUNDLE_SHA_LINE_RE = re.compile(r'^([ \t]*sha256[ \t]+")[0-9a-fA-F]+("[^\n]*\n?)$')
 
 
-def _bundle_pair_index(lines, current_version):
-    """Index of the first url line containing the version, sha-paired next."""
+def _bundle_url_sha_pair(lines, predicate):
+    """(url index, sha256 index) for a matching url, allowing a version line."""
     for index, line in enumerate(lines[:-1]):
         match = _BUNDLE_URL_LINE_RE.match(line)
-        if (
-            match
-            and current_version in match.group(2)
-            and _BUNDLE_SHA_LINE_RE.match(lines[index + 1])
-        ):
-            return index
+        if not (match and predicate(match.group(2))):
+            continue
+        for sha_index in (index + 1, index + 2):
+            if sha_index >= len(lines):
+                break
+            if _BUNDLE_SHA_LINE_RE.match(lines[sha_index]):
+                return index, sha_index
+            if sha_index == index + 1 and not re.match(
+                r'^\s*version\s+"', lines[sha_index]
+            ):
+                break
     return None
 
 
-def _rewrite_bundle_pair(content, current_version, latest_version, sha256_digest):
-    """Substitute version + sha256 into the paired url/sha256 lines."""
+def _bundle_pair_index(lines, current_version):
+    """Index of the first url line containing the version, sha-paired nearby."""
+    pair = _bundle_url_sha_pair(lines, lambda url: current_version in url)
+    return pair[0] if pair else None
+
+
+def _rewrite_bundle_url_pair(
+    content, url_index, sha_index, new_url, latest_version, sha256_digest
+):
+    """Write url + sha256 into the paired lines and bump explicit version."""
     lines = content.splitlines(keepends=True)
-    index = _bundle_pair_index(lines, current_version)
-    if index is None:
-        return None
-    url_match = _BUNDLE_URL_LINE_RE.match(lines[index])
-    sha_match = _BUNDLE_SHA_LINE_RE.match(lines[index + 1])
-    new_url = url_match.group(2).replace(current_version, latest_version, 1)
-    lines[index] = f"{url_match.group(1)}{new_url}{url_match.group(3)}"
-    lines[index + 1] = f"{sha_match.group(1)}{sha256_digest}{sha_match.group(2)}"
+    url_match = _BUNDLE_URL_LINE_RE.match(lines[url_index])
+    sha_match = _BUNDLE_SHA_LINE_RE.match(lines[sha_index])
+    lines[url_index] = f"{url_match.group(1)}{new_url}{url_match.group(3)}"
+    lines[sha_index] = f"{sha_match.group(1)}{sha256_digest}{sha_match.group(2)}"
     updated = "".join(lines)
     if re.search(r'^\s*version\s+"', updated, re.MULTILINE):
         updated = re.sub(
@@ -1313,7 +1357,266 @@ def _rewrite_bundle_pair(content, current_version, latest_version, sha256_digest
             count=1,
             flags=re.MULTILINE,
         )
+    return updated
+
+
+def _rewrite_bundle_pair(content, current_version, latest_version, sha256_digest):
+    """Substitute version + sha256 into the paired url/sha256 lines."""
+    lines = content.splitlines(keepends=True)
+    pair = _bundle_url_sha_pair(lines, lambda url: current_version in url)
+    if pair is None:
+        return None
+    url_index, sha_index = pair
+    url_match = _BUNDLE_URL_LINE_RE.match(lines[url_index])
+    new_url = url_match.group(2).replace(current_version, latest_version, 1)
+    updated = _rewrite_bundle_url_pair(
+        content, url_index, sha_index, new_url, latest_version, sha256_digest
+    )
     return new_url, updated
+
+
+def _validated_mojang_url(url, host, path_re):
+    """Rebuild a Mojang URL from an exact host and validated path."""
+    if not isinstance(url, str):
+        return None
+    parsed = urllib.parse.urlparse(url)
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    try:
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if hostname != host or port is not None:
+        return None
+    if not path_re.match(parsed.path):
+        return None
+    return f"https://{host}{parsed.path}"
+
+
+def _is_mojang_bundle_formula(content: str) -> bool:
+    """True when the formula's primary or livecheck URL is Mojang piston."""
+    candidates = []
+    livecheck_url = _livecheck_url(content)
+    if livecheck_url:
+        candidates.append(livecheck_url)
+    url_match = re.search(r'^\s*url\s+"([^"]+)"', content, re.MULTILINE)
+    if url_match:
+        candidates.append(url_match.group(1))
+    for url in candidates:
+        try:
+            hostname = urllib.parse.urlparse(url).hostname
+        except ValueError:
+            continue
+        if hostname in (_MOJANG_META_HOST, _MOJANG_DATA_HOST):
+            return True
+    return False
+
+
+def _fetch_mojang_manifest(content: str, formula_path: str):
+    """Fetch the allowlisted Mojang version manifest, or None fail-closed."""
+    livecheck_url = _livecheck_url(content)
+    manifest_url = _validated_mojang_url(
+        livecheck_url, _MOJANG_META_HOST, _MOJANG_MANIFEST_PATH_RE
+    )
+    if manifest_url is None:
+        print(
+            f"[-] No validated Mojang version manifest in {formula_path}; leaving unchanged"
+        )
+        return None
+    try:
+        manifest = fetch_json(manifest_url)
+    except Exception as ex:
+        print(f"[-] Failed to fetch Mojang version manifest for {formula_path}: {ex}")
+        return None
+    if not isinstance(manifest, dict):
+        print(
+            f"[-] Invalid Mojang version manifest for {formula_path}; leaving unchanged"
+        )
+        return None
+    return manifest
+
+
+def _select_mojang_release(manifest, tag: str, formula_path: str) -> Optional[str]:
+    """Pick the requested or latest release version from the manifest."""
+    if tag and tag != "latest":
+        raw_version = str(tag)
+    else:
+        latest = manifest.get("latest")
+        raw_version = str(latest.get("release", "")) if isinstance(latest, dict) else ""
+    match = _MOJANG_VERSION_RE.match(raw_version)
+    if not match or _dotted_version_tuple(match.group(1)) is None:
+        print(
+            f"[-] Mojang manifest has no valid dotted release version "
+            f"({raw_version!r}) for {formula_path}; leaving unchanged"
+        )
+        return None
+    return match.group(1)
+
+
+def _resolve_mojang_server_artifact(manifest, version: str, formula_path: str):
+    """Resolve the validated server.jar URL for a Mojang release version."""
+    versions = manifest.get("versions")
+    version_entry = None
+    if isinstance(versions, list):
+        for entry in versions:
+            if isinstance(entry, dict) and entry.get("id") == version:
+                version_entry = entry
+                break
+    if version_entry is None:
+        print(
+            f"[-] Mojang manifest has no version entry for {version} "
+            f"in {formula_path}; leaving unchanged"
+        )
+        return None
+    metadata_url = _validated_mojang_url(
+        version_entry.get("url"), _MOJANG_META_HOST, _MOJANG_VERSION_PATH_RE
+    )
+    if metadata_url is None:
+        print(
+            f"[-] Refusing unsafe Mojang version metadata URL for {version} "
+            f"in {formula_path}"
+        )
+        return None
+    try:
+        metadata = fetch_json(metadata_url)
+    except Exception as ex:
+        print(
+            f"[-] Failed to fetch Mojang metadata for {version} in {formula_path}: {ex}"
+        )
+        return None
+    downloads = metadata.get("downloads") if isinstance(metadata, dict) else None
+    server = downloads.get("server") if isinstance(downloads, dict) else None
+    if not isinstance(server, dict):
+        print(
+            f"[-] Mojang metadata for {version} has no server download in {formula_path}"
+        )
+        return None
+    artifact_url = _validated_mojang_url(
+        server.get("url"), _MOJANG_DATA_HOST, _MOJANG_SERVER_PATH_RE
+    )
+    expected_sha1 = server.get("sha1")
+    expected_size = server.get("size")
+    if artifact_url is None:
+        print(
+            f"[-] Refusing unsafe Mojang server artifact URL for {version} "
+            f"in {formula_path}"
+        )
+        return None
+    path_match = _MOJANG_SERVER_PATH_RE.match(urllib.parse.urlparse(artifact_url).path)
+    if (
+        path_match is None
+        or not isinstance(expected_sha1, str)
+        or path_match.group(1) != expected_sha1
+    ):
+        print(
+            f"[-] Refusing mismatched Mojang server artifact URL/SHA1 for {version} "
+            f"in {formula_path}"
+        )
+        return None
+    if (
+        not isinstance(expected_size, int)
+        or isinstance(expected_size, bool)
+        or expected_size <= 0
+    ):
+        print(
+            f"[-] Refusing invalid Mojang server artifact size for {version} "
+            f"in {formula_path}"
+        )
+        return None
+    return artifact_url, expected_sha1, expected_size
+
+
+def _rewrite_mojang_bundle_pair(content, new_url, latest_version, sha256_digest):
+    lines = content.splitlines(keepends=True)
+    pair = _bundle_url_sha_pair(
+        lines, lambda url: bool(_MOJANG_SERVER_URL_RE.match(url))
+    )
+    if pair is None:
+        return None
+    url_index, sha_index = pair
+    return _rewrite_bundle_url_pair(
+        content, url_index, sha_index, new_url, latest_version, sha256_digest
+    )
+
+
+def _update_mojang_bundle_formula(
+    resolved_path: Path,
+    content: str,
+    current_version: str,
+    tag: str,
+    dry_run: bool,
+    formula_path: str,
+) -> bool:
+    """Update a Mojang server.jar formula via piston-meta release metadata."""
+    manifest = _fetch_mojang_manifest(content, formula_path)
+    if manifest is None:
+        return False
+    latest_version = _select_mojang_release(manifest, tag, formula_path)
+    if latest_version is None:
+        return False
+    current_tuple = _dotted_version_tuple(current_version)
+    latest_tuple = _dotted_version_tuple(latest_version)
+    if (
+        current_tuple is not None
+        and latest_tuple is not None
+        and latest_tuple <= current_tuple
+    ):
+        print(
+            f"[*] Skipping {formula_path}: latest Mojang release {latest_version} "
+            f"does not advance pinned version {current_version}"
+        )
+        return False
+    resolved_artifact = _resolve_mojang_server_artifact(
+        manifest, latest_version, formula_path
+    )
+    if resolved_artifact is None:
+        return False
+    artifact_url, expected_sha1, expected_size = resolved_artifact
+    if (
+        _rewrite_mojang_bundle_pair(content, artifact_url, latest_version, "0" * 64)
+        is None
+    ):
+        print(
+            f"[-] Failed to update {formula_path}: Mojang server.jar "
+            "url/sha256 pair was not found"
+        )
+        return False
+    print(
+        f"[*] Computing SHA256 for Mojang server release {latest_version} "
+        f"({artifact_url})..."
+    )
+    try:
+        sha256_digest = download_and_compute_sha256(
+            artifact_url,
+            expected_sha1=expected_sha1,
+            expected_size=expected_size,
+        )
+    except Exception as ex:
+        print(f"[-] Error downloading {artifact_url}: {ex}")
+        return False
+    updated = _rewrite_mojang_bundle_pair(
+        content, artifact_url, latest_version, sha256_digest
+    )
+    if updated is None or updated == content:
+        print(f"[*] No changes needed for {formula_path} (already at {latest_version})")
+        return False
+    if dry_run:
+        print(
+            f"[DRY-RUN] Mojang bundle formula {formula_path} has updates -> "
+            f"version: {latest_version}, sha256: {sha256_digest}"
+        )
+    else:
+        resolved_path.write_text(updated, encoding="utf-8")
+        print(f"[OK] Updated {formula_path} to {latest_version}")
+    return True
 
 
 def update_bundle_release_formula(
@@ -1352,6 +1655,11 @@ def update_bundle_release_formula(
             f"[-] Cannot derive current version for {formula_path}; leaving unchanged"
         )
         return False
+
+    if _is_mojang_bundle_formula(content):
+        return _update_mojang_bundle_formula(
+            resolved_path, content, current_version, tag, dry_run, formula_path
+        )
 
     latest_version = _bundle_latest_version(content, tag, formula_path)
     if not latest_version:

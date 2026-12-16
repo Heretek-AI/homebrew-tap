@@ -1609,6 +1609,54 @@ relocate_claper() {
 }
 relocate_claper
 
+# Minecraft Server standalone relocation. The Homebrew keg is the
+# pinned official Mojang server.jar under share/minecraft-server plus a
+# self-locating text launcher; there is no ELF anywhere in the keg. Two
+# baked absolute paths need rewriting for a standalone host:
+#   * MINECRAFT_SERVER_JAVA: the keg's openjdk@25 opt-bin java path ->
+#     "java" from PATH (the host must provide Java 25 or newer; upstream
+#     java-runtime-epsilon requires Java 25, and the launcher refuses
+#     older majors before starting; no Homebrew prefix).
+#   * MINECRAFT_SERVER_VAR_DEFAULT: the keg var path ->
+#     <package>/var/minecraft-server derived from the launcher's own
+#     real location (MINECRAFT_SERVER_VAR still overrides it, like
+#     BLUESKY_PDS_VAR; the ProxmoxVE installer pins a stable path).
+# The launcher already derives share/minecraft-server and the sample
+# from readlink -f of its own path, so no other rewrite is needed; the
+# builder inventories the package (no ELF) and validation runs with
+# --allow-no-elf. The rewrites run whenever the launcher exists, for
+# kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with
+# kyojin/whishper/bluesky-pds/cal-com).
+relocate_minecraft_server() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/minecraft-server"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (openregex/cal-com parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^MINECRAFT_SERVER_JAVA=.*|MINECRAFT_SERVER_JAVA="${MINECRAFT_SERVER_JAVA:-java}"|' \
+    -e 's|^MINECRAFT_SERVER_VAR_DEFAULT=.*|MINECRAFT_SERVER_VAR_DEFAULT="${MINECRAFT_SERVER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/minecraft-server}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/state paths)\n' "$launcher"
+}
+relocate_minecraft_server
+
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
   # --package name and relocate_icecast keys off libexec/icecast, so a
