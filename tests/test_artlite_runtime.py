@@ -276,7 +276,9 @@ class TestArtliteRuntime(unittest.TestCase):
         self.assertEqual(state["commit"], COMMIT)
         self.assertEqual(state["runtime_id"], RUNTIME_ID)
         self.assertEqual((self.var_root / "xdna" / ".ready").read_text(), RUNTIME_ID)
-        src_copy = self.var_root / "xdna" / f"src-{FORMULA_VERSION}"
+        src_copy = (
+            self.var_root / "xdna" / f"src-{FORMULA_VERSION}-{COMMIT}-{RUNTIME_ID}"
+        )
         self.assertTrue((src_copy / "pyproject.toml").is_file())
         self.assertTrue((src_copy / "uv.lock").is_file())
 
@@ -461,6 +463,196 @@ class TestArtliteRuntime(unittest.TestCase):
         self.assertEqual(removed.returncode, 0, removed.stdout + removed.stderr)
         self.assertFalse((self.var_root / "xdna").exists())
         self.assertTrue(keep.is_file())
+
+    def _set_version_value(self, name: str, value: str, original: str) -> str:
+        updated, count = re.subn(
+            rf"^{name}=.*$",
+            f"{name}={shlex.quote(value)}",
+            original,
+            flags=re.MULTILINE,
+        )
+        self.assertEqual(count, 1, f"missing {name} in artlite-version")
+        return updated
+
+    def test_broken_venv_interpreter_is_not_ready_and_rebuilds(self) -> None:
+        res = self.run_script("artlite-bootstrap", env=self.env())
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        src_copy = (
+            self.var_root / "xdna" / f"src-{FORMULA_VERSION}-{COMMIT}-{RUNTIME_ID}"
+        )
+        venv_python = src_copy / ".venv" / "bin" / "python"
+        self.assertTrue(venv_python.is_file())
+        # A venv whose base interpreter was removed has a dangling python
+        # symlink while its entry-point scripts remain executable.
+        venv_python.unlink()
+        venv_python.symlink_to(self.work / "missing-python")
+        for entry_point in (
+            "artlite-server",
+            "artlite-cli",
+            "artlite-bench",
+            "artlite-probe",
+        ):
+            self.assertTrue((src_copy / ".venv" / "bin" / entry_point).is_file())
+
+        status = json.loads(
+            self.run_script("artlite-bootstrap", "--status", "--json").stdout
+        )
+        self.assertFalse(status["ready"])
+
+        no_bootstrap = self.run_script(
+            "artlite-probe", env=self.env(extra={"ARTLITE_NO_BOOTSTRAP": "1"})
+        )
+        self.assertEqual(no_bootstrap.returncode, 2)
+        self.assertIn("runtime not initialized", no_bootstrap.stderr)
+
+        rebuilt = self.run_script("artlite-cli")
+        self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
+        self.assertTrue(venv_python.is_file())
+        self.assertFalse(venv_python.is_symlink())
+        status = json.loads(
+            self.run_script("artlite-bootstrap", "--status", "--json").stdout
+        )
+        self.assertTrue(status["ready"])
+        self.assertGreaterEqual(
+            self.uv_log.read_text().count("ARGS:sync --locked --no-dev"), 2
+        )
+
+    def test_source_copy_is_keyed_to_runtime_id(self) -> None:
+        res = self.run_script("artlite-bootstrap", env=self.env())
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        version_original = self.version_path.read_text()
+        marker = self.source_dir / "csrc" / "revision-marker.txt"
+        try:
+            marker.write_text("same-version revision", encoding="utf-8")
+            new_runtime_id = "runtime-test-revision"
+            updated = self._set_version_value(
+                "ARTLITE_RUNTIME_ID", new_runtime_id, version_original
+            )
+            self.version_path.write_text(updated, encoding="utf-8")
+
+            revision = self.run_script("artlite-bootstrap")
+            self.assertEqual(revision.returncode, 0, revision.stdout + revision.stderr)
+            old_src = (
+                self.var_root / "xdna" / f"src-{FORMULA_VERSION}-{COMMIT}-{RUNTIME_ID}"
+            )
+            new_src = (
+                self.var_root
+                / "xdna"
+                / f"src-{FORMULA_VERSION}-{COMMIT}-{new_runtime_id}"
+            )
+            self.assertTrue((old_src / "pyproject.toml").is_file())
+            self.assertEqual(
+                (new_src / "csrc" / "revision-marker.txt").read_text(encoding="utf-8"),
+                "same-version revision",
+            )
+            self.assertFalse((old_src / "csrc" / "revision-marker.txt").exists())
+            self.assertIn(
+                f"ARGS:sync --locked --no-dev --project {new_src}",
+                self.uv_log.read_text(),
+            )
+
+            marker.write_text("repair revision", encoding="utf-8")
+            second_runtime_id = "runtime-test-repair"
+            updated = self._set_version_value(
+                "ARTLITE_RUNTIME_ID", second_runtime_id, version_original
+            )
+            self.version_path.write_text(updated, encoding="utf-8")
+            repair = self.run_script("artlite-bootstrap", "--repair")
+            self.assertEqual(repair.returncode, 0, repair.stdout + repair.stderr)
+            repair_src = (
+                self.var_root
+                / "xdna"
+                / f"src-{FORMULA_VERSION}-{COMMIT}-{second_runtime_id}"
+            )
+            self.assertEqual(
+                (repair_src / "csrc" / "revision-marker.txt").read_text(
+                    encoding="utf-8"
+                ),
+                "repair revision",
+            )
+            self.assertIn(
+                f"ARGS:sync --locked --no-dev --project {repair_src} --reinstall",
+                self.uv_log.read_text(),
+            )
+            self.assertEqual(
+                (self.var_root / "xdna" / ".ready").read_text(),
+                second_runtime_id,
+            )
+        finally:
+            self.version_path.write_text(version_original, encoding="utf-8")
+            marker.unlink(missing_ok=True)
+
+    def test_head_builds_with_same_version_use_commit_keyed_source(self) -> None:
+        res = self.run_script("artlite-bootstrap", env=self.env())
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        version_original = self.version_path.read_text()
+        marker = self.source_dir / "csrc" / "head-marker.txt"
+        try:
+            marker.write_text("new head commit", encoding="utf-8")
+            new_commit = "1" * 40
+            new_runtime_id = "runtime-test-head"
+            updated = self._set_version_value(
+                "ARTLITE_COMMIT", new_commit, version_original
+            )
+            updated = self._set_version_value(
+                "ARTLITE_RUNTIME_ID", new_runtime_id, updated
+            )
+            self.version_path.write_text(updated, encoding="utf-8")
+
+            head = self.run_script("artlite-bootstrap", "--repair")
+            self.assertEqual(head.returncode, 0, head.stdout + head.stderr)
+            old_src = (
+                self.var_root / "xdna" / f"src-{FORMULA_VERSION}-{COMMIT}-{RUNTIME_ID}"
+            )
+            new_src = (
+                self.var_root
+                / "xdna"
+                / f"src-{FORMULA_VERSION}-{new_commit}-{new_runtime_id}"
+            )
+            self.assertNotEqual(old_src, new_src)
+            self.assertEqual(
+                (new_src / "csrc" / "head-marker.txt").read_text(encoding="utf-8"),
+                "new head commit",
+            )
+            self.assertFalse((old_src / "csrc" / "head-marker.txt").exists())
+            self.assertIn(
+                f"ARGS:sync --locked --no-dev --project {new_src} --reinstall",
+                self.uv_log.read_text(),
+            )
+            state = json.loads(
+                (self.var_root / "xdna" / "state.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(state["commit"], new_commit)
+            self.assertEqual(state["runtime_id"], new_runtime_id)
+        finally:
+            self.version_path.write_text(version_original, encoding="utf-8")
+            marker.unlink(missing_ok=True)
+
+    def test_formula_caveats_document_service_locked_memory_setup(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        caveats = re.search(r"  def caveats\n(.*?)\n  end\n", source, re.DOTALL)
+        self.assertIsNotNone(caveats)
+        body = caveats.group(1)
+        self.assertIn("sh.brew.artlite.service.d", body)
+        self.assertIn("LimitMEMLOCK=infinity", body)
+        self.assertIn("daemon-reload", body)
+        self.assertIn("lxc.prlimit.memlock", body)
+        self.assertIn("DefaultLimitMEMLOCK=infinity", body)
+
+    def test_formula_test_block_compares_against_formula_version(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        test_block = re.search(r"  test do\n(.*?)\n  end\nend", source, re.DOTALL)
+        self.assertIsNotNone(test_block)
+        body = test_block.group(1)
+        self.assertNotRegex(body, r"(?m)^\s*version\s*=")
+        self.assertIn(
+            'version_out = shell_output("#{env} #{bin}/artlite-cli --version")',
+            body,
+        )
+        self.assertIn(
+            'assert_match "artlite #{version} (upstream artlite-project/artlite", version_out',
+            body,
+        )
 
     def test_paths_with_spaces_and_metacharacters_round_trip(self) -> None:
         odd_root = self.work / "var dir $x `y` 'z'"

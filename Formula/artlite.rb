@@ -102,7 +102,10 @@ class Artlite < Formula
       source "__LIBEXEC__/artlite-version"
 
       ARTLITE_STATE="$ARTLITE_VAR_ROOT/$ARTLITE_VARIANT"
-      ARTLITE_SRC="$ARTLITE_STATE/src-$ARTLITE_VERSION"
+      # Key the copied source tree by the full runtime ID (version, commit,
+      # variant and staged keg paths) so a same-version formula revision or
+      # same-version HEAD commit never reuses stale upstream source.
+      ARTLITE_SRC="$ARTLITE_STATE/src-$ARTLITE_VERSION-$ARTLITE_COMMIT-$ARTLITE_RUNTIME_ID"
       ARTLITE_VENV="$ARTLITE_SRC/.venv"
       ARTLITE_READY="$ARTLITE_STATE/.ready"
 
@@ -167,6 +170,8 @@ class Artlite < Formula
         [[ -f "$ARTLITE_STATE/state.json" && -f "$ARTLITE_READY" ]] || return 1
         artlite_state_is_current || return 1
         [[ "$(cat "$ARTLITE_READY" 2>/dev/null || true)" == "$ARTLITE_RUNTIME_ID" ]] || return 1
+        [[ -x "$ARTLITE_VENV/bin/python" ]] || return 1
+        "$ARTLITE_VENV/bin/python" -c 'import sys' >/dev/null 2>&1 || return 1
         for bin in artlite-server artlite-cli artlite-bench artlite-probe; do
           [[ -x "$ARTLITE_VENV/bin/$bin" ]] || return 1
         done
@@ -301,7 +306,7 @@ class Artlite < Formula
         printf 'artlite-bootstrap: refusing non-immediate runtime path: %s\n' "$STATE" >&2
         exit 1
       fi
-      NEW_SRC="$STATE/src-$ARTLITE_VERSION"
+      NEW_SRC="$ARTLITE_SRC"
       VENV="$NEW_SRC/.venv"
       STATE_JSON="$STATE/state.json"
       READY="$STATE/.ready"
@@ -694,10 +699,21 @@ class Artlite < Formula
       proxy before exposing it. The service logs to #{var}/log/artlite.log.
 
       Requires an AMD XDNA 2 NPU (Strix Point, Krackan Point or Strix Halo)
-      with the amdxdna driver and access to /dev/accel/accel0 (render group);
-      it also needs the locked-memory limit raised (LimitMEMLOCK=infinity on
-      the service; the hard LXC limit may need lxc.prlimit.memlock). There is
-      no NPU passthrough in a Homebrew formula. Artlite is Linux x86_64 only.
+      with the amdxdna driver and access to /dev/accel/accel0 (render group).
+      Artlite also needs an unlimited locked-memory limit. Homebrew's
+      generated systemd user unit does not set LimitMEMLOCK, so add a
+      drop-in and restart the service:
+        unit=~/.config/systemd/user/sh.brew.artlite.service.d
+        mkdir -p "$unit"
+        printf '[Service]\\nLimitMEMLOCK=infinity\\n' > "$unit/memlock.conf"
+        systemctl --user daemon-reload
+        brew services restart artlite
+      For a sudo/system service use /etc/systemd/system/ instead of the
+      user unit directory. The host hard limit must allow it too (LXC:
+      lxc.prlimit.memlock: infinity; bare metal: DefaultLimitMEMLOCK=infinity
+      in /etc/systemd/system.conf, or `ulimit -l unlimited` for direct
+      wrapper runs). There is no NPU passthrough in a Homebrew formula.
+      Artlite is Linux x86_64 only.
 
       The standalone package (#{version}) ships the same text keg with
       package-relative wrappers, resolves python3 and uv from PATH (with
@@ -726,8 +742,8 @@ class Artlite < Formula
     assert_match "Usage: artlite-server", help
     assert_match "artlite-probe", help
 
-    version = shell_output("#{env} #{bin}/artlite-cli --version")
-    assert_match "artlite #{version} (upstream artlite-project/artlite", version
+    version_out = shell_output("#{env} #{bin}/artlite-cli --version")
+    assert_match "artlite #{version} (upstream artlite-project/artlite", version_out
 
     status = JSON.parse(shell_output("#{env} #{libexec}/artlite-bootstrap --status --json"))
     refute status["ready"]
