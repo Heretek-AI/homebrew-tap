@@ -894,5 +894,331 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/error-pages`<br>`brew install heretek-ai/tap/fider`<br>`brew install heretek-ai/tap/gamevault`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mermaid-live-editor`<br>`brew install heretek-ai/tap/mybibliotheca`<br>`brew install heretek-ai/tap/overtalkerr`<br>`brew install heretek-ai/tap/peergos`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/phanpy`<br>`brew install heretek-ai/tap/photo-gallery`<br>`brew install heretek-ai/tap/photoview`<br>`brew install heretek-ai/tap/prefetcharr`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/redmine`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/rybbit`<br>`brew install heretek-ai/tap/stump`<br>`brew install heretek-ai/tap/taggarr` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/error-pages`<br>`brew install heretek-ai/tap/fider`<br>`brew install heretek-ai/tap/gamevault`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mermaid-live-editor`<br>`brew install heretek-ai/tap/mybibliotheca`<br>`brew install heretek-ai/tap/overtalkerr`<br>`brew install heretek-ai/tap/peergos`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/phanpy`<br>`brew install heretek-ai/tap/photo-gallery`<br>`brew install heretek-ai/tap/photoview`<br>`brew install heretek-ai/tap/prefetcharr`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/redmine`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/stump`<br>`brew install heretek-ai/tap/taggarr` |
 | CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/error-pages`<br>`brew install heretek-ai/tap/fider`<br>`brew install heretek-ai/tap/gamevault`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/lightrag`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/mermaid-live-editor`<br>`brew install heretek-ai/tap/mybibliotheca`<br>`brew install heretek-ai/tap/nutify`<br>`brew install heretek-ai/tap/openregex`<br>`brew install heretek-ai/tap/overtalkerr`<br>`brew install heretek-ai/tap/peergos`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/phanpy`<br>`brew install heretek-ai/tap/photo-gallery`<br>`brew install heretek-ai/tap/photoview`<br>`brew install heretek-ai/tap/prefetcharr`<br>`brew install heretek-ai/tap/redmine`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/rybbit`<br>`brew install heretek-ai/tap/stump`<br>`brew install heretek-ai/tap/taggarr`<br>`brew install heretek-ai/tap/whishper`<br>`brew install heretek-ai/tap/yac-reader-library` |
+<!-- END GENERATED: hardware-matrix -->
+
+### Target notes
+
+- `gfx1151` is AMD Strix Halo / Ryzen AI Max. `gfx1150` is Strix Point. `gfx1100` and `gfx110X` are RDNA3 families; `gfx1200`, `gfx1201`, and `gfx120X` are RDNA4; `gfx103X` is RDNA2. `gfx908` is Instinct MI100 and `gfx90a` is Instinct MI210/MI250X.
+- `gfx906`, `gfx942`, and `gfx950` are available through Project Maya's `--with-wave64` option. `hipfire` also ships a `gfx906` kernel-pack option.
+- macOS support covers `project-maya`; the other formulae declare Linux only.
+- CUDA builds are available through `project-maya --with-cuda`. Kyojin's CUDA runtime is not enabled in this tap; NVIDIA users should use the upstream installer. The tap publishes no CUDA runtime or CUDA bottle.
+- Project Maya compiles a CPU fallback into its GPU builds but does not offer a standalone CPU option.
+
+### Prebuilt artifacts and source builds
+
+- **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
+- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets); `rtorrent` builds its C++ client from the pinned release tarball with autotools (upstream publishes source tarballs only). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
+- **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
+
+## Build prerequisites and the ROCm path
+
+### Common prerequisites
+
+- Homebrew on Linux x86_64 or macOS.
+- Homebrew installs the declared build dependencies (for example `cmake`, `ninja`, `pkgconf`, `python@3.12`, `rust`, `gcc`, or `lld`) as part of the install.
+- macOS source builds need the Xcode Command Line Tools and a Metal-capable toolchain.
+- Some formulae use Python 3.12 virtualenvs (`project-maya`, `kyojin`); the formula handles the virtualenv, but the ROCm SDK is still external.
+
+### AMD ROCm
+
+The ROCm formulae look for a usable SDK in this order:
+
+1. `HOMEBREW_ROCM_PATH`
+2. `ROCM_PATH`
+3. `/opt/rocm-nightly`
+4. `/opt/rocm`
+
+They require `include/hip/hip_runtime.h` under the selected root. Point Homebrew at your SDK explicitly:
+
+```bash
+export HOMEBREW_ROCM_PATH=/opt/rocm
+brew install --build-from-source heretek-ai/tap/gufo
+```
+
+If no path contains the HIP headers, installation stops with a message asking you to set `HOMEBREW_ROCM_PATH`. Source builds in CI use a full pinned SDK in the `brew-rocm` toolchain image; `/opt/rocm-nightly` remains a local fallback, not a requirement. A normal `/opt/rocm` installation works when selected explicitly.
+
+Bottles link against the shared keg-only `rocm-runtime` (`Formula["rocm-runtime"].opt_lib`) and record that relocatable path in RPATH, so they do not embed the SDK path. Source builds still need the SDK for headers and `hipcc`. Moving or replacing the `rocm-runtime` keg after installation can leave a binary unable to find `libamdhip64.so` or related libraries; reinstall the engine after such a change.
+
+`libosmos` uses the same resolution order and additionally builds for Strix Halo `gfx1151` with `HIP_ARCH=gfx1151`. Pass `--with-npu` only when AMD XRT and the NPU kernels are already available; the formula does not install XRT.
+
+`nib` uses the same resolution order (with `/usr` as a final fallback for distro ROCm packages), builds with `hipcc`, and passes `-DGPU_TARGET=gfx1100` to CMake. `hipfire` installs a prebuilt binary that loads ROCm dynamically; it does not compile HIP kernels during installation, but it needs a matching ROCm runtime at run time. `hipfire` also installs a prebuilt kernel pack selected by `--with-gfx1100`, `--with-gfx1201`, or `--with-gfx906`.
+
+### macOS Metal
+
+Only `project-maya` supports macOS in this tap. There is no ROCm path on macOS. Prebuilt CI bottles target `arm64_tahoe`; `project-maya` builds its Metal engine from source when no bottle matches.
+
+## CI and publishing pipeline
+
+The tap uses a single bottle pipeline: [`tests.yml`](.github/workflows/tests.yml) runs `brew test-bot`, [`publish.yml`](.github/workflows/publish.yml) runs `brew pr-pull`, and built bottles are stored in GHCR at `https://ghcr.io/v2/heretek-ai/tap`. There is no separate nightly-matrix or ROCmFPX-builder workflow.
+
+- **Test and build (`tests.yml`).** `brew test-bot` runs on macOS and Linux, including hosted CUDA (`ghcr.io/heretek-ai/brew-cuda`) and hosted ROCm (`ghcr.io/heretek-ai/brew-rocm`) bottle jobs on `ubuntu-latest` when those toolchain images are published. The workflow also runs the Python suites, ShellCheck, `brew style` for formulae, casks, and `cmd/`, and `python3 scripts/generate_readme.py --check`.
+- **Publish (`publish.yml`).** A maintainer dispatches `brew pr-pull` with the pull request number and an optional reviewed head SHA. It downloads the GHCR bottles, merges the bottle blocks into `main`, pushes the commit, and records build provenance attestations. Passing `--head-sha` makes publishing fail if the branch moved after review.
+- **Autobump (`autobump.yml`).** Release-tag and livecheck bumps run every six hours; commit-tracking and rolling bumps run weekly and on `builder-release` dispatches. Both paths open pull requests labelled `autobump` and run `brew test-bot` before merge. Configure the optional GitHub App with `vars.APP_CLIENT_ID` and `secrets.APP_PRIVATE_KEY`; without the App the workflow falls back to `GITHUB_TOKEN`, and pull requests created with that token do not trigger `brew test-bot`.
+- **Auto-publish (`auto-publish.yml`).** A `workflow_run` listener waits for `brew test-bot` to finish. When a successful, same-repository pull request carries the `autobump` label, it dispatches `publish.yml`; human pull requests remain manual. Fork pull requests are never auto-published.
+
+## Usage examples
+
+Every command below is installed by the corresponding formula. Use `--help` for the full flag set; this tap does not guarantee flags that are not shown here.
+
+### Hardware detection
+
+```bash
+brew heretek doctor      # diagnostics and actionable next steps
+brew heretek recommend   # exact install commands for the detected GPU
+```
+
+`doctor` prints the TTM `pages_limit`, driver and runtime library status, and the install commands for missing tap runtimes. `recommend` maps AMD `gfx1151`, `gfx1100`-family, `gfx1200`-family, NVIDIA `sm_80`-`sm_121`, Apple Silicon, and the CPU/Vulkan fallback to formula sets and Brewfiles.
+
+### AMD Strix Halo runtimes
+
+```bash
+# Gufo family
+gufo --help
+gufo info
+gufo serve --host 127.0.0.1 --port 18001
+
+gufo-ds41 --help
+gufo-ds41 --version
+gufo-ds41 serve --host 127.0.0.1 --port 18003
+
+# Kyojin multi-engine server
+kyojin-serve --help
+kyojin-serve qwen -m /path/to/Qwen3.8-35B-A3B-EXL3 --mtp --port 18010
+
+# libosmos
+osmos-api --version
+osmos-api --config /path/to/pack/osmos.json --host 127.0.0.1 --port 8091
+osmos-serve --model /path/to/pack/first-shard.gguf
+```
+
+### RDNA, Vulkan, and Apple inference
+
+```bash
+# Hipfire (AMD RDNA/CDNA kernel packs)
+hipfire --help
+hipfire pull qwen3.8:27b-mq4-xts
+hipfire serve 127.0.0.1:18011 --no-prewarm
+hipfire profile
+
+# Nib (AMD RDNA3 gfx1100)
+nib --version
+nib serve -m models/Inkling-2-Mini-NVFP4-Mixed.gguf --host 127.0.0.1 --port 4444
+```
+
+### Tiered, multimodal, and CUDA servers
+
+```bash
+# Project Maya
+maya-cli --help
+maya-cli --model glm51 --host 127.0.0.1 --port 18005
+maya-server --help
+maya-vision --help
+
+# Kyojin
+kyojin-serve --help
+kyojin-serve qwen -m /path/to/Qwen3.8-35B-A3B-EXL3 --mtp --port 18010
+kyojin-bench --help
+```
+
+## Services
+
+Only the formulae below declare a `service` block. Start a service with `brew services start <formula>`; use `brew services run <formula>` to run it without registering it at login.
+
+| Formula | Service executable | Default endpoint | Notes |
+| :--- | :--- | :--- | :--- |
+| `gufo` | `gufo serve` | `127.0.0.1:18001` | Logs to `$(brew --prefix)/var/log/gufo.log` |
+| `gufo-ds41` | `gufo-ds41 serve` | `127.0.0.1:18003` | Logs to `$(brew --prefix)/var/log/gufo-ds41.log` |
+| `hipfire` | `hipfire serve 127.0.0.1:18011 --no-prewarm` | `127.0.0.1:18011` | Loads the configured default model on demand; port uses the positional bind |
+| `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
+| `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
+| `hickory-dns` | `hickory-dns -c <etc>/hickory-dns/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the editable `etc/hickory-dns/named.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/hickory-dns.log` |
+| `kanidm` | `kanidmd server -c <etc>/kanidm/server.toml` | `127.0.0.1:18044` | Identity server from the editable `etc/kanidm/server.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/kanidm.log` |
+
+`libosmos` and `nib` have no service block and must be launched manually.
+
+```bash
+brew services list
+brew services start gufo
+brew services stop gufo
+brew services restart gufo
+brew services run gufo
+brew services info gufo
+```
+
+Service logs live under `$(brew --prefix)/var/log/`. Where a service block defines a working directory, it is `$(brew --prefix)/var`.
+
+## Service port registry
+
+[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18099` for its own services. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
+
+The table between the generated markers is maintained from the registry.
+
+<!-- BEGIN GENERATED: port-registry -->
+| Formula | Service executable | Default endpoint | Notes |
+| :--- | :--- | :--- | :--- |
+| [`gufo`](#gufo) | `gufo serve` | `127.0.0.1:18001` | Set with --host 127.0.0.1 --port 18001 in the service block. Upstream default is 8080. |
+| [`gufo-ds41`](#gufo-ds41) | `gufo-ds41 serve` | `127.0.0.1:18003` | Set with --host 127.0.0.1 --port 18003 in the service block. Replaces gufo-franzmoca. Upstream default is 8080. |
+| [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
+| [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
+| [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
+| [`pgbackweb`](#pgbackweb) | `pgbackweb` | `127.0.0.1:18015` | Set with PBW_LISTEN_HOST=127.0.0.1 PBW_LISTEN_PORT=18015 in the service environment. Upstream default is 0.0.0.0:8085. |
+| [`whishper`](#whishper) | `whishper` | `127.0.0.1:18016` | Set with WHISHPER_HOST=127.0.0.1 WHISHPER_PORT=18016 in the service environment. Upstream Docker default is 5173. |
+| [`bluesky-pds`](#bluesky-pds) | `bluesky-pds` | `0.0.0.0:18017` | Set with PDS_PORT=18017 in the service environment (launcher default). Upstream has no host knob (listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 3000, library default 2583. Front with a TLS reverse proxy. |
+| [`mcaptcha`](#mcaptcha) | `mcaptcha` | `127.0.0.1:18018` | Set in the editable etc/mcaptcha/config.toml (ip = "127.0.0.1", port = 18018; the pkgshare copy is the pristine packaged sample); the service sets MCAPTCHA_CONFIG. Upstream default is 0.0.0.0:7000. |
+| [`crawlab`](#crawlab) | `crawlab server` | `127.0.0.1:18019` | Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000. |
+| [`cal-com`](#cal-com) | `cal-com` | `127.0.0.1:18020` | Set with HOSTNAME=127.0.0.1 PORT=18020 in the service environment (Next standalone server honors HOSTNAME/PORT). Upstream Docker default is 3000. |
+| [`openregex`](#openregex) | `openregex` | `127.0.0.1:18021` | Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000. |
+| [`peergos`](#peergos) | `peergos daemon` | `localhost:18023` | Set with -port 18023 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is openregex's internal backend port, so peergos uses 18023. |
+| [`gamevault`](#gamevault) | `gamevault` | `0.0.0.0:18024` | Set with SERVER_PORT=18024 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy. A host firewall must restrict the effective SERVER_PORT (18024 by default) to the proxy host; the proxy alone leaves the port reachable. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is fider PR #179's claim (and openregex's internal backend port), 18023 is claimed by peergos PR #178 and yac-reader-library PR #181, so gamevault uses 18024. |
+| [`yac-reader-library`](#yac-reader-library) | `YACReaderLibraryServer start` | `127.0.0.1:18025` | Set in the seeded var/YACReader/YACReaderLibrary/YACReaderLibrary.ini ([listener] host = "127.0.0.1", port = 18025; the share/yac-reader-library copy is the pristine packaged sample); the service sets XDG_DATA_HOME=var so the server reads that file. Upstream has no --host flag (--port is temporary) and defaults to any-address 8080. Renumbered from 18023 after peergos (#178) merged on that port; 18022 is openregex's internal backend port, 18024 is claimed by gamevault PR #175 and 18026 is fider (#179), so yac-reader-library uses 18025. |
+| [`fider`](#fider) | `fider` | `127.0.0.1:18026` | Set with HOST=127.0.0.1 PORT=18026 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential tap-facing port after peergos 18023 (18024 gamevault PR #175, 18025 yac-reader-library PR #181; 18022 is openregex's internal backend port, so fider must not use it). |
+| [`stump`](#stump) | `stump_server` | `127.0.0.1:18027` | Set with STUMP_IP=127.0.0.1 STUMP_PORT=18027 in the service environment (environment overrides var/stump/Stump.toml; STUMP_CONFIG_DIR=var/stump, STUMP_CLIENT_DIR=share/stump/client). Upstream default is 0.0.0.0:10801. 18027 is the next free tap port: main uses 18021 openregex (18022 is its internal backend, not a tap-facing port), 18023 peergos and 18026 fider, and open branches claim 18024 (feat/gamevault-standalone) and 18025 (feat/yac-reader-library-standalone). |
+| [`photo-gallery`](#photo-gallery) | `photo-gallery` | `127.0.0.1:18028` | Set with -H 127.0.0.1 -p 18028 in the service block, plus one default collection (-c name=Photos,path=<var>/photo-gallery/photos,thumbs=<var>/photo-gallery/thumbs). Upstream default binds localhost:3080. Next free sequential tap-facing port after stump 18027 (open PR #183; 18024 gamevault PR #175, 18025 yac-reader-library PR #181, 18026 fider). |
+| [`mermaid-live-editor`](#mermaid-live-editor) | `mermaid-live-editor` | `127.0.0.1:18029` | Set with MERMAID_LIVE_EDITOR_HOST=127.0.0.1 MERMAID_LIVE_EDITOR_PORT=18029 in the service environment (launcher defaults); the launcher renders an nginx config serving the static site with upstream's try_files fallback. Upstream Docker default is all interfaces on port 8080. Renumbered from 18028, which photo-gallery (feat/photo-gallery-standalone #184) also claims; 18029 is the next free sequential tap port after photo-gallery 18028 (18027 stump #183, 18026 fider on main, 18024 gamevault #175, 18025 yac-reader-library #181; 18022 is openregex's internal backend port, not a tap-facing port). |
+| [`phanpy`](#phanpy) | `phanpy` | `127.0.0.1:18032` | Set with PHANPY_HOST=127.0.0.1 PHANPY_PORT=18032 in the service environment (launcher defaults); the launcher renders an nginx config serving the static site with an index.html fallback. Upstream has no server/port default (pure static PWA; serve the dist tree anywhere). Next free sequential tap-facing port after dasharr 18030 (PR #191; 18031 is dasharr's internal backend port, not a tap-facing port; 18029 mermaid-live-editor PR #185, 18028 photo-gallery PR #184, 18027 stump PR #183, 18026 fider on main). |
+| [`mybibliotheca`](#mybibliotheca) | `mybibliotheca` | `127.0.0.1:18033` | Set with MYBIBLIOTHECA_PORT=18033 in the service environment (launcher default; gunicorn -b 127.0.0.1:18033). Upstream Docker default binds 0.0.0.0:5054. Requires an external PostgreSQL (POSTGRES_* / POSTGRES_DSN via the service env file); Redis is optional (cache misses fall back, sessions default to filesystem). 18033 is the next free sequential tap-facing port: main uses 18027 stump, 18029 mermaid-live-editor (PR #185) and 18032 phanpy (PR #198), and open branches claim 18028 photo-gallery (PR #184) and 18030 dasharr (PR #191; 18031 is dasharr's internal backend port). |
+| [`rybbit`](#rybbit) | `rybbit` | `127.0.0.1:18035` | Set with RYBBIT_HOST=127.0.0.1 RYBBIT_PORT=18035 in the service environment (embedded nginx frontend; upstream's Caddy fronts backend 3001 + client 3002). The nginx proxies /api/* and /.well-known/* to the internal backend on 127.0.0.1:18037 (patched at build time; upstream hardcodes 0.0.0.0:3001 with no env knob) and everything else to the internal client on 127.0.0.1:18038 (RYBBIT_CLIENT_PORT; neither internal port is tap-facing). Renumbered from 18028 after photo-gallery (PR #184) claimed 18028, mermaid-live-editor (PR #185) claimed 18029 (rybbit's former internal backend port), and dasharr (PR #191) claimed 18030 (rybbit's former internal client port; dasharr's internal backend is 18031, icecast PR #197 is renumbering off 18030 to 18033, nutify is renumbering off 18030 to 18034, and phanpy PR #198 claimed 18032), so rybbit uses the next free sequential tap-facing port 18035 and skips merged lemmy 18036 for its internal backend/client ports 18037/18038 (neither internal port is tap-facing). |
+| [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
+| [`nutify`](#nutify) | `nutify` | `127.0.0.1:18039` | Set in the generated var/nutify/app/config/settings.txt (SERVER_HOST = 127.0.0.1, SERVER_PORT = 18039; the packaged copy under libexec/config/settings.txt is the pristine sample); the brew service starts the launcher, which materializes the runtime NUT paths file under var/nutify. Upstream default binds 0.0.0.0:5050. Renumbered from 18030 (collides with dasharr PR #191: 18030 tap-facing, 18031 internal backend) and then from 18033 (kept by the in-flight mybibliotheca wave48c leaf); the live chain is 18032 phanpy PR #198, 18034 icecast PR #197 (pushed), 18035 rybbit PR #199 (pushed; internal 18037/18038) and 18036 lemmy on main, so 18039 is the next free tap-facing port (verified against main and the open yac/photo-gallery/mermaid/dasharr/phanpy/photoview/rybbit/icecast branch registries, none of which claim 18039). |
+| [`taggarr`](#taggarr) | `taggarr` | `127.0.0.1:18042` | Reserved only: the pinned stable 0.4.23 daemon binds no socket (periodic Sonarr scan; upstream's stable Docker image exposes no port), so nothing currently listens on 18042. Held for upstream's beta web UI (0.6.1b UI_PORT knob, but hardcoded 0.0.0.0 bind) if it stabilizes. Renumbered twice: from 18040 (keila keeps 18040, PR #207, MERGEABLE, earlier, per ruling), then from 18041 (claper claimed 18041, PR #209, pushed after taggarr's first renumber census) — taggarr takes the next free tap-facing port. Live chain at renumber: main 18024/18026/18027/18032(phanpy, merged)/18036/18039/18044/18053/18054; open branches yac-reader-library 18025 (PR #181), photo-gallery 18028 (PR #184), mermaid-live-editor 18029 (PR #185), dasharr 18030 (PR #191; 18031 internal backend), mybibliotheca 18033 (PR #206), icecast 18034 (PR #197), rybbit 18035 (PR #199; 18037/18038 internal backend/client), keila 18040 (PR #207), claper 18041 (PR #209) — leaving 18042 next (verified against main and each branch registry + formula port constants; fix/nutify-patelf-nonelf PR #210 claims no port). |
+| [`error-pages`](#error-pages) | `error-pages` | `127.0.0.1:18043` | Set with HTTP_ADDR=127.0.0.1 HTTP_PORT=18043 in the service environment. Upstream default is 0.0.0.0:8080. 18043 is the next free sequential tap-facing port after taggarr 18042 (PR #208; 18040 keila PR #207, 18041 claper PR #209, 18039 nutify on main, 18044 kanidm on main; 18030/18031 are dasharr PR #191 tap-facing/internal, 18033 mybibliotheca PR #206, 18034 icecast PR #197, 18035 rybbit PR #199 with internal 18037/18038, 18036 lemmy on main; verified against main and all open-PR registries, none claim 18043). |
+| [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |
+| [`prefetcharr`](#prefetcharr) | `prefetcharr --config` | `127.0.0.1:18045` | Reserved only: prefetcharr binds no socket (periodic outbound poller toward the configured Sonarr and Jellyfin/Emby/Plex/Tautulli hosts; the only TcpListener upstream is the #[cfg(test)] fake_sonarr stub), so nothing listens on 18045; the service runs `prefetcharr --config etc/prefetcharr/config.toml`. Renumbered from 18043: three wave50 leaves pushed after this branch's first census claim 18043 (error-pages PR #222, whisper-asr-webservice PR #223, soularr PR #224). 18045 is the next free tap-facing port in the live census: main holds 18039 nutify, 18044 kanidm (held), 18053 hickory-dns and 18054 photoview; open branches claim 18040 keila (PR #207), 18041 claper (PR #209), 18042 taggarr (PR #208, likewise reserved-only for its socketless Sonarr daemon) and 18043 error-pages (PR #222) / whisper-asr-webservice (PR #223) / soularr (PR #224), plus 18028 photo-gallery (merged #184), 18030 dasharr (PR #191; 18031 internal), 18033 mybibliotheca (merged #206), 18034 icecast (PR #197) and 18035 rybbit (PR #199; 18037/18038 internal). 18022 is openregex's internal backend port. |
+| [`redmine`](#redmine) | `redmine` | `127.0.0.1:18052` | Set with REDMINE_HOST=127.0.0.1 REDMINE_PORT=18052 in the service environment (launcher defaults passed to rails server -b/-p). Upstream rails-server default is 0.0.0.0:3000. Renumbered twice: 18043 first (collided with error-pages PR #222, earliest pushed, keeps it; 18053/18054 then went to hickory-dns/photoview on main), then 18046 (whisper-asr-webservice PR #223 renumber target); live census 2026-12-16 shows the chain through 18051 (18044 kanidm on main, 18045 prefetcharr, 18047 soularr PR #224, 18048 gamehub-backlog PR #239 in flight, 18049 stremio-service PR #229, 18050 itop PR #228, 18051 get-iplayer PR #227), so redmine takes 18052, the next free sequential tap-facing port. |
+| [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |
+| [`photoview`](#photoview) | `photoview` | `0.0.0.0:18054` | Set with PHOTOVIEW_LISTEN_IP=127.0.0.1 PHOTOVIEW_LISTEN_PORT=18054 in the service environment; upstream passes only the port to ListenAndServe, so the port always binds 0.0.0.0 and the IP variable only composes URLs/logging (no loopback-only bind is possible). Upstream Docker default port is 80 (4001 without the served UI). Front with a TLS reverse proxy and/or host firewall. |
+| [`lightrag`](#lightrag) | `lightrag-server` | `127.0.0.1:18055` | Set with HOST=127.0.0.1 PORT=18055 in the service environment (launcher defaults; upstream --host/--port flags and env vars exist). Upstream default is 0.0.0.0:9621 with authentication off, so the loopback bind is the safe default and a non-loopback HOST requires LIGHTRAG_API_KEY or AUTH_ACCOUNTS+TOKEN_SECRET in var/lightrag/.env. 18055 is the next free sequential tap-facing port in the live census (verified 2026-12-16 against main and every open-PR branch registry): 18043 error-pages (PR #222, earliest pushed, keeps it), 18044 kanidm and 18045 prefetcharr (main), 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (renumber in flight, documented in sibling registries), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18053 hickory-dns and 18054 photoview (main); no live registry claims 18055. Renumbered from 18043 after error-pages PR #222 claimed it. 18022/18031/18037/18038 are internal ports of openregex/dasharr/rybbit, not tap-facing. An external LLM and embedding endpoint are required (operator .env under var/lightrag, mode 600); neither is bundled. |
+<!-- END GENERATED: port-registry -->
+
+## Updating
+
+```bash
+brew update
+brew outdated
+brew upgrade
+brew upgrade gufo
+```
+
+`brew update` refreshes the tap; `brew outdated` lists formulae with newer versions; `brew upgrade` upgrades everything; `brew upgrade <formula>` upgrades one formula. If you installed a non-default variant, reinstall it with the same options after the upgrade.
+
+## Troubleshooting
+
+### General checks
+
+```bash
+brew doctor
+brew --prefix
+brew info heretek-ai/tap/gufo
+brew reinstall gufo
+```
+
+If the tap metadata is stale or a formula is missing:
+
+```bash
+brew untap heretek-ai/tap && brew tap heretek-ai/tap
+```
+
+Then reinstall or re-trust the formula.
+
+### Trust errors
+
+If Homebrew reports that a tap or formula is untrusted, trust the narrowest entry that satisfies the install:
+
+```bash
+brew trust --formula heretek-ai/tap/gufo
+# or, for every item in the tap:
+brew trust --tap heretek-ai/tap
+```
+
+A fully qualified `brew install heretek-ai/tap/gufo` trusts only `gufo`. Aliases require trust for the canonical formula, not the alias.
+
+### Missing ROCm or CUDA
+
+- **ROCm:** verify that `$HOMEBREW_ROCM_PATH/include/hip/hip_runtime.h` exists, or that `/opt/rocm-nightly` or `/opt/rocm` contains it. Then reinstall with `HOMEBREW_ROCM_PATH` set.
+- **CUDA:** verify that `nvcc --version` works and that the toolkit is at `/usr/local/cuda` or pointed to by `HOMEBREW_CUDA_PATH`, `CUDA_HOME`, or `CUDA_PATH`. Only `kyojin --with-cuda` and `project-maya --with-cuda` consume it.
+- **Options ignored:** if a bottle was poured, reinstall with `--build-from-source` and the option.
+
+### Service and linkage issues
+
+```bash
+brew services info gufo
+tail -n 100 "$(brew --prefix)/var/log/gufo.log"
+ldd "$(brew --prefix)/opt/gufo/bin/gufo"
+```
+
+If a source-built binary cannot find `libamdhip64.so` after an SDK change, rebuild it with the current `HOMEBREW_ROCM_PATH`. If a macOS binary cannot resolve a dylib, check `otool -L` and reinstall.
+
+### Documentation
+
+```bash
+brew help
+man brew
+```
+
+More documentation: <https://docs.brew.sh>, including [Tap Trust](https://docs.brew.sh/Tap-Trust) and [How to Create and Maintain a Tap](https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap).
+
+## Maintenance and contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch and pull-request flow, formula conventions, local verification commands, and CI requirements.
+
+Changes land through pull requests; do not push directly to `main`. The publish workflow (`brew pr-pull`) is the only automation that merges reviewed bottles and ledger updates into `main`. The auto-publish workflow dispatches it only for green, same-repository pull requests labelled `autobump`; human pull requests remain manual.
+
+### Local checks
+
+```bash
+brew style Formula/ Casks/ cmd/
+brew audit --strict --online --tap=heretek-ai/tap
+./scripts/test_local_tap.sh
+python3 scripts/generate_readme.py --check
+pytest tests/ -v
+```
+
+`./scripts/test_local_tap.sh` syncs tracked tap paths (including `Casks/`, `cmd/`, and `Brewfiles/`) into Homebrew's tap directory, runs `brew style` on formulae, casks, and commands, runs the strict audit across the tap, checks the generated README tables against the synced metadata, and executes the Python test suites. `pytest tests/ -v` runs the resolver, ledger, formula-update, and validation-harness tests directly.
+
+`README.md` contains generated catalog, cask, port, and hardware tables between `<!-- BEGIN GENERATED: ... -->` markers. Do not edit those tables by hand. Run `python3 scripts/generate_readme.py --write` after changing formulae, casks, the ledger, or [`scripts/port_registry.json`](scripts/port_registry.json); `--check` fails with the stale section names when the README does not match the current metadata. The generator reads live `brew info --json=v2` output and works from any directory.
+
+### CI and pull requests
+
+- [`tests.yml`](.github/workflows/tests.yml) runs `brew test-bot` on macOS and Linux, including hosted CUDA and ROCm bottle jobs on `ubuntu-latest` in `ghcr.io/heretek-ai/brew-cuda` and `ghcr.io/heretek-ai/brew-rocm` when those toolchain images are published. It builds bottles with the GHCR root URL `https://ghcr.io/v2/heretek-ai/tap`, runs the Python suites and ShellCheck, checks `brew style` for `Formula/`, `Casks/`, and `cmd/`, and verifies the generated README.
+- After review, publish with the `publish` workflow (`brew pr-pull`) or locally:
+
+```bash
+brew pr-pull --tap=heretek-ai/tap --head-sha=<reviewed-head-sha> <pr-number>
+```
+
+Passing `--head-sha` makes the publish fail if the pull request head moves after review. The publish workflow also generates build provenance attestations.
+
+### Formula updates and autobump
+
+- Update the pinned revision in the formula and the matching entry in [`.github/upstream-pins.json`](.github/upstream-pins.json) together.
+- Review autobump changes against both the pinned source revision and any prebuilt archive URL/SHA256 pair.
+- The autobump workflow runs release and livecheck bumps every six hours and commit-tracking or rolling bumps weekly. Both paths run `brew bump --no-fork --open-pr --bump-synced --tap=heretek-ai/tap` or `scripts/update_formulae.py`, open a pull request labelled `autobump`, and require `brew test-bot` to pass.
+- Configure the optional GitHub App with the repository variable `vars.APP_CLIENT_ID` and the secret `secrets.APP_PRIVATE_KEY`. The App needs Contents and Pull requests write access (and Issues write to manage the `autobump` label). Without it, the workflows fall back to `secrets.GITHUB_TOKEN`, but pull requests created with that token do not trigger `brew test-bot`; a maintainer must then rerun the tests before auto-publish can act.
+- `auto-publish.yml` listens for `brew test-bot` completion and dispatches `publish.yml` only for successful, same-repository pull requests carrying the `autobump` label. It never publishes forks or unlabelled human pull requests.
+
+### Adding or changing a formula
+
+1. Add or edit the formula under [`Formula/`](Formula/).
+2. Add the ledger entry and variant policy to [`.github/upstream-pins.json`](.github/upstream-pins.json).
+3. Update the documented ports in [`scripts/port_registry.json`](scripts/port_registry.json) and run `python3 scripts/generate_readme.py --write`.
+4. Run `brew style`, the strict online audit, the local tap script, and `pytest`.
+5. Open a pull request and let `brew test-bot` validate it.
+
+## License and attribution
+
+The tap's own code and automation are licensed under the [MIT License](LICENSE). Each formula remains subject to its upstream project's license. The formula metadata reports:
+
+| License | Formulae |
+| :--- | :--- |
+| `Apache-2.0` | `hipfire`, `nib` |
+| `MIT` | `gufo`, `gufo-ds41`, `kyojin`, `libosmos`, `rocm-runtime` |
+| `MIT` or `Apache-2.0` | `hickory-dns` |
+| `:cannot_represent` | `project-maya` |
+
+
+`:cannot_represent` means Homebrew's license metadata cannot express the upstream license; consult the upstream repository for the actual terms. The AGPL-3.0-only formulae carry the corresponding source-availability and distribution obligations.
+
+Upstream projects and trademarks belong to their respective authors. Performance figures, model support, and hardware claims are upstream properties, not guarantees from this tap. Measure on your own hardware and review the upstream documentation before relying on a specific model, quantization, or backend.
