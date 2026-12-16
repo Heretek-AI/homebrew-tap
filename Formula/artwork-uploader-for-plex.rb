@@ -299,10 +299,11 @@ class ArtworkUploaderForPlex < Formula
         - Plex base URL (for example http://your-plex:32400) and token
         - TV and movie library names
         - artwork filters, Kometa options and optional schedules
-      Upstream authentication is OFF by default: enable Basic Auth or
-      OIDC in Settings before exposing the service beyond loopback, or
-      keep the loopback bind behind a TLS reverse proxy. TLS termination
-      is not bundled.
+      Upstream authentication is OFF by default and TLS termination alone
+      does not provide access control: before exposing the service beyond
+      loopback, enable Basic Auth or OIDC in Settings or enforce access
+      control at your reverse proxy, and keep the loopback bind as the
+      default. TLS termination is not bundled.
 
       The brew service binds 127.0.0.1:18151 via ARTWORK_UPLOADER_HOST /
       ARTWORK_UPLOADER_PORT (launcher defaults; upstream hardcodes
@@ -443,6 +444,8 @@ class ArtworkUploaderForPlex < Formula
     assert_match "config/config.json", caveats
     assert_match "(mode 600)", caveats
     assert_match "ARTWORK_UPLOADER_HOST", caveats
+    assert_match "TLS termination alone does not provide access control", caveats
+    assert_match "access control at your reverse proxy", caveats
     assert_match "Docker CLI", caveats
     assert_match "python3.14", caveats
     assert_match "cannot_represent", caveats

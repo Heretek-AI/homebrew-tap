@@ -219,6 +219,21 @@ class TestArtworkUploaderForPlexFormulaContract(unittest.TestCase):
         self.assertIn('assert_match "(mode 600)", caveats', source)
         self.assertNotIn('assert_match "chmod 600", caveats', source)
 
+    def test_caveat_requires_auth_or_proxy_access_control_with_tls(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        caveats = re.search(r"(?ms)^  def caveats\n(.*?)^  end$", source)
+        self.assertIsNotNone(caveats)
+        body = " ".join(caveats.group(1).split())
+        self.assertIn("TLS termination alone does not provide access control", body)
+        self.assertIn("enable Basic Auth or OIDC in Settings", body)
+        self.assertIn("access control at your reverse proxy", body)
+        self.assertIn("keep the loopback bind as the default", body)
+        self.assertIn("127.0.0.1:18151", body)
+        self.assertIn(
+            'assert_match "TLS termination alone does not provide access control", caveats',
+            source,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
