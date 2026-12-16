@@ -73,8 +73,37 @@ class YacReaderLibrary < Formula
   # post_install_steps copies it there on first install only (never
   # overwriting an edited file). The --port CLI option is documented
   # upstream as temporary, so the service does not use it.
+  #
+  # Upstream's port probe (yacreader_http_server.cpp) falls back to a
+  # random ephemeral port and writes it back into [listener] port when
+  # the configured port is busy, silently stranding the documented
+  # loopback URL/proxy until the INI is hand-edited. install patches
+  # that fallback out: startup now returns before the HTTP listener is
+  # created, the standalone main sees isRunning() == false and exits
+  # 1, and the configured port stays in the INI so the next start
+  # retries it. A free configured port is unaffected.
 
   def install
+    # Patch out upstream's random-port fallback (see the runtime
+    # configuration note above): a busy configured port must fail
+    # startup without rewriting [listener] port in the INI.
+    port_conflict_fallback = [
+      '        if (!testServer.listen(QHostAddress::Any, listenerSettings->value("port").toInt())) {',
+      '            qDebug("Port is busy.");',
+      "            // get random port",
+      "            testServer.listen(QHostAddress::Any, 0);",
+      '            listenerSettings->setValue("port", testServer.serverPort());',
+      "        }",
+    ].join("\n")
+    port_conflict_fix = [
+      '        if (!testServer.listen(QHostAddress::Any, listenerSettings->value("port").toInt())) {',
+      '            qDebug("Port is busy.");',
+      "            return;",
+      "        }",
+    ].join("\n")
+    inreplace "YACReaderLibrary/server/yacreader_http_server.cpp",
+              port_conflict_fallback, port_conflict_fix
+
     qt_prefixes = %w[qtbase qt5compat qttools qtdeclarative qtshadertools].map do |name|
       formula_opt_prefix(name).to_s
     end
@@ -139,7 +168,10 @@ class YacReaderLibrary < Formula
       (pristine sample: #{pkgshare}/YACReaderLibrary.ini; copied on
       first install only, never overwritten on upgrade). Edit host/port
       there to change the bind; the service sets XDG_DATA_HOME=#{var}
-      so the server finds exactly that file. Open the web UI at
+      so the server finds exactly that file. If the configured port
+      is already occupied, startup fails without rewriting the
+      configured port (upstream's random-port fallback is patched
+      out); free the port and restart the service. Open the web UI at
       http://127.0.0.1:18025/webui/ (the root path redirects there).
       Front the service with your own TLS reverse proxy before exposing
       it beyond loopback.
@@ -209,6 +241,7 @@ class YacReaderLibrary < Formula
     assert_match "YACReaderLibrary.ini", caveats
     assert_match "create-library", caveats
     assert_match "XDG_DATA_HOME", caveats
+    assert_match "without rewriting the", caveats
     assert_match "XDG_DATA_HOME", service.to_systemd_unit
 
     # 5. Library lifecycle smoke: create-library against an isolated
@@ -228,7 +261,66 @@ class YacReaderLibrary < Formula
     )
     assert_match "TestLib", list_out
 
-    # 6. Build Metadata
+    # 6. Port-conflict regression: with 18025 already occupied, `start`
+    #    must fail (exit 1, via the standalone main's isRunning check)
+    #    without rewriting the configured [listener] port to upstream's
+    #    random fallback port; once the port is free, the next start
+    #    still binds the configured 18025.
+    require "socket"
+
+    conflict_xdg = testpath/"xdg-conflict"
+    conflict_ini_dir = conflict_xdg/"YACReader/YACReaderLibrary"
+    conflict_ini_dir.mkpath
+    conflict_ini = conflict_ini_dir/"YACReaderLibrary.ini"
+    conflict_ini.write <<~INI
+      [listener]
+      host=127.0.0.1
+      port=18025
+    INI
+    occupier = TCPServer.new("127.0.0.1", 18025)
+    begin
+      conflict_out = shell_output(
+        "XDG_DATA_HOME=#{conflict_xdg} #{bin}/YACReaderLibraryServer start 2>&1",
+        1,
+      )
+      assert_match "Unable to start HTTP server", conflict_out
+      assert_includes conflict_ini.read, "port=18025"
+    ensure
+      occupier.close
+    end
+
+    pid = spawn(
+      { "XDG_DATA_HOME" => conflict_xdg.to_s },
+      (bin/"YACReaderLibraryServer").to_s, "start",
+      out: (testpath/"yac-conflict-free.log").to_s,
+      err: [:child, :out]
+    )
+    begin
+      listening = false
+      50.times do
+        TCPSocket.new("127.0.0.1", 18025).close
+        listening = true
+        break
+      rescue Errno::ECONNREFUSED
+        sleep 0.2
+      end
+      assert listening,
+             "server did not listen on the configured 18025 after the conflict cleared"
+      assert_includes conflict_ini.read, "port=18025"
+    ensure
+      begin
+        Process.kill("TERM", pid)
+      rescue Errno::ESRCH
+        nil
+      end
+      begin
+        Process.wait(pid)
+      rescue Errno::ECHILD
+        nil
+      end
+    end
+
+    # 7. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
     assert_equal version.to_s, manifest["version"]
     assert_equal "cpu", manifest["variant"]

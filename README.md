@@ -668,7 +668,7 @@ YACReaderLibraryServer create-library "My Comics" "/path/to/comics"
 brew services start yac-reader-library   # web UI on http://127.0.0.1:18025/webui/
 ```
 
-The brew service binds `127.0.0.1:18025` via the seeded `[listener]` section of `var/YACReader/YACReaderLibrary/YACReaderLibrary.ini` (pristine sample in `share/yac-reader-library/`); the service sets `XDG_DATA_HOME=var` so the server reads that file. Upstream has no `--host` flag and defaults to any-address port 8080. `create-library`/`update-library` must run with the same `XDG_DATA_HOME` or the library registers in a different settings file and the service will not see it. Front the service with a TLS reverse proxy before exposing it beyond loopback.
+The brew service binds `127.0.0.1:18025` via the seeded `[listener]` section of `var/YACReader/YACReaderLibrary/YACReaderLibrary.ini` (pristine sample in `share/yac-reader-library/`); the service sets `XDG_DATA_HOME=var` so the server reads that file. Upstream has no `--host` flag and defaults to any-address port 8080. If the configured port is already occupied, startup fails without rewriting the configured port (upstream's random-port fallback is patched out); free the port and restart the service. `create-library`/`update-library` must run with the same `XDG_DATA_HOME` or the library registers in a different settings file and the service will not see it. Front the service with a TLS reverse proxy before exposing it beyond loopback.
 
 ### project-maya
 
