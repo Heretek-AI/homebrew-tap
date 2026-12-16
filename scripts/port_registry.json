@@ -205,6 +205,13 @@
       "configurable": true,
       "notes": "Set with RYBBIT_HOST=127.0.0.1 RYBBIT_PORT=18035 in the service environment (embedded nginx frontend; upstream's Caddy fronts backend 3001 + client 3002). The nginx proxies /api/* and /.well-known/* to the internal backend on 127.0.0.1:18037 (patched at build time; upstream hardcodes 0.0.0.0:3001 with no env knob) and everything else to the internal client on 127.0.0.1:18038 (RYBBIT_CLIENT_PORT; neither internal port is tap-facing). Renumbered from 18028 after photo-gallery (PR #184) claimed 18028, mermaid-live-editor (PR #185) claimed 18029 (rybbit's former internal backend port), and dasharr (PR #191) claimed 18030 (rybbit's former internal client port; dasharr's internal backend is 18031, icecast PR #197 is renumbering off 18030 to 18033, nutify is renumbering off 18030 to 18034, and phanpy PR #198 claimed 18032), so rybbit uses the next free sequential tap-facing port 18035 and skips merged lemmy 18036 for its internal backend/client ports 18037/18038 (neither internal port is tap-facing)."
     },
+    "keila": {
+      "port": 18040,
+      "executable": "keila",
+      "host": "0.0.0.0",
+      "configurable": true,
+      "notes": "Set with PORT=18040 in the service environment (launcher default). Upstream has no host knob (Phoenix endpoint http port only, so no loopback bind is possible); upstream default port is 4000. Front with a TLS reverse proxy and restrict PORT with a host firewall. 18040 is the next free sequential tap-facing port after nutify 18039 on main: 18037/18038 are rybbit PR #199 internal backend/client loopback ports (not tap-facing), and 18031 is dasharr PR #191 internal backend. (Originally drafted on 18037 before rybbit's renumbering landed; it collided with rybbit internal 18037.)"
+    },
     "redmine": {
       "port": 18052,
       "executable": "redmine",

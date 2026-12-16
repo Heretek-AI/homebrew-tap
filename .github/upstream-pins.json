@@ -1541,6 +1541,44 @@
         }
       }
     },
+    "keila": {
+      "formula": "keila",
+      "remote": "https://github.com/pentacent/keila.git",
+      "repo": "pentacent/keila",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "7f43c7132d83895c592ded8a195ed47d837e69a9d44755a6bd8fb71d91cc8253",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.40.2",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "redmine": {
       "formula": "redmine",
       "remote": "https://github.com/redmine/redmine.git",
