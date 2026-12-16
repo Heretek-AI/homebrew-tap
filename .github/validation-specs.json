@@ -485,6 +485,15 @@
         ]
       }
     },
+    "notifuse": {
+      "binaries": [
+        "bin/notifuse",
+        "libexec/notifuse-app/server"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "phanpy": {
       "binaries": [
         "bin/phanpy"

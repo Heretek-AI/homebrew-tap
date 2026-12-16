@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -168,6 +169,95 @@ def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
     rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
     assert rewrite.returncode == 0, rewrite.stderr
     return prefix
+
+
+STATIC_NOLIBC_C = (
+    '__asm__(".globl _start\\n_start:\\n mov $60,%rax\\n xor %rdi,%rdi\\n syscall\\n");\n'
+)
+
+
+def compile_static_prefix(tmp: Path) -> Path | None:
+    """Prefix whose bin/static-tool is a fully static EXEC, or None.
+
+    Mirrors notifuse's CGO_ENABLED=0 Go server: an EXEC with no .dynamic
+    section, which patchelf rejects with "cannot find section
+    '.dynamic'". Built with -nostdlib/-nostartfiles so no static libc
+    is needed; returns None when the toolchain cannot link it (callers
+    skipTest then) instead of failing the suite on such hosts.
+    """
+    prefix = tmp / "prefix"
+    (prefix / "bin").mkdir(parents=True)
+    (tmp / "static-nolibc.c").write_text(STATIC_NOLIBC_C, encoding="utf-8")
+    linked = run(
+        [
+            CC,
+            "-static",
+            "-nostdlib",
+            "-nostartfiles",
+            "-o",
+            str(prefix / "bin" / "static-tool"),
+            str(tmp / "static-nolibc.c"),
+        ]
+    )
+    if linked.returncode != 0:
+        return None
+    tool = prefix / "bin" / "static-tool"
+    probe = run([READELF, "-d", str(tool)])
+    if "There is no dynamic section" not in probe.stdout:
+        return None
+    if run([str(tool)]).returncode != 0:
+        return None
+    return prefix
+
+def write_minimal_static_elf(path: Path, interp: str | bytes | None) -> None:
+    """Write a minimal EXEC with no .dynamic section and optional PT_INTERP.
+
+    Models a statically linked EXEC that still carries a PT_INTERP header,
+    which check_elf_rpath's static exemption must not let bypass the
+    interpreter allowlist.
+    """
+    phnum = 2 if interp else 1
+    phoff = 64
+    phentsize = 56
+    data_off = phoff + phentsize * phnum
+    if isinstance(interp, bytes):
+        interp_bytes = interp + b"\x00"
+    else:
+        interp_bytes = interp.encode("utf-8") + b"\x00" if interp else b""
+    e_ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + b"\x00" * 8
+    ehdr = e_ident + struct.pack(
+        "<HHIQQQIHHHHHH",
+        2,
+        62,
+        1,
+        0x400000,
+        phoff,
+        0,
+        0,
+        64,
+        phentsize,
+        phnum,
+        0,
+        0,
+        0,
+    )
+    load = struct.pack(
+        "<IIQQQQQQ", 1, 5, 0, 0x400000, 0x400000, data_off, data_off, 0x1000
+    )
+    headers = ehdr + load
+    if interp:
+        headers += struct.pack(
+            "<IIQQQQQQ",
+            3,
+            4,
+            data_off,
+            0x400000 + data_off,
+            0x400000 + data_off,
+            len(interp_bytes),
+            len(interp_bytes),
+            1,
+        )
+    path.write_bytes(headers + interp_bytes)
 
 
 def pack(prefix: Path, dest: Path) -> Path:
@@ -738,6 +828,101 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18045", entry["note"])
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- prefetcharr", workflow)
+
+    def test_notifuse_registration_and_port(self):
+        # Notifuse is a Go + PostgreSQL email-marketing server
+        # whose binary resolves console/dist,
+        # notification_center/dist and the web-analytics SDK
+        # relative to its working directory (the fider /app
+        # pattern), so the keg mirrors that tree under
+        # libexec/notifuse-app and bin/notifuse cds there. Tap
+        # port 18061 is the first free port at or above 18061 in
+        # the live census (renumbered from 18057: inbox-zero
+        # PR #251, lower number and pushed first, also claimed
+        # 18057 and keeps it; 18058 immich-power-tools PR #252,
+        # 18059 tryton PR #254 and 18060 timetracker PR #253
+        # ahead of it). Migrations are
+        # compiled into the binary and run at startup, so there
+        # is deliberately no migrate step. v45.1 is BUSL-1.1 for
+        # the main work and AGPL-3.0-or-later for
+        # web_analytics_sdk/ only.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["notifuse"]
+        formula = (REPO_ROOT / "Formula" / "notifuse.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "notifuse")
+        self.assertEqual(entry["repo"], "Notifuse/notifuse")
+        self.assertEqual(
+            entry["binaries"], ["bin/notifuse", "libexec/notifuse-app/server"]
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["notifuse"]["repo"])
+        self.assertEqual(pins["packages"]["notifuse"]["track"], "release")
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["notifuse"]["port"], 18061)
+        self.assertIs(ports["services"]["notifuse"]["configurable"], True)
+        self.assertIn("18057 inbox-zero (PR #251", ports["services"]["notifuse"]["notes"])
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["notifuse"]["binaries"],
+            ["bin/notifuse", "libexec/notifuse-app/server"],
+        )
+        self.assertIn('license all_of: ["BUSL-1.1", "AGPL-3.0-or-later"]', formula)
+        self.assertIn('depends_on "node@22" => :build', formula)
+        self.assertIn('libexec/"notifuse-app"', formula)
+        self.assertIn("GeoLite2-City.mmdb", formula)
+        self.assertIn("SECRET_KEY", formula)
+        self.assertIn("DB_SSLMODE=disable", formula)
+        self.assertIn("PostgreSQL 17 or newer", formula)
+        self.assertIn("generated launchd plist", formula)
+        self.assertIn("shared Mac", formula)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("generated launchd plist on macOS", readme)
+        self.assertIn("shared Mac", readme)
+        # Direct-run guidance for multi-user hosts must stop an
+        # existing service, remove any generated unit/plist left
+        # behind, export the sourced variables, and bind loopback
+        # on the tap port instead of upstream's 0.0.0.0:8080.
+        for text in (formula, readme):
+            self.assertIn("brew services stop heretek-ai/tap/notifuse", text)
+            self.assertIn("set -a; . \"$env_file\"; set +a", text)
+            self.assertIn(
+                "SERVER_HOST=127.0.0.1 SERVER_PORT=18061 notifuse", text
+            )
+            self.assertIn(
+                "~/Library/LaunchAgents/"
+                "{homebrew.mxcl,sh.brew}.notifuse.plist",
+                text,
+            )
+            self.assertIn(
+                "~/.config/systemd/user/"
+                "{homebrew.,sh.brew.}notifuse.service",
+                text,
+            )
+        self.assertIn("18061", formula)
+        self.assertNotIn("18055", formula)
+        self.assertIn("18061", entry["note"])
+        self.assertIn("18061", ports["services"]["notifuse"]["notes"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- notifuse", workflow)
 
     def test_phanpy_static_site_and_port(self):
         # Phanpy is a pure static Vite/Preact PWA (hash-based URLs,
@@ -1999,6 +2184,140 @@ class TestValidateStandalone(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
 
 
+    def test_static_executable_passes_without_origin_rpath(self):
+        # Regression (notifuse standalone publish, run 49738275852):
+        # a statically linked EXEC (notifuse's CGO_ENABLED=0 Go server)
+        # has no .dynamic section, hence no RUNPATH slot and nothing to
+        # relocate. The validator must accept it without $ORIGIN; only
+        # non-EXEC/DYN types without a dynamic section (ET_REL strays)
+        # are rejected.
+        if not (CC and READELF and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_static_prefix(tmp)
+            if prefix is None:
+                self.skipTest("toolchain cannot link -static -nostdlib")
+            release = tmp / "release"
+            release.mkdir()
+            tar_path = release / "static-demo-1.0.0.tar"
+            packed = run([TAR, "-C", str(prefix), "-cf", str(tar_path), "bin"])
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            tarball = release / "static-demo-1.0.0-linux-x86_64.tar.zst"
+            zstd = run(
+                [ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(tar_path)]
+            )
+            self.assertEqual(zstd.returncode, 0, zstd.stderr)
+            tar_path.unlink()
+            generate(
+                tarball,
+                release,
+                binaries="bin/static-tool",
+                package="static-demo",
+            )
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unlisted_elf_bad_interp_rejected_and_no_interp_accepted(self):
+        # CodeRabbit PR #255: a no-dynamic-section EXEC can still carry
+        # PT_INTERP. scan_all_elfs must run check_elf_interp on unlisted
+        # ELFs instead of relying on check_elf_rpath to reject them; files
+        # without PT_INTERP must remain accepted.
+        for interp, expect_ok in (
+            ("/nonexistent/ld-linux-x86-64.so.2", False),
+            (None, True),
+        ):
+            with self.subTest(interp=interp), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                tool = prefix / "bin" / "tool"
+                tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+                tool.chmod(0o755)
+                hidden = prefix / "libexec" / "hidden-static"
+                hidden.parent.mkdir(parents=True)
+                write_minimal_static_elf(hidden, interp)
+                release = tmp / "release"
+                release.mkdir()
+                raw = tmp / "full.tar"
+                packed = run([TAR, "-C", str(prefix), "-cf", str(raw), "."])
+                self.assertEqual(packed.returncode, 0, packed.stderr)
+                tarball = release / "tool-pkg-1.0.0-linux-x86_64.tar.zst"
+                comp = run(
+                    [ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)]
+                )
+                self.assertEqual(comp.returncode, 0, comp.stderr)
+                generate(tarball, release, binaries="bin/tool", package="tool-pkg")
+                result = run(
+                    [
+                        sys.executable,
+                        str(VALIDATE),
+                        "--dir",
+                        str(release),
+                        "--allow-no-elf",
+                    ]
+                )
+                if expect_ok:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("PT_INTERP", result.stderr)
+                    self.assertIn(interp, result.stderr)
+
+    def test_non_utf8_interp_rejected_without_crashing(self):
+        # CodeRabbit PR #255: readelf can emit raw non-UTF-8 PT_INTERP bytes
+        # (older GNU readelf, whereas newer versions print <FF><FE>). The
+        # validator must report an invalid interpreter instead of raising
+        # UnicodeDecodeError and aborting the whole validation.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            hidden = prefix / "libexec" / "hidden-static"
+            hidden.parent.mkdir(parents=True)
+            write_minimal_static_elf(hidden, b"/lib/\xff\xfe-ld.so")
+            fake_bin = tmp / "fake-bin"
+            fake_bin.mkdir()
+            fake_readelf = fake_bin / "readelf"
+            fake_readelf.write_bytes(
+                b"#!/bin/sh\n"
+                b'case " $* " in\n'
+                b'  *" -h "*) printf \'  Type: EXEC (Executable file)\\n\' ;;\n'
+                b'  *" -d "*) printf \'There is no dynamic section in this file.\\n\' ;;\n'
+                b'  *" -l "*) printf \'[Requesting program interpreter: /lib/\\377\\376-ld.so]\\n\' ;;\n'
+                b"esac\n"
+            )
+            fake_readelf.chmod(0o755)
+            release = tmp / "release"
+            release.mkdir()
+            raw = tmp / "full.tar"
+            packed = run([TAR, "-C", str(prefix), "-cf", str(raw), "."])
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            tarball = release / "tool-pkg-1.0.0-linux-x86_64.tar.zst"
+            comp = run([ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)])
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            generate(tarball, release, binaries="bin/tool", package="tool-pkg")
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+            result = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--allow-no-elf",
+                ],
+                env=env,
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("PT_INTERP", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertNotIn("UnicodeDecodeError", result.stderr)
+
+
 @unittest.skipUnless(
     CC and PATCHELF and READELF and ZSTD and TAR, "needs gcc/patchelf/readelf/zstd/tar"
 )
@@ -2262,6 +2581,46 @@ class TestBuildStandalone(unittest.TestCase):
             self.assertIn("libexec/node_modules/esbuild/bin/esbuild", binaries)
             ran = run([str(extracted / "bin" / "heretek-demo")])
             self.assertEqual(ran.returncode, 0, ran.stderr)
+    def test_static_executable_build_skips_patchelf_and_validates(self):
+        # Regression (notifuse standalone publish, run 49738275852):
+        # notifuse's CGO_ENABLED=0 Go server is a statically linked
+        # EXEC with no .dynamic section, so patchelf --set-rpath dies
+        # with "cannot find section '.dynamic'". The builder must skip
+        # it loudly (no RUNPATH needed: no DT_NEEDED, no PT_INTERP)
+        # and the in-builder validation must accept it.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_static_prefix(tmp)
+            if prefix is None:
+                self.skipTest("toolchain cannot link -static -nostdlib")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "static-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                ]
+            )
+            combined = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, combined)
+            self.assertNotIn("cannot find section", combined)
+            self.assertIn("statically linked", combined)
+            extracted_bin = out / "extracted" / "bin" / "static-tool"
+            self.assertTrue(extracted_bin.is_file())
+            ran = run([str(extracted_bin)])
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertIn(
+                "bin/static-tool",
+                manifest["releases"]["1.0.0"]["linux-x86_64"]["binaries"],
+            )
 
     def test_existing_origin_rpath_entries_are_preserved(self):
         # Regression (nutify standalone publish, run 49701145806, second

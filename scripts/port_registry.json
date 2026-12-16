@@ -108,6 +108,12 @@
       "configurable": true,
       "notes": "Set in the generated var/nutify/app/config/settings.txt (SERVER_HOST = 127.0.0.1, SERVER_PORT = 18039; the packaged copy under libexec/config/settings.txt is the pristine sample); the brew service starts the launcher, which materializes the runtime NUT paths file under var/nutify. Upstream default binds 0.0.0.0:5050. Renumbered from 18030 (collides with dasharr PR #191: 18030 tap-facing, 18031 internal backend) and then from 18033 (kept by the in-flight mybibliotheca wave48c leaf); the live chain is 18032 phanpy PR #198, 18034 icecast PR #197 (pushed), 18035 rybbit PR #199 (pushed; internal 18037/18038) and 18036 lemmy on main, so 18039 is the next free tap-facing port (verified against main and the open yac/photo-gallery/mermaid/dasharr/phanpy/photoview/rybbit/icecast branch registries, none of which claim 18039)."
     },
+    "notifuse": {
+      "port": 18061,
+      "executable": "notifuse",
+      "configurable": true,
+      "notes": "Set with SERVER_HOST=127.0.0.1 SERVER_PORT=18061 in the service environment (launcher cds into libexec/notifuse-app and execs the server). Upstream default binds 0.0.0.0:8080. The optional inbound SMTP bridge (SMTP_BRIDGE_PORT, default 587) is off by default and is not set by the service. Renumbered from 18057: inbox-zero (PR #251, lower number and pushed first) also claimed 18057 and keeps it. 18061 is the first free tap-facing port at or above 18061 in the live census (verified against main and every open branch registry, plus the tryton/timetracker bookshelf/librebooking worktrees): main holds 18043 error-pages, 18044 kanidm, 18045 prefetcharr (reserved-only), 18053 hickory-dns, 18054 photoview and 18055 lightrag; open branches claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251) and 18058 immich-power-tools (PR #252), with 18059 tryton (PR #254) and 18060 timetracker (PR #253) reserved ahead of this PR by the parent stagger, plus 18030 dasharr (PR #191; 18031 internal), 18034 icecast (PR #197), 18035 rybbit (PR #199; 18037/18038 internal), 18039 nutify and 18040 keila (PR #207)/18041 claper (PR #209)/18042 taggarr (PR #208); no live registry claims 18061. 18022 is openregex's internal backend port."
+    },
     "peergos": {
       "port": 18023,
       "executable": "peergos daemon",

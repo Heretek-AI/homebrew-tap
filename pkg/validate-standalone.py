@@ -129,6 +129,7 @@ def readelf_output(path: Path) -> str | None:
         ["readelf", "-d", "--", str(path)],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:
@@ -167,6 +168,7 @@ def readelf_type(path: Path) -> str | None:
         ["readelf", "-h", "--", str(path)],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:
@@ -181,10 +183,11 @@ def readelf_type(path: Path) -> str | None:
 def is_static_executable(path: Path) -> bool:
     """True for statically linked EXEC/DYN objects needing no RPATH.
 
-    Go-built helpers vendored inside dependency trees (e.g. esbuild in
-    node_modules) have ELF magic and EXEC type but no dynamic section:
-    patchelf cannot rewrite them and there is no DT_NEEDED to resolve,
-    so demanding RUNPATH would fail packages that ship them. ET_REL
+    CGO_ENABLED=0 Go servers (e.g. notifuse) and Go-built helpers
+    vendored inside dependency trees (e.g. esbuild in node_modules)
+    have ELF magic and EXEC type but no dynamic section: patchelf
+    cannot rewrite them and there is no DT_NEEDED to resolve, so
+    demanding RUNPATH would fail packages that ship them. ET_REL
     objects also lack a dynamic section but must still be rejected --
     only EXEC/DYN count as static here.
     """
@@ -483,11 +486,14 @@ def readelf_interp(path: Path) -> str | None:
 
     The path is passed after `--` so a leading dash can never be read as an
     option (S8705 argument injection). Static binaries have no PT_INTERP.
+    Undecodable PT_INTERP bytes are preserved via surrogateescape so the
+    allowlist rejects them instead of aborting validation (CodeRabbit #255).
     """
     result = subprocess.run(
         ["readelf", "-l", "--", str(path)],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:
@@ -529,7 +535,13 @@ def check_elf_interp(path: Path, rel: str, errors: list[str]) -> None:
 
 def check_elf_rpath(path: Path, rel: str, errors: list[str]) -> None:
     if is_static_executable(path):
-        # Static EXEC (e.g. Go-built helpers): no DT_NEEDED, no RPATH needed.
+        # Static EXEC/DYN (e.g. CGO_ENABLED=0 Go servers such as
+        # notifuse, or Go-built helpers such as esbuild in node_modules):
+        # no .dynamic section means no RUNPATH/RPATH slot to rewrite and
+        # nothing to relocate, so accept without $ORIGIN (the builder
+        # skips these in its patchelf pass). Any other ELF-magic type
+        # without a dynamic section (ET_REL strays) is still rejected so
+        # unchecked objects cannot ship silently.
         return
     rpath = readelf_rpath(path)
     if rpath is None:
@@ -609,6 +621,7 @@ def scan_all_elfs(
             continue
         rel = str(target.relative_to(base))
         check_elf_rpath(target, rel, errors)
+        check_elf_interp(target, rel, errors)
         check_needed(target, rel, extract_dir, errors, host_dirs)
         checked += 1
     return checked
