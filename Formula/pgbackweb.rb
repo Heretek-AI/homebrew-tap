@@ -1,8 +1,8 @@
 class Pgbackweb < Formula
   desc "Effortless PostgreSQL backups with a user-friendly web interface"
   homepage "https://github.com/eduardolat/pgbackweb"
-  url "https://github.com/eduardolat/pgbackweb/archive/refs/tags/v0.5.2.tar.gz"
-  sha256 "904e502cae3de444cde7ad21e7b3f87cf8f18b27d6efe4729547dbc31d9a3d15"
+  url "https://github.com/eduardolat/pgbackweb/archive/refs/tags/v0.6.2.tar.gz"
+  sha256 "30bf922877b94bb61f106de923c6d42f140e061431964cf73d4a2419f3afef02"
   license "AGPL-3.0-only"
 
   livecheck do
@@ -102,7 +102,7 @@ class Pgbackweb < Formula
     <<~EOS
       PG Back Web stores its own data in PostgreSQL and shells out to
       versioned psql/pg_dump clients at the hardcoded Debian paths
-      /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-18,
+      /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-19,
       upstream internal/integration/postgres/postgres.go). There is no
       PATH or environment lookup: installing Homebrew's postgresql or
       postgresql@<major> formulae does NOT satisfy this, because their
@@ -152,6 +152,21 @@ class Pgbackweb < Formula
       127.0.0.1:18015; override PBW_LISTEN_HOST/PBW_LISTEN_PORT in the
       same service env file to change it.
 
+      Upgrading from v0.5.2: v0.6.2 rejects private webhook destinations
+      by default, so a webhook to e.g. 192.168.1.10 stops delivering once
+      the new service starts, and re-running migrations does not restore
+      it. To reach a service on your own network, add its IP or CIDR to
+      PBW_WEBHOOK_ALLOWED_CIDRS in the same service env file
+      (comma-separated IPs or CIDRs, e.g. 10.50.0.25,172.20.0.0/24;
+      allow only destinations you trust), then restart the service:
+        brew services restart pgbackweb
+      v0.6.2 also ignores forwarded client addresses by default, so
+      clients behind a reverse proxy share the proxy's login rate limit.
+      If a proxy forwards requests to the service, list it in
+      PBW_TRUSTED_PROXIES in the same service env file (comma-separated
+      IPs or CIDRs of proxies you control only), then restart the
+      service the same way.
+
       Local ("local") backup destinations write to the fixed /backups
       directory (upstream internal/integration/storage/local.go); there
       is no environment variable to relocate it. On Linux, create the
@@ -172,6 +187,9 @@ class Pgbackweb < Formula
       safe to source.
         export PBW_POSTGRES_CONN_STRING='postgresql://user:pass@host:5432/pgbackweb?sslmode=disable'
         goose -dir #{pkgshare}/migrations postgres "$PBW_POSTGRES_CONN_STRING" up
+      Re-run this command after every upgrade: new releases may ship
+      additional migrations (v0.6.2 adds PostgreSQL 19 support), and
+      the service never migrates on its own.
 
       Remote restores shell out to wget and unzip, which are declared
       runtime dependencies of this formula. Reset a forgotten password
@@ -221,6 +239,15 @@ class Pgbackweb < Formula
     # (single-quoted) instead of assuming the service env file is sourced.
     assert_match "export PBW_POSTGRES_CONN_STRING='", caveats
     assert_match "export PBW_ENCRYPTION_KEY='", caveats
+    # v0.6.2 supports PostgreSQL 19: caveats must name the expanded
+    # 13-19 client range and tell existing installs to rerun migrations
+    # after upgrading (the service never migrates on its own).
+    assert_match "13-19", caveats
+    assert_match "Re-run this command after every upgrade", caveats
+    # v0.6.2 rejects private webhook destinations and ignores forwarded
+    # client addresses by default: caveats must document both opt-ins.
+    assert_match "PBW_WEBHOOK_ALLOWED_CIDRS", caveats
+    assert_match "PBW_TRUSTED_PROXIES", caveats
     output = shell_output("#{bin}/pgbackweb 2>&1", 1)
     assert_match "PBW_ENCRYPTION_KEY", output
     assert_match "PBW_POSTGRES_CONN_STRING", output

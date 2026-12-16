@@ -112,7 +112,7 @@
     "pgbackweb": {
       "formula": "pgbackweb",
       "repo": "eduardolat/pgbackweb",
-      "version": "0.5.2",
+      "version": "0.6.2",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
