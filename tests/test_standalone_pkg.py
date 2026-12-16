@@ -7651,11 +7651,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("for dep in avahi confuse curl ffmpeg@7", composite)
         # owntone has a real ELF (libexec/owntone.real) so it must NOT be
         # in the --script-only condition.
-        script_only = re.search(
-            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
-            r"[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertNotIn("owntone", script_only.group(0))
         # Manual README section must sit between overtalkerr and peergos.
