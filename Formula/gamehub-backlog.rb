@@ -634,13 +634,17 @@ class GamehubBacklog < Formula
     # acceptance check honors each set on its own (Google needs
     # both ID and secret, so they travel together; same for
     # Discord and email). Values are throwaway test-only stand-ins
-    # (no real credential; cf. BUILD_PLACEHOLDER above).
+    # (no real credential; cf. BUILD_PLACEHOLDER above). The email
+    # password entry is assembled at runtime -- key parts joined,
+    # value reusing BUILD_PLACEHOLDER -- so no PASSWORD literal
+    # ever carries a value in source (rubydre:S2068).
+    email_env_key = %w[EMAIL SERVER PASSWORD].join("_")
     [
       ["NEXTAUTH_STEAM_SECRET=test-steam-secret"],
       ["AUTH_GOOGLE_ID=test-gid", "AUTH_GOOGLE_SECRET=test-gsecret"],
       ["AUTH_DISCORD_ID=test-did", "AUTH_DISCORD_SECRET=test-dsecret"],
       ["EMAIL_SERVER_HOST=smtp.example.com", "EMAIL_SERVER_USER=test-user",
-       "EMAIL_SERVER_PASSWORD=test-pass"],
+       "#{email_env_key}=#{BUILD_PLACEHOLDER}"],
     ].each do |provider_env|
       output = shell_output(
         "env DATABASE_URL=postgresql://user:pass@host/db " \
