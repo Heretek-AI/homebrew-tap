@@ -96,6 +96,7 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         var: Path,
         env_overrides: dict[str, str] | None = None,
         umask_022: bool = False,
+        cwd: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV_VARS}
         env["IMMICH_POWER_TOOLS_VAR"] = str(var)
@@ -105,7 +106,14 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
             cmd = ["bash", "-c", 'umask 022; exec "$@"', "_", str(self.launcher)]
         else:
             cmd = [str(self.launcher)]
-        return subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+        return subprocess.run(
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=str(cwd) if cwd is not None else None,
+        )
 
     def write_credentials(self, var: Path, body: str, mode: int = 0o600) -> Path:
         var.mkdir(parents=True, exist_ok=True)
@@ -154,6 +162,49 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(mode_of(override_dir), 0o700)
+
+    def test_relative_app_db_path_anchored_to_launch_dir(self) -> None:
+        # The launcher cds into libexec/app before exec; a relative
+        # APP_DB_PATH must be resolved against the launch directory
+        # first, or mkdir/chmod and the server use different dirs.
+        launch = self.root / "rel-launch"
+        launch.mkdir(parents=True)
+        result = self.run_launcher(
+            self.root / "rel-var",
+            {
+                "IMMICH_URL": "http://127.0.0.1:2283",
+                "JWT_SECRET": "stub-secret",
+                "DATABASE_URL": "postgresql://user@127.0.0.1:5432/immich",
+                "APP_DB_PATH": "reldir/state/app.db",
+            },
+            umask_022=True,
+            cwd=launch,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = launch / "reldir" / "state" / "app.db"
+        self.assertIn(f"appdb={expected}", result.stdout)
+        self.assertEqual(mode_of(launch / "reldir" / "state"), 0o700)
+
+    def test_relative_var_root_anchored_to_launch_dir(self) -> None:
+        # Same anchoring for the default: a relative
+        # IMMICH_POWER_TOOLS_VAR feeds APP_DB_PATH, so it must be
+        # anchored to the launch directory as well.
+        launch = self.root / "relvar-launch"
+        launch.mkdir(parents=True)
+        result = self.run_launcher(
+            self.root / "placeholder-var",
+            {
+                "IMMICH_URL": "http://127.0.0.1:2283",
+                "JWT_SECRET": "stub-secret",
+                "DATABASE_URL": "postgresql://user@127.0.0.1:5432/immich",
+                "IMMICH_POWER_TOOLS_VAR": "relvar-root",
+            },
+            umask_022=True,
+            cwd=launch,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"appdb={launch / 'relvar-root' / 'app.db'}", result.stdout)
+        self.assertEqual(mode_of(launch / "relvar-root"), 0o700)
 
     def test_credentials_file_loaded_literally_without_evaluation(self) -> None:
         var = self.root / "cred-var"
@@ -222,6 +273,13 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         )
         # The launcher chmods the APP_DB_PATH directory explicitly.
         self.assertIn('chmod 700 -- "$(dirname -- "$APP_DB_PATH")"', source)
+        # Relative database paths are anchored to the launch
+        # directory before the cd into the app tree, so mkdir/chmod
+        # and the server share one absolute path.
+        self.assertIn('*) APP_DB_PATH="$PWD/$APP_DB_PATH" ;;', source)
+        self.assertIn(
+            '*) IMMICH_POWER_TOOLS_VAR="$PWD/$IMMICH_POWER_TOOLS_VAR" ;;', source
+        )
         # Caveats document the split and the 0644 systemd-unit copy.
         caveats = re.search(r"def caveats\n(.*?)\n  end\n", source, re.DOTALL)
         assert caveats, "missing caveats"

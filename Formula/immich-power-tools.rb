@@ -192,6 +192,17 @@ class ImmichPowerTools < Formula
       IMMICH_POWER_TOOLS_APP="$IMMICH_POWER_TOOLS_LIBEXEC/app"
       IMMICH_POWER_TOOLS_VAR="${IMMICH_POWER_TOOLS_VAR:-$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "$IMMICH_POWER_TOOLS_LIBEXEC")")")")/var/immich-power-tools}"
 
+      # A relative var root would poison both the default
+      # credentials path below and the default APP_DB_PATH after
+      # it with a launch-directory-relative value that the final
+      # cd into the app tree then reinterprets: anchor it to the
+      # launch directory now so every derived default is absolute
+      # before that cd.
+      case "$IMMICH_POWER_TOOLS_VAR" in
+        /*) ;;
+        *) IMMICH_POWER_TOOLS_VAR="$PWD/$IMMICH_POWER_TOOLS_VAR" ;;
+      esac
+
       # Secrets (JWT_SECRET, DATABASE_URL / DB_*, IMMICH_API_KEY,
       # AI_* provider keys) are loaded from a mode-600 credentials
       # file this launcher parses itself — never from the brew
@@ -269,7 +280,17 @@ class ImmichPowerTools < Formula
       # a pre-existing permissive directory, hence the explicit
       # chmod 700 on the APP_DB_PATH directory (default or
       # operator-overridden) before the server creates the file.
+      # The server starts from the app tree below, so a relative
+      # APP_DB_PATH (or relative VAR default) would resolve there
+      # instead of where mkdir/chmod just protected: anchor
+      # everything relative to the launch directory first so both
+      # steps use the identical absolute path.
       export APP_DB_PATH="${APP_DB_PATH:-$IMMICH_POWER_TOOLS_VAR/app.db}"
+      case "$APP_DB_PATH" in
+        /*) ;;
+        *) APP_DB_PATH="$PWD/$APP_DB_PATH" ;;
+      esac
+      export APP_DB_PATH
       mkdir -p -- "$(dirname -- "$APP_DB_PATH")"
       chmod 700 -- "$(dirname -- "$APP_DB_PATH")"
 
@@ -587,6 +608,7 @@ class ImmichPowerTools < Formula
       'console.log("stub-jwt=" + (process.env.JWT_SECRET || ""));',
       'console.log("stub-db=" + (process.env.DATABASE_URL || ""));',
       'console.log("stub-immich=" + (process.env.IMMICH_URL || ""));',
+      'console.log("stub-appdb=" + (process.env.APP_DB_PATH || ""));',
     ].join("\n")
     (stub_root/"libexec/app/server.js").write stub_js
     stub_env = "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=stub-secret " \
@@ -696,6 +718,35 @@ class ImmichPowerTools < Formula
       1,
     )
     assert_match "chmod 600", output
+
+    # Regression (relative database path): the server starts from
+    # the app tree, so a relative APP_DB_PATH (or a relative var
+    # root feeding the default) must be anchored to the launch
+    # directory BEFORE that cd — otherwise mkdir/chmod protect
+    # one directory while the server writes another inside the
+    # keg, bypassing the mode-0700 protection above.
+    rel_db_expected = "#{File.realpath(testpath.to_s)}/reldir/state/app.db"
+    output = shell_output(
+      "cd -P #{testpath} && env -u HOSTNAME -u IMMICH_POWER_TOOLS_HOSTNAME " \
+      "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=stub-secret " \
+      "DATABASE_URL=postgresql://user@127.0.0.1:5432/immich " \
+      "IMMICH_POWER_TOOLS_VAR=#{testpath}/rel-var " \
+      "APP_DB_PATH=reldir/state/app.db " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_match "stub-appdb=#{rel_db_expected}", output
+    assert_equal 0700, File.stat("#{testpath}/reldir/state").mode & 0777
+
+    rel_var_expected = "#{File.realpath(testpath.to_s)}/relvar-root/app.db"
+    output = shell_output(
+      "cd -P #{testpath} && env -u HOSTNAME -u IMMICH_POWER_TOOLS_HOSTNAME " \
+      "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=stub-secret " \
+      "DATABASE_URL=postgresql://user@127.0.0.1:5432/immich " \
+      "IMMICH_POWER_TOOLS_VAR=relvar-root " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_match "stub-appdb=#{rel_var_expected}", output
+    assert_equal 0700, File.stat("#{testpath}/relvar-root").mode & 0777
 
     # 6. Cold start: boot the real standalone server against a
     #    throwaway var tree (real var/ is never touched) on an
