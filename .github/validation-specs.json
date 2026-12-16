@@ -1635,6 +1635,22 @@
           "--help"
         ]
       }
+    },
+    "musicbrainz-server": {
+      "binaries": [
+        "bin/musicbrainz-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/musicbrainz-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/musicbrainz-server",
+          "--help"
+        ]
+      }
     }
   }
 }

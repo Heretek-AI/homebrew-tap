@@ -3860,6 +3860,44 @@
           "reason": "Go/libvips web application; no Vulkan backend upstream"
         }
       }
+    },
+    "musicbrainz-server": {
+      "formula": "musicbrainz-server",
+      "remote": "https://github.com/metabrainz/musicbrainz-docker.git",
+      "repo": "metabrainz/musicbrainz-docker",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "381a24efcaae8ffc1e785d6643c88099b0136283d3f35ba995cba7d2e523909f",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "2026-12-03.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Text-keg Docker Compose wrapper; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only Docker Compose wrapper (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Text-keg Docker Compose wrapper; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Text-keg Docker Compose wrapper; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

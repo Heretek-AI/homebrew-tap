@@ -312,7 +312,14 @@ def find_matching_asset(
 
 
 def _release_version(release_tag: str) -> str:
-    version = release_tag.lstrip("v").removeprefix("llama-ai-")
+    # MusicBrainz tags use a "v-YYYY-MM-DD.N" prefix (e.g.
+    # v-2026-12-03.0), so strip the hyphen along with the leading v
+    # instead of leaving a version that starts with "-".
+    if release_tag.startswith("v-"):
+        version = release_tag[2:]
+    else:
+        version = release_tag.lstrip("v")
+    version = version.removeprefix("llama-ai-")
     # MantisBT tags are release-<version> (e.g. release-2.29.0) with no
     # GitHub Release objects; brew and sync_packages_entry derive the
     # version from the tag, so the prefix must strip here.

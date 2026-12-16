@@ -495,6 +495,42 @@ relocate_bluesky_pds() {
 }
 relocate_bluesky_pds
 
+# MusicBrainz Server standalone relocation. The Homebrew keg is a text-only
+# Docker Compose wrapper: upstream musicbrainz-docker deployment files under
+# share/musicbrainz-server/docker-stack plus a self-locating libexec launcher
+# (bin/musicbrainz-server symlinks into it). Two baked absolute paths need
+# rewriting for a standalone host:
+#   * MUSICBRAINZ_SERVER_STACK: the keg pkgshare docker-stack path ->
+#     <package>/share/musicbrainz-server/docker-stack derived from the
+#     launcher's own real location.
+#   * MUSICBRAINZ_SERVER_VAR: the keg var root -> <package>/var/
+#     musicbrainz-server (MUSICBRAINZ_SERVER_VAR / MUSICBRAINZ_SERVER_ENV_FILE
+#     still override it at runtime).
+# There is no ELF anywhere in the keg; Docker Engine + Compose v2 (plus bash
+# and openssl or od for secret generation, curl for the probe) are host
+# requirements. The rewrites run whenever the launcher exists, for kegs built
+# under any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_musicbrainz_server() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/musicbrainz-server"
+  [[ -f "$launcher" ]] || return 0
+  # Materialize a symlinked launcher before editing so only the staged copy
+  # is ever modified (whishper/openregex parity).
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^MUSICBRAINZ_SERVER_STACK=.*|MUSICBRAINZ_SERVER_STACK="${MUSICBRAINZ_SERVER_STACK:-$MUSICBRAINZ_SERVER_ROOT/share/musicbrainz-server/docker-stack}"|' \
+    -e 's|^MUSICBRAINZ_SERVER_VAR=.*|MUSICBRAINZ_SERVER_VAR="${MUSICBRAINZ_SERVER_VAR:-$MUSICBRAINZ_SERVER_ROOT/var/musicbrainz-server}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone stack/state paths)\n' "$launcher"
+}
+relocate_musicbrainz_server
+
 # Cal.com standalone relocation. The Homebrew keg is the Next.js
 # standalone tree under libexec/app plus a self-locating text launcher;
 # only one baked absolute path needs rewriting for a standalone host:

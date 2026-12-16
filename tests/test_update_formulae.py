@@ -123,6 +123,16 @@ SAMPLE_PHANPY_FORMULA = """class Phanpy < Formula
 end
 """
 
+SAMPLE_MUSICBRAINZ_FORMULA = """class MusicbrainzServer < Formula
+  desc "Web frontend and API for the MusicBrainz Database (Docker Compose wrapper)"
+  homepage "https://github.com/metabrainz/musicbrainz-server"
+  url "https://github.com/metabrainz/musicbrainz-docker/archive/refs/tags/v-2025-11-01.0.tar.gz"
+  version "2025-11-01.0"
+  sha256 "1111111111111111111111111111111111111111111111111111111111111111"
+  license "GPL-2.0-or-later"
+end
+"""
+
 SAMPLE_PREFETCHARR_FORMULA = """class Prefetcharr < Formula
   desc "Prefetch upcoming Sonarr episodes from Jellyfin/Emby/Plex playback"
   homepage "https://github.com/p-hueber/prefetcharr"
@@ -696,6 +706,60 @@ end
             self.assertNotEqual(
                 ledger["packages"]["phanpy"]["formula_sha256"], "0" * 64
             )
+
+    def test_release_version_normalizes_musicbrainz_v_dash_prefix(self):
+        # CodeRabbit PR #278: MusicBrainz tags use v-YYYY-MM-DD.N; the
+        # old lstrip("v") left a leading hyphen ("-2026-12-03.0"), which
+        # the formula version rewrite then wrote into Formula/*.rb.
+        self.assertEqual(
+            update_formulae._release_version("v-2026-12-03.0"), "2026-12-03.0"
+        )
+        self.assertEqual(update_formulae._release_version("v1.7.2"), "1.7.2")
+        self.assertEqual(
+            update_formulae._release_version("v-2026-12-03.0"),
+            update_formulae._url_derived_version(
+                SAMPLE_MUSICBRAINZ_FORMULA.replace(
+                    "2025-11-01.0", "2026-12-03.0"
+                )
+            ),
+        )
+
+    def test_update_upstream_release_formula_musicbrainz_v_dash_tag(self):
+        # Both a targeted tag dispatch (--tag v-2026-12-03.0) and the
+        # generic latest-release path must advance the url, explicit
+        # version and sha256 without ever writing a leading "-".
+        new_tag = "v-2026-12-03.0"
+        new_digest = "c" * 64
+        for dispatch_tag in ("latest", new_tag):
+            with self.subTest(tag=dispatch_tag), tempfile.TemporaryDirectory() as tmpdir:
+                formula_file = self._write_formula(
+                    tmpdir, "musicbrainz-server.rb", SAMPLE_MUSICBRAINZ_FORMULA
+                )
+                with (
+                    patch(
+                        "update_formulae.get_latest_release",
+                        return_value={"tag_name": new_tag, "assets": []},
+                    ) as mock_release,
+                    patch(
+                        "update_formulae.download_and_compute_sha256",
+                        return_value=new_digest,
+                    ),
+                ):
+                    changed = update_formulae.update_upstream_release_formula(
+                        str(formula_file),
+                        "metabrainz/musicbrainz-docker",
+                        tag=dispatch_tag,
+                        dry_run=False,
+                    )
+                self.assertTrue(changed)
+                mock_release.assert_called_once()
+                self.assertEqual(mock_release.call_args.args[2], dispatch_tag)
+                updated = formula_file.read_text(encoding="utf-8")
+                self.assertIn(f"/tags/{new_tag}.tar.gz", updated)
+                self.assertIn('version "2026-12-03.0"', updated)
+                self.assertNotIn('version "-2026-12-03.0"', updated)
+                self.assertNotIn("2025-11-01.0", updated)
+                self.assertIn(f'sha256 "{new_digest}"', updated)
 
     def test_update_upstream_release_formula_skips_stale_release_downgrade(self):
         # prefetcharr stopped publishing GitHub releases after 0.10.0

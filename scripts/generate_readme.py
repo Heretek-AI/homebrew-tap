@@ -537,6 +537,7 @@ def port_registry_table(registry: dict) -> str:
     def sort_key(row: tuple) -> tuple:
         port = row[0]
         in_reserved_range = low <= port <= high
+        in_reserved_range = 18000 <= port <= 18199
         # Tap-facing reservation extended to 18100-18199 for the wave54c
         # port map (scripts/port_registry.json reserved_range).
         in_reserved_range = 18000 <= port <= 18199

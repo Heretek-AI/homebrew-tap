@@ -13240,3 +13240,200 @@ class TestGrimmoryRegistration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class TestMusicbrainzServerStandalone(unittest.TestCase):
+    """Registration + relocation checks for the musicbrainz-server text keg.
+
+    The package is a Docker Compose wrapper around the pinned upstream
+    metabrainz/musicbrainz-docker deployment: no ELF, a self-locating
+    libexec launcher (bin symlink) and the upstream docker-stack files.
+    """
+
+    FORMULA = REPO_ROOT / "Formula" / "musicbrainz-server.rb"
+    COMPOSITE = (
+        REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+    )
+    PINS = REPO_ROOT / ".github" / "upstream-pins.json"
+    SPECS = REPO_ROOT / ".github" / "validation-specs.json"
+    PORTS = REPO_ROOT / "scripts" / "port_registry.json"
+    README = REPO_ROOT / "README.md"
+
+    def test_registration_formula_pins_and_script_only_lists(self) -> None:
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["musicbrainz-server"]
+        formula = self.FORMULA.read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "musicbrainz-server")
+        self.assertEqual(entry["repo"], "metabrainz/musicbrainz-docker")
+        self.assertEqual(entry["version"], "2026-12-03.0")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/musicbrainz-server"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_musicbrainz_server", entry["note"])
+        self.assertIn("Docker Engine", entry["note"])
+        self.assertIn("127.0.0.1:18125", entry["note"])
+        self.assertIn("GPL-2.0-or-later", entry["note"])
+
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('license "GPL-2.0-or-later"', formula)
+        self.assertIn(
+            "https://github.com/metabrainz/musicbrainz-docker/archive/refs/tags/v-2026-12-03.0.tar.gz",
+            formula,
+        )
+        self.assertIn('version "2026-12-03.0"', formula)
+        self.assertIn('MUSICBRAINZ_SERVER_DEFAULT_PORT="18125"', formula)
+        self.assertIn("docker-compose.tap.yml", formula)
+        self.assertIn("seed-sample", formula)
+
+        pins = json.loads(self.PINS.read_text(encoding="utf-8"))
+        pin = pins["packages"]["musicbrainz-server"]
+        self.assertEqual(pin["formula"], "musicbrainz-server")
+        self.assertEqual(pin["repo"], "metabrainz/musicbrainz-docker")
+        self.assertEqual(
+            pin["remote"], "https://github.com/metabrainz/musicbrainz-docker.git"
+        )
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["bottle_tag"], "x86_64_linux")
+        self.assertRegex(pin["formula_sha256"], r"^[0-9a-f]{64}$")
+
+        specs = json.loads(self.SPECS.read_text(encoding="utf-8"))
+        spec = specs["formulas"]["musicbrainz-server"]
+        self.assertEqual(spec["binaries"], ["bin/musicbrainz-server"])
+        self.assertEqual(spec["cpu"]["required_libs"], [])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/musicbrainz-server", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/musicbrainz-server", "--help"])
+
+        ports = json.loads(self.PORTS.read_text(encoding="utf-8"))
+        self.assertEqual(ports["services"]["musicbrainz-server"]["port"], 18125)
+        self.assertEqual(
+            ports["services"]["musicbrainz-server"]["executable"],
+            "musicbrainz-server",
+        )
+        self.assertTrue(ports["services"]["musicbrainz-server"]["configurable"])
+        self.assertIn(
+            "127.0.0.1:18125", ports["services"]["musicbrainz-server"]["notes"]
+        )
+
+        # script-only in BOTH lists (shared composite condition + workflow case).
+        composite = self.COMPOSITE.read_text(encoding="utf-8")
+        script_only = re.search(
+            r"(?m)^[^\n]*claper\"[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertIn("musicbrainz-server", script_only.group(0))
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- musicbrainz-server", workflow)
+        case_match = re.search(
+            r"(?ms)case \"\$\{PACKAGE\}\" in\n(.*?)\n\s*esac", workflow
+        )
+        self.assertIsNotNone(case_match)
+        self.assertIn("musicbrainz-server", case_match.group(1))
+        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|whishper(?:\|[A-Za-z0-9_.-]+)*\|bluesky\-pds(?:\|[A-Za-z0-9_.-]+)*\|cal\-com(?:\|[A-Za-z0-9_.-]+)*\|openregex(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|gamevault(?:\|[A-Za-z0-9_.-]+)*\|nutify(?:\|[A-Za-z0-9_.-]+)*\|phanpy(?:\|[A-Za-z0-9_.-]+)*\|mermaid\-live\-editor(?:\|[A-Za-z0-9_.-]+)*\|inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|musicbrainz\-server(?:\|[A-Za-z0-9_.-]+)*\)")
+
+        # Manual README section + generated catalog entries are present.
+        readme = self.README.read_text(encoding="utf-8")
+        self.assertIn("### musicbrainz-server", readme)
+        section = readme.split("### musicbrainz-server", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("[metabrainz/musicbrainz-server]", section)
+        self.assertIn("Docker Engine", section)
+        self.assertIn("18125", section)
+        self.assertIn("musicbrainz-server-2026-12-03.0-linux-x86_64.tar.zst", section)
+
+    def test_relocate_wrapper_paths(self) -> None:
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_musicbrainz_server\s*$")
+        func = re.search(r"(?ms)^relocate_musicbrainz_server\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir(parents=True)
+            # Placeholder-bearing lines mirror what the formula writes after
+            # inreplace (the test substitutes them with keg paths).
+            launcher = prefix / "libexec" / "musicbrainz-server"
+            launcher.write_text(
+                "\n".join(
+                    [
+                        "#!/usr/bin/env bash",
+                        'MUSICBRAINZ_SERVER_ROOT="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"',
+                        'MUSICBRAINZ_SERVER_STACK="${MUSICBRAINZ_SERVER_STACK:-__STACK__}"',
+                        'MUSICBRAINZ_SERVER_VAR="${MUSICBRAINZ_SERVER_VAR:-__VAR__}"',
+                        'MUSICBRAINZ_SERVER_ENV_FILE="${MUSICBRAINZ_SERVER_ENV_FILE:-$MUSICBRAINZ_SERVER_VAR/musicbrainz-server.env}"',
+                        'printf "%s\\n" "$MUSICBRAINZ_SERVER_VERSION"',
+                    ]
+                )
+                .replace("__STACK__", "/opt/brew/share/musicbrainz-server/docker-stack")
+                .replace("__VAR__", "/opt/brew/var/musicbrainz-server")
+                + "\n",
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "musicbrainz-server").symlink_to(
+                "../libexec/musicbrainz-server"
+            )
+            (prefix / "share" / "musicbrainz-server" / "docker-stack").mkdir(
+                parents=True, exist_ok=True
+            )
+            (
+                prefix
+                / "share"
+                / "musicbrainz-server"
+                / "docker-stack"
+                / "docker-compose.yml"
+            ).write_text("services: {}\n", encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "musicbrainz-server",
+                    "--version",
+                    "2026-12-03.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (
+                out / "extracted" / "libexec" / "musicbrainz-server"
+            ).read_text(encoding="utf-8")
+            self.assertIn(
+                'MUSICBRAINZ_SERVER_STACK="${MUSICBRAINZ_SERVER_STACK:-$MUSICBRAINZ_SERVER_ROOT/share/musicbrainz-server/docker-stack}"',
+                extracted,
+            )
+            self.assertIn(
+                'MUSICBRAINZ_SERVER_VAR="${MUSICBRAINZ_SERVER_VAR:-$MUSICBRAINZ_SERVER_ROOT/var/musicbrainz-server}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertTrue(
+                (out / "extracted" / "bin" / "musicbrainz-server").is_symlink()
+            )
+            # The packaged stack tree ships and the validator passed with
+            # --allow-no-elf (manifest/SHA256SUMS exist).
+            self.assertTrue(
+                (
+                    out
+                    / "extracted"
+                    / "share"
+                    / "musicbrainz-server"
+                    / "docker-stack"
+                    / "docker-compose.yml"
+                ).is_file()
+            )
+            self.assertTrue((out / "manifest.json").is_file())
+            self.assertTrue((out / "SHA256SUMS").is_file())
