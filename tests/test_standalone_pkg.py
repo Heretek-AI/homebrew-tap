@@ -6493,7 +6493,7 @@ class TestPackagesJson(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "bigbluebutton" ]', action)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"\|bigbluebutton(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])bigbluebutton(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
         self.assertRegex(workflow, r"(?m)^\s+- bigbluebutton\s*$")
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_bigbluebutton()", builder)
