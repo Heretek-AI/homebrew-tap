@@ -2378,6 +2378,44 @@
           "reason": "Java game server; no Vulkan backend upstream"
         }
       }
+    },
+    "thirteen-footladder": {
+      "formula": "thirteen-footladder",
+      "remote": "https://github.com/wasi-master/13ft.git",
+      "repo": "wasi-master/13ft",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "34a31fd50b932e82a4c9e53c6800066a86a57c8cca21626321e1a64fb8aade7e",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.5.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python Flask web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python Flask web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python Flask web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

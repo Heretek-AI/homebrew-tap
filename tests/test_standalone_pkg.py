@@ -2884,6 +2884,93 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertIn("18153", section)
 
+    def test_thirteen_footladder_registration_port_and_script_only(self):
+        # 13 Foot Ladder (wasi-master/13ft) is a Flask/gunicorn app with
+        # an upstream source-only release and a CPython 3.13 wheel
+        # closure. The formula/package name is thirteen-footladder
+        # because Homebrew formula class names cannot begin with a
+        # digit; the registry port is the wave54c assignment 18156.
+        formula = (REPO_ROOT / "Formula" / "thirteen-footladder.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("class ThirteenFootladder < Formula", formula)
+        self.assertIn("wasi-master/13ft/archive/refs/tags/v0.5.0.tar.gz", formula)
+        self.assertIn(
+            "84940dcd009ba8857d2f09d1bfb362c29c03fae4827ae3aab4e95b742df809f4", formula
+        )
+        self.assertIn('license "MIT"', formula)
+        self.assertIn("python@3.13", formula)
+        self.assertIn("18156", formula)
+        self.assertIn("THIRTEEN_FOOTLADDER_HOST", formula)
+        self.assertIn("THIRTEEN_FOOTLADDER_PORT", formula)
+        self.assertIn("unauthenticated arbitrary-URL fetcher", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["thirteen-footladder"]
+        self.assertEqual(entry["formula"], "thirteen-footladder")
+        self.assertEqual(entry["repo"], "wasi-master/13ft")
+        self.assertEqual(entry["version"], "0.5.0")
+        self.assertEqual(entry["binaries"], ["bin/thirteen-footladder"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("18156", entry["note"])
+        self.assertIn("paywall", entry["note"])
+        self.assertIn("unauthenticated", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["thirteen-footladder"]
+        self.assertEqual(pin["formula"], "thirteen-footladder")
+        self.assertEqual(pin["repo"], "wasi-master/13ft")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v0.5.0")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["thirteen-footladder"]
+        self.assertEqual(spec["binaries"], ["bin/thirteen-footladder"])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/thirteen-footladder", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/thirteen-footladder", "--help"])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["thirteen-footladder"]["port"]), 18156)
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18156
+        }
+        self.assertEqual(claimed, {"thirteen-footladder": 18156})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("thirteen-footladder) script_only=1", workflow)
+        self.assertIn("- thirteen-footladder", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "thirteen-footladder" ]', composite)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_thirteen_footladder()", builder)
+        self.assertIn("THIRTEEN_FOOTLADDER_PYTHON=", builder)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        taggarr = readme.index("\n### taggarr\n")
+        section = readme.index("\n### thirteen-footladder\n")
+        whishper = readme.index("\n### whishper\n")
+        self.assertLess(taggarr, section)
+        self.assertLess(section, whishper)
+        body = readme[section:whishper]
+        self.assertIn("[wasi-master/13ft](https://github.com/wasi-master/13ft)", body)
+        self.assertIn("18156", body)
+        self.assertIn("paywall", body)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -6243,6 +6330,57 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertNotIn("/opt/brew", extracted)
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_thirteen_footladder_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # python3.13 resolves from PATH and the var default becomes
+        # package-relative (THIRTEEN_FOOTLADDER_VAR still overrides), so
+        # no Homebrew prefix ships in the standalone launcher.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            launcher = prefix / "libexec" / "thirteen-footladder"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'THIRTEEN_FOOTLADDER_VERSION="0.5.0"\n'
+                'THIRTEEN_FOOTLADDER_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'THIRTEEN_FOOTLADDER_VAR_DEFAULT="/opt/brew/var/thirteen-footladder"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "thirteen-footladder").symlink_to(
+                Path("../libexec/thirteen-footladder")
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "thirteen-footladder",
+                    "--version",
+                    "0.5.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (
+                out / "extracted" / "libexec" / "thirteen-footladder"
+            ).read_text(encoding="utf-8")
+            self.assertIn('THIRTEEN_FOOTLADDER_PYTHON="python3.13"', extracted)
+            self.assertIn(
+                'THIRTEEN_FOOTLADDER_VAR_DEFAULT="${THIRTEEN_FOOTLADDER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/thirteen-footladder}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
 
     def test_relocate_nutify_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --

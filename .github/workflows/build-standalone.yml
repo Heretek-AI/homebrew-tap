@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, thirteen-footladder)
         type: choice
         options:
           - libosmos
@@ -65,6 +65,7 @@ on:
           - jellyfin-vue
           - linuxgsm
           - minecraft-server
+          - thirteen-footladder
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -494,7 +495,7 @@ jobs:
           fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server) script_only=1 ;;
+            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|thirteen-footladder) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \

@@ -343,6 +343,12 @@
       "executable": "minecraft-server",
       "configurable": true,
       "notes": "Set server-ip=127.0.0.1 and server-port=18138 in the editable var/minecraft-server/server.properties (the pkgshare copy is the pristine packaged sample; the launcher seeds the editable copy on first run and the LXC installer pins it at /opt/minecraft-server/var/minecraft-server/server.properties); the launcher cds there and runs `java -jar share/minecraft-server/server.jar nogui`. Upstream's default is 0.0.0.0:25565. The Java Edition protocol has no TLS listener (plain TCP); query and RCON are disabled in the sample. Assigned port 18138 for ProxmoxVE issue #412; the tap reserved_range now covers 18000-18199 so wave54c-assigned ports validate alongside the earlier 180xx services."
+    },
+    "thirteen-footladder": {
+      "port": 18156,
+      "executable": "thirteen-footladder",
+      "configurable": true,
+      "notes": "Set with THIRTEEN_FOOTLADDER_HOST=127.0.0.1 THIRTEEN_FOOTLADDER_PORT=18156 in the service environment (launcher defaults; gunicorn --bind 127.0.0.1:18156 portable:app, one worker). Upstream Docker default binds 0.0.0.0:5000. Python Flask app with CPython 3.13 wheels; unauthenticated arbitrary-URL fetcher and paywall-bypass proxy (Googlebot UA + Freedium/archive fallbacks), so keep loopback and front with TLS reverse proxy plus access control if exposed. Homebrew formula/package key is thirteen-footladder because formula class names cannot start with a digit; ProxmoxVE script slug remains 13-footladder. Port 18156 is the wave54c assigned reserved-range port (range extended to 18000-18199 for this wave)."
     }
   }
 }

@@ -1,3 +1,12 @@
+> **Superseded (wave54c, 2026-12-16):** This prior-wave assessment was
+> reconsidered for Heretek-AI/ProxmoxVE#333. The package is now implemented
+> as `Formula/thirteen-footladder.rb` (Homebrew formula names cannot begin
+> with a digit), tap package `thirteen-footladder` 0.5.0 on port 18156, with
+> honest MIT/content/ToS and SSRF caveats, and the ProxmoxVE installer at
+> `ct/13-footladder.sh` / `install/13-footladder-install.sh`. The factual
+> upstream evidence below is preserved as history; the "do not package"
+> verdict no longer describes the tap state.
+
 # 13 Foot Ladder (13ft) packaging assessment — BLOCKER (no formula)
 
 Request: Heretek-AI/ProxmoxVE issue 333, "[Upstream request]

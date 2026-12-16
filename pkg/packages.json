@@ -550,6 +550,18 @@
       ],
       "libraries": [],
       "note": "Official Minecraft: Java Edition dedicated server (Mojang 26.4) as a script-only text keg: the pinned official server.jar (64 MB bundler carrying META-INF/versions/26.4/server-26.4.jar; downloaded from Mojang's piston-data CDN per the piston-meta version manifest, SHA-256 1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d) sits under share/minecraft-server and a self-locating bin/minecraft-server -> libexec/minecraft-server shell launcher execs it. Mojang publishes no source repository or GitHub releases: repo is the vendor/product label only, used with the bundle_release livecheck (piston-meta version manifest) rather than a GitHub API. No ELF ships in the package; the host must provide Java 25 or newer on PATH (upstream java-runtime-epsilon; the Homebrew formula depends on openjdk@25 and standalone relocation rewrites MINECRAFT_SERVER_JAVA from the brewed openjdk@25 path to `java`). The launcher seeds share/minecraft-server/server.properties into <package>/var/minecraft-server/server.properties (loopback 127.0.0.1:18138, query/RCON disabled, upstream default 0.0.0.0:25565) and eula.txt with eula=false on first run only (mode 600), refusing to start until the operator accepts the proprietary Minecraft EULA by setting eula=true (https://aka.ms/MinecraftEULA); no secrets are bundled and no credentials are seeded (online-mode=true uses Mojang authentication; enable-rcon defaults false). Relocation (relocate_minecraft_server in pkg/build-standalone.sh) rewrites MINECRAFT_SERVER_JAVA to PATH java and defaults the var tree to <package>/var/minecraft-server (MINECRAFT_SERVER_VAR overrides; the ProxmoxVE installer pins /opt/minecraft-server/var/minecraft-server). The Java Edition protocol has no TLS listener; do not expose the loopback port raw."
+    },
+    "thirteen-footladder": {
+      "formula": "thirteen-footladder",
+      "repo": "wasi-master/13ft",
+      "version": "0.5.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/thirteen-footladder"
+      ],
+      "libraries": [],
+      "note": "Flask/gunicorn 13ft paywall-bypass proxy built from the pinned v0.5.0 source tarball with CPython 3.13 wheel-only dependency closure under libexec/site-packages (ELF extensions charset_normalizer cd/md and markupsafe _speedups link only libc/libpthread; standalone builder rewrites them to $ORIGIN RPATHs). Text launcher bin/thirteen-footladder -> libexec/thirteen-footladder with baked keg python@3.13 path; standalone relocation (relocate_thirteen_footladder in pkg/build-standalone.sh) rewrites THIRTEEN_FOOTLADDER_PYTHON to python3.13 from PATH (host must provide CPython 3.13) and defaults THIRTEEN_FOOTLADDER_VAR to <package>/var/thirteen-footladder. App sources+locales+logo staged under libexec. Defaults to 127.0.0.1:18156 (THIRTEEN_FOOTLADDER_HOST/PORT overridable; upstream Docker default 0.0.0.0:5000). No database or operator secrets; state is in-memory only. Honest warning: unauthenticated arbitrary-URL fetcher (SSRF if exposed), upstream purpose is bypassing publisher paywalls by impersonating Googlebot and serving archive/Freedium copies; MIT covers code only, not fetched content or publisher ToS. Homebrew formula key is thirteen-footladder because formula class names cannot start with a digit."
     }
   }
 }

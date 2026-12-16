@@ -986,6 +986,22 @@
           "--help"
         ]
       }
+    },
+    "thirteen-footladder": {
+      "binaries": [
+        "bin/thirteen-footladder"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/thirteen-footladder",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/thirteen-footladder",
+          "--help"
+        ]
+      }
     }
   }
 }

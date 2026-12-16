@@ -1457,6 +1457,51 @@ relocate_lightrag() {
 }
 relocate_lightrag
 
+# Thirteen Foot Ladder (13ft) standalone relocation. The Homebrew keg is
+# the staged Flask app (portable.py + locales + logo) under
+# libexec/app, the CPython 3.13 wheel closure under
+# libexec/site-packages, and a self-locating launcher at
+# libexec/thirteen-footladder (bin/thirteen-footladder symlink). Only two
+# baked absolute paths need rewriting for a standalone host:
+#   * THIRTEEN_FOOTLADDER_PYTHON: the keg's python@3.13 path ->
+#     "python3.13" from PATH (the host must provide CPython 3.13: the
+#     packaged charset_normalizer/markupsafe wheels are cp313 builds
+#     and the launcher refuses other minors; no Homebrew prefix).
+#   * THIRTEEN_FOOTLADDER_VAR_DEFAULT: the keg var path ->
+#     <package>/var/thirteen-footladder derived from the launcher's own
+#     real location (THIRTEEN_FOOTLADDER_VAR still overrides it).
+# The launcher already derives libexec from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheels
+# (charset_normalizer cd/md and markupsafe _speedups). The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/lightrag).
+relocate_thirteen_footladder() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/thirteen-footladder"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^THIRTEEN_FOOTLADDER_PYTHON=.*|THIRTEEN_FOOTLADDER_PYTHON="python3.13"|' \
+    -e 's|^THIRTEEN_FOOTLADDER_VAR_DEFAULT=.*|THIRTEEN_FOOTLADDER_VAR_DEFAULT="${THIRTEEN_FOOTLADDER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/thirteen-footladder}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_thirteen_footladder
+
 # Claper standalone relocation. The Homebrew keg is the Elixir release
 # under libexec/release (bundled ERTS) plus a self-locating launcher;
 # only two baked absolute paths need rewriting for a standalone host:
