@@ -1158,6 +1158,32 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("mkdir -p ~/.config/tryton", formula)
         self.assertIn("(umask 077;", formula)
 
+    def test_tryton_coderabbit_round3_remediation(self):
+        # CodeRabbit PR #254 round 3: the scheduled all-target autobump
+        # pass sent tryton through update_upstream_commit_formula, which
+        # matched only GitHub archive URLs for the url rewrite but
+        # rewrote the first sha256 anyway, leaving the PyPI sdist url
+        # paired with a GitHub commit-archive digest. Keep develop
+        # commit tracking for check_upstreams but opt out of the generic
+        # updater until a PyPI-sdist-aware path exists; and make the
+        # SQLite/filestore directory owner-only in both the install and
+        # post-install paths.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))["packages"]["tryton"]
+        self.assertEqual(pins["track"], "commit")
+        self.assertEqual(pins["branch"], "develop")
+        self.assertIs(pins["autoupdate"], False)
+        formula = (REPO_ROOT / "Formula" / "tryton.rb").read_text(encoding="utf-8")
+        self.assertRegex(
+            formula,
+            r'\(var/"trytond/db"\)\.mkpath\n'
+            r'(?:[^\n]*\n){0,5}\s*\(var/"trytond/db"\)\.chmod 0700',
+        )
+        self.assertRegex(
+            formula,
+            r'mkdir_p "trytond/db", base: :var\n'
+            r'\s*set_permissions "trytond/db", "0700", base: :var, recursive: false',
+        )
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:

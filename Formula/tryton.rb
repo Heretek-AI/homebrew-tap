@@ -583,6 +583,10 @@ class Tryton < Formula
       etc_config.chmod 0600
     end
     (var/"trytond/db").mkpath
+    # SQLite databases and the filestore live here; keep the state
+    # directory owner-only regardless of umask (also tightens
+    # pre-existing dirs on upgrade).
+    (var/"trytond/db").chmod 0700
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant: "cpu",
@@ -596,6 +600,7 @@ class Tryton < Formula
   # pours); upgrades must never overwrite a user's edited database URI.
   post_install_steps do
     mkdir_p "trytond/db", base: :var
+    set_permissions "trytond/db", "0700", base: :var, recursive: false
     unless_path_exists "trytond/trytond.conf", base: :etc do
       mkdir_p "trytond", base: :etc
       copy "share/tryton/trytond.conf", "trytond/trytond.conf", source_base: :prefix, target_base: :etc

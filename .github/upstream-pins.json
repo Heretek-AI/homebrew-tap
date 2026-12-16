@@ -1622,8 +1622,9 @@
       "repo": "tryton/trytond",
       "branch": "develop",
       "track": "commit",
+      "autoupdate": false,
       "timeout_minutes": 120,
-      "formula_sha256": "fab59a732f5691ae9f941bdbf8759c47f093be4f08acbb3546670f40a9b2c62a",
+      "formula_sha256": "7c8924b151e59d54c5b1d0d7120a4863b50af6ee479abf005baa7a29f36c125e",
       "variants": {
         "cpu": {
           "status": "enabled",
