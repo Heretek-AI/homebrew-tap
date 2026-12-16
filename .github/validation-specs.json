@@ -621,6 +621,22 @@
           "--help"
         ]
       }
+    },
+    "redmine": {
+      "binaries": [
+        "bin/redmine"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/redmine",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/redmine",
+          "--help"
+        ]
+      }
     }
   }
 }
