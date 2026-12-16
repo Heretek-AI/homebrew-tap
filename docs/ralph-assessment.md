@@ -153,7 +153,7 @@ sandboxed/unprivileged).
   manylinux wheels** (verified empirically with
   `pip download --only-binary :all: --python-version 3.10`):
   `msgpack-python==0.4.7`, `python-ldap==3.4.4`,
-  `mysqlclient==2.0.3` — plus `netifaces`, `wrapt`, `hiredis`, `cffi`.
+  `mysqlclient==2.0.3` — plus `netifaces`, `wrapt`.
   `psycopg[binary]` does ship wheels; the others force source builds
   against system `libldap2-dev`/`libsasl2-dev`/`libmysqlclient-dev`
   (exactly the apt list in `Dockerfile-prod`) inside the bottle
@@ -244,16 +244,30 @@ supported path:
 1. **Docker Compose on a Debian/Ubuntu VM or privileged Docker LXC**
    (upstream `docs/installation/installation.md`): install Docker
    with the compose plugin; take
-   `docker/docker-compose.yml` from `allegro/ralph` at a pinned tag
-   (e.g. `20261203.1`, editing the image tags from `latest`/`8.4`/
-   `3.0` to explicit versions); **change every example credential**
-   (`DATABASE_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`);
+   `docker/docker-compose.yml` from a full `allegro/ralph` checkout
+   at a pinned tag (e.g. `20261203.1`, editing the image tags from
+   `latest`/`8.4`/`3.0` to explicit versions) — copying only the
+   Compose file is not enough, because `inkpy` builds from
+   `context: ../` with `dockerfile: docker/Dockerfile-inkpy`;
+   **change every example credential**
+   (`DATABASE_PASSWORD`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`),
+   setting `MYSQL_PASSWORD` to the same value as `DATABASE_PASSWORD`
+   (the MySQL application user is created when `ralph_dbdata` is
+   first initialized, so changing `MYSQL_PASSWORD` alone afterwards
+   does not change it); leave `REDIS_PASSWORD` empty as upstream
+   (`""` on `web` and `inkpy`, and the `redis:3.0` service has no
+   `command`/`--requirepass`), or set it only together with a
+   matching `--requirepass` on `redis` and the same value on both
+   `web` and `inkpy`;
    run `docker compose run --rm web init` once (waits for the DB,
    migrates, rebuilds the menu, prompts for the superuser), then
    `docker compose up -d`. Publish only the nginx port (80) on the
    LAN/VLAN, or front it with the existing reverse proxy (Caddy)
    so `web:8000`, MySQL and Redis stay on the Compose network.
-2. **Upgrades** follow upstream: pull the new images and run
+2. **Upgrades** follow upstream: first set the pinned image tags
+   in `docker/docker-compose.yml` to the target release (pulling
+   the tags pinned at install time returns the same images), then
+   pull the new images and run
    `docker compose run --rm web upgrade` (migrations) before
    `docker compose up -d`. Keep `ralph_dbdata`, `ralph_media` and
    `ralph_static` volumes backed up; host MySQL outside the stack
