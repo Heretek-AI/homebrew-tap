@@ -1274,6 +1274,44 @@
         }
       }
     },
+    "overtalkerr": {
+      "formula": "overtalkerr",
+      "remote": "https://github.com/mscodemonkey/overtalkerr.git",
+      "repo": "mscodemonkey/overtalkerr",
+      "branch": "latest",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "68e6e0179a663e52d76689e25ac3a1ddd97816987c268547747f9b5ecf5856bc",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "1.11",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python/Flask voice backend; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python/Flask voice backend; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python/Flask voice backend; no Vulkan backend upstream"
+        }
+      }
+    },
     "lightrag": {
       "formula": "lightrag",
       "remote": "https://github.com/HKUDS/LightRAG.git",
@@ -1388,6 +1426,5 @@
         }
       }
     }
-
   }
 }
