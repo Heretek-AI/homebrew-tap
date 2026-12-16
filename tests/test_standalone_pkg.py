@@ -1159,7 +1159,7 @@ class TestPackagesJson(unittest.TestCase):
         # launcher carrying the formula's own generated assignments
         # must rewrite both of them -- including when indented.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("|lampa) script_only=1", workflow)
+        self.assertRegex(workflow, r"\|lampa(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -1615,6 +1615,477 @@ class TestPackagesJson(unittest.TestCase):
         section = readme[claper:crawlab]
         self.assertIn("[ClaperCo/Claper](https://github.com/ClaperCo/Claper)", section)
         self.assertIn("18041", section)
+    def test_get_iplayer_perl_cli_and_web_pvr_port(self):
+        # Get_iPlayer is upstream's Perl CLI (get_iplayer, no server
+        # mode; --pvr runs the queue once for cron) plus the
+        # get_iplayer.cgi Web PVR Manager (built-in web server with
+        # --listen/--port/--getiplayer/--ffmpeg knobs). Homebrew
+        # core ships the CLI+CGI as get_iplayer with no service, so
+        # this formula's tap value is the namespaced get-iplayer /
+        # get-iplayer-web commands and the loopback service; the
+        # port must be the next free sequential tap-facing port and
+        # must not reuse any other registered port.
+        formula = (REPO_ROOT / "Formula" / "get-iplayer.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-3.0-or-later"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "perl"', formula)
+        self.assertIn('depends_on "ffmpeg"', formula)
+        self.assertIn('depends_on "atomicparsley"', formula)
+        # The bundled CPAN closure (core's Linux resource set) and
+        # both upstream scripts must be staged from the pinned tag.
+        # The closure is the CPAN_CLOSURE heredoc table: one
+        # "<module> <url> <sha256>" row per line.
+        self.assertIn("CPAN_CLOSURE = <<~CPAN.freeze", formula)
+        for resource in (
+            "LWP",
+            "LWP::Protocol::https",
+            "XML::LibXML",
+            "CGI",
+            "Mojolicious",
+            "Mozilla::CA",
+        ):
+            self.assertRegex(
+                formula,
+                rf"(?m)^    {re.escape(resource)} https://cpan\.metacpan\.org/\S+ [0-9a-f]{{64}}$",
+            )
+        self.assertIn('libexec.install "get_iplayer", CGI_SCRIPT', formula)
+        self.assertIn("most insecure web-based PVR manager", formula)
+        self.assertIn("127.0.0.1:18051", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["get-iplayer"]
+        self.assertEqual(entry["formula"], "get-iplayer")
+        self.assertEqual(entry["repo"], "get-iplayer/get_iplayer")
+        self.assertEqual(entry["binaries"], ["bin/get-iplayer", "bin/get-iplayer-web"])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("18051", entry["note"])
+        self.assertIn("atomicparsley", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["get-iplayer"]["repo"])
+        self.assertEqual(pins["packages"]["get-iplayer"]["track"], "release")
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/get-iplayer/get_iplayer/archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "get-iplayer formula URL tag not found")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        # Port agreement: registry, formula service and launcher
+        # default must all be 18051, distinct from every other
+        # registered tap-facing port.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        get_iplayer_port = int(ports["services"]["get-iplayer"]["port"])
+        self.assertEqual(get_iplayer_port, 18051)
+        service = re.search(r'GETIPLAYER_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), get_iplayer_port)
+        launcher_default = re.search(r"GETIPLAYER_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), get_iplayer_port)
+        # Octal-trap guard (CR): the launcher must normalize the
+        # port as decimal before arithmetic and bound the raw digit
+        # length -- the strip leaves no leading zero, so the range
+        # check needs no 10# prefix (a "#" directly before "$VAR"
+        # inside the interpolated heredoc parses as Ruby #$
+        # interpolation and trips brew style) -- and forward the
+        # normalized value -- so "0100000" (octal 32768, decimal
+        # 100000) is rejected and a padded valid port reaches the
+        # CGI stripped of leading zeros.
+        self.assertRegex(
+            formula,
+            r'(?m)^\s*GETIPLAYER_PORT="\$\{GETIPLAYER_PORT#"\$\{GETIPLAYER_PORT%%\[!0\]\*\}"\}"$',
+        )
+        self.assertIn("((GETIPLAYER_PORT < 1 || GETIPLAYER_PORT > 65535))", formula)
+        self.assertNotIn("10#$GETIPLAYER_PORT", formula)
+        self.assertIn("${#GETIPLAYER_PORT} > 6", formula)
+        # Optional public base URL for HTTPS links behind a TLS proxy
+        # (CR): the launcher forwards GETIPLAYER_BASE_URL to upstream
+        # v3.37 get_iplayer.cgi via --baseurl, keeps the loopback bind
+        # default and leaves the base URL unset for direct local use.
+        self.assertIn('GETIPLAYER_BASE_URL="${GETIPLAYER_BASE_URL:-}"', formula)
+        self.assertIn("--baseurl=$GETIPLAYER_BASE_URL", formula)
+        self.assertIn("GETIPLAYER_BASE_URL", entry["note"])
+        self.assertIn("--baseurl", entry["note"])
+        caveats_block = re.search(r"(?ms)^  def caveats\n.*?^  end$", formula)
+        self.assertIsNotNone(caveats_block)
+        self.assertIn("GETIPLAYER_BASE_URL", caveats_block.group(0))
+        self.assertIn("--baseurl", caveats_block.group(0))
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        recipe = re.search(r"(?ms)^### get-iplayer\n.*?(?=^### )", readme)
+        self.assertIsNotNone(recipe, "get-iplayer README recipe not found")
+        self.assertIn("GETIPLAYER_BASE_URL", recipe.group(0))
+        self.assertIn("--baseurl", recipe.group(0))
+        for name, cfg in ports["services"].items():
+            if name != "get-iplayer":
+                self.assertNotEqual(get_iplayer_port, int(cfg["port"]), name)
+        # The listed binaries are shell launchers (the keg's ELF
+        # payload is the bundled Perl XS modules, inventoried
+        # separately by the builder), so the publish job must build
+        # it --script-only, and the standalone builder must relocate
+        # the baked ffmpeg path. Relocation is exercised for real
+        # on the formula's own GETIPLAYER_FFMPEG assignment.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- get-iplayer", workflow)
+        # The --script-only condition lives in the shared composite
+        # action since #212 extracted the publish build steps there,
+        # and the shadow job re-validates from the same package list
+        # in its own case statement: both must name get-iplayer.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        script_only = re.search(
+            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
+            r"[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertIn("get-iplayer", script_only.group(0))
+        shadow_case = re.search(
+            r"(?m)^\s*([a-z0-9|-]+)(?:\|[A-Za-z0-9_.-]+)*\) script_only=1 ;;",
+            workflow,
+        )
+        self.assertIsNotNone(shadow_case)
+        self.assertIn("get-iplayer", shadow_case.group(1))
+        # Octal-trap behaviour (CR): the launcher's own Bash guard
+        # must accept plain 19051, reject "0100000" (octal 32768,
+        # decimal 100000 -- the stale guard accepted it) and reject
+        # oversized digit strings before arithmetic.
+        web_block = re.search(
+            r"(?ms)^\s*\(libexec/WEB_COMMAND\)\.write <<~EOS\n(.*?)"
+            r"^\s*EOS$",
+            formula,
+        )
+        self.assertIsNotNone(web_block)
+        block_lines = web_block.group(1).splitlines(keepends=True)
+        start = next(
+            i
+            for i, line in enumerate(block_lines)
+            if 'if [[ ! "$GETIPLAYER_PORT"' in line
+        )
+        ends = [
+            i for i in range(start, len(block_lines)) if block_lines[i].strip() == "fi"
+        ]
+        self.assertGreaterEqual(len(ends), 3, "launcher port guard not found")
+        guard_src = 'GETIPLAYER_PORT="${GETIPLAYER_PORT:-18051}"\n' + "".join(
+            block_lines[start : ends[2] + 1]
+        ).replace("#{WEB_COMMAND}", "get-iplayer-web").replace(
+            "#{INVALID_BIND_MESSAGE}", "invalid GETIPLAYER_HOST"
+        ).replace("\\\n", "\n")
+        harness = (
+            "GETIPLAYER_LIBEXEC=/nonexistent\n"
+            "GETIPLAYER_HOST=127.0.0.1\n"
+            f"{guard_src}\n"
+            'printf -- "--port=%s\\n" "$GETIPLAYER_PORT"\n'
+        )
+        harness_path = Path(tempfile.mkdtemp()) / "probe-guard.sh"
+        harness_path.write_text(
+            "#!/usr/bin/env bash\nset -u\n" + harness + "\n", encoding="utf-8"
+        )
+        for port, accepted in (
+            ("18051", True),
+            ("19051", True),
+            ("018051", True),
+            ("0100000", False),
+            ("0000000000000000000000001", False),
+            ("70000", False),
+            ("abc", False),
+        ):
+            with self.subTest(port=port):
+                probe = run(
+                    ["bash", str(harness_path)],
+                    env={"GETIPLAYER_PORT": port, "PATH": "/usr/bin:/bin"},
+                )
+                if accepted:
+                    self.assertEqual(probe.returncode, 0, probe.stderr)
+                    self.assertIn(f"--port={int(port)}", probe.stdout)
+                else:
+                    self.assertNotEqual(probe.returncode, 0, port)
+                    self.assertIn("invalid GETIPLAYER_HOST", probe.stderr)
+        # Empty input falls back to the 18051 default, not rejection:
+        # the launcher applies ${GETIPLAYER_PORT:-18051} first.
+        probe = run(
+            ["bash", str(harness_path)],
+            env={"PATH": "/usr/bin:/bin"},
+        )
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        self.assertIn("--port=18051", probe.stdout)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_get_iplayer\s*$")
+        block = re.search(
+            r"(?ms)^# Get_iPlayer staged-tree writability\..*?"
+            r"^relocate_get_iplayer\(\) \{.*?^\}\n",
+            builder,
+        )
+        self.assertIsNotNone(block, "get-iplayer helper block not found")
+        # S3776: the relocation stays a short helper-call sequence --
+        # the outer function only calls the materialize/writability/
+        # search/bundle helpers, and each of those is extracted above
+        # it (library-source search + lib/ materialization live in
+        # their own linear helpers, not inline in the outer body).
+        func = re.search(r"(?ms)^relocate_get_iplayer\(\) \{.*?^\}", block.group(0))
+        self.assertIsNotNone(func)
+        for helper in (
+            "get_iplayer_ensure_writable",
+            "get_iplayer_materialize_links",
+            "get_iplayer_bundle_libraries",
+        ):
+            self.assertRegex(block.group(0), rf"(?m)^{helper}\(\) \{{")
+            self.assertIn(f"{helper}", func.group(0))
+        self.assertRegex(block.group(0), r"(?m)^get_iplayer_find_library\(\) \{$")
+        bundle = re.search(
+            r"(?ms)^get_iplayer_bundle_libraries\(\) \{.*?^\}",
+            block.group(0),
+        )
+        self.assertIsNotNone(bundle)
+        self.assertIn("get_iplayer_find_library", bundle.group(0))
+        match = re.search(r"(?m)^\s*(GETIPLAYER_FFMPEG=.*)$", formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(
+            entry["libraries"],
+            [
+                "lib/libcrypto.so.4",
+                "lib/libssl.so.4",
+                "lib/libxml2.so.16",
+                "lib/libz.so.1",
+            ],
+        )
+        # Relocation is exercised for real on a fake brew prefix:
+        # the baked ffmpeg path derives the prefix, the ffmpeg
+        # assignment becomes PATH ffmpeg, and the four brewed
+        # libraries the XS modules link are bundled into lib/
+        # (host OpenSSL 3 sonames cannot load SSLeay.so).
+        bundled = (
+            ("openssl@4", "libssl.so.4"),
+            ("openssl@4", "libcrypto.so.4"),
+            ("libxml2", "libxml2.so.16"),
+            ("zlib-ng-compat", "libz.so.1"),
+        )
+
+        def run_relocate(stage: Path, prefix: Path):
+            # Extract only the helper definitions (the trailing
+            # top-level relocate_get_iplayer call is not part of the
+            # block) and invoke it exactly once under production's
+            # strict shell options, so a real failure cannot be
+            # repaired by a second call (CR).
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                "#!/usr/bin/env bash\nset -euo pipefail\n"
+                f'STAGE_DIR="{stage}"\nINPUT_DIR="{prefix}"\n'
+                'die() { printf "die: %s\\n" "$*" >&2; exit 1; }\n'
+                + block.group(0)
+                + "\nrelocate_get_iplayer\n",
+                encoding="utf-8",
+            )
+            return run(["bash", str(script)])
+
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td) / "stage"
+                launcher = stage / "libexec" / "get-iplayer-web"
+                launcher.parent.mkdir(parents=True)
+                prefix = Path(td) / "optbrew"
+                for dep, lib in bundled:
+                    dep_dir = prefix / "opt" / dep / "lib"
+                    dep_dir.mkdir(parents=True, exist_ok=True)
+                    (dep_dir / lib).write_bytes(b"stub-" + lib.encode())
+                assignment = f'GETIPLAYER_FFMPEG="{prefix}/opt/ffmpeg/bin/ffmpeg"'
+                launcher.write_text(indent + assignment + "\n", encoding="utf-8")
+                result = run_relocate(stage, prefix)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('GETIPLAYER_FFMPEG="ffmpeg"', relocated)
+                self.assertNotIn("__FFMPEG__", relocated)
+                self.assertNotIn(str(prefix), relocated)
+                for _, lib in bundled:
+                    bundled_lib = stage / "lib" / lib
+                    self.assertTrue(bundled_lib.is_file(), lib)
+                    self.assertEqual(bundled_lib.read_bytes(), b"stub-" + lib.encode())
+
+        # Regression (CR): a staged libexec that is an absolute
+        # symlink escaping the stage must be materialized before
+        # the sed edit, so the caller's original launcher outside
+        # the stage is never rewritten in place.
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td) / "stage"
+            stage.mkdir(parents=True)
+            prefix = Path(td) / "optbrew"
+            for dep, lib in bundled:
+                dep_dir = prefix / "opt" / dep / "lib"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                (dep_dir / lib).write_bytes(b"stub-" + lib.encode())
+            external = Path(td) / "external-libexec"
+            external.mkdir()
+            external_launcher = external / "get-iplayer-web"
+            original = f'GETIPLAYER_FFMPEG="{prefix}/opt/ffmpeg/bin/ffmpeg"\n'
+            external_launcher.write_text(original, encoding="utf-8")
+            (stage / "libexec").symlink_to(external, target_is_directory=True)
+            result = run_relocate(stage, prefix)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(external_launcher.read_text(encoding="utf-8"), original)
+            staged = (stage / "libexec" / "get-iplayer-web").read_text(encoding="utf-8")
+            self.assertIn('GETIPLAYER_FFMPEG="ffmpeg"', staged)
+
+        # Regression (CR thread 4): a read-only staged tree must be
+        # made owner-writable before the first modification. A 0555
+        # libexec/ breaks sed -i (it creates its temp file inside the
+        # file's own directory) and a 0444 symlinked lib/ fixture
+        # breaks the bundled-copy materialization; the harness must
+        # restore owner-write on the private staged copies -- without
+        # following remaining external links (-P) and without mutating
+        # the caller-owned sources.
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td) / "stage"
+            stage.mkdir(parents=True)
+            libexec = stage / "libexec"
+            libexec.mkdir()
+            launcher = libexec / "get-iplayer-web"
+            # Placeholder replaced below with the real fake prefix.
+            prefix = Path(td) / "optbrew"
+            for dep, lib in bundled:
+                dep_dir = prefix / "opt" / dep / "lib"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                dep_file = dep_dir / lib
+                dep_file.write_bytes(b"stub-" + lib.encode())
+                dep_file.chmod(0o444)
+            launcher.write_text(
+                f'GETIPLAYER_FFMPEG="{prefix}/opt/ffmpeg/bin/ffmpeg"\n',
+                encoding="utf-8",
+            )
+            # Read-only staged tree: 0555 launcher inside a 0555
+            # libexec/, plus a symlinked lib/ pointing at a 0444 dep
+            # file living outside the stage.
+            external = Path(td) / "external-lib"
+            external.mkdir()
+            external_lib = external / "libssl.so.4"
+            external_lib.write_bytes(b"stub-libssl.so.4")
+            external_lib.chmod(0o444)
+            (stage / "lib").symlink_to(external, target_is_directory=True)
+            launcher.chmod(0o555)
+            libexec.chmod(0o555)
+            result = run_relocate(stage, prefix)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('GETIPLAYER_FFMPEG="ffmpeg"', relocated)
+            for _, lib in bundled:
+                bundled_lib = stage / "lib" / lib
+                self.assertTrue(bundled_lib.is_file(), lib)
+                self.assertFalse(bundled_lib.is_symlink(), lib)
+                self.assertEqual(bundled_lib.read_bytes(), b"stub-" + lib.encode())
+                # The staged copy must be owner-writable: cp keeps the
+                # 0444 source mode, and the following patchelf pass
+                # rewrites every ELF's rpath (shadow: Permission denied).
+                self.assertTrue(
+                    bundled_lib.stat().st_mode & 0o200,
+                    f"{lib} staged copy must be owner-writable",
+                )
+            # The staged lib/ link is materialized in place; the
+            # external 0444 source keeps its mode and content.
+            self.assertFalse((stage / "lib").is_symlink())
+            self.assertEqual(
+                (stage / "lib" / "libssl.so.4").read_bytes(),
+                b"stub-libssl.so.4",
+            )
+            self.assertEqual(external_lib.read_bytes(), b"stub-libssl.so.4")
+            self.assertEqual(external_lib.stat().st_mode & 0o222, 0)
+            for dep, lib in bundled:
+                dep_file = prefix / "opt" / dep / "lib" / lib
+                self.assertEqual(dep_file.stat().st_mode & 0o222, 0)
+                self.assertEqual(dep_file.read_bytes(), b"stub-" + lib.encode())
+
+        # Regression (CR): make the staged libexec owner-writable
+        # before replacing a symlinked launcher. A 0555 libexec/ (here
+        # also a staged symlink whose cp -a preserves the 0555 source
+        # directory mode) otherwise makes rm -f of the launcher symlink
+        # fail before the later writable pass runs.
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td) / "stage"
+            stage.mkdir(parents=True)
+            prefix = Path(td) / "optbrew"
+            for dep, lib in bundled:
+                dep_dir = prefix / "opt" / dep / "lib"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                (dep_dir / lib).write_bytes(b"stub-" + lib.encode())
+            external_libexec = Path(td) / "external-libexec-ro"
+            external_libexec.mkdir()
+            external_launcher = Path(td) / "external-launcher"
+            original = f'GETIPLAYER_FFMPEG="{prefix}/opt/ffmpeg/bin/ffmpeg"\n'
+            external_launcher.write_text(original, encoding="utf-8")
+            (external_libexec / "get-iplayer-web").symlink_to(external_launcher)
+            external_libexec.chmod(0o555)
+            (stage / "libexec").symlink_to(external_libexec, target_is_directory=True)
+            try:
+                result = run_relocate(stage, prefix)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            finally:
+                external_libexec.chmod(0o755)
+            self.assertEqual(external_launcher.read_text(encoding="utf-8"), original)
+            staged = stage / "libexec" / "get-iplayer-web"
+            self.assertTrue(staged.is_file(), "staged launcher must be a regular file")
+            self.assertFalse(staged.is_symlink())
+            self.assertIn(
+                'GETIPLAYER_FFMPEG="ffmpeg"',
+                staged.read_text(encoding="utf-8"),
+            )
+
+        # Regression (CR): reject a dangling staged lib symlink before
+        # replacing it. Its missing target's parent exists, so
+        # readlink -f resolves the path even though it is not a
+        # directory; the builder must die instead of deleting the link
+        # and creating an empty lib/.
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td) / "stage"
+            libexec = stage / "libexec"
+            libexec.mkdir(parents=True)
+            prefix = Path(td) / "optbrew"
+            for dep, lib in bundled:
+                dep_dir = prefix / "opt" / dep / "lib"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                (dep_dir / lib).write_bytes(b"stub-" + lib.encode())
+            launcher = libexec / "get-iplayer-web"
+            launcher.write_text(
+                f'GETIPLAYER_FFMPEG="{prefix}/opt/ffmpeg/bin/ffmpeg"\n',
+                encoding="utf-8",
+            )
+            missing_target = Path(td) / "missing-lib"
+            (stage / "lib").symlink_to(missing_target, target_is_directory=True)
+            result = run_relocate(stage, prefix)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("dangling staged lib link", result.stderr)
+            staged_lib = stage / "lib"
+            self.assertTrue(staged_lib.is_symlink())
+            self.assertEqual(Path(os.readlink(staged_lib)), missing_target)
+            self.assertFalse(missing_target.exists())
+
+        # Regression (CR): a real directory at the declared soname path
+        # must not swallow the staged copy inside itself; the builder
+        # dies and leaves the directory untouched.
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td) / "stage"
+            libexec = stage / "libexec"
+            libexec.mkdir(parents=True)
+            prefix = Path(td) / "optbrew"
+            for dep, lib in bundled:
+                dep_dir = prefix / "opt" / dep / "lib"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                (dep_dir / lib).write_bytes(b"stub-" + lib.encode())
+            launcher = libexec / "get-iplayer-web"
+            launcher.write_text(
+                f'GETIPLAYER_FFMPEG="{prefix}/opt/ffmpeg/bin/ffmpeg"\n',
+                encoding="utf-8",
+            )
+            colliding = stage / "lib" / "libz.so.1"
+            colliding.mkdir(parents=True)
+            result = run_relocate(stage, prefix)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("bundled library path is a directory", result.stderr)
+            self.assertTrue(colliding.is_dir())
+            self.assertFalse((colliding / "libz.so.1").exists())
 
     def test_icecast_standalone_registration_and_pinned_source(self):
         # Icecast builds the pinned upstream 2.5.0 source tarball

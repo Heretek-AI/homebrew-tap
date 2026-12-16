@@ -245,19 +245,6 @@
       "libraries": [],
       "note": "Flask + React UPS monitoring dashboard on Network UPS Tools (NUT), built from the pinned v0.3.0 source tarball mirroring the upstream Docker stages (React/Vite frontend via npm ci + npm run build with node build-only; the pinned nutify/requirements.txt closure installed as cp313 wheels with uv --only-binary :all:, excluding kaleido/Pillow per the formula). Text launcher (bin/nutify -> libexec/nutify) with baked python/nut/var paths; standalone relocation (relocate_nutify in pkg/build-standalone.sh) rewrites the python path to python3.13, the nut/msmtp tool paths in the launcher and the share/nutify/settings_path.txt template to host tools on PATH, the settings-file location to the package share/ tree, and the var default to <package>/var/nutify (NUTIFY_VAR still overrides; the launcher substitutes __NUTIFY_VAR__ into the runtime paths file on every start). The host must provide CPython 3.13, the nut client tools (upsc/upsmon/upsd/upsdrvctl) and msmtp. SECRET_KEY is required via the environment (it encrypts provider credentials; never seeded). Binds 127.0.0.1:18039 from the generated var/nutify/app/config/settings.txt (upstream Docker default binds 0.0.0.0:5050); front public deployments with a TLS reverse proxy. NUT scope: remote monitoring and netclient mode against a NUT server you operate (on the host standalone); the brew formula wires the brew nut client tools. Brew nut ships USB/serial drivers but no nut-scanner or SNMP, so the wizard local-driver mode is not claimed -- use the upstream Docker image for a locally attached UPS. PNG report export and graphic notification cards degrade with clean upstream errors (no kaleido/Pillow)."
     },
-    "notifuse": {
-      "formula": "notifuse",
-      "repo": "Notifuse/notifuse",
-      "version": "45.1",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/notifuse",
-        "libexec/notifuse-app/server"
-      ],
-      "libraries": [],
-      "note": "Go email-marketing server (console + notification-center React frontends and the web-analytics browser SDK) built from the pinned v45.1 source tarball mirroring the upstream Dockerfile (three node:22 npm ci + npm run build stages - console with a 4 GB Node heap - plus a CGO_ENABLED=0 go build of ./cmd/api; upstream publishes no binary release assets, only the notifuse/notifuse Docker image). The keg mirrors the Docker /app layout under libexec/notifuse-app (server binary, console/dist, notification_center/dist, web_analytics_sdk/dist/notifuse-analytics.min.js with its LICENSE/NOTICE, data/GeoLite2-City.mmdb, LICENSE) and bin/notifuse is a self-locating launcher that cds there, since the server resolves those paths relative to its working directory; the launcher bakes in no prefix path, so no standalone relocation is needed. Requires an external PostgreSQL 17+ instance (pure-Go driver; migrations are compiled in and run at startup, and the server creates the system and per-workspace databases, so DB_USER needs CREATEDB), a SECRET_KEY of at least 32 bytes of key material (openssl rand -base64 32; never seeded), and DB_* settings with DB_SSLMODE matching the server (the binary defaults to require/TLS, so a plain local PostgreSQL needs disable) - all supplied via the environment, never bundled. For the standalone package export those variables in the shell, then SERVER_HOST=127.0.0.1 SERVER_PORT=18061 ./bin/notifuse (upstream default binds all interfaces on 8080), finish the setup wizard, and put a TLS reverse proxy in front for public use. Licensing: v45.1 is BUSL-1.1 for the main work (eight Licensed Features need a paid NOTIFUSE_LICENSE_KEY; production use otherwise granted, converting to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only. The optional inbound SMTP bridge stays off unless SMTP_BRIDGE_ENABLED is set (its SMTP_BRIDGE_PORT listener, default 587, is not the 18061 HTTP port). GeoIP: the shipped GeoLite2-City.mmdb resolves relative to the app tree; override persistently with GEOIP_DB_PATH."
-    },
     "phanpy": {
       "formula": "phanpy",
       "repo": "cheeaun/phanpy",
@@ -269,19 +256,6 @@
       ],
       "libraries": [],
       "note": "Minimalistic opinionated Mastodon web client (pure static PWA: hash-based URLs, no server process, database, or server-side state) built from the pinned 2026.11.30.d173716 source tarball following upstream's documented custom-build path (Node 24: npm ci + npm run build; vite build into dist/) and served by nginx (the mermaid-live-editor pattern; upstream publishes no Docker image or nginx config). The keg stages the built site under libexec/site with a self-locating launcher that renders an nginx config (index.html fallback, compose/ entry, service-worker no-cache) under var/phanpy/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); Node is build-only. Standalone relocation (relocate_phanpy in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/phanpy (PHANPY_VAR still overrides), so no Homebrew prefix is needed at runtime. Accounts, drafts, and timelines live in the browser against the user's Mastodon instance; nothing is stored on this host. Build-time baked configuration cannot be changed at runtime without rebuilding: client name Phanpy, no canonical website URL, translations default to translang.phanpy.social (contacted only on translate), optional GIPHY/img-alt integrations disabled. Service bind: 127.0.0.1:18032 (PHANPY_HOST/PHANPY_PORT; upstream has no server port); front public use with a TLS reverse proxy."
-    },
-    "dasharr": {
-      "formula": "dasharr",
-      "repo": "Arcadia-Solutions/Dasharr",
-      "version": "0.5.1",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/dasharr",
-        "libexec/dasharr-backend"
-      ],
-      "libraries": [],
-      "note": "Rust/actix-web tracker-stats dashboard (Vue frontend) built from the pinned 0.5.1 source tarball (upstream publishes no binary release assets, only the Docker image), mirroring the upstream Dockerfile: npm ci + vite build for the frontend, then cargo install --locked --path backend with SQLX_OFFLINE=true against brewed openssl@3 (the locked openssl-sys supports OpenSSL 3 only, not a newer system OpenSSL 4). The keg carries libexec/dasharr-backend plus the built frontend under libexec/frontend, and bin/dasharr is a self-locating launcher supervising backend+nginx (nginx serves the frontend on 127.0.0.1:18030 and proxies /api/ to the internal backend on 127.0.0.1:18031, mirroring docker/nginx.conf; upstream Docker uses nginx :80 -> backend :8080, and the backend's 127.0.0.1 bind host is hardcoded upstream). Standalone relocation (relocate_dasharr in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/dasharr (DASHARR_VAR still overrides); the host must resolve libssl.so.3/libcrypto.so.3 (system OpenSSL 3). Requires an external PostgreSQL via DATABASE_URL (embedded sqlx migrations run at startup; no database is bundled) and a strong API_KEY (sent as the api-key header / web UI login), supplied via the environment, never bundled. The launcher defaults ENV=Docker so configuration comes from the real environment instead of a ./.env file in the working directory (upstream panics without one outside Docker)."
     },
     "mermaid-live-editor": {
       "formula": "mermaid-live-editor",
@@ -403,6 +377,32 @@
       ],
       "note": "C streaming media server (Ogg/Opus/WebM/MP3) built from the pinned upstream 2.5.0 source tarball (upstream publishes no Linux/macOS binaries; Homebrew core still ships 2.4.4). The self-locating launcher seeds the editable config on first run at <package>/var/icecast/icecast.xml (loopback 127.0.0.1:18034, generated source/relay/admin passwords, mode 600; the pkgshare copy is the pristine password-free sample, and relocation rewrites the baked var/libexec paths). Run ./bin/icecast (foreground; -b daemonizes) and verify with curl http://127.0.0.1:18034/status-json.xsl. Upstream icecast2 refuses to run as root (unless PID 1), so in an LXC/container or root shell create an unprivileged user owning var/icecast + var/log/icecast and launch as that user (e.g. sudo -u icecast ./bin/icecast); the launcher refuses root with this guidance. Public streaming needs an operator bind/port change plus own TLS reverse proxy or port-forward. libigloo.so.0, librhash.so.1, libtheora.so.1, libspeex.so.1, libcrypt.so.2 and the openssl@4 closure libssl.so.4 + libcrypto.so.4 are bundled under lib/ (relocation copies them from the dep kegs); every other DT_NEEDED (libxml2.so.2, libxslt.so.1, libvorbis.so.0, libogg.so.0, libtheora.so.0, libcurl.so.4, libc/libm) must resolve from the host loader path or an operator LD_LIBRARY_PATH pointed at the brewed copies."
     },
+    "notifuse": {
+      "formula": "notifuse",
+      "repo": "Notifuse/notifuse",
+      "version": "45.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/notifuse",
+        "libexec/notifuse-app/server"
+      ],
+      "libraries": [],
+      "note": "Go email-marketing server (console + notification-center React frontends and the web-analytics browser SDK) built from the pinned v45.1 source tarball mirroring the upstream Dockerfile (three node:22 npm ci + npm run build stages - console with a 4 GB Node heap - plus a CGO_ENABLED=0 go build of ./cmd/api; upstream publishes no binary release assets, only the notifuse/notifuse Docker image). The keg mirrors the Docker /app layout under libexec/notifuse-app (server binary, console/dist, notification_center/dist, web_analytics_sdk/dist/notifuse-analytics.min.js with its LICENSE/NOTICE, data/GeoLite2-City.mmdb, LICENSE) and bin/notifuse is a self-locating launcher that cds there, since the server resolves those paths relative to its working directory; the launcher bakes in no prefix path, so no standalone relocation is needed. Requires an external PostgreSQL 17+ instance (pure-Go driver; migrations are compiled in and run at startup, and the server creates the system and per-workspace databases, so DB_USER needs CREATEDB), a SECRET_KEY of at least 32 bytes of key material (openssl rand -base64 32; never seeded), and DB_* settings with DB_SSLMODE matching the server (the binary defaults to require/TLS, so a plain local PostgreSQL needs disable) - all supplied via the environment, never bundled. For the standalone package export those variables in the shell, then SERVER_HOST=127.0.0.1 SERVER_PORT=18061 ./bin/notifuse (upstream default binds all interfaces on 8080), finish the setup wizard, and put a TLS reverse proxy in front for public use. Licensing: v45.1 is BUSL-1.1 for the main work (eight Licensed Features need a paid NOTIFUSE_LICENSE_KEY; production use otherwise granted, converting to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only. The optional inbound SMTP bridge stays off unless SMTP_BRIDGE_ENABLED is set (its SMTP_BRIDGE_PORT listener, default 587, is not the 18061 HTTP port). GeoIP: the shipped GeoLite2-City.mmdb resolves relative to the app tree; override persistently with GEOIP_DB_PATH."
+    },
+    "dasharr": {
+      "formula": "dasharr",
+      "repo": "Arcadia-Solutions/Dasharr",
+      "version": "0.5.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/dasharr",
+        "libexec/dasharr-backend"
+      ],
+      "libraries": [],
+      "note": "Rust/actix-web tracker-stats dashboard (Vue frontend) built from the pinned 0.5.1 source tarball (upstream publishes no binary release assets, only the Docker image), mirroring the upstream Dockerfile: npm ci + vite build for the frontend, then cargo install --locked --path backend with SQLX_OFFLINE=true against brewed openssl@3 (the locked openssl-sys supports OpenSSL 3 only, not a newer system OpenSSL 4). The keg carries libexec/dasharr-backend plus the built frontend under libexec/frontend, and bin/dasharr is a self-locating launcher supervising backend+nginx (nginx serves the frontend on 127.0.0.1:18030 and proxies /api/ to the internal backend on 127.0.0.1:18031, mirroring docker/nginx.conf; upstream Docker uses nginx :80 -> backend :8080, and the backend's 127.0.0.1 bind host is hardcoded upstream). Standalone relocation (relocate_dasharr in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/dasharr (DASHARR_VAR still overrides); the host must resolve libssl.so.3/libcrypto.so.3 (system OpenSSL 3). Requires an external PostgreSQL via DATABASE_URL (embedded sqlx migrations run at startup; no database is bundled) and a strong API_KEY (sent as the api-key header / web UI login), supplied via the environment, never bundled. The launcher defaults ENV=Docker so configuration comes from the real environment instead of a ./.env file in the working directory (upstream panics without one outside Docker)."
+    },
     "keila": {
       "formula": "keila",
       "repo": "pentacent/keila",
@@ -426,7 +426,24 @@
       ],
       "libraries": [],
       "note": "Movie/TV catalog web client (pure static frontend: index.html + app.min.js, no server process, database, or server-side state) staged from the pinned upstream published site tree at commit a299315 (app 3.5.3; upstream tags are stale at v1.4.1/2022 and lampa-source's gulpfile exports no reproducible one-shot web build, so the formula follows the tap's pinned-prebuilt convention and upstream's own Docker path of serving the yumata/lampa tree verbatim, with brew nginx instead of httpd). The keg stages the site under libexec/site (Dockerfile/.dockerignore dropped, msx/start.json baked for the loopback bind) with a self-locating launcher that renders an nginx config (index.html fallback) under var/lampa/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); nginx is the sole runtime dependency and there is no build toolchain. Standalone relocation (relocate_lampa in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/lampa (LAMPA_VAR still overrides), so no Homebrew prefix is needed at runtime. Honest scope: no backend or media library is included -- catalog/playback run in the browser against third-party sources (default public CUB API cub.best/cub.black, plus user plugins and any optional Lampac backend configured in the app, a separate .NET app not packaged here); settings/profile/bookmarks live in browser localStorage on each device, and only the nginx access/error logs render on this host under var/lampa/run/nginx/logs. Service bind: 127.0.0.1:18064 (LAMPA_HOST/LAMPA_PORT; upstream Docker default is all interfaces on 8080); front public use with a TLS reverse proxy."
+    },
+    "get-iplayer": {
+      "formula": "get-iplayer",
+      "repo": "get-iplayer/get_iplayer",
+      "version": "3.37",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/get-iplayer",
+        "bin/get-iplayer-web"
+      ],
+      "libraries": [
+        "lib/libcrypto.so.4",
+        "lib/libssl.so.4",
+        "lib/libxml2.so.16",
+        "lib/libz.so.1"
+      ],
+      "note": "Perl CLI + Web PVR Manager (upstream get_iplayer + get_iplayer.cgi scripts) built from the pinned v3.37 source tarball with the CPAN closure (LWP, LWP::Protocol::https, XML::LibXML, CGI, Mojolicious) staged under libexec/lib/perl5; the builder inventories and $ORIGIN-rewrites every ELF incl. the bundled XS modules (XML::LibXML, Net::SSLeay). The closure bundles Mozilla::CA so LWP::Protocol::https finds a trusted CA store on brew-less hosts (the bundled OpenSSL default trust path points at the absent build prefix). Text launchers derive libexec/PERL5LIB from their own real path; standalone relocation (relocate_get_iplayer in pkg/build-standalone.sh) rewrites the baked ffmpeg path to PATH ffmpeg. The host must provide perl 5.44 x86_64-linux-thread-multi (the XS ABI the bundled modules were built against), ffmpeg and atomicparsley on PATH. The brewed libssl/libcrypto (OpenSSL 4), libxml2 and libz libraries the XS modules link are bundled under lib/ (see libraries) because host OpenSSL 3 sonames cannot load SSLeay.so (missing OPENSSL_4.1.0 version symbols, verified against the extracted package). Service equivalent: create <package>/var/get-iplayer/recordings, then HOME=<package>/var/get-iplayer GETIPLAYER_HOST=127.0.0.1 GETIPLAYER_PORT=18051 ./bin/get-iplayer-web (upstream CGI has no authentication -- keep the loopback bind and front it with an authenticated TLS proxy; upstream default binds 0.0.0.0). Behind an HTTPS TLS proxy that preserves Host, also set GETIPLAYER_BASE_URL to the full public proxy URL (e.g. https://get-iplayer.example.com/): the launcher passes it to the v3.37 CGI as --baseurl so generated streaming/playlist links use HTTPS; leave it unset for direct local use. The CLI PVR queue runner (--pvr) exits after one run by upstream design -- schedule it with cron/systemd timer; the web service does not run PVR searches on a timer."
     }
-
   }
 }

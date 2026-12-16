@@ -452,15 +452,6 @@
         "required_libs": []
       }
     },
-    "dasharr": {
-      "binaries": [
-        "bin/dasharr",
-        "libexec/dasharr-backend"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
     "photoview": {
       "binaries": [
         "bin/photoview"
@@ -483,15 +474,6 @@
           "bin/nutify",
           "--help"
         ]
-      }
-    },
-    "notifuse": {
-      "binaries": [
-        "bin/notifuse",
-        "libexec/notifuse-app/server"
-      ],
-      "cpu": {
-        "required_libs": []
       }
     },
     "phanpy": {
@@ -650,22 +632,6 @@
         ]
       }
     },
-    "keila": {
-      "binaries": [
-        "bin/keila"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/keila",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/keila",
-          "--help"
-        ]
-      }
-    },
     "redmine": {
       "binaries": [
         "bin/redmine"
@@ -727,6 +693,40 @@
         ],
         "help_cmd": [
           "bin/icecast",
+          "--help"
+        ]
+      }
+    },
+    "dasharr": {
+      "binaries": [
+        "bin/dasharr",
+        "libexec/dasharr-backend"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
+    "notifuse": {
+      "binaries": [
+        "bin/notifuse",
+        "libexec/notifuse-app/server"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
+    "keila": {
+      "binaries": [
+        "bin/keila"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/keila",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/keila",
           "--help"
         ]
       }
@@ -808,6 +808,23 @@
         ],
         "help_cmd": [
           "bin/immich-power-tools",
+          "--help"
+        ]
+      }
+    },
+    "get-iplayer": {
+      "binaries": [
+        "bin/get-iplayer",
+        "bin/get-iplayer-web"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/get-iplayer",
+          "-V"
+        ],
+        "help_cmd": [
+          "bin/get-iplayer-web",
           "--help"
         ]
       }

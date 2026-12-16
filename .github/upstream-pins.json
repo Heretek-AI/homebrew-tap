@@ -100,44 +100,6 @@
         }
       }
     },
-    "gamehub-backlog": {
-      "formula": "gamehub-backlog",
-      "remote": "https://github.com/goncalojbsousa/gamehub-backlog.git",
-      "repo": "goncalojbsousa/gamehub-backlog",
-      "branch": "main",
-      "track": "commit",
-      "timeout_minutes": 60,
-      "formula_sha256": "82465b7d363d2ac0d480cab10953e1bb0d0ed4cbc21246601ccb40551ee0e106",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "196a9b8083a317659982ba17ddd129a28bc5d7b7",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Node.js/Next.js web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Node.js/Next.js web application; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Node.js/Next.js web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Node.js/Next.js web application; no Vulkan backend upstream"
-        }
-      }
-    },
     "cal-com": {
       "formula": "cal-com",
       "remote": "https://github.com/calcom/cal.com.git",
@@ -1124,44 +1086,6 @@
         }
       }
     },
-    "notifuse": {
-      "formula": "notifuse",
-      "remote": "https://github.com/Notifuse/notifuse.git",
-      "repo": "Notifuse/notifuse",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 120,
-      "formula_sha256": "76f18966040c536e9080303b22210e8de13966a20ec5c95419577576e7b64cc4",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v45.1",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Go email marketing web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Go email marketing web application; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Go email marketing web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Go email marketing web application; no Vulkan backend upstream"
-        }
-      }
-    },
     "phanpy": {
       "formula": "phanpy",
       "remote": "https://github.com/cheeaun/phanpy.git",
@@ -1235,43 +1159,6 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Go web application; no Vulkan backend upstream"
-        }
-      }
-    },
-    "dasharr": {
-      "formula": "dasharr",
-      "remote": "https://github.com/Arcadia-Solutions/Dasharr.git",
-      "repo": "Arcadia-Solutions/Dasharr",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 120,
-      "formula_sha256": "ae248d5b7d509750cf86428ad49a98672e9fa9a61fc93b82bec0f4e99550f347",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "0.5.1",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Rust web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Rust web application; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Rust web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Rust web application; no Vulkan backend upstream"
         }
       }
     },
@@ -1617,44 +1504,6 @@
         }
       }
     },
-    "keila": {
-      "formula": "keila",
-      "remote": "https://github.com/pentacent/keila.git",
-      "repo": "pentacent/keila",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 90,
-      "formula_sha256": "6994579ffaadcb31cd8274fcf9a63b44facc7a7a213e1f4a2b57f4d0dd9c2276",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v0.40.2",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Elixir/Phoenix web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Elixir/Phoenix web application; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Elixir/Phoenix web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Elixir/Phoenix web application; no Vulkan backend upstream"
-        }
-      }
-    },
     "redmine": {
       "formula": "redmine",
       "remote": "https://github.com/redmine/redmine.git",
@@ -1766,6 +1615,157 @@
         "vulkan": {
           "status": "excluded",
           "reason": "C streaming server; no Vulkan backend upstream"
+        }
+      }
+    },
+    "gamehub-backlog": {
+      "formula": "gamehub-backlog",
+      "remote": "https://github.com/goncalojbsousa/gamehub-backlog.git",
+      "repo": "goncalojbsousa/gamehub-backlog",
+      "branch": "main",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "82465b7d363d2ac0d480cab10953e1bb0d0ed4cbc21246601ccb40551ee0e106",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "196a9b8083a317659982ba17ddd129a28bc5d7b7",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "notifuse": {
+      "formula": "notifuse",
+      "remote": "https://github.com/Notifuse/notifuse.git",
+      "repo": "Notifuse/notifuse",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "76f18966040c536e9080303b22210e8de13966a20ec5c95419577576e7b64cc4",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v45.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go email marketing web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go email marketing web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go email marketing web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go email marketing web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "dasharr": {
+      "formula": "dasharr",
+      "remote": "https://github.com/Arcadia-Solutions/Dasharr.git",
+      "repo": "Arcadia-Solutions/Dasharr",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "ae248d5b7d509750cf86428ad49a98672e9fa9a61fc93b82bec0f4e99550f347",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "0.5.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Rust web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Rust web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Rust web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Rust web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "keila": {
+      "formula": "keila",
+      "remote": "https://github.com/pentacent/keila.git",
+      "repo": "pentacent/keila",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "6994579ffaadcb31cd8274fcf9a63b44facc7a7a213e1f4a2b57f4d0dd9c2276",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.40.2",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix web application; no Vulkan backend upstream"
         }
       }
     },
@@ -1919,6 +1919,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Next.js web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "get-iplayer": {
+      "formula": "get-iplayer",
+      "remote": "https://github.com/get-iplayer/get_iplayer.git",
+      "repo": "get-iplayer/get_iplayer",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "b4fdfd7c70de93e89cf3547af1383a983aa49341323326f7d2a9d167972a8158",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v3.37",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Perl CLI/web CGI; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Perl CLI/web CGI; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Perl CLI/web CGI; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Perl CLI/web CGI; no Vulkan backend upstream"
         }
       }
     }
