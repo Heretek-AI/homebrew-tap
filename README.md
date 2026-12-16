@@ -593,6 +593,23 @@ pgbackweb
 
 The UI listens on `127.0.0.1:18015` via the brew service (`PBW_LISTEN_HOST`/`PBW_LISTEN_PORT`); upstream's default is `0.0.0.0:8085`. Two environment variables are required before the service can start (`PBW_ENCRYPTION_KEY`, `PBW_POSTGRES_CONN_STRING`); optional variables are `PBW_PATH_PREFIX` and `TZ`. Backups shell out to the Debian `psql`/`pg_dump` clients at the hardcoded `/usr/lib/postgresql/<major>/bin/` paths (PostgreSQL 13–18) with no PATH/env lookup, so Homebrew's `postgresql`/`postgresql@<major>` clients do not satisfy them: on Linux install the matching `postgresql-client-<major>` packages, and on macOS those paths cannot be populated under the sealed system volume, so backup/restore execution is unsupported there until upstream makes the client path configurable. Remote restores also exec `wget`/`unzip`, and migrations are applied with `goose`; all three are declared runtime dependencies. The pinned migrations ship in the keg at `share/pgbackweb/migrations` (`goose -dir <prefix>/share/pgbackweb/migrations postgres "$PBW_POSTGRES_CONN_STRING" up`). Local destinations write to the fixed `/backups` directory with no relocation knob: on Linux link it once to `$(brew --prefix)/var/pgbackweb/backups` (`sudo ln -s ... /backups`), while on macOS create it with sufficient privilege or use S3 destinations only. The standalone package (`pgbackweb-0.5.2-linux-x86_64.tar.zst`) carries the same binaries with `$ORIGIN` RPATHs for root consumption inside LXCs.
 
+### photo-gallery
+
+**Upstream:** [rigon/photo-gallery](https://github.com/rigon/photo-gallery)
+**Purpose:** Self-hosted photo gallery with React frontend and Go server: per-folder albums, on-the-fly thumbnails, EXIF/location metadata, pseudo-albums (favorites), and a WebDAV endpoint.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes no binary release assets (distribution is the upstream Docker image), so the formula builds the frontend (`npm install`, then `npm run build`) and the Go server (`CGO_ENABLED=1 go build`) from the pinned `v1.6.1` source tarball. The binary serves the frontend from `../build` relative to its working directory, so the keg mirrors the upstream Docker layout under `libexec/photo-gallery-app` (`server/`, `build/`) and the `photo-gallery` launcher cds into the packaged server directory before exec'ing the server.
+**Options:** None.
+**Commands:** `photo-gallery` (self-locating launcher and brew service).
+
+```bash
+brew services start heretek-ai/tap/photo-gallery
+photo-gallery -H 127.0.0.1 -p 18028 \
+  -c "name=Photos,path=/path/to/photos,thumbs=$(brew --prefix)/var/photo-gallery/thumbs"
+curl http://127.0.0.1:18028/api/health
+```
+
+The brew service binds `127.0.0.1:18028` (upstream default `localhost:3080`) with one default collection (`name=Photos,path=<var>/photo-gallery/photos,thumbs=<var>/photo-gallery/thumbs`). Collections are defined only by `-c` command-line flags (`name=`, `path=`, `thumbs=`, plus optional `db=`, `hide=`, `rename=`, `readonly=`); upstream has no config file and no authentication, so keep the service on loopback behind your own TLS reverse proxy. `photo-gallery --help` lists every supported flag, including `--full-scan`, `-b`/`--cache-thumbnails`, `--workers-info`, and `--workers-thumb`. Video thumbnails link FFmpeg libraries in-process (CGO), so `ffmpeg@6` is a runtime dependency: upstream's pinned gmf bindings no longer compile against current ffmpeg. There is deliberately no standalone `.tar.zst` package (bottle-only by design): the binary hard-links the versioned `ffmpeg@6` sonames whose transitive library closure the standalone pipeline cannot bundle, and hosts ship current-ffmpeg sonames instead.
+
 ### photoview
 
 **Upstream:** [photoview/photoview](https://github.com/photoview/photoview)

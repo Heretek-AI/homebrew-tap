@@ -99,9 +99,17 @@ class PhotoGallery < Formula
         -t, --thumbs <dir>       default thumbnails dir for collections
                                  without their own thumbs= option
         -r, --recreate-cache     recreate the cache DB (after upgrades)
+        -b, --cache-thumbnails   generate missing thumbnails while
+                                 scanning (default true)
             --disable-scan       do not scan collections on start
+            --full-scan          perform a full scan on start (validates
+                                 if all cached data is up to date)
             --disable-webdav     disable the /webdav endpoint
             --debug              enable the /status page
+            --workers-info <n>   number of concurrent workers to extract
+                                 photos info (default 2)
+            --workers-thumb <n>  number of concurrent workers to generate
+                                 thumbnails (default: number of CPUs)
 
       Photo Gallery serves the web UI and API from the packaged
       frontend (libexec/photo-gallery-app/build) and the /webdav
@@ -243,6 +251,12 @@ class PhotoGallery < Formula
     help = shell_output("#{bin}/photo-gallery --help")
     assert_match "Usage: photo-gallery", help
     assert_match "name=<name>,path=<photos dir>", help
+    # Upstream v1.6.1 (server/cmdargs.go) also registers these
+    # operational flags; the launcher help must not omit them.
+    assert_match "--full-scan", help
+    assert_match "--cache-thumbnails", help
+    assert_match "--workers-info", help
+    assert_match "--workers-thumb", help
     assert_match "18028", caveats
 
     version_out = shell_output("#{bin}/photo-gallery --version")
