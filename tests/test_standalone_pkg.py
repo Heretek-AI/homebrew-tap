@@ -7171,9 +7171,7 @@ class TestGrimmoryRegistration(unittest.TestCase):
             r"case \"\$\{PACKAGE\}\" in\n(.*?)\n\s+esac", workflow, re.S
         )
         self.assertNotIn(case_match.group(1), ("", None))
-        self.assertRegex(
-            workflow, r"kyojin\|[^\n]*\|peergos\|grimmory\|[^\n]*\) script_only=1"
-        )
+        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
         action = self.ACTION.read_text(encoding="utf-8")
         self.assertIn(
             '[ "${PACKAGE}" = "grimmory" ]',
