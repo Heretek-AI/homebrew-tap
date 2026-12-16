@@ -2202,6 +2202,7 @@ class TestPackagesJson(unittest.TestCase):
         host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
         for soname in bundled_sonames:
             self.assertNotIn(soname, host_clause)
+
     def test_mantisbt_php_db_and_port(self):
         # MantisBT is a PHP web app (no binary, no bundled DB): the
         # keg stages the source tree under libexec/app (minus the
@@ -2388,6 +2389,7 @@ class TestPackagesJson(unittest.TestCase):
             )
             + "\n"
         )
+
         # Match the formula renderer's escaping for baked path values
         # so temporary paths containing $, quotes, backticks or
         # backslashes stay literal under `set -u` in generated shell.
@@ -2399,6 +2401,7 @@ class TestPackagesJson(unittest.TestCase):
                 .replace("$", "\\$")
                 .replace("`", "\\`")
             )
+
         libexec = stage / "libexec"
         (libexec / "app" / "config").mkdir(parents=True)
         (libexec / "app" / "config" / "config_inc.php.sample").write_text(
@@ -2552,6 +2555,56 @@ class TestPackagesJson(unittest.TestCase):
             self.assertEqual(config_mode, 0o600)
             self.assertIn("nobody:nogroup", chown_log.read_text(encoding="utf-8"))
 
+    def test_mantisbt_root_launcher_creates_missing_var_ancestors(self):
+        # CodeRabbit PR #261: when MANTISBT_VAR names a nested path whose
+        # parent does not exist, a root start under umask 077 previously
+        # created that parent as root-owned 0700, so nobody workers could
+        # not traverse it (the later chmod only repaired listed launcher
+        # directories). Missing ancestors must be created with traversal
+        # permissions while existing ancestors stay unchanged and the
+        # seeded config stays 0600.
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            stage = Path(td).resolve()
+            launcher, _var, env, chown_log = self._prepare_mantisbt_root_stage(stage)
+            existing = stage / "existing"
+            existing.mkdir()
+            existing.chmod(0o711)
+            nested_var = existing / "new-parent" / "nested" / "var"
+            env["MANTISBT_VAR"] = str(nested_var)
+            result = run(
+                [str(launcher)],
+                env=env,
+                timeout=60,
+                preexec_fn=lambda: os.umask(0o077),
+            )
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            for rel in ("new-parent", "new-parent/nested"):
+                mode = (existing / rel).stat().st_mode & 0o777
+                self.assertEqual(
+                    mode,
+                    0o755,
+                    f"missing ancestor {rel} must be traversable (mode {oct(mode)})",
+                )
+            for rel in (
+                "config",
+                "uploads",
+                "run",
+                "run/nginx",
+                "run/php-fpm",
+                "run/php-fpm/upload-tmp",
+                "run/php-fpm/sessions",
+            ):
+                mode = (nested_var / rel).stat().st_mode & 0o777
+                self.assertEqual(mode, 0o755, f"{rel} must be 0755 (got {oct(mode)})")
+            self.assertEqual(existing.stat().st_mode & 0o777, 0o711)
+            self.assertEqual(stage.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(
+                (nested_var / "config" / "config_inc.php").stat().st_mode & 0o777,
+                0o600,
+            )
+            self.assertIn("nobody:nogroup", chown_log.read_text(encoding="utf-8"))
+
     def test_mantisbt_php_fpm_versioned_binary_resolved(self):
         # CodeRabbit PR #260: Ubuntu 24.04 ships /usr/sbin/php-fpm8.3
         # with no bare php-fpm alias; the standalone launcher must find
@@ -2562,9 +2615,7 @@ class TestPackagesJson(unittest.TestCase):
             text = launcher.read_text(encoding="utf-8")
             stub_fpm = str(stage / "stub-php-fpm")
             self.assertIn(stub_fpm, text)
-            launcher.write_text(
-                text.replace(stub_fpm, "php-fpm"), encoding="utf-8"
-            )
+            launcher.write_text(text.replace(stub_fpm, "php-fpm"), encoding="utf-8")
             versioned_bin = stage / "versioned-bin"
             versioned_bin.mkdir()
             marker = stage / "versioned-fpm.marker"
@@ -2593,9 +2644,7 @@ class TestPackagesJson(unittest.TestCase):
                 encoding="utf-8",
             )
             versioned.chmod(0o755)
-            env["PATH"] = (
-                f"{versioned_bin}:{stage / 'fakebin'}:/usr/bin:/bin"
-            )
+            env["PATH"] = f"{versioned_bin}:{stage / 'fakebin'}:/usr/bin:/bin"
             result = run([str(launcher)], env=env, timeout=60)
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
@@ -2695,6 +2744,48 @@ class TestPackagesJson(unittest.TestCase):
                 pid = int((stage / f"{name}.pid").read_text(encoding="utf-8"))
                 with self.assertRaises(ProcessLookupError):
                     os.kill(pid, 0)
+
+    def test_relocate_jellyfin_vue_symlinked_libexec_rejected(self):
+        # CodeRabbit PR #261: a symlinked <prefix>/libexec must be
+        # rejected before sed -i edits the launcher through the link, so
+        # the caller's external original launcher stays unchanged.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'JELLYFIN_VUE_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'JELLYFIN_VUE_VAR_DEFAULT="/opt/brew/var/jellyfin-vue"\n'
+            )
+            real_launcher = real_libexec / "jellyfin-vue"
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "jellyfin-vue",
+                    "--version",
+                    "0.3.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked libexec", result.stderr)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
     def test_relocate_mantisbt_symlinked_libexec_rejected(self):
         # CodeRabbit PR #260: a symlinked <prefix>/libexec must be
@@ -3154,15 +3245,29 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("not feature-complete", formula)
         self.assertIn("GPL-3.0-only", formula)
         self.assertIn("standalone", formula)
-        self.assertIn("112c143f91b7c65c2d9425e4d3292cd46bb458f9", formula)
-        self.assertIn("0.3.1.20261202000227-git112c143", formula)
         self.assertIn("upstream's last tag is the 2023 prerelease", formula)
+        # Derive source identity and version from the formula itself (as
+        # fider/keila/phantom tests do) so the next commit bump does not
+        # fail on frozen assertions.
+        url_match = re.search(
+            r"https://github\.com/jellyfin/jellyfin-vue/archive/"
+            r"([a-f0-9]{40})\.tar\.gz",
+            formula,
+        )
+        self.assertIsNotNone(url_match)
+        source_commit = url_match.group(1)
+        version_match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(version_match)
+        formula_version = version_match.group(1)
+        version_commit = re.search(r"-git([a-f0-9]{7,40})$", formula_version)
+        self.assertIsNotNone(version_commit, formula_version)
+        self.assertTrue(source_commit.startswith(version_commit.group(1)))
 
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         entry = data["packages"]["jellyfin-vue"]
         self.assertEqual(entry["formula"], "jellyfin-vue")
         self.assertEqual(entry["repo"], "jellyfin/jellyfin-vue")
-        self.assertEqual(entry["version"], "0.3.1.20261202000227-git112c143")
+        self.assertEqual(entry["version"], formula_version)
         self.assertEqual(entry["binaries"], ["bin/jellyfin-vue"])
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
@@ -3182,9 +3287,10 @@ class TestPackagesJson(unittest.TestCase):
         cpu = pin["variants"]["cpu"]
         self.assertEqual(cpu["status"], "enabled")
         self.assertEqual(cpu["backend"], "cpu")
-        self.assertEqual(
-            cpu["last_built_commit"], "112c143f91b7c65c2d9425e4d3292cd46bb458f9"
-        )
+        # Historical bottle build state, not source-selection metadata:
+        # the publish workflow advances it after each build.
+        self.assertIsInstance(cpu["last_built_commit"], str)
+        self.assertTrue(cpu["last_built_commit"])
         for variant in ("cuda", "metal", "rocm", "vulkan"):
             self.assertEqual(pin["variants"][variant]["status"], "excluded")
 
@@ -3224,7 +3330,9 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("jellyfin-vue", workflow)
         self.assertRegex(workflow, r"(?m)^\s*- jellyfin-vue$")
-        self.assertRegex(workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
+        )
         action = (
             REPO_ROOT
             / ".github"
@@ -3292,6 +3400,161 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("no default credentials", section)
         self.assertIn("GPL-3.0-only", section)
 
+    def test_jellyfin_vue_commit_hash_follows_source_url(self):
+        # CodeRabbit PR #261: the commit updater rewrites the GitHub
+        # commit-archive URL but not a literal COMMIT_HASH value. The
+        # formula must derive the build environment from active_spec.url
+        # so bumping the source commit changes COMMIT_HASH too.
+        formula = (REPO_ROOT / "Formula" / "jellyfin-vue.rb").read_text(
+            encoding="utf-8"
+        )
+        url_match = re.search(
+            r'(?m)^\s*url\s+"(https://github\.com/jellyfin/jellyfin-vue/'
+            r'archive/([a-f0-9]{40})\.tar\.gz)"',
+            formula,
+        )
+        self.assertIsNotNone(url_match)
+        initial_url, initial_commit = url_match.group(1), url_match.group(2)
+        self.assertNotRegex(
+            formula,
+            r'ENV\["COMMIT_HASH"\]\s*=\s*"[0-9a-f]{7,40}"',
+        )
+        self.assertIn("active_spec.url", formula)
+        derivation = re.search(
+            r"(?ms)^    commit_hash = active_spec\.url.*?"
+            r'^    ENV\["COMMIT_HASH"\] = commit_hash$',
+            formula,
+        )
+        self.assertIsNotNone(
+            derivation, "formula must derive COMMIT_HASH from active_spec.url"
+        )
+        bumped_commit = "0123456789abcdef0123456789abcdef01234567"
+        bumped_url = initial_url.replace(initial_commit, bumped_commit)
+        indented = "\n".join(line[4:] for line in derivation.group(0).splitlines())
+        ruby = (
+            "ENV = {}\n"
+            "class StubSpec\n"
+            f'  def url; "{bumped_url}"; end\n'
+            "end\n"
+            "class StubFormula\n"
+            "  def active_spec; StubSpec.new; end\n"
+            "  def odie(message); raise message; end\n"
+            "  def install\n"
+            f"{indented}\n"
+            "  end\n"
+            "end\n"
+            "StubFormula.new.install\n"
+            'puts ENV["COMMIT_HASH"]\n'
+        )
+        result = run(["ruby", "-e", ruby])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), bumped_commit)
+        self.assertNotEqual(bumped_commit, initial_commit)
+
+    def test_jellyfin_vue_launcher_escapes_nginx_paths_and_rejects_dollar(self):
+        # CodeRabbit PR #261: quoted filesystem paths in the rendered
+        # nginx.conf must escape backslashes and double quotes; canonical
+        # paths containing an unsupported `$` must be rejected before
+        # rendering, including through a symlinked state directory.
+        formula = (REPO_ROOT / "Formula" / "jellyfin-vue.rb").read_text(
+            encoding="utf-8"
+        )
+        heredoc = re.search(
+            r"(?ms)^\s*\(libexec/\"jellyfin-vue\"\)\.write <<~'EOS'\n"
+            r"(.*?)^    EOS$",
+            formula,
+        )
+        self.assertIsNotNone(heredoc)
+        launcher_text = (
+            "\n".join(
+                line[6:] if line.startswith(" " * 6) else line
+                for line in heredoc.group(1).splitlines()
+            )
+            + "\n"
+        )
+
+        def escape(value: object) -> str:
+            return "".join(
+                "\\" + char if char in '\\"$`' else char for char in str(value)
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td).resolve()
+            hostile_libexec = tmp / 'lib "q" \\slash'
+            (hostile_libexec / "site").mkdir(parents=True)
+            (hostile_libexec / "site" / "index.html").write_text(
+                "<html>stub</html>", encoding="utf-8"
+            )
+            (hostile_libexec / "nginx-mime.types").write_text(
+                "types {}\n", encoding="utf-8"
+            )
+            stub_nginx = tmp / "stub-nginx"
+            stub_nginx.write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "stub-nginx args: %s\\n" "$*"\n'
+                "while (($#)); do\n"
+                '  case "$1" in -c) cat "$2"; shift 2 ;; *) shift ;; esac\n'
+                "done\n",
+                encoding="utf-8",
+            )
+            stub_nginx.chmod(0o755)
+            launcher = hostile_libexec / "jellyfin-vue"
+            launcher.write_text(
+                launcher_text.replace("__VERSION__", "0.3.1.test")
+                .replace("__NGINX__", escape(stub_nginx))
+                .replace("__VAR__", escape(tmp / "default-var")),
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            env = dict(os.environ)
+            env["JELLYFIN_VUE_HOST"] = "127.0.0.1"
+            env["JELLYFIN_VUE_PORT"] = "18114"
+            hostile_var = tmp / 'state "backup" \\slash'
+            env["JELLYFIN_VUE_VAR"] = str(hostile_var)
+            result = run([str(launcher)], env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            escaped_libexec = (
+                str(hostile_libexec.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+            )
+            escaped_run_dir = (
+                str((hostile_var / "run" / "nginx").resolve())
+                .replace("\\", "\\\\")
+                .replace('"', '\\"')
+            )
+            for expected in (
+                f'pid "{escaped_run_dir}/nginx.pid";',
+                f'error_log "{escaped_run_dir}/logs/error.log";',
+                f'access_log "{escaped_run_dir}/logs/access.log";',
+                f'client_body_temp_path "{escaped_run_dir}/tmp/client_body";',
+                f'proxy_temp_path "{escaped_run_dir}/tmp/proxy";',
+                f'fastcgi_temp_path "{escaped_run_dir}/tmp/fastcgi";',
+                f'uwsgi_temp_path "{escaped_run_dir}/tmp/uwsgi";',
+                f'scgi_temp_path "{escaped_run_dir}/tmp/scgi";',
+                f'include "{escaped_run_dir}/mime.types";',
+                f'root "{escaped_libexec}/site";',
+                f'alias "{escaped_run_dir}/config.json";',
+            ):
+                self.assertIn(expected, result.stdout)
+
+            dollar_var = tmp / "state$bad"
+            denied = run(
+                [str(launcher)], env={**env, "JELLYFIN_VUE_VAR": str(dollar_var)}
+            )
+            self.assertNotEqual(denied.returncode, 0)
+            self.assertIn("literal dollar sign", denied.stderr)
+            self.assertFalse((dollar_var / "run" / "nginx" / "nginx.conf").exists())
+
+            dollar_target = tmp / "state$real"
+            dollar_target.mkdir()
+            dollar_link = tmp / "state-link"
+            dollar_link.symlink_to(dollar_target, target_is_directory=True)
+            denied_link = run(
+                [str(launcher)],
+                env={**env, "JELLYFIN_VUE_VAR": str(dollar_link)},
+            )
+            self.assertNotEqual(denied_link.returncode, 0)
+            self.assertIn("literal dollar sign", denied_link.stderr)
+            self.assertFalse((dollar_target / "run" / "nginx" / "nginx.conf").exists())
 
 
 class TestGenerateManifest(unittest.TestCase):
@@ -5338,9 +5601,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         # CodeRabbit PR #260: direct and standalone launchers must export
         # the documented MariaDB defaults (matching the brew service)
         # while preserving explicit DATABASE_URL/DATABASE_USERNAME.
-        formula = (REPO_ROOT / "Formula" / "grimmory.rb").read_text(
-            encoding="utf-8"
-        )
+        formula = (REPO_ROOT / "Formula" / "grimmory.rb").read_text(encoding="utf-8")
         heredoc = re.search(
             r'(?ms)^\s*\(bin/"grimmory"\)\.write <<~EOS\n(.*?)^    EOS$', formula
         )
@@ -5354,7 +5615,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         )
         launcher_text = launcher_text.replace(
             '#{formula_opt_bin("openjdk@25")}/java', "/opt/brew/java"
-        ).replace('#{var}/grimmory', "/opt/brew/var/grimmory")
+        ).replace("#{var}/grimmory", "/opt/brew/var/grimmory")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td).resolve()
             (tmp / "bin").mkdir()
@@ -5438,7 +5699,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (prefix / "bin").mkdir(parents=True)
             (prefix / "share" / "grimmory").mkdir(parents=True)
             (prefix / "share" / "grimmory" / "grimmory.jar").write_bytes(b"jar")
-            real_launcher = tmp / "real-grimmory"
+            # Keep the symlink target inside the input prefix: targets
+            # outside both the prefix and stage are rejected as escapes.
+            real_launcher = prefix / "share" / "grimmory" / "grimmory-launcher"
             original = (
                 "#!/bin/bash\n"
                 'GRIMMORY_JAVA="${GRIMMORY_JAVA:-/opt/brew/opt/openjdk@25/bin/java}"\n'
@@ -5472,6 +5735,52 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertIn('GRIMMORY_JAVA="${GRIMMORY_JAVA:-java}"', extracted)
             self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_grimmory_symlinked_launcher_escaping_rejected(self):
+        # CodeRabbit PR #261: a bin/grimmory symlink to a file outside
+        # both the input prefix and stage must be rejected before it is
+        # unlinked/copied; removing the link would otherwise erase the
+        # evidence relativize_links relies on to reject escapes. The
+        # external target must stay untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "grimmory").mkdir(parents=True)
+            (prefix / "share" / "grimmory" / "grimmory.jar").write_bytes(b"jar")
+            outside = tmp / "outside"
+            outside.mkdir()
+            real_launcher = outside / "grimmory"
+            original = (
+                "#!/bin/bash\n"
+                'GRIMMORY_JAVA="${GRIMMORY_JAVA:-/opt/brew/opt/openjdk@25/bin/java}"\n'
+                'GRIMMORY_VAR="${GRIMMORY_VAR:-/opt/brew/var/grimmory}"\n'
+            )
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "bin" / "grimmory").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "grimmory",
+                    "--version",
+                    "3.6.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlink escapes staged package", result.stderr)
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
     def test_relocate_yac_reader_library_patches_datadir(self):
@@ -7576,6 +7885,15 @@ class TestGrimmoryRegistration(unittest.TestCase):
         self.assertNotIn("MariaDB/PostgreSQL", formula)
         self.assertNotIn("for PostgreSQL use", formula)
         self.assertNotIn("jdbc:postgresql", formula)
+        # CodeRabbit PR #261: Homebrew merges the env file into the
+        # generated Linux systemd user unit (mode 0644), so warn about
+        # DATABASE_PASSWORD exposure and document direct launch.
+        caveats_text = " ".join(
+            formula[formula.index("def caveats") : formula.index("service do")].split()
+        )
+        self.assertIn("mode 0644", caveats_text)
+        self.assertIn("DATABASE_PASSWORD", caveats_text)
+        self.assertIn("run `grimmory` directly", caveats_text)
 
         packages = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))["packages"]
         self.assertIn("MariaDB", packages["grimmory"]["note"])
@@ -7593,6 +7911,11 @@ class TestGrimmoryRegistration(unittest.TestCase):
         self.assertIn("all origins", section)
         self.assertIn("MariaDB", section)
         self.assertNotIn("PostgreSQL", section)
+        self.assertIn("mode `0644`", section)
+        self.assertIn("DATABASE_PASSWORD", section)
+        self.assertIn("despite the env file's 0600 mode", section)
+        self.assertIn("run `grimmory` directly", section)
+        self.assertIn("instead of via `brew services`", section)
         port_lines = [
             line
             for line in readme.splitlines()
@@ -7612,7 +7935,10 @@ class TestGrimmoryRegistration(unittest.TestCase):
             r"case \"\$\{PACKAGE\}\" in\n(.*?)\n\s+esac", workflow, re.S
         )
         self.assertNotIn(case_match.group(1), ("", None))
-        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow,
+            r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
+        )
         action = self.ACTION.read_text(encoding="utf-8")
         self.assertIn(
             '[ "${PACKAGE}" = "grimmory" ]',

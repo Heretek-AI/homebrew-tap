@@ -292,6 +292,48 @@ class Mantisbt < Formula
         fi
       done
 
+      # When running as root, create any missing ancestors of
+      # MANTISBT_VAR with traversal permissions before mkdir -p. A
+      # root start under a restrictive umask (e.g. 077) would
+      # otherwise create root-owned 0700 parents above the
+      # launcher-owned tree that nobody workers cannot traverse, and
+      # the later chmod below only repairs the listed directories.
+      # Existing ancestors are left untouched (the traversal check
+      # below reports operator-owned locks instead of widening them).
+      create_var_ancestors() {
+        local var_parent="$1"
+        local prefix="" component
+        local -a components
+        IFS='/' read -ra components <<< "$var_parent"
+        for component in "${components[@]}"; do
+          if [[ -z "$component" ]]; then
+            if [[ -z "$prefix" ]]; then
+              prefix="/"
+            fi
+            continue
+          fi
+          if [[ "$component" == "." && -z "$prefix" ]]; then
+            prefix="."
+            continue
+          fi
+          if [[ "$prefix" == "/" ]]; then
+            prefix="/$component"
+          elif [[ -n "$prefix" ]]; then
+            prefix="$prefix/$component"
+          else
+            prefix="$component"
+          fi
+          if [[ -e "$prefix" || -L "$prefix" ]]; then
+            continue
+          fi
+          mkdir -- "$prefix"
+          chmod 755 -- "$prefix"
+        done
+      }
+      if [[ "$(id -u)" -eq 0 ]]; then
+        create_var_ancestors "$(dirname -- "$MANTISBT_VAR")"
+      fi
+
       mkdir -p "$MANTISBT_VAR/config" "$MANTISBT_VAR/uploads" \
         "$MANTISBT_VAR/run/nginx/logs" "$MANTISBT_VAR/run/nginx/tmp/client_body" \
         "$MANTISBT_VAR/run/nginx/tmp/proxy" "$MANTISBT_VAR/run/nginx/tmp/fastcgi" \
