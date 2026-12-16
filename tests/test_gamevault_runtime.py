@@ -11,14 +11,19 @@ upstream, consumed _FILE vars unset so the consumer cannot
 re-read them after the launcher's cd, relative paths anchored
 at the launch directory, and config.yaml operator values taking
 precedence over the packaged defaults but not over explicit
-environment/_FILE overrides), and (d) create no runtime directory
-for --help/--version.
+environment/_FILE overrides; the YAML lookup delegates to the
+bundled yaml parser, the selected YAML is linked into a divergent
+effective config directory, and remaining *_FILE filenames are
+anchored at the launch directory before the cd), and (d) create
+no runtime directory for --help/--version.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from pathlib import Path
+import shutil
 import re
 import subprocess
 import tempfile
@@ -35,6 +40,12 @@ FAKE_NODE = textwrap.dedent(
     if [[ "${1:-}" == --version ]]; then
       printf '%s\\n' "${FAKE_NODE_VERSION:-v24.11.0}"
       exit 0
+    fi
+    # The launcher's YAML lookup shells out to node with an -e helper
+    # that requires the bundled yaml package; delegate those calls to
+    # the real node (the fake libexec carries a yaml shim, below).
+    if [[ "${1:-}" == -e ]]; then
+      exec "${FAKE_REAL_NODE:-node}" "$@"
     fi
     {
       printf 'PATH=%s\\n' "${PATH:-}"
@@ -81,6 +92,15 @@ FAKE_NODE = textwrap.dedent(
         printf 'CONSUMER_%s=%s\\n' "$_v" "$_val"
       done
     } >>"$FAKE_NODE_MARKER"
+    {
+      for _v in SERVER_PORT DB_SYSTEM DB_PASSWORD AUTH_SEED; do
+        _f="${_v}_FILE"
+        printf 'SECRETFILEVAR_%s=%s\\n' "$_f" "${!_f:-__UNSET__}"
+        if [[ -n "${!_f:-}" ]]; then
+          printf 'SECRETFILE_%s=%s\\n' "$_v" "$(cat -- "${!_f}" 2>/dev/null || true)"
+        fi
+      done
+    } >>"$FAKE_NODE_MARKER"
     """
 )
 
@@ -100,6 +120,26 @@ class TestGamevaultRuntime(unittest.TestCase):
         cls.fake_node = cls.root / "fake-node"
         cls.fake_node.write_text(FAKE_NODE, encoding="utf-8")
         cls.fake_node.chmod(0o755)
+        cls.real_node = shutil.which("node") or "node"
+        # Test double for upstream's bundled yaml package (production
+        # libexec ships the real one): parse via PyYAML so the
+        # launcher's node helper resolves flow mappings, nested
+        # mappings and quoted escapes with real YAML semantics.
+        yaml_pkg = cls.libexec / "node_modules" / "yaml"
+        yaml_pkg.mkdir(parents=True)
+        (yaml_pkg / "index.js").write_text(
+            'const { execFileSync } = require("child_process");\n'
+            "function parse(text) {\n"
+            '  const code = "import sys, yaml, json; '
+            'print(json.dumps(yaml.safe_load(sys.stdin)))";\n'
+            "  const out = execFileSync("
+            + repr(__import__("sys").executable)
+            + ', ["-c", code], { input: text, encoding: "utf8" });\n'
+            "  return JSON.parse(out);\n"
+            "}\n"
+            "module.exports = { parse };\n",
+            encoding="utf-8",
+        )
         cls.var_default = cls.root / "var" / "gamevault"
         cls.pg_bin = cls.root / "fake-pg-bin"
         cls.pg_bin.mkdir(parents=True, exist_ok=True)
@@ -130,6 +170,12 @@ class TestGamevaultRuntime(unittest.TestCase):
         # shared class fixture).
         for name in ("config.yaml", "config.yml"):
             (self.var_default / "config" / name).unlink(missing_ok=True)
+        if "yaml" in self._testMethodName and (
+            shutil.which("node") is None or importlib.util.find_spec("yaml") is None
+        ):
+            self.skipTest(
+                "YAML launcher tests need node on PATH and PyYAML (yaml shim)"
+            )
 
     def write_yaml(
         self,
@@ -161,6 +207,7 @@ class TestGamevaultRuntime(unittest.TestCase):
             if not k.startswith(STRIPPED_PREFIXES) and k != "NODE_ENV"
         }
         run_env["FAKE_NODE_MARKER"] = str(self.marker_path())
+        run_env["FAKE_REAL_NODE"] = self.real_node
         run_env.update(env or {})
         return subprocess.run(
             [str(self.launcher), *args],
@@ -492,6 +539,149 @@ class TestGamevaultRuntime(unittest.TestCase):
         recorded = self.marker_path().read_text(encoding="utf-8")
         self.assertIn("\nDB_SYSTEM=SQLITE\n", recorded)
         self.assertIn("\nSERVER_PORT=18024\n", recorded)
+
+    def test_yaml_flow_mapping_nested_depth_and_escapes(self) -> None:
+        # The lookup must use the bundled YAML parser: a flow mapping
+        # on the VOLUMES: line, a FILES key nested one level too deep
+        # (VOLUMES.OTHER.FILES must not satisfy VOLUMES.FILES), and a
+        # double-quoted escape (\t) must all resolve as upstream's
+        # parser resolves them.
+        flow_external = self.root / "yaml-flow" / "files"
+        self.write_yaml(f"VOLUMES: {{ FILES: {flow_external} }}\n")
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={flow_external}\n", recorded)
+        self.assertTrue(flow_external.is_dir())
+
+        deep_decoy = self.root / "yaml-depth" / "deep"
+        real_external = self.root / "yaml-depth" / "real"
+        self.write_yaml(
+            f"VOLUMES:\n  OTHER:\n    FILES: {deep_decoy}\n  FILES: {real_external}\n"
+        )
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={real_external}\n", recorded)
+        self.assertTrue(real_external.is_dir())
+        self.assertFalse(deep_decoy.exists())
+
+        tab_external = self.root / "yaml-escape" / "my\tgames"
+        escaped = tab_external.as_posix().replace("\t", "\\t")
+        self.write_yaml(f'VOLUMES_FILES: "{escaped}"\n')
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={tab_external}\n", recorded)
+        self.assertTrue(tab_external.is_dir())
+
+    def test_yaml_volumes_config_separates_yaml_source_from_effective_dir(
+        self,
+    ) -> None:
+        # When the selected YAML (or VOLUMES_CONFIG_FILE) points the
+        # effective config volume elsewhere, Node must still read
+        # the selected YAML: with no config.yaml of its own in the
+        # effective directory, the launcher links the selected YAML
+        # there, so DB settings the launcher does not forward stay
+        # in effect. An operator file already in the effective
+        # directory is never replaced, and VOLUMES_CONFIG_FILE alone
+        # does not select the YAML directory.
+        import yaml as pyyaml
+
+        effective = self.root / "yaml-split" / "effective-config"
+        files_external = self.root / "yaml-split" / "files"
+        packaged_yaml = self.write_yaml(
+            f"VOLUMES_CONFIG: {effective}\n"
+            f"VOLUMES_FILES: {files_external}\n"
+            "DB_SYSTEM: POSTGRESQL\n"
+            "DB:\n"
+            "  HOST: yaml-db-host\n"
+            "  PASSWORD: yaml-db-pass\n"
+        )
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_CONFIG={effective}\n", recorded)
+        self.assertIn(f"\nCONSUMER_VOLUMES_CONFIG={effective}\n", recorded)
+        self.assertIn("\nDB_SYSTEM=POSTGRESQL\n", recorded)
+        linked = effective / "config.yaml"
+        self.assertTrue(linked.is_symlink(), "selected YAML linked into effective dir")
+        self.assertEqual(linked.resolve(), packaged_yaml.resolve())
+        parsed = pyyaml.safe_load(linked.read_text(encoding="utf-8"))
+        self.assertEqual(parsed["DB"]["HOST"], "yaml-db-host")
+        self.assertEqual(parsed["DB"]["PASSWORD"], "yaml-db-pass")
+
+        # VOLUMES_CONFIG_FILE selects the effective directory but
+        # not the YAML directory: the packaged YAML still wins for
+        # the launcher, and an operator config.yaml already in the
+        # effective directory is left untouched (no link).
+        effective2 = self.root / "yaml-split-file" / "effective-config"
+        effective2.mkdir(parents=True)
+        decoy_files = self.root / "yaml-split-file" / "decoy-files"
+        (effective2 / "config.yaml").write_text(
+            f"VOLUMES_FILES: {decoy_files}\n", encoding="utf-8"
+        )
+        secret = self.root / "yaml-split-file" / "config.secret"
+        secret.write_text(f"{effective2}\n", encoding="utf-8")
+        files2 = self.root / "yaml-split-file" / "files"
+        self.write_yaml(f"VOLUMES_FILES: {files2}\n")
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher(env={"VOLUMES_CONFIG_FILE": str(secret)})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_CONFIG={effective2}\n", recorded)
+        self.assertIn(f"\nVOLUMES_FILES={files2}\n", recorded)
+        self.assertFalse(decoy_files.exists())
+        self.assertFalse((effective2 / "config.yaml").is_symlink())
+
+    def test_relative_secret_file_vars_anchored_before_cd(self) -> None:
+        # Upstream re-reads <name>_FILE after the launcher cds into
+        # libexec; relative filenames (SERVER_PORT_FILE=./port, ...)
+        # must be anchored at the launch directory first, or Node
+        # looks under libexec and startup fails.
+        caller = self.root / "secret-caller"
+        caller.mkdir(parents=True, exist_ok=True)
+        contents = {
+            "SERVER_PORT_FILE": ("port", "19099"),
+            "DB_SYSTEM_FILE": ("dbsys", "POSTGRESQL"),
+            "DB_PASSWORD_FILE": ("dbpass", "s3cret"),
+            "AUTH_SEED_FILE": ("seed", "abc123seed"),
+        }
+        env = {}
+        for var, (filename, content) in contents.items():
+            (caller / filename).write_text(content + "\n", encoding="utf-8")
+            env[var] = f"./{filename}"
+        result = self.run_launcher(env=env, cwd=caller)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        for var, (filename, content) in contents.items():
+            with self.subTest(var=var):
+                name = var[: -len("_FILE")]
+                anchored = f"{caller.resolve()}/./{filename}"
+                self.assertIn(f"\nSECRETFILEVAR_{var}={anchored}\n", recorded)
+                self.assertIn(f"\nSECRETFILE_{name}={content}\n", recorded)
+        self.assertFalse((self.libexec / "port").exists())
+        # Absolute filenames are passed through unchanged.
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher(
+            env={"SERVER_PORT_FILE": str(caller / "port")}, cwd=caller
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nSECRETFILEVAR_SERVER_PORT_FILE={caller / 'port'}\n", recorded)
+
+    def test_service_block_leaves_db_and_port_to_launcher_yaml(self) -> None:
+        # The brew service must not export DB_SYSTEM/SERVER_PORT:
+        # upstream resolveEnv would take those over operator
+        # config.yaml values, and the launcher already supplies
+        # SQLITE/18024 when nothing is set. Keep only PATH.
+        source = FORMULA.read_text(encoding="utf-8")
+        service = source[source.index("  service do") :]
+        self.assertIn("environment_variables PATH: std_service_path_env", service)
+        self.assertNotIn('DB_SYSTEM:   "SQLITE"', service)
+        self.assertNotIn('SERVER_PORT: "18024"', service)
 
     def test_postgresql_client_bin_prepended_to_path(self) -> None:
         # DB_SYSTEM=POSTGRESQL backup/restore shells out to pg_dump /

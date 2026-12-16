@@ -178,134 +178,62 @@ class Gamevault < Formula
         exit 1
       fi
 
+      # Self-locating so the same launcher works from the Homebrew keg
+      # (bin/ symlink) and from the standalone package. Computed here,
+      # before the cd at the end, because the YAML lookup below runs
+      # the bundled yaml parser out of libexec/node_modules.
+      GAMEVAULT_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+
       # Upstream resolveEnv precedence is _FILE, then the direct
       # variable, then the operator's config.yaml, then upstream's
       # own default -- so exporting packaged defaults before Node
       # starts would shadow YAML volumes (and DB_SYSTEM/SERVER_PORT)
-      # entirely. The helpers below extract just the scalar values
+      # entirely. The helper below extracts just the scalar values
       # this launcher needs (direct key first, then the nested
       # VOLUMES:/DB:/SERVER: mapping, case-insensitively like
-      # upstream's getYamlValueByPath; plain nulls read as empty);
-      # resolution order is applied per variable where used.
-      _gamevault_yaml_scalar() {
-        local _yu_value="$1" _yu_rest="" _yu_char="" _yu_out=""
-        local _yu_i=0 _yu_next=0 _yu_backslash=$'\\'
-        _gv_scalar_value=""
-        _gv_scalar_quoted=0
-        _yu_value="${_yu_value#"${_yu_value%%[![:space:]]*}"}"
-        if [[ "$_yu_value" == \"* ]]; then
-          _gv_scalar_quoted=1
-          _yu_rest="${_yu_value:1}"
-          while [[ "$_yu_i" -lt "${#_yu_rest}" ]]; do
-            _yu_char="${_yu_rest:_yu_i:1}"
-            _yu_next=$((_yu_i + 1))
-            if [[ "$_yu_char" == "$_yu_backslash" && "$_yu_next" -lt "${#_yu_rest}" ]]; then
-              _yu_i="$_yu_next"
-              _yu_out+="${_yu_rest:_yu_i:1}"
-            elif [[ "$_yu_char" == '"' ]]; then
-              break
-            else
-              _yu_out+="$_yu_char"
-            fi
-            _yu_i=$((_yu_i + 1))
-          done
-          _gv_scalar_value="$_yu_out"
-        elif [[ "$_yu_value" == \'* ]]; then
-          _gv_scalar_quoted=1
-          _yu_rest="${_yu_value:1}"
-          while [[ "$_yu_i" -lt "${#_yu_rest}" ]]; do
-            _yu_char="${_yu_rest:_yu_i:1}"
-            _yu_next=$((_yu_i + 1))
-            if [[ "$_yu_char" == "'" ]]; then
-              if [[ "$_yu_next" -lt "${#_yu_rest}" && \
-                    "${_yu_rest:_yu_next:1}" == "'" ]]; then
-                _yu_out+="$_yu_char"
-                _yu_i=$((_yu_next + 1))
-                continue
-              fi
-              break
-            fi
-            _yu_out+="$_yu_char"
-            _yu_i=$((_yu_i + 1))
-          done
-          _gv_scalar_value="$_yu_out"
-        else
-          if [[ "$_yu_value" == \#* ]]; then
-            _yu_value=""
-          fi
-          _yu_value="${_yu_value%%[[:space:]]#*}"
-          _yu_value="${_yu_value%"${_yu_value##*[![:space:]]}"}"
-          _gv_scalar_value="$_yu_value"
-        fi
-      }
+      # upstream's getYamlValueByPath) using upstream's own bundled
+      # `yaml` parser, so flow mappings, nested mappings and quoted
+      # escapes resolve exactly as upstream resolves them; a plain
+      # null reads as unset. Resolution order is applied per
+      # variable where used.
       _gamevault_yaml_lookup() {
-        local _yl_name_lower="" _yl_suffix_lower="" _yl_parent_lower=""
-        local _yl_line="" _yl_trimmed="" _yl_key="" _yl_rest=""
-        local _yl_key_lower="" _yl_indent=0
-        local _yl_in_volumes=0 _yl_direct_found=0 _yl_nested_found=0
-        local _yl_direct_value="" _yl_nested_value=""
         _gamevault_yaml_found=0
         _gamevault_yaml_value=""
-        _yl_name_lower="$(printf %s "$2" | tr '[:upper:]' '[:lower:]')"
-        _yl_suffix_lower="$(printf %s "$3" | tr '[:upper:]' '[:lower:]')"
-        _yl_parent_lower="$(printf %s "${2%%_*}" | tr '[:upper:]' '[:lower:]')"
-        while IFS= read -r _yl_line || [[ -n "$_yl_line" ]]; do
-          _yl_line="${_yl_line%$'\r'}"
-          _yl_trimmed="${_yl_line#"${_yl_line%%[![:space:]]*}"}"
-          if [[ -z "$_yl_trimmed" || "$_yl_trimmed" == \#* || \
-                "$_yl_trimmed" == "-"* ]]; then
-            continue
-          fi
-          _yl_indent=$(( ${#_yl_line} - ${#_yl_trimmed} ))
-          if [[ "$_yl_trimmed" != *:* ]]; then
-            continue
-          fi
-          _yl_key="${_yl_trimmed%%:*}"
-          _yl_rest="${_yl_trimmed#*:}"
-          _yl_key="${_yl_key%"${_yl_key##*[![:space:]]}"}"
-          if [[ "${#_yl_key}" -ge 2 ]]; then
-            if [[ "$_yl_key" == \"*\" && "$_yl_key" == *\" ]] || \
-               [[ "$_yl_key" == \'*\' && "$_yl_key" == *\' ]]; then
-              _yl_key="${_yl_key:1:${#_yl_key}-2}"
-            fi
-          fi
-          _yl_key_lower="$(printf %s "$_yl_key" | tr '[:upper:]' '[:lower:]')"
-          _gamevault_yaml_scalar "$_yl_rest"
-          if [[ "$_gv_scalar_quoted" -eq 0 ]]; then
-            case "$_gv_scalar_value" in
-              '~'|'null'|'Null'|'NULL') _gv_scalar_value="" ;;
-            esac
-          fi
-          if [[ "$_yl_indent" -eq 0 ]]; then
-            if [[ "$_yl_key_lower" == "$_yl_parent_lower" ]]; then
-              # The nested parent (VOLUMES:/DB:/SERVER:) only when
-              # its value is empty (a mapping heading).
-              if [[ -z "$_gv_scalar_value" ]]; then
-                _yl_in_volumes=1
-              else
-                _yl_in_volumes=0
-              fi
-            else
-              _yl_in_volumes=0
-              if [[ "$_yl_key_lower" == "$_yl_name_lower" && \
-                    "$_yl_direct_found" -eq 0 ]]; then
-                _yl_direct_found=1
-                _yl_direct_value="$_gv_scalar_value"
-              fi
-            fi
-          elif [[ "$_yl_in_volumes" -eq 1 && \
-                "$_yl_key_lower" == "$_yl_suffix_lower" && \
-                "$_yl_nested_found" -eq 0 ]]; then
-            _yl_nested_found=1
-            _yl_nested_value="$_gv_scalar_value"
-          fi
-        done < "$1"
-        if [[ "$_yl_direct_found" -eq 1 ]]; then
+        local _yl_out=""
+        _yl_out="$("$GAMEVAULT_NODE" -e '
+      const fs = require("fs");
+      const file = process.argv[1];
+      const name = process.argv[2];
+      const libexec = process.argv[4];
+      function getByPath(obj, segs) {
+        let cur = obj;
+        for (const seg of segs) {
+          if (!cur || typeof cur !== "object" || Array.isArray(cur)) return undefined;
+          const key = Object.keys(cur).find((k) => k.toLowerCase() === seg.toLowerCase());
+          if (key === undefined) return undefined;
+          cur = cur[key];
+        }
+        return cur;
+      }
+      function toEnvString(v) {
+        if (v === undefined || v === null) return undefined;
+        if (Array.isArray(v)) return v.map(String).join(",");
+        if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
+        return JSON.stringify(v);
+      }
+      try {
+        const parseYaml = require(libexec + "/node_modules/yaml").parse;
+        const doc = parseYaml(fs.readFileSync(file, "utf8"));
+        if (!doc || typeof doc !== "object" || Array.isArray(doc)) process.exit(0);
+        let value = getByPath(doc, [name]);
+        if (value === undefined) value = getByPath(doc, name.split("_"));
+        const text = toEnvString(value);
+        if (text !== undefined) process.stdout.write(text);
+      } catch { process.exit(0); }
+      ' "$1" "$2" "$3" "$GAMEVAULT_LIBEXEC" 2>/dev/null || true)"
+        if [[ -n "$_yl_out" ]]; then
           _gamevault_yaml_found=1
-          _gamevault_yaml_value="$_yl_direct_value"
-        elif [[ "$_yl_nested_found" -eq 1 ]]; then
-          _gamevault_yaml_found=1
-          _gamevault_yaml_value="$_yl_nested_value"
+          _gamevault_yaml_value="$_yl_out"
         fi
       }
 
@@ -408,7 +336,7 @@ class Gamevault < Formula
       done
       unset _gamevault_volume _gamevault_file_var _gamevault_value \
         _gamevault_default _gamevault_suffix _gamevault_candidate \
-        _gamevault_yaml_dir _gv_scalar_value _gv_scalar_quoted
+        _gamevault_yaml_dir
       # DB_SYSTEM/SERVER_PORT carry the same precedence: a set
       # _FILE is Node's to read (resolveEnv checks it first) and a
       # set direct value wins outright; only a fully unset variable
@@ -429,8 +357,7 @@ class Gamevault < Formula
           export SERVER_PORT="$_gamevault_yaml_value"
         fi
       fi
-      unset _gamevault_yaml_file _gamevault_yaml_found \
-        _gamevault_yaml_value
+      unset _gamevault_yaml_found _gamevault_yaml_value
       # Packaged default is upstream's SQLite mode (no database server
       # to provision); PostgreSQL stays one env file away (see caveats).
       export DB_SYSTEM="${DB_SYSTEM:-SQLITE}"
@@ -439,11 +366,48 @@ class Gamevault < Formula
       mkdir -p "$VOLUMES_CONFIG" "$VOLUMES_FILES" "$VOLUMES_MEDIA" \
         "$VOLUMES_LOGS" "$VOLUMES_SQLITEDB" "$VOLUMES_PLUGINS" \
         "$VOLUMES_SAVEFILES"
-      # Self-locating so the same launcher works from the Homebrew keg
-      # (bin/ symlink) and from the standalone package: run the built
-      # entrypoint next to this script (dist/src/main.js resolves its
-      # package.json and node_modules from the libexec tree).
-      GAMEVAULT_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+      # Node must read the same YAML this launcher selected. The
+      # exported VOLUMES_CONFIG is the effective config volume
+      # (from _FILE, direct env, the YAML itself, or the packaged
+      # default), which may differ from the directory the selected
+      # YAML was read from -- upstream's getConfigVolumePath reads
+      # only the raw direct VOLUMES_CONFIG env, so e.g. a YAML
+      # VOLUMES_CONFIG or a VOLUMES_CONFIG_FILE leaves Node looking
+      # in the effective directory, where no config.yaml may exist
+      # and settings this launcher does not forward (DB_HOST,
+      # AUTH_SEED, ...) would fall back to upstream defaults.
+      # When the effective directory has no config.yaml/yml of its
+      # own, link the selected YAML in as config.yaml so Node's
+      # lookup finds the identical file; an existing operator file
+      # there is never replaced.
+      if [[ -n "$_gamevault_yaml_file" && \
+            ! -e "$VOLUMES_CONFIG/config.yaml" && \
+            ! -e "$VOLUMES_CONFIG/config.yml" && \
+            ! -L "$VOLUMES_CONFIG/config.yaml" && \
+            ! -L "$VOLUMES_CONFIG/config.yml" ]]; then
+        ln -s "$_gamevault_yaml_file" "$VOLUMES_CONFIG/config.yaml" 2>/dev/null || true
+      fi
+      # Anchor every remaining upstream *_FILE secret filename at
+      # the launch directory before the cd below: Node re-reads
+      # <name>_FILE after the cd (resolveEnv), so a relative value
+      # such as SERVER_PORT_FILE=./port would otherwise resolve
+      # under libexec and fail startup. The VOLUMES_*_FILE vars were
+      # consumed and unset above; empty values are left alone
+      # (upstream treats an empty _FILE as unset).
+      while IFS= read -r _gamevault_file_var; do
+        case "$_gamevault_file_var" in
+          *_FILE) ;;
+          *) continue ;;
+        esac
+        if [[ -n "${!_gamevault_file_var:-}" && \
+              "${!_gamevault_file_var}" != /* ]]; then
+          export "${_gamevault_file_var}=$PWD/${!_gamevault_file_var}"
+        fi
+      done < <(compgen -e)
+      unset _gamevault_file_var _gamevault_yaml_file
+      # Run the built entrypoint next to this script (dist/src/main.js
+      # resolves its package.json and node_modules from the libexec
+      # tree).
       cd "$GAMEVAULT_LIBEXEC"
       exec "$GAMEVAULT_NODE" dist/src/main.js "$@"
     EOS
@@ -576,9 +540,11 @@ class Gamevault < Formula
 
       Two upstream defaults phone home on first start: the Web UI
       downloads its frontend bundle from GitHub into
-      #{var}/gamevault/config/frontend (set WEB_UI_ENABLED=false for
-      an offline, API-only server), and analytics reporting is
-      enabled by default (set ANALYTICS_ENABLED=false to opt out).
+      #{var}/gamevault/config/frontend. WEB_UI_ENABLED=false does not
+      stop this GitHub contact, so the server is not offline by that
+      setting alone (block outbound GitHub access instead), and
+      analytics reporting is enabled by default (set
+      ANALYTICS_ENABLED=false to opt out).
       A pristine upstream sample environment installs at
       #{pkgshare}/.dev.env (its ./.local volume paths are dev-only;
       the launcher's var/ defaults above are the packaged ones).
@@ -595,9 +561,10 @@ class Gamevault < Formula
     # exec of `7z` by name (p7zip runtime dep in its own keg) fails.
     # The keg-only libpq clients are not in this PATH; the launcher
     # prepends their bin dir (see GAMEVAULT_PG_BIN).
-    environment_variables PATH:        std_service_path_env,
-                          DB_SYSTEM:   "SQLITE",
-                          SERVER_PORT: "18024"
+    # Only PATH here: DB_SYSTEM/SERVER_PORT deliberately stay unset
+    # so operator config.yaml values outrank the launcher's own
+    # SQLITE/18024 defaults (a service env value would shadow YAML).
+    environment_variables PATH: std_service_path_env
     log_path var/"log/gamevault.log"
     error_log_path var/"log/gamevault.log"
   end
