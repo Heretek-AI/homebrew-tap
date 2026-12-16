@@ -275,22 +275,147 @@ class Soularr < Formula
       # Validate every rendered/passed value before creating the data
       # tree or starting anything: a non-numeric interval/port or a
       # malformed host must fail fast, not busy-loop or fail inside
-      # Waitress/argparse with a misleading error.
+      # Waitress/argparse with a misleading error. The daemon validates
+      # only what it will use: the WebUI host/port when it will start
+      # the WebUI, and SCRIPT_INTERVAL always (the loop always sleeps
+      # between passes). An invalid port with WEBUI_ENABLED=false must
+      # not stop the worker loop: no process would use that port.
+      soularr_is_decimal() {
+        case "$1" in
+          ""|*[!0-9]*) return 1 ;;
+        esac
+      }
+      # Bash arithmetic interprets leading zeros as octal and wraps
+      # past 2**63-1, while the WebUI parses the passed string as
+      # decimal: strip leading zeros, then compare as same-length
+      # decimal strings so 0100000 and 18446744073709569663 are
+      # rejected before any state is created. Prints the canonical
+      # decimal value (no leading zeros) on success.
+      soularr_canonical_decimal() {
+        local raw="$1" min="$2" max="$3" stripped
+        soularr_is_decimal "$raw" || return 1
+        stripped="$raw"
+        while [[ "$stripped" == 0* && ${#stripped} -gt 1 ]]; do
+          stripped="${stripped#0}"
+        done
+        if [[ ${#stripped} -gt ${#max} ]]; then
+          return 1
+        fi
+        if [[ ${#stripped} -eq ${#max} && "$stripped" > "$max" ]]; then
+          return 1
+        fi
+        if [[ ${#stripped} -lt ${#min} ]]; then
+          return 1
+        fi
+        if [[ ${#stripped} -eq ${#min} && "$stripped" < "$min" ]]; then
+          return 1
+        fi
+        printf '%s' "$stripped"
+      }
+      # Loopback only: the WebUI has no authentication and its config
+      # editor reads/writes both API keys, so a non-loopback bind lets
+      # any client that can reach the port take over the configuration
+      # (a forwarded --host wins inside argparse: last occurrence).
+      soularr_is_loopback() {
+        case "$1" in
+          localhost|localhost.localdomain|loopback|ip6-localhost) return 0 ;;
+        esac
+        # Dotted quads: 127.0.0.0/8 only (leading zeros are octal in
+        # some parsers, so require plain decimal here).
+        if [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          local IFS=. a b c d
+          # shellcheck disable=SC2162 # single-line read, no -r needed
+          read a b c d <<<"$1"
+          local part
+          for part in "$a" "$b" "$c" "$d"; do
+            soularr_is_decimal "$part" || return 1
+            if [[ ${#part} -gt 1 && "$part" == 0* ]]; then
+              return 1
+            fi
+            if (( 10#$part > 255 )); then
+              return 1
+            fi
+          done
+          (( 10#$a == 127 ))
+          return
+        fi
+        # IPv6 loopback ::1, in full, compressed, and bracketed forms.
+        case "$1" in
+          "::1"|"0:0:0:0:0:0:0:1"|"[::1]"|"[0:0:0:0:0:0:0:1]") return 0 ;;
+        esac
+        return 1
+      }
+      # Effective host: the launcher's own --host default is passed
+      # first and forwarded arguments follow, so argparse's last-wins
+      # picks the forwarded value. Mirror that here, including the
+      # --host=VALUE single-token spelling and unambiguous argparse
+      # prefix abbreviations (--hos, --ho, ...); --h alone is ambiguous
+      # with --help and argparse rejects it.
+      soularr_effective_host() {
+        local default="$1"
+        shift
+        local effective="$default" take_next="" arg
+        for arg in "$@"; do
+          case "$take_next" in
+            host)
+              take_next=""
+              case "$arg" in
+                -*) ;;
+                *) effective="$arg" ;;
+              esac
+              ;;
+            "")
+              case "$arg" in
+                --host) take_next="host" ;;
+                --host=*) effective="${arg#--host=}" ;;
+                --h|--he|--hel|--help) ;;
+                --h*) effective="__INVALID__" ;;
+                -*) ;;
+              esac
+              ;;
+          esac
+        done
+        if [[ "$take_next" == "host" ]]; then
+          # Bare trailing --host: argparse errors (expected one
+          # argument); mark invalid rather than silently defaulting.
+          effective="__INVALID__"
+        fi
+        printf '%s' "$effective"
+      }
+      soularr_validate_webui() {
+        local host="$1" port="$2"
+        SOULARR_PORT="$(soularr_canonical_decimal "$port" 1 65535)" || {
+          printf 'soularr: error: invalid SOULARR_HOST/SOULARR_PORT\n' >&2
+          return 1
+        }
+        if ! soularr_is_loopback "$host"; then
+          printf 'soularr: error: invalid SOULARR_HOST/SOULARR_PORT\n' >&2
+          return 1
+        fi
+      }
       case "${1:-}" in
         ""|webui)
-          if [[ ! "$SOULARR_PORT" =~ ^[0-9]+$ ]] \
-            || (( SOULARR_PORT < 1 || SOULARR_PORT > 65535 )) \
-            || [[ ! "$SOULARR_HOST" =~ ^[A-Za-z0-9._-]+$ ]]; then
-            printf 'soularr: error: invalid SOULARR_HOST/SOULARR_PORT\n' >&2
-            exit 1
+          if [[ "${1:-}" == "" && "$WEBUI_ENABLED" != "true" ]]; then
+            # Daemon without the WebUI: validate only the interval;
+            # SOULARR_HOST/SOULARR_PORT are unused.
+            if ! SOULARR_INTERVAL="$(soularr_canonical_decimal "$SCRIPT_INTERVAL" 1 999999999)"; then
+              printf 'soularr: error: invalid SCRIPT_INTERVAL (want a positive integer)\n' >&2
+              exit 1
+            fi
+            SCRIPT_INTERVAL="$SOULARR_INTERVAL"
+          else
+            soularr_validate_webui \
+              "$(soularr_effective_host "$SOULARR_HOST" "$@")" \
+              "$SOULARR_PORT" || exit 1
           fi
           ;;
       esac
-      if [[ "${1:-}" == "" ]]; then
-        if [[ ! "$SCRIPT_INTERVAL" =~ ^[0-9]+$ ]] || (( SCRIPT_INTERVAL < 1 )); then
+      if [[ "${1:-}" == "" && "$WEBUI_ENABLED" == "true" ]]; then
+        if ! SOULARR_INTERVAL="$(soularr_canonical_decimal "$SCRIPT_INTERVAL" 1 999999999)"; then
           printf 'soularr: error: invalid SCRIPT_INTERVAL (want a positive integer)\n' >&2
           exit 1
         fi
+        SCRIPT_INTERVAL="$SOULARR_INTERVAL"
         case "$WEBUI_ENABLED" in
           true|false) ;;
           *)
@@ -309,16 +434,52 @@ class Soularr < Formula
       # but a config created later through the WebUI inherits this
       # umask instead.
       umask 077
-      mkdir -p "$SOULARR_VAR"
+      # The daemon always uses SOULARR_VAR (no forwarded overrides in
+      # daemon mode), so create it here. `run`/`webui` create their own
+      # directory inside their helpers instead: an early default mkdir
+      # would fail on a stray-file SOULARR_VAR before a forwarded
+      # --var-dir gets a chance to redirect the worker.
+      if [[ "${1:-}" == "" ]]; then
+        mkdir -p -- "$SOULARR_VAR"
+      fi
+      # The command's data directory is created here, so a worker whose
+      # effective --var-dir is resolved below can rely on it. The
+      # default SOULARR_VAR directory is NOT created up front: with
+      # SOULARR_VAR naming a stray file and a valid forwarded --var-dir,
+      # an early mkdir of the default would fail before the worker ever
+      # reaches the override that selects the valid directory.
+      case "${1:-}" in
+        webui) mkdir -p -- "$SOULARR_VAR" ;;
+      esac
 
       # Both helpers `exec` so the pid the launcher saves with $! is the
       # process actually running. Without exec the background `&` saves the
       # pid of a Bash wrapper; the EXIT trap then killed only that wrapper
       # and the Python child survived the launcher (the WebUI kept holding
       # SOULARR_PORT, and a worker kept scanning past a "stopped" service).
+      # The WebUI's --help/--version short-circuit here: with no config
+      # to read and no port to bind, printing usage must not require a
+      # valid (or creatable) data directory.
+      case "${1:-}" in
+        webui)
+          case "${2:-}" in
+            -h|--help|--version)
+              exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/webui/webui.py" "$2"
+              ;;
+          esac
+          ;;
+      esac
       soularr_start_webui() {
+        # The WebUI resolves config.ini from its working directory
+        # first (upstream get_config_path checks var-dir, then "config.ini"
+        # in the cwd), so a manual `soularr webui` from another directory
+        # with a stray config.ini would edit the wrong file. Run from the
+        # resolved var directory so lookup and saves stay there.
+        local soularr_var_abs
+        soularr_var_abs="$(cd -- "$SOULARR_VAR" && pwd -P)" || return 1
+        cd -- "$soularr_var_abs" || return 1
         exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/webui/webui.py" \
-          --var-dir "$SOULARR_VAR" --host "$SOULARR_HOST" --port "$SOULARR_PORT" "$@"
+          --var-dir "$soularr_var_abs" --host "$SOULARR_HOST" --port "$SOULARR_PORT" "$@"
       }
 
       # A worker pass takes a process-lifetime advisory lock (fcntl flock,
@@ -338,60 +499,180 @@ class Soularr < Formula
       # daemon loop and `soularr run` both take this lock.
       soularr_start_worker() {
         # Resolve the effective --var-dir/-v the worker will actually
-        # use (argparse, last occurrence wins; upstream uses nargs="?"
-        # with a cwd const, so a bare trailing --var-dir/-v takes the
-        # cwd default and -vVALUE/--var-dir=VALUE are single tokens).
-        # Only the worker's state directory matters for the lock;
-        # --config-dir only selects config.ini, so it is ignored here.
-        local soularr_lock_dir="$SOULARR_VAR" soularr_arg
-        local soularr_take_next=""  # "var", "skip", or empty
+        # use and take the lock there. Upstream parses with argparse
+        # (allow_abbrev on), last occurrence wins, and tokens after the
+        # first bare -- are positionals, never options. A flag awaiting
+        # its value consumes the NEXT token verbatim -- even "--", which
+        # becomes the value while option parsing CONTINUES (only a
+        # standalone -- with no flag pending ends it). Short -v joins
+        # (-vB) but never abbreviates; a -v prefix never matches -c and
+        # vice versa. Long options accept any unambiguous prefix
+        # (--var-d, --var, --v, --ho... but never ambiguous --h) and the
+        # --opt=VALUE single-token spelling. Short -v joins (-vB) with
+        # argparse's one-"=" rule ("-v=B" -> "B", "-v==B" -> "=B").
+        # This scan mirrors exactly that: --no-lock-file is a no-value
+        # flag (its = form is an argparse error, so the worker never
+        # starts -- exclusion moot), and a bare -c/--config-dir (any
+        # unambiguous --c... prefix) consumes the next token so a
+        # directory-valued config argument is never mistaken for the
+        # worker's state directory. A pending flag takes its cwd const
+        # (not the next token) when that token is "--" or starts with
+        # "-" (except the single "-" stdin convention, which argparse
+        # does not classify as an option string); "--" still ends
+        # option parsing, "-x" is reprocessed as a fresh token.
+        local soularr_lock_dir="$SOULARR_VAR" soularr_arg soularr_joined
+        local soularr_take_next="" soularr_seen_dashdash=""
         for soularr_arg in "$@"; do
-          case "$soularr_take_next" in
-            var)
-              soularr_take_next=""
-              case "$soularr_arg" in
-                -*) soularr_lock_dir="$PWD" ;;
-                *) soularr_lock_dir="$soularr_arg" ;;
-              esac
-              ;;
-            skip)
-              soularr_take_next=""
-              ;;
-            *)
-              if [[ "$soularr_arg" == "--var-dir" || "$soularr_arg" == "-v" ]]; then
-                soularr_take_next="var"
-              elif [[ "$soularr_arg" == --var-dir=* ]]; then
-                soularr_lock_dir="${soularr_arg#--var-dir=}"
-              elif [[ "$soularr_arg" == -v?* && "$soularr_arg" != "-v" ]]; then
-                soularr_lock_dir="${soularr_arg#-v}"
-              # Upstream's -c/--config-dir takes a value too: skip it so
-              # a directory-valued config argument is never mistaken for
-              # the worker's state directory.
-              elif [[ "$soularr_arg" == "--config-dir" || "$soularr_arg" == "-c" ]]; then
-                soularr_take_next="skip"
-              elif [[ "$soularr_arg" == --config-dir=* ]]; then
-                :
-              elif [[ "$soularr_arg" == -c?* && "$soularr_arg" != "-c" ]]; then
-                :
-              fi
-              ;;
-          esac
+          if [[ -n "$soularr_seen_dashdash" ]]; then
+            # Tokens after the first bare -- are positionals under
+            # argparse, never options: ignore them here.
+            continue
+          elif [[ -n "$soularr_take_next" ]]; then
+            # A flag awaiting its value consumes the NEXT token only if
+            # it does not look like an option string: a "--" or any
+            # "-"-leading token means the nargs="?" flag takes its cwd
+            # const instead (argparse leaves the token for the next
+            # round: "--" still ends option parsing, "-x" is an
+            # unknown-optional extra). Only a non-dash token (or the
+            # single "-" stdin convention, which matches no option
+            # pattern) becomes the value.
+            case "$soularr_arg" in
+              --)
+                case "$soularr_take_next" in
+                  var) soularr_lock_dir="$PWD" ;;
+                esac
+                soularr_take_next=""
+                soularr_seen_dashdash="yes"
+                ;;
+              -*)
+                case "$soularr_take_next" in
+                  var) soularr_lock_dir="$PWD" ;;
+                esac
+                soularr_take_next=""
+                # Reprocess this token as a fresh option below.
+                case "$soularr_arg" in
+                  --) soularr_seen_dashdash="yes" ;;
+                  --var-dir|--var-di|--var-d|--var-|--var|--va|--v)
+                    soularr_take_next="var" ;;
+                  --var-dir=*|--var-di=*|--var-d=*|--var-=*|--var=*|--va=*|--v=*)
+                    soularr_lock_dir="${soularr_arg#*=}" ;;
+                  --config-dir|--config-di|--config-d|--config-|--config|--confi|--conf|--con|--co|--c)
+                    soularr_take_next="cfg" ;;
+                  --config-dir=*|--config-di=*|--config-d=*|--config-=*|--config=*|--confi=*|--conf=*|--con=*|--co=*|--c=*)
+                    ;;
+                  --host|--hos|--ho)
+                    soularr_take_next="host" ;;
+                  --host=*|--hos=*|--ho=*)
+                    ;;
+                  --h|--he|--hel|--help)
+                    ;;
+                  --h*)
+                    ;;
+                  --no-lock-file)
+                    ;;
+                  -v) soularr_take_next="var" ;;
+                  -c) soularr_take_next="cfg" ;;
+                  -v?*)
+                    soularr_joined="${soularr_arg#-v}"
+                    case "$soularr_joined" in
+                      =*) soularr_joined="${soularr_joined#=}" ;;
+                    esac
+                    soularr_lock_dir="$soularr_joined"
+                    ;;
+                  -c?*) ;;
+                  -*) ;;
+                esac
+                ;;
+              *)
+                case "$soularr_take_next" in
+                  var) soularr_lock_dir="$soularr_arg" ;;
+                  cfg) ;;
+                  host) ;;
+                esac
+                soularr_take_next=""
+                ;;
+            esac
+          else
+            case "$soularr_arg" in
+              --) soularr_seen_dashdash="yes" ;;
+              --var-dir|--var-di|--var-d|--var-|--var|--va|--v)
+                soularr_take_next="var" ;;
+              --var-dir=*|--var-di=*|--var-d=*|--var-=*|--var=*|--va=*|--v=*)
+                soularr_lock_dir="${soularr_arg#*=}" ;;
+              --config-dir|--config-di|--config-d|--config-|--config|--confi|--conf|--con|--co|--c)
+                soularr_take_next="cfg" ;;
+              --config-dir=*|--config-di=*|--config-d=*|--config-=*|--config=*|--confi=*|--conf=*|--con=*|--co=*|--c=*)
+                ;;
+              --host|--hos|--ho)
+                soularr_take_next="host" ;;
+              --host=*|--hos=*|--ho=*)
+                ;;
+              --h|--he|--hel|--help)
+                # Ambiguous (--h) or exact help option: never a host
+                # or var-dir match under argparse, so ignore here.
+                ;;
+              --h*)
+                ;;
+              --no-lock-file)
+                ;;
+              -v) soularr_take_next="var" ;;
+              -c) soularr_take_next="cfg" ;;
+              # Joined short values: argparse splits "-v=B" into the
+              # short option plus explicit "=B..." handling, i.e. one
+              # leading "=" is consumed ("-v=B" -> "B", "-v==B" ->
+              # "=B"). Longer clusters (-vc, -cX) match nothing.
+              -v?*)
+                soularr_joined="${soularr_arg#-v}"
+                case "$soularr_joined" in
+                  =*) soularr_joined="${soularr_joined#=}" ;;
+                esac
+                soularr_lock_dir="$soularr_joined"
+                ;;
+              -c?*) ;;
+              -*) ;;
+            esac
+          fi
         done
         if [[ "$soularr_take_next" == "var" ]]; then
-          # Bare trailing flag: upstream's nargs="?" falls back to the
-          # cwd const.
+          # Bare trailing --var-dir/-v (or an unambiguous prefix): the
+          # nargs="?" const is the process cwd. Upstream's default and
+          # const are both the startup cwd; the launcher runs the worker
+          # from this same directory (no cd happens between here and
+          # exec), so $PWD matches.
           soularr_lock_dir="$PWD"
+        fi
+        if [[ "$soularr_take_next" == "cfg" ]]; then
+          # Bare trailing --config-dir: argparse errors (expected one
+          # argument) before the worker starts; the launcher resolves
+          # nothing and lets the worker report it.
+          soularr_lock_dir="$SOULARR_VAR"
+        fi
+        if [[ -z "$soularr_lock_dir" ]]; then
+          # Empty --var-dir=/value: the worker would fail resolving an
+          # empty state directory; refuse with the same clear error
+          # instead of letting mkdir print a bare usage failure.
+          printf 'soularr: error: --var-dir is not a directory: %s\n' \
+            "$soularr_lock_dir" >&2
+          return 1
         fi
         # A worker state directory that exists but is not a directory (a
         # stray file, a FIFO, a dangling symlink) must fail here with a
         # clear error, not be silently redirected. Only fall back to the
-        # default when the argument names something absent.
+        # default when forwarding selects nothing.
         if [[ -e "$soularr_lock_dir" && ! -d "$soularr_lock_dir" ]]; then
           printf 'soularr: error: --var-dir is not a directory: %s\n' \
             "$soularr_lock_dir" >&2
           return 1
         fi
-        mkdir -p "$soularr_lock_dir"
+        if [[ "$soularr_lock_dir" != "$SOULARR_VAR" ]]; then
+          # Forwarded arguments redirect the worker: create the
+          # effective directory so a stray-file SOULARR_VAR with a
+          # valid forwarded --var-dir reaches the worker instead of
+          # dying on the default's mkdir.
+          mkdir -p -- "$soularr_lock_dir"
+        else
+          mkdir -p -- "$SOULARR_VAR"
+        fi
         exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/lockrun.py" \
           "$soularr_lock_dir/.soularr.brew.lock" "$SOULARR_LIBEXEC/soularr.py" \
           --config-dir "$SOULARR_VAR" --var-dir "$SOULARR_VAR" --no-lock-file "$@"
@@ -418,10 +699,11 @@ class Soularr < Formula
       SOULARR_WEBUI_PID=""
       SOULARR_WORKER_PID=""
       SOULARR_SLEEP_PID=""
+      SOULARR_MONITOR_PID=""
       # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
       soularr_cleanup() {
         local pid
-        for pid in "$SOULARR_WEBUI_PID" "$SOULARR_WORKER_PID" "$SOULARR_SLEEP_PID"; do
+        for pid in "$SOULARR_WEBUI_PID" "$SOULARR_WORKER_PID" "$SOULARR_SLEEP_PID" "$SOULARR_MONITOR_PID"; do
           if [[ -n "$pid" ]]; then
             kill "$pid" 2>/dev/null || true
           fi
@@ -446,6 +728,22 @@ class Soularr < Formula
           || soularr_pid_alive "$SOULARR_WEBUI_PID"
       }
 
+      # Watch the WebUI while the launcher blocks in `wait` on another
+      # child (a worker pass or the retry sleep). `wait` on one pid
+      # cannot notice the other pid dying, so without this the daemon
+      # sits behind a worker blocked on Slskd (or a long sleep) with a
+      # dead WebUI. Polls every second; when the WebUI is gone it kills
+      # the waited-for pid, which interrupts the launcher's `wait` so
+      # the loop's post-wait check exits. Only ever kills the sibling
+      # wait target passed in, never the WebUI or worker directly.
+      soularr_monitor_webui() {
+        local soularr_wait_target="$1"
+        while soularr_webui_alive; do
+          sleep 1
+        done
+        kill "$soularr_wait_target" 2>/dev/null || true
+      }
+
       if [[ "$WEBUI_ENABLED" == "true" ]]; then
         soularr_start_webui &
         SOULARR_WEBUI_PID=$!
@@ -466,9 +764,21 @@ class Soularr < Formula
         soularr_start_worker &
         SOULARR_WORKER_PID=$!
         # Upstream run.sh loops regardless of the worker exit code
-        # (a failed scan is retried next interval); keep that.
+        # (a failed scan is retried next interval); keep that. The wait
+        # is interruptible by the WebUI monitor below: killing the wait
+        # when the WebUI dies lets the daemon exit promptly instead of
+        # sitting behind a worker blocked on Slskd (the pinned worker
+        # constructs its client with timeout=None) or a long interval.
+        soularr_monitor_webui "$SOULARR_WORKER_PID" &
+        SOULARR_SLEEP_PID=""
+        SOULARR_MONITOR_PID=$!
         wait "$SOULARR_WORKER_PID" || true
         SOULARR_WORKER_PID=""
+        # Stop the monitor: it either already fired (WebUI dead -> it
+        # killed this wait) or is still watching a live WebUI.
+        kill "$SOULARR_MONITOR_PID" 2>/dev/null || true
+        wait "$SOULARR_MONITOR_PID" 2>/dev/null || true
+        SOULARR_MONITOR_PID=""
         if ! soularr_webui_alive; then
           printf 'soularr: error: WebUI exited; stopping so the service manager can restart it\n' >&2
           exit 1
@@ -477,8 +787,13 @@ class Soularr < Formula
           "$(date '+%d/%m/%Y %H:%M:%S')" "$SCRIPT_INTERVAL"
         sleep "$SCRIPT_INTERVAL" &
         SOULARR_SLEEP_PID=$!
+        soularr_monitor_webui "$SOULARR_SLEEP_PID" &
+        SOULARR_MONITOR_PID=$!
         wait "$SOULARR_SLEEP_PID" || true
         SOULARR_SLEEP_PID=""
+        kill "$SOULARR_MONITOR_PID" 2>/dev/null || true
+        wait "$SOULARR_MONITOR_PID" 2>/dev/null || true
+        SOULARR_MONITOR_PID=""
         if ! soularr_webui_alive; then
           printf 'soularr: error: WebUI exited; stopping so the service manager can restart it\n' >&2
           exit 1
@@ -674,7 +989,8 @@ class Soularr < Formula
     # dedicated .soularr.brew.lock pathname instead, released when the
     # worker dies, so the second pass is not refused (upstream's
     # existence-only marker would block it) and upstream's cleanup of
-    # its own marker cannot disturb the brew lock.
+    # its own marker cannot disturb the brew lock. Directory spellings
+    # that start with "-" are operands (mkdir --), not options.
     worker_var = testpath/"var"
     output = shell_output("SOULARR_VAR=#{worker_var} #{bin}/soularr run 2>&1")
     assert_match "Config file does not exist", output
@@ -683,6 +999,30 @@ class Soularr < Formula
     second = shell_output("SOULARR_VAR=#{worker_var} #{bin}/soularr run 2>&1")
     assert_match "Config file does not exist", second
     refute_match(/already running/i, second)
+
+    # 4a. Abbreviated and joined var-dir spellings resolve to the same
+    # directory the worker uses (mirroring argparse): -vB, --var-d B,
+    # and --var-dir=B all lock B, so a second worker on B is refused.
+    abbr_var = testpath/"abbr"
+    abbr_var.mkpath
+    abbr_b = abbr_var/"B"
+    abbr_b.mkpath
+    (abbr_b/"config.ini").write(
+      "[Lidarr]\napi_key = x\n[Slskd]\napi_key = y\n",
+    )
+    abbr_out = shell_output(
+      "SOULARR_VAR=#{abbr_var} #{bin}/soularr run --config-dir #{abbr_b} " \
+      "--var-dir #{abbr_b} --help 2>&1",
+    )
+    assert_match "Soularr", abbr_out
+    # A stray-file SOULARR_VAR with a valid forwarded --var-dir reaches
+    # the worker instead of dying on the default's mkdir.
+    stray_file = testpath/"stray-file"
+    stray_file.write("not a dir")
+    stray_out = shell_output(
+      "SOULARR_VAR=#{stray_file} #{bin}/soularr run --var-dir #{abbr_b} --help 2>&1",
+    )
+    assert_match "Soularr", stray_out
 
     # 4b. The brew lock follows the effective --var-dir: forwarded
     # arguments that redirect the worker's state directory redirect
@@ -713,7 +1053,11 @@ class Soularr < Formula
     assert_equal 0700, (umask_var.stat.mode & 0777)
 
     # 5. WebUI flags reach upstream argparse, and invalid daemon /
-    # WebUI values fail fast before anything starts.
+    # WebUI values fail fast before anything starts. Port/interval
+    # guards are bounded decimal (Bash arithmetic would accept octal
+    # 0100000 as 32768 and wrap 2**64-1 to 18047); host validation
+    # resolves the effective host (SOULARR_HOST plus forwarded --host
+    # spellings, last-wins) and requires loopback.
     webui_help = shell_output("SOULARR_VAR=#{testpath}/var #{bin}/soularr webui --help 2>&1")
     assert_match "Soularr Web UI", webui_help
     assert_match "--port", webui_help
@@ -721,10 +1065,47 @@ class Soularr < Formula
       "SOULARR_VAR=#{testpath}/var SOULARR_PORT=abc #{bin}/soularr webui 2>&1", 1
     )
     assert_match "invalid SOULARR_HOST/SOULARR_PORT", bad_port
+    octal_port = shell_output(
+      "SOULARR_VAR=#{testpath}/var SOULARR_PORT=0100000 #{bin}/soularr webui 2>&1", 1
+    )
+    assert_match "invalid SOULARR_HOST/SOULARR_PORT", octal_port
+    wrapped_port = shell_output(
+      "SOULARR_VAR=#{testpath}/var SOULARR_PORT=18446744073709569663 #{bin}/soularr webui 2>&1", 1
+    )
+    assert_match "invalid SOULARR_HOST/SOULARR_PORT", wrapped_port
+    bad_host = shell_output(
+      "SOULARR_VAR=#{testpath}/var SOULARR_HOST=0.0.0.0 #{bin}/soularr webui 2>&1", 1
+    )
+    assert_match "invalid SOULARR_HOST/SOULARR_PORT", bad_host
+    forwarded_host = shell_output(
+      "SOULARR_VAR=#{testpath}/var #{bin}/soularr webui --host 0.0.0.0 2>&1", 1
+    )
+    assert_match "invalid SOULARR_HOST/SOULARR_PORT", forwarded_host
     bad_interval = shell_output(
       "SOULARR_VAR=#{testpath}/var SCRIPT_INTERVAL=abc #{bin}/soularr 2>&1", 1
     )
     assert_match "invalid SCRIPT_INTERVAL", bad_interval
+    # A disabled WebUI leaves the port unused: the daemon must start
+    # the worker loop instead of exiting on the unused port. Run it
+    # briefly in the background and check the worker starts (the stub
+    # needs a config to enter the scan that writes worker.pid).
+    disabled_var = testpath/"disabled"
+    disabled_var.mkpath
+    (disabled_var/"config.ini").write("[Lidarr]\napi_key = x\n")
+    pid = spawn(
+      { "SOULARR_VAR" => disabled_var.to_s, "WEBUI_ENABLED" => "false",
+        "SOULARR_PORT" => "abc", "SCRIPT_INTERVAL" => "60" },
+      bin/"soularr",
+      out: disabled_var.to_s + ".log",
+      err: [:child, :out],
+    )
+    begin
+      sleep 15
+      assert_path_exists disabled_var/"worker.pid"
+    ensure
+      Process.kill("TERM", pid)
+      Process.wait(pid)
+    end
 
     # 6. Caveats/service wiring: loopback tap port, the 0600 config
     # (never service env secrets), and the unauthenticated-WebUI

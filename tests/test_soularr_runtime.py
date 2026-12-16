@@ -21,7 +21,27 @@ Both tests describe review findings on the launcher:
 * the lock must follow the worker's effective ``--var-dir``/``-v``:
   forwarded arguments can redirect the worker's state directory away from
   ``SOULARR_VAR``, and locking the default directory would let two workers
-  on the same directory both start.
+  on the same directory both start. Resolution mirrors upstream argparse
+  exactly (last-wins, unambiguous long-prefix abbreviations, joined short
+  values with the one-"=" rule, pending-flag const on option-like tokens,
+  ``--`` handling), verified by a differential probe against argparse.
+* daemon validation must cover only what the daemon uses: with
+  ``WEBUI_ENABLED=false`` an invalid port must not stop the worker loop.
+* numeric settings are bounded decimal, not Bash arithmetic: leading-zero
+  octal interpretation and 2**63 wrap let invalid ports/intervals pass.
+* only loopback binds are allowed, resolved from the effective host
+  (``SOULARR_HOST`` plus forwarded ``--host`` spellings, last-wins):
+  the unauthenticated WebUI exposes both API keys.
+* directory operands starting with "-" must be passed to ``mkdir`` with
+  ``--``; the default ``SOULARR_VAR`` is created only by the command that
+  uses it, so a stray-file default with a valid forwarded ``--var-dir``
+  reaches the worker.
+* the WebUI runs from the resolved var directory: upstream resolves
+  ``config.ini`` from the cwd first, so a manual ``webui`` from another
+  directory would edit the wrong file.
+* the daemon monitors the WebUI during worker and sleep waits: without it
+  a dead WebUI goes unnoticed behind a worker blocked on Slskd (no
+  request timeout) or a long retry sleep.
 * secret-adjacent runtime files must be owner-only. Upstream's WebUI writes
   ``config.ini`` with plain ``open(..., "w")``, so with ``umask 022`` a
   WebUI-created config lands 0644; the launcher sets ``umask 077`` before
@@ -63,35 +83,112 @@ args = sys.argv[1:]
 
 
 def last_option(args, names, default=None):
-    """Last-wins lookup mirroring argparse (nargs="?" included)."""
+    """Last-wins lookup mirroring argparse (nargs="?" included).
+
+    Faithful subset of argparse for the worker's two valued options:
+    exact and unambiguous long-prefix spellings, the --opt=VALUE form,
+    joined shorts with the one-"=" rule ("-v=B" -> "B", "-v==B" ->
+    "=B"), a pending flag taking its cwd const when the next token is
+    "--" or starts with "-" (except single "-"), and tokens after the
+    first bare "--" ignored as positionals. Verified by a differential
+    probe against real argparse over 33 cases (see the launcher's
+    soularr_start_worker scan, which this mirrors token-for-token).
+    """
+    var_longs = ["--var-dir", "--var-di", "--var-d", "--var-",
+                 "--var", "--va", "--v"]
+    cfg_longs = ["--config-dir", "--config-di", "--config-d",
+                 "--config-", "--config", "--confi", "--conf",
+                 "--con", "--co", "--c"]
+    # Which option family this lookup resolves: joined shorts only apply
+    # to their own family ("-vB" sets var-dir, "-cB" sets config-dir).
+    want_var = any("var-dir" in name or name == "-v" for name, _ in names)
     value = default
     i = 0
-    while i < len(args):
+    pending = None  # "var", "cfg", or None
+    seen_dashdash = False
+    n = len(args)
+    while i < n:
         arg = args[i]
-        for name, short in names:
-            if arg == name or (short is not None and arg == short):
-                nxt = args[i + 1] if i + 1 < len(args) else None
-                if nxt is None or nxt.startswith("-"):
-                    value = os.getcwd()
-                else:
-                    value = nxt
-                i += 2 if nxt is not None and not nxt.startswith("-") else 1
-                break
-            if arg.startswith(name + "="):
-                value = arg.split("=", 1)[1]
-                i += 1
-                break
-            if short is not None and arg.startswith(short) and arg != short and len(arg) > 2:
-                value = arg[2:]
-                i += 1
-                break
-        else:
+        if seen_dashdash:
             i += 1
+            continue
+        if pending is not None:
+            kind = pending
+            pending = None
+            if arg == "--":
+                # A pending flag takes its const (the cwd) when the next
+                # token is "--"; "--" still ends option parsing.
+                if (kind == "var") == want_var:
+                    value = os.getcwd()
+                seen_dashdash = True
+                i += 1
+                continue
+            if arg.startswith("-") and arg != "-":
+                # Const fallback; reprocess this token as a new option.
+                if (kind == "var") == want_var:
+                    value = os.getcwd()
+            else:
+                if (kind == "var") == want_var:
+                    value = arg
+                i += 1
+                continue
+        if arg == "--":
+            seen_dashdash = True
+            i += 1
+            continue
+        if arg.startswith("--"):
+            if "=" in arg:
+                head, explicit = arg.split("=", 1)
+                if want_var and head in var_longs:
+                    value = explicit
+                elif not want_var and head in cfg_longs:
+                    value = explicit
+                i += 1
+                continue
+            if want_var and arg in var_longs:
+                pending = "var"
+            elif not want_var and arg in cfg_longs:
+                pending = "cfg"
+            # else: the other family, --host*, --help, --no-lock-file,
+            # unknown: ignore
+            i += 1
+            continue
+        if want_var and arg == "-v":
+            pending = "var"
+            i += 1
+            continue
+        if not want_var and arg == "-c":
+            pending = "cfg"
+            i += 1
+            continue
+        if len(arg) > 2 and not arg.startswith("--"):
+            if want_var and arg.startswith("-v"):
+                joined = arg[2:]
+                if joined.startswith("="):
+                    joined = joined[1:]
+                value = joined
+                i += 1
+                continue
+            if not want_var and arg.startswith("-c"):
+                joined = arg[2:]
+                if joined.startswith("="):
+                    joined = joined[1:]
+                value = joined
+                i += 1
+                continue
+        # -cJOINED for a var lookup (and vice versa), -vc clusters,
+        # unknown shorts: no effect on this lookup
+        i += 1
+    if pending is not None and (pending == "var") == want_var:
+        value = os.getcwd()
     return value
 
 
 var_dir = last_option(args, [("--var-dir", "-v")], ".")
-config_dir = last_option(args, [("--config-dir", "-c")], var_dir)
+# Upstream 1.2.3 defaults BOTH --config-dir and --var-dir to the
+# startup cwd independently (default_data_directory = os.getcwd();
+# no IN_DOCKER in the test env): --var-dir never implies --config-dir.
+config_dir = last_option(args, [("--config-dir", "-c")], ".")
 # Upstream 1.2.3 removes its own .soularr.lock marker on the
 # missing-config path and in the finally block, even with IN_DOCKER
 # unset, while the advisory brew lock lives on a separate pathname
@@ -245,6 +342,7 @@ class TestSoularrRuntime(unittest.TestCase):
         return {**self.env, **extra}
 
     def start(self, *args: str, **env_extra: str) -> subprocess.Popen:
+        cwd = env_extra.pop("SOULARR_TEST_CWD", None)
         return subprocess.Popen(
             ["bash", str(self.launcher), *args],
             env=self.env_with(**env_extra),
@@ -252,6 +350,7 @@ class TestSoularrRuntime(unittest.TestCase):
             stderr=subprocess.PIPE,
             text=True,
             start_new_session=True,
+            cwd=cwd,
         )
 
     def run_launcher(self, *args: str, **env_extra: str) -> subprocess.CompletedProcess:
@@ -273,6 +372,16 @@ class TestSoularrRuntime(unittest.TestCase):
                     return int(text)
             time.sleep(0.05)
         self.fail(f"{name} was never written under {self.var}")
+
+    def wait_for_pid_in(self, directory: Path, name: str) -> bool:
+        """True once directory/name holds a pid (for redirected dirs)."""
+        deadline = time.monotonic() + STARTUP_GRACE
+        while time.monotonic() < deadline:
+            path = directory / name
+            if path.exists() and path.read_text(encoding="utf-8").strip():
+                return True
+            time.sleep(0.05)
+        return False
 
     def stop(self, proc: subprocess.Popen) -> None:
         if proc.poll() is None:
@@ -338,13 +447,15 @@ class TestSoularrRuntime(unittest.TestCase):
         # Forwarded arguments can redirect the worker's state directory
         # away from SOULARR_VAR (--var-dir B while SOULARR_VAR=A). The
         # resolver must pick up the effective directory so two workers on
-        # the same directory still exclude each other.
+        # the same directory still exclude each other, including
+        # abbreviated (--var-d) and joined (-vB) argparse spellings.
         body = self.launcher_text
         match = re.search(r"^soularr_start_worker\(\) \{\n(.*?)^\}", body, re.M | re.S)
         self.assertIsNotNone(match, "soularr_start_worker not found")
         fn = match.group(1)
         self.assertIn("--var-dir", fn)
-        self.assertIn('"-v"', fn)
+        self.assertIn("-v", fn)
+        self.assertIn("--var-d", fn)
         # Last occurrence wins, matching argparse.
         first = fn.find("$SOULARR_VAR")
         last_lock = fn.rfind(".soularr.brew.lock")
@@ -356,7 +467,7 @@ class TestSoularrRuntime(unittest.TestCase):
         # data tree and starting the runtime.
         umask_idx = self.launcher_text.find("umask 077")
         self.assertNotEqual(umask_idx, -1, "launcher must set umask 077")
-        mkdir_idx = self.launcher_text.find('mkdir -p "$SOULARR_VAR"')
+        mkdir_idx = self.launcher_text.find('mkdir -p -- "$SOULARR_VAR"')
         self.assertNotEqual(mkdir_idx, -1)
         self.assertLess(umask_idx, mkdir_idx, "umask must precede mkdir")
         self.assertLess(
@@ -376,6 +487,305 @@ class TestSoularrRuntime(unittest.TestCase):
             self.assertEqual(proc.wait(timeout=SHUTDOWN_GRACE), 143)
             self.assert_stops(worker_pid, "worker")
             self.assert_stops(webui_pid, "WebUI")
+        finally:
+            self.stop(proc)
+
+    # -- launcher input validation -----------------------------------
+
+    def run_expect(self, rc: int, *args: str, **env_extra: str) -> str:
+        res = self.run_launcher(*args, **env_extra)
+        self.assertEqual(res.returncode, rc, res.stdout + res.stderr)
+        return res.stdout + res.stderr
+
+    def test_webui_disabled_skips_host_port_validation(self) -> None:
+        # The daemon without the WebUI must validate only what it uses:
+        # an invalid port must not stop the worker loop when no process
+        # would use that port.
+        proc = self.start(WEBUI_ENABLED="false", SOULARR_PORT="abc")
+        try:
+            self.wait_for_pid("worker.pid")
+            self.assertIsNone(proc.poll(), "daemon exited on an unused port")
+        finally:
+            self.stop(proc)
+        # ... while the WebUI paths still reject the same value.
+        self.run_expect(1, "webui", SOULARR_PORT="abc")
+        self.run_expect(1, WEBUI_ENABLED="true", SOULARR_PORT="abc")
+
+    def test_ports_are_bounded_decimal_not_bash_arithmetic(self) -> None:
+        # Bash arithmetic reads leading zeros as octal and wraps past
+        # 2**63-1, while the WebUI parses the passed string as decimal:
+        # 0100000 would be checked as 32768 but served as 100000, and
+        # 2**64-1 wraps to 18047. Both must be rejected before any
+        # state is created; the canonical decimal value is passed on.
+        for bad in ("0100000", "18446744073709569663", "0", "65536", "abc"):
+            out = self.run_expect(1, "webui", SOULARR_PORT=bad)
+            self.assertIn("invalid SOULARR_HOST/SOULARR_PORT", out)
+            self.assertFalse(
+                (self.var / ".soularr.brew.lock").exists(),
+                f"lock created for rejected port {bad!r}",
+            )
+        # NOTE: an empty SOULARR_PORT cannot be rejected: the launcher
+        # applies its documented default via ${SOULARR_PORT:-18047}, so
+        # empty means "use the default", which is valid by design.
+        for good, canonical in (
+            ("18047", "18047"),
+            ("018047", "18047"),
+            ("65535", "65535"),
+            ("1", "1"),
+        ):
+            res = self.run_launcher(
+                "webui",
+                "--help",
+                SOULARR_PORT=good,
+                SOULARR_TEST_WEBUI_MODE="exit",
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("Soularr Web UI", res.stdout)
+        # The interval guard has the same octal/wrap defect via sleep.
+        out = self.run_expect(1, WEBUI_ENABLED="false", SCRIPT_INTERVAL="0100000x")
+        self.assertIn("invalid SCRIPT_INTERVAL", out)
+        out = self.run_expect(1, WEBUI_ENABLED="false", SCRIPT_INTERVAL="9999999999")
+        self.assertIn("invalid SCRIPT_INTERVAL", out)
+
+    def test_non_loopback_host_is_rejected(self) -> None:
+        # The WebUI has no authentication and its config endpoint can
+        # read/replace both API keys: only loopback binds are allowed,
+        # including through forwarded --host spellings (last wins in
+        # argparse, so the effective host is validated, not just
+        # SOULARR_HOST).
+        for bad in ("0.0.0.0", "8.8.8.8", "::", "example.com", "127.0.0.01"):
+            out = self.run_expect(1, "webui", SOULARR_HOST=bad)
+            self.assertIn("invalid SOULARR_HOST/SOULARR_PORT", out)
+        out = self.run_expect(1, "webui", "--host", "0.0.0.0")
+        self.assertIn("invalid SOULARR_HOST/SOULARR_PORT", out)
+        out = self.run_expect(1, "webui", "--host=0.0.0.0")
+        self.assertIn("invalid SOULARR_HOST/SOULARR_PORT", out)
+        out = self.run_expect(1, "webui", "--hos", "0.0.0.0")
+        self.assertIn("invalid SOULARR_HOST/SOULARR_PORT", out)
+        # Last-wins: a loopback override after a wildcard is accepted.
+        res = self.run_launcher(
+            "webui",
+            "--help",
+            "--host",
+            "0.0.0.0",
+            "--host",
+            "127.0.0.1",
+            SOULARR_TEST_WEBUI_MODE="exit",
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        # Loopback spellings keep working.
+        for good in ("127.0.0.1", "127.0.0.2", "localhost", "::1"):
+            res = self.run_launcher(
+                "webui",
+                "--help",
+                SOULARR_HOST=good,
+                SOULARR_TEST_WEBUI_MODE="exit",
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_mkdir_treats_dash_names_as_paths(self) -> None:
+        # Directory names starting with "-" are operands, not options:
+        # SOULARR_VAR=-state must create ./-state, not fail in mkdir.
+        # (`run --help` exits during argparse before the scan consults
+        # the lock directory, so a second call exercises the path that
+        # resolves the lock and creates it.)
+        cwd = Path(self.temp.name) / "dash-cwd"
+        cwd.mkdir(exist_ok=True)
+        proc = subprocess.run(
+            ["bash", str(self.launcher), "--help"],
+            env=self.env_with(SOULARR_VAR="-state"),
+            capture_output=True,
+            text=True,
+            timeout=SHUTDOWN_GRACE,
+            cwd=cwd,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        # --help exits during argparse before the scan resolves the
+        # lock directory, so --help alone creates nothing. A plain
+        # `run` with a redirected --var-dir must create ./-state
+        # instead of failing in mkdir (the fixture config in
+        # SOULARR_VAR lets the worker enter the scan there).
+        self.assertFalse((cwd / "-state").exists())
+        run_cwd = Path(self.temp.name) / "dash-run-cwd"
+        run_cwd.mkdir(exist_ok=True)
+        proc = subprocess.Popen(
+            ["bash", str(self.launcher), "run", "--var-dir=-state"],
+            env=self.env_with(SOULARR_VAR=str(self.var)),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+            cwd=run_cwd,
+        )
+        try:
+            deadline = time.monotonic() + STARTUP_GRACE
+            while not (run_cwd / "-state" / "worker.pid").exists():
+                if proc.poll() is not None:
+                    out, err = proc.communicate()
+                    self.fail(
+                        f"worker exited rc={proc.returncode} without worker.pid: {out}{err}"
+                    )
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.05)
+            self.assertTrue((run_cwd / "-state").is_dir())
+            self.assertTrue(
+                (run_cwd / "-state" / "worker.pid").exists(),
+                "worker.pid missing under ./-state (lock/dir mismatch?)",
+            )
+        finally:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            try:
+                proc.communicate(timeout=SHUTDOWN_GRACE)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate(timeout=SHUTDOWN_GRACE)
+
+    def test_stray_file_default_yields_to_forwarded_var_dir(self) -> None:
+        # Creating the default SOULARR_VAR up front breaks the case
+        # where it names a stray file but a forwarded --var-dir selects
+        # a valid directory: the worker must be reached instead of the
+        # launcher dying on the default's mkdir. (--var-dir alone does
+        # not redirect --config-dir under argparse last-wins, so the
+        # worker reports the missing config from the default side and
+        # exits 0; with both directories forwarded it enters the scan.)
+        stray = self.var / "stray-file"
+        stray.write_text("not a dir", encoding="utf-8")
+        good = self.var / "good"
+        good.mkdir()
+        out = self.run_expect(0, "run", "--var-dir", str(good), SOULARR_VAR=str(stray))
+        self.assertIn("Config file does not exist", out)
+        self.assertTrue((good / ".soularr.brew.lock").exists())
+        (good / "config.ini").write_text("[Lidarr]\napi_key = x\n", encoding="utf-8")
+        proc = self.start(
+            "run",
+            "--var-dir",
+            str(good),
+            "--config-dir",
+            str(good),
+            SOULARR_VAR=str(stray),
+        )
+        try:
+            self.assertTrue(self.wait_for_pid_in(good, "worker.pid"))
+        finally:
+            self.stop(proc)
+        # Without the override the stray file still fails clearly.
+        out = self.run_expect(1, "run", SOULARR_VAR=str(stray))
+        self.assertIn("not a directory", out)
+
+    def test_lock_matches_worker_across_argparse_spellings(self) -> None:
+        # The lock directory must equal the worker's argparse-resolved
+        # --var-dir for every spelling: joined shorts (-vB, -v=B with
+        # argparse's one-"=" rule), = forms, abbreviations, -- handling,
+        # and consumed -c/--config-dir values. A worker on B while the
+        # lock covers =B (or vice versa) breaks mutual exclusion. Each
+        # case uses its own state directory with a seeded config so the
+        # worker enters the scan (the stub writes worker.pid there).
+        # Relative spellings resolve against the CALLER's cwd (both the
+        # launcher's PWD-based lock scan and upstream's const), so each
+        # subtest runs with cwd=run_var: run_var/B is then the target.
+        # "-v=B" is the exception that proves the one-"=" rule: argparse
+        # strips one "=", so the worker (and the lock) use "B", not "=B".
+        # Config-only spellings redirect config.ini: the config seed goes
+        # under run_var/C as well so the worker enters the scan.
+        cases = [
+            ("-v=B", "B"),
+            ("-vB", "B"),
+            ("--var-dir=B", "B"),
+            ("--var-d=B", "B"),
+            ("--var-dir", "B", "B"),
+            ("--var-d", "B", "B"),
+            ("--var", "B", "B"),
+            ("-v", "B", "B"),
+            ("--var-dir=-state", "-state"),
+            ("--config-dir", "C", None),
+            ("-cC", None),
+            ("--", "-v=B", None),
+            ("--var-dir", "--", "B", None),
+            ("-v", "--", "-v=B", None),
+            ("-v", "-v=B", "B"),
+            ("--var-dir", "-v=B", "B"),
+        ]
+        for index, case in enumerate(cases):
+            *user_args, expected = case
+            with self.subTest(args=user_args):
+                run_var = self.var / f"spell-{index}"
+                run_var.mkdir(parents=True)
+                target = run_var / (expected or ".")
+                if expected and expected != ".":
+                    (run_var / expected).mkdir(exist_ok=True)
+                # The worker resolves config.ini from --config-dir, which
+                # the launcher pins to SOULARR_VAR: seed it where the
+                # worker looks, not only where the lock goes. Config-only
+                # spellings redirect config.ini under the target too.
+                (run_var / "config.ini").write_text(
+                    "[Lidarr]\napi_key = x\n", encoding="utf-8"
+                )
+                if expected is None and any(
+                    a in ("--config-dir", "-cC")
+                    or a.startswith("--config-dir=")
+                    or (a.startswith("-c") and a != "-c")
+                    or a == "-c"
+                    for a in user_args
+                ):
+                    # A --config-dir value of "C" is cwd-relative: the
+                    # worker reads run_var/C/config.ini with cwd=run_var.
+                    (run_var / "C").mkdir(exist_ok=True)
+                    (run_var / "C" / "config.ini").write_text(
+                        "[Lidarr]\napi_key = x\n", encoding="utf-8"
+                    )
+                first = self.start(
+                    "run",
+                    *user_args,
+                    SOULARR_VAR=str(run_var),
+                    SOULARR_TEST_CWD=str(run_var),
+                )
+                try:
+                    self.assertTrue(
+                        self.wait_for_pid_in(target, "worker.pid"),
+                        f"worker.pid not under {target} for {user_args}",
+                    )
+                    self.assertTrue(
+                        (target / ".soularr.brew.lock").exists(),
+                        f"brew lock not under {target} for {user_args}",
+                    )
+                    if expected is None:
+                        # No redirection: the lock stays in the default.
+                        self.assertTrue(
+                            (run_var / ".soularr.brew.lock").exists(),
+                            f"brew lock not under {run_var} for {user_args}",
+                        )
+                finally:
+                    self.stop(first)
+
+    def test_webui_runs_from_the_var_directory(self) -> None:
+        # Upstream's WebUI resolves config.ini from the cwd first, so a
+        # manual `soularr webui` from a directory containing a stray
+        # config.ini would edit the wrong file. The launcher must run
+        # from the resolved var directory.
+        body = self.launcher_text
+        start = body.find("soularr_start_webui() {")
+        self.assertNotEqual(start, -1)
+        fn = body[start : body.find("\nsoularr_start_worker()", start)]
+        self.assertIn('cd -- "$soularr_var_abs"', fn)
+
+    def test_webui_death_interrupts_worker_and_sleep_waits(self) -> None:
+        # A dead WebUI must stop the daemon even while a worker pass or
+        # the retry sleep is pending (the pinned worker has no request
+        # timeout, so the wait would otherwise last indefinitely).
+        proc = self.start(WEBUI_ENABLED="true")
+        try:
+            webui_pid = self.wait_for_pid("webui.pid")
+            worker_pid = self.wait_for_pid("worker.pid")
+            self.assertTrue(process_alive(webui_pid))
+            os.kill(webui_pid, signal.SIGKILL)
+            rc = proc.wait(timeout=SHUTDOWN_GRACE)
+            self.assertEqual(rc, 1)
+            self.assert_stops(worker_pid, "worker")
         finally:
             self.stop(proc)
 
