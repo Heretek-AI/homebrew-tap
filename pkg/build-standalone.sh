@@ -178,6 +178,45 @@ fi
 # `mkdir -p` under it, not only symlinked ones.
 find -P "$STAGE_DIR" \( -type d -o -type f \) -exec chmod u+w {} +
 
+# Koha standalone relocation. The Homebrew keg is a text-only source
+# tree under libexec/koha-src plus a self-locating launcher at
+# libexec/koha (bin/koha -> libexec/koha) and pristine templates under
+# share/koha/templates; there is no ELF in the keg. Two baked absolute
+# paths in the launcher need rewriting for a standalone host:
+#   * KOHA_PERL: the keg's perl opt-bin path -> "perl" from PATH (the
+#     standalone host provides Perl 5 and the Koha module closure; the
+#     launcher uses it for init-db/create-admin and starman runs from
+#     PATH too). The rewrite runs whenever the launcher exists, for
+#     kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity).
+#   * KOHA_VAR_DEFAULT: the keg var path -> <package>/var/koha derived
+#     from the launcher's own real location (KOHA_VAR still overrides
+#     it, like WHISHPER_VAR / BLUESKY_PDS_VAR).
+# The launcher already derives libexec/koha-src and share/koha from
+# readlink -f of its own path, so no libexec rewrite is needed. The
+# rewrites run before the bin symlink inventory and after the chmod
+# u+w staging pass so sed -i can rewrite the staged launcher copy.
+relocate_koha() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/koha"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^KOHA_PERL=.*|KOHA_PERL="perl"|' \
+    -e 's|^KOHA_VAR_DEFAULT=.*|KOHA_VAR_DEFAULT="${KOHA_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/koha}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone perl/state paths)\n' "$launcher"
+}
+relocate_koha
+
 # Kyojin standalone relocation (Thread 7). The Homebrew keg is text-only and
 # embeds absolute libexec/var paths in kyojin-version and in the __LIBEXEC__
 # helper-source statements of the wrappers. On a standalone host those

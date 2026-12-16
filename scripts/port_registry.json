@@ -439,6 +439,12 @@
       "executable": "huly",
       "configurable": true,
       "notes": "Set with HTTP_BIND=127.0.0.1 HTTP_PORT=18119 in the editable per-instance env file (var/huly/huly.env for Homebrew; /opt/huly/huly.env in the LXC) consumed as Docker Compose variables; the compose nginx service publishes ${HTTP_BIND}:${HTTP_PORT}:80 and fronts the Huly UI on 127.0.0.1:18119. Upstream's sample defaults to all interfaces on port 8080. The service runs the multi-container Huly selfhost stack (13 services) via Docker Engine + Compose v2, which Homebrew does not bundle; only nginx is published, the other 12 services stay on the private Compose network. 18119 is the assigned wave54c parallel-leaf port in the extended 18100-18199 tap range."
+    },
+    "koha": {
+      "port": 18118,
+      "executable": "koha serve",
+      "configurable": true,
+      "notes": "Set with KOHA_HOST=127.0.0.1 KOHA_PORT=18118 in the service environment (launcher defaults and systemd/brew service match; upstream Debian Apache default is port 80 with internal Plack 8080). 18118 is the wave54c-assigned tap-facing port for Koha (ProxmoxVE issue #460); the text-keg wrapper serves upstream Debian plack.psgi through starman on this one loopback HTTP port and requires host-provided Koha Perl modules (Debian koha-perldeps or CPAN), starman, MariaDB/MySQL and optionally Zebra/memcached."
     }
   }
 }

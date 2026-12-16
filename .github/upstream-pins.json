@@ -2986,6 +2986,44 @@
           "reason": "Docker Compose web workspace; no Vulkan backend upstream"
         }
       }
+    },
+    "koha": {
+      "formula": "koha",
+      "remote": "https://github.com/Koha-Community/Koha.git",
+      "repo": "Koha-Community/Koha",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "5c0b0c66f9c80ff35c6abbe3ae69e42738e7e549e80e7cd61c301439780c100e",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v26.11.00",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Perl/CGI + Plack library system; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Perl/CGI + Plack library system; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Perl/CGI + Plack library system; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Perl/CGI + Plack library system; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

@@ -918,6 +918,28 @@ brew services start heretek-ai/tap/keila   # binds 0.0.0.0:18040 (PORT)
 
 The endpoint has no host knob upstream, so the service binds all interfaces on `18040` rather than loopback: front it with a TLS reverse proxy and restrict the port with a host firewall (the upstream Docker deployment does the same). Set the public endpoint URL the proxy serves — `URL_HOST` to the public hostname plus `URL_SCHEMA`/`URL_PORT` as needed (upstream defaults to `http://localhost`, which would make newsletter unsubscribe links point at localhost, so leave them on the upstream default only behind a loopback test setup). The standalone tarball bundles the openssl@4/ncurses/zlib-ng-compat shared libraries under `lib/` with package-relative `$ORIGIN` RPATHs; the host provides only glibc and `libstdc++.so.6`. Service logs are at `$(brew --prefix)/var/log/keila.log`.
 
+### koha
+
+**Upstream:** [Koha-Community/Koha](https://github.com/Koha-Community/Koha) (official site: [koha-community.org](https://koha-community.org/))
+**Purpose:** Free software integrated library system (ILS): staff intranet, public OPAC, cataloguing/MARC frameworks, circulation, acquisitions, serials, reports, REST API and SIP, backed by MariaDB/MySQL and Zebra (or Elasticsearch).
+**Platforms/backends:** Linux only, CPU only. Upstream publishes no binary release assets; its supported service distribution is the Debian/Ubuntu `koha-common` package set over the pinned official `26.11.00` source tarball (`https://download.koha-community.org/koha-26.11.00.tar.gz`, sha256 verified). Because Koha needs ~170 CPAN modules, Starman/Plack, MariaDB/MySQL, Zebra and memcached that Homebrew does not carry, this formula is an honest **text-keg wrapper** (built `--script-only`): it installs the pinned source runtime tree (CGI/OPAC/API scripts, `C4`/`Koha` modules, `koha-tmpl`, installer data, templates and misc scripts; the 702 MB translation PO catalogue and release notes are excluded) plus a self-locating `koha` launcher and `koha-admin.pl` helper. The host/operator supplies the Perl module closure (Debian `koha-perldeps` packages or the packaged `cpanfile` via cpanm), `starman`, a reachable MariaDB/MySQL database, and optionally Zebra/memcached/Elasticsearch. This is not a Debian `koha-common` clone: Apache/mpm_itk, Zebra/Elasticsearch supervision, SIP, RabbitMQ workers and cronjobs are not started by the launcher.
+**Options:** None.
+**Commands:** `koha` (`serve` default; also `setup`, `init-db`, `create-admin <userid> [branchcode] [categorycode]`; `--version`/`--help` are read-only).
+
+```bash
+# Required secrets live in a private mode-600 file parsed by the launcher
+# (never in Homebrew's services/koha.env merge): see the formula caveats.
+koha --version
+koha setup
+koha init-db
+KOHA_ADMIN_PASSWORD='<strong password>' koha create-admin koha MAIN S
+brew services start heretek-ai/tap/koha
+curl http://127.0.0.1:18118/opac/opac-main.pl
+```
+
+The brew service binds `127.0.0.1:18118` (`KOHA_HOST`/`KOHA_PORT` in the launcher/service environment; upstream Debian Apache defaults are HTTP port 80 with internal Plack 8080) and serves the upstream Debian `plack.psgi` through `starman`: OPAC at `/opac/opac-main.pl`, staff at `/intranet/mainpage.pl`, REST at `/api/v1/app.pl`. The launcher terminates plain HTTP only, so front any non-loopback deployment with your own TLS reverse proxy and keep the loopback bind or restrict the port with a firewall. Its service logs go to `var/log/koha.log` plus the Koha log4perl logs under `var/koha/log`.
+
+Secrets are never shipped: create the mode-600 `var/koha.env` documented in `brew info heretek-ai/tap/koha` caveats (the launcher refuses a missing or group/world-accessible `KOHA_ENV_FILE` and rejects missing or unsafe secret values without printing them) and provide `KOHA_DB_PASS`, `KOHA_ZEBRA_PASS`, `KOHA_ENCRYPTION_KEY`, `KOHA_API_SECRET` and `KOHA_BCRYPT_SETTINGS`; non-secret defaults such as `KOHA_DB_HOST`/`KOHA_DB_PORT`/`KOHA_DB_NAME`/`KOHA_DB_USER`, `KOHA_HOST`/`KOHA_PORT` and optional memcached/Elasticsearch settings live in the same file. `koha setup` renders `var/koha/etc/koha-conf.xml`, `log4perl.conf` and the Zebra site configs from the packaged upstream templates once and preserves existing/operator-edited files across restarts and upgrades. `koha init-db` loads `kohastructure.sql`, the mandatory English and `marc21` framework data and sets the `Version`/`marcflavour` system preferences through upstream `C4::Installer` (idempotent; refuses to overwrite a populated database), then `koha create-admin` creates the first superlibrarian plus the `MAIN` library and `S` staff category using `Koha::Patron` objects when absent (password supplied only through `KOHA_ADMIN_PASSWORD`, never printed; changing that variable later does not change the stored patron password). Host prerequisites and the Debian prerequisite list are documented in the formula caveats; `koha serve` needs `starman` on `PATH`. The standalone package (`koha-26.11.00-linux-x86_64.tar.zst`) ships the same source tree, launcher and templates with `KOHA_PERL` relocated to `perl` on `PATH` and state defaulting to `<package>/var/koha`; the ProxmoxVE installer provisions the Debian Perl module closure, MariaDB, Zebra and systemd unit in-container and fails closed until the tap artifact is published. License: GPL-3.0-or-later; Koha is a trademark of its respective owners, and this wrapper is a best-effort deployment kit rather than an upstream-supported distribution.
 ### kyojin
 
 **Upstream:** [Yamz-Labs/kyojin](https://github.com/Yamz-Labs/kyojin)

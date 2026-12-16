@@ -1255,6 +1255,22 @@
           "--help"
         ]
       }
+    },
+    "koha": {
+      "binaries": [
+        "bin/koha"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/koha",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/koha",
+          "--help"
+        ]
+      }
     }
   }
 }

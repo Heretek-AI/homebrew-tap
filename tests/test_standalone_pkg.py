@@ -3455,6 +3455,127 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18147", section)
         self.assertIn("OpenRAIL-M", section)
 
+    def test_koha_standalone_registration_and_launcher(self):
+        # Koha is a Perl/CGI + Plack ILS distributed upstream as Debian
+        # koha-common packages, not a self-contained source build, so
+        # the tap package is an honest script-only text-keg wrapper over
+        # the pinned official 26.11.00 source tarball: the runtime
+        # source tree plus a self-locating launcher/templates, with
+        # host-provided Perl modules, starman, MariaDB and Zebra. The
+        # registry pin, loopback port 18118, script-only publish lists
+        # and standalone relocation must stay in step.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("koha", data["packages"])
+        entry = data["packages"]["koha"]
+        formula = (REPO_ROOT / "Formula" / "koha.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "koha")
+        self.assertEqual(entry["repo"], "Koha-Community/Koha")
+        self.assertEqual(entry["version"], "26.11.00")
+        self.assertEqual(entry["binaries"], ["bin/koha"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            "https://download.koha-community.org/koha-26.11.00.tar.gz", formula
+        )
+        self.assertIn(
+            'sha256 "25db38749d3f2b0c7d5ba7730c743748457e0e0c9535d7b2b49781eaaceccfdf"',
+            formula,
+        )
+        self.assertIn('license "GPL-3.0-or-later"', formula)
+        # Version is scanned from the download.koha-community.org URL; an
+        # explicit version line is redundant and rejected by strict audit.
+        self.assertNotIn('version "26.11.00"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn("text-keg wrapper", formula)
+        self.assertIn("koha-src", formula)
+        self.assertIn("koha-admin.pl", formula)
+        self.assertIn("KOHA_PORT:-18118", formula)
+        self.assertRegex(formula, r'KOHA_PORT:\s+"18118"')
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["koha"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["koha"]["formula"])
+        self.assertEqual(pins["packages"]["koha"]["track"], "release")
+        self.assertEqual(
+            pins["packages"]["koha"]["variants"]["cpu"]["last_built_commit"],
+            "v26.11.00",
+        )
+        # Port agreement: registry, formula service and launcher default
+        # must all be 18118 and unique among registered services.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        koha_port = int(ports["services"]["koha"]["port"])
+        self.assertEqual(koha_port, 18118)
+        service = re.search(r'KOHA_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), koha_port)
+        launcher_default = re.search(r"KOHA_PORT:-\s*([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), koha_port)
+        for name, cfg in ports["services"].items():
+            if name != "koha":
+                self.assertNotEqual(koha_port, int(cfg["port"]), name)
+        # Script-only publish: listed in the workflow choice,
+        # description, composite action condition and shadow case list
+        # (the launcher is a shell script; the source tree has no ELF
+        # payload to patchelf).
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("- koha", workflow)
+        self.assertIn("icecast, koha)", workflow)
+        self.assertIn('[ "${PACKAGE}" = "koha" ]', composite)
+        self.assertIn("claper|koha) script_only=1 ;;", workflow)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_koha\s*$")
+        self.assertIn("relocate_koha()", builder)
+        # Relocation runs for real on the formula's own launcher
+        # assignments: KOHA_PERL becomes perl from PATH and the var
+        # default derives from the launcher's real location.
+        func = re.search(r"(?ms)^relocate_koha\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("KOHA_PERL", "KOHA_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            launcher = stage / "libexec" / "koha"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("\n".join(assignments) + "\n", encoding="utf-8")
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_koha\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('KOHA_PERL="perl"', relocated)
+            self.assertIn('KOHA_VAR_DEFAULT="${KOHA_VAR:-', relocated)
+            self.assertIn('/var/koha}"', relocated)
+            self.assertNotIn("__PERL__", relocated)
+            self.assertNotIn("__VAR__", relocated)
+        # README manual section exists between kanidm and kyojin.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        kanidm = readme.index("\n### kanidm\n")
+        koha = readme.index("\n### koha\n")
+        kyojin = readme.index("\n### kyojin\n")
+        self.assertLess(kanidm, koha)
+        self.assertLess(koha, kyojin)
+        section = readme[koha:kyojin]
+        self.assertIn(
+            "[Koha-Community/Koha](https://github.com/Koha-Community/Koha)", section
+        )
+        self.assertIn("18118", section)
+        self.assertIn("koha init-db", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
