@@ -83,10 +83,12 @@ class GlassKeep < Formula
       )
       s.gsub!(
         'const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-please-change";',
-        "const JWT_SECRET = process.env.JWT_SECRET;\n" \
-        'if (!JWT_SECRET || JWT_SECRET === "dev-secret-please-change") {\n  ' \
-        'throw new Error("JWT_SECRET is required and must not be the upstream development default.");\n' \
-        "}",
+        <<~JS.chomp,
+          const JWT_SECRET = process.env.JWT_SECRET;
+          if (!JWT_SECRET || JWT_SECRET === "dev-secret-please-change") {
+            throw new Error("JWT_SECRET is required and must not be the upstream development default.");
+          }
+        JS
       )
       s.gsub!(
         'app.listen(PORT, "0.0.0.0", () => {',
@@ -97,6 +99,10 @@ class GlassKeep < Formula
         "console.log(`API listening on http://${HOST}:${PORT}  (env=${NODE_ENV})`);",
       )
     end
+
+    # Reject a patch that emits syntactically invalid JavaScript (for
+    # example literal \n escapes) before packaging the keg.
+    system "node", "--check", "server/index.js"
 
     libexec.install "dist", "server", "package.json", "package-lock.json", "node_modules"
 
@@ -370,6 +376,9 @@ class GlassKeep < Formula
     refute_match 'app.listen(PORT, "0.0.0.0"', server_js
     assert_match "JWT_SECRET is required and must not be the upstream development default.", server_js
     refute_match 'const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-please-change"', server_js
+    # The generated server must parse as JavaScript; this catches
+    # literal \n escapes left in the patched source before runtime.
+    system "#{formula_opt_bin("node@24")}/node", "--check", "#{libexec}/server/index.js"
 
     # Service credentials are supplied via the `brew services` env file
     # documented in caveats, never via environment_variables.

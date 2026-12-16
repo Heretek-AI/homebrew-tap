@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -251,6 +252,93 @@ class TestGlassKeepRuntime(unittest.TestCase):
             'refute_path_exists libexec/"node_modules/better-sqlite3/prebuilds/darwin-arm64.node"',
             source,
         )
+        # The build and formula test both syntax-check the patched server.
+        self.assertIn('system "node", "--check", "server/index.js"', source)
+        self.assertIn(
+            'system "#{formula_opt_bin("node@24")}/node", "--check", "#{libexec}/server/index.js"',
+            source,
+        )
+
+    def test_server_patch_generates_valid_javascript(self) -> None:
+        # Regression (PR #278/#297 CodeRabbit): single-quoted Ruby
+        # fragments put literal \n sequences between JS statements, so
+        # Node rejected the patched server/index.js. Run the actual
+        # formula inreplace block and syntax-check its output.
+        source = FORMULA.read_text(encoding="utf-8")
+        match = re.search(
+            r'(?m)^    inreplace "server/index\.js" do \|s\|\n(.*?)\n    end\n',
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "missing server/index.js inreplace block")
+        assert match is not None
+        ruby = shutil.which("ruby")
+        self.assertIsNotNone(ruby, "ruby is required to apply the formula patch")
+        patch_body = textwrap.dedent(match.group(1))
+        # Excerpt matching the pinned v1.0.22 server/index.js patch sites.
+        upstream = textwrap.dedent(
+            """\
+            const PORT = Number(process.env.API_PORT || process.env.PORT || 8080);
+            const NODE_ENV = process.env.NODE_ENV || "development";
+            // Preserve the original signing behavior so upgrades do not require configuration
+            // changes or invalidate sessions on installations without an explicit secret.
+            const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-please-change";
+            const JWT_TTL = process.env.JWT_TTL || "7d";
+
+            app.listen(PORT, "0.0.0.0", () => {
+              console.log(`API listening on http://0.0.0.0:${PORT}  (env=${NODE_ENV})`);
+            });
+            """
+        )
+        ruby_script = (
+            "s = File.read(ARGV.fetch(0))\n"
+            + patch_body
+            + "\nFile.write(ARGV.fetch(1), s)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            source_js = Path(tmp) / "index.js"
+            patched_js = Path(tmp) / "patched-index.js"
+            source_js.write_text(upstream, encoding="utf-8")
+            result = subprocess.run(
+                [ruby, "-e", ruby_script, str(source_js), str(patched_js)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            patched = patched_js.read_text(encoding="utf-8")
+            self.assertIn('const HOST = process.env.API_HOST || "127.0.0.1";', patched)
+            self.assertIn("const JWT_SECRET = process.env.JWT_SECRET;", patched)
+            self.assertIn(
+                'if (!JWT_SECRET || JWT_SECRET === "dev-secret-please-change") {',
+                patched,
+            )
+            self.assertIn(
+                'throw new Error("JWT_SECRET is required and must not be the upstream development default.");',
+                patched,
+            )
+            self.assertIn("app.listen(PORT, HOST, () => {", patched)
+            self.assertIn(
+                "console.log(`API listening on http://${HOST}:${PORT}  (env=${NODE_ENV})`);",
+                patched,
+            )
+            self.assertNotIn('app.listen(PORT, "0.0.0.0"', patched)
+            self.assertNotIn(
+                'process.env.JWT_SECRET || "dev-secret-please-change"', patched
+            )
+            # No literal backslash-n tokens may leak outside JS strings.
+            self.assertNotIn("\\n", patched)
+            node = shutil.which("node")
+            if node is not None:
+                check = subprocess.run(
+                    [node, "--check", str(patched_js)],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(check.returncode, 0, check.stderr)
 
     def test_standalone_relocation_rewrites_node_and_var_paths(self) -> None:
         builder = BUILD_STANDALONE.read_text(encoding="utf-8")
