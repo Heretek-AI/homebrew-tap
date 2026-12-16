@@ -111,6 +111,6 @@ class Libosmos < Formula
 
     # 2. CLI Introspection
     assert_match(/osmos/i, pipe_output("#{bin}/osmos-api --version 2>&1"))
-    assert_match(/usage: osmos-api/i, pipe_output("#{bin}/osmos-api --help 2>&1"))
+    assert_match(/usage:\s+osmos-api/i, pipe_output("#{bin}/osmos-api --help 2>&1"))
   end
 end
