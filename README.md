@@ -601,12 +601,23 @@ The UI listens on `127.0.0.1:18015` via the brew service (`PBW_LISTEN_HOST`/`PBW
 **Options:** None.
 **Commands:** `photo-gallery` (self-locating launcher and brew service).
 
+Either run it as the brew service (default collection, below), **or** launch it manually in the foreground with your own library — not both at once, since they would contend for port 18028 and the same thumbnails directory:
+
 ```bash
+# Option A: brew service (default collection)
 brew services start heretek-ai/tap/photo-gallery
-photo-gallery -H 127.0.0.1 -p 18028 \
-  -c "name=Photos,path=/path/to/photos,thumbs=$(brew --prefix)/var/photo-gallery/thumbs"
 curl http://127.0.0.1:18028/api/health
 ```
+
+```bash
+# Option B: manual foreground launch with your own collection.
+# Stop the service first so the manual server owns port 18028.
+brew services stop heretek-ai/tap/photo-gallery
+photo-gallery -H 127.0.0.1 -p 18028 \
+  -c "name=Photos,path=/path/to/photos,thumbs=$(brew --prefix)/var/photo-gallery/thumbs"
+```
+
+The manual server runs in the foreground, so run its health check (`curl http://127.0.0.1:18028/api/health`) from another terminal.
 
 The brew service binds `127.0.0.1:18028` (upstream default `localhost:3080`) with one default collection (`name=Photos,path=<var>/photo-gallery/photos,thumbs=<var>/photo-gallery/thumbs`). Collections are defined only by `-c` command-line flags (`name=`, `path=`, `thumbs=`, plus optional `db=`, `hide=`, `rename=`, `readonly=`); upstream has no config file and no authentication, so keep the service on loopback behind your own TLS reverse proxy. `photo-gallery --help` lists every supported flag, including `--full-scan`, `-b`/`--cache-thumbnails`, `--workers-info`, and `--workers-thumb`. Video thumbnails link FFmpeg libraries in-process (CGO), so `ffmpeg@6` is a runtime dependency: upstream's pinned gmf bindings no longer compile against current ffmpeg. There is deliberately no standalone `.tar.zst` package (bottle-only by design): the binary hard-links the versioned `ffmpeg@6` sonames whose transitive library closure the standalone pipeline cannot bundle, and hosts ship current-ffmpeg sonames instead.
 
