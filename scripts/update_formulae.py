@@ -259,6 +259,14 @@ def _release_version(release_tag: str) -> str:
     return version.replace("master-", "")
 
 
+def _dotted_version_tuple(version: str) -> Optional[Tuple[int, ...]]:
+    """Parse a plain dotted-numeric version, or None when it has suffixes."""
+    parts = version.split(".")
+    if not parts or any(not part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
 def find_latest_release_with_assets(
     repo: str,
     formula_path: str,
@@ -552,12 +560,31 @@ def update_upstream_release_formula(
         print(f"[-] No release tag found for {repo}")
         return False
 
+    with open(formula_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    # Guard against stale-release downgrades: an upstream that stops
+    # publishing GitHub releases while continuing to tag (prefetcharr:
+    # releases end at 0.10.0, tags continue at v1.7.1) would otherwise
+    # make /releases/latest rewrite a newer tag pin backwards. Skip
+    # when the release version does not advance the formula version.
+    current_version = _url_derived_version(content)
+    current_tuple = _dotted_version_tuple(current_version) if current_version else None
+    release_tuple = _dotted_version_tuple(_release_version(tag_name))
+    if (
+        current_tuple is not None
+        and release_tuple is not None
+        and release_tuple <= current_tuple
+    ):
+        print(
+            f"[*] Skipping {formula_path}: latest release {tag_name} "
+            f"does not advance pinned version {current_version}"
+        )
+        return False
+
     tarball_url = f"https://github.com/{repo}/archive/refs/tags/{tag_name}.tar.gz"
     print(f"[*] Computing SHA256 for upstream release {tag_name} ({tarball_url})...")
     sha256_digest = download_and_compute_sha256(tarball_url, token)
-
-    with open(formula_path, "r", encoding="utf-8") as f:
-        content = f.read()
 
     original_content = content
 

@@ -106,6 +106,15 @@ SAMPLE_PHANPY_FORMULA = """class Phanpy < Formula
 end
 """
 
+SAMPLE_PREFETCHARR_FORMULA = """class Prefetcharr < Formula
+  desc "Prefetch upcoming Sonarr episodes from Jellyfin/Emby/Plex playback"
+  homepage "https://github.com/p-hueber/prefetcharr"
+  url "https://github.com/p-hueber/prefetcharr/archive/refs/tags/v1.7.1.tar.gz"
+  sha256 "89b45e3025bca437f015e6f1685391c19cd320ec926db0cf7979123ff6eac6d3"
+  license any_of: ["MIT", "Apache-2.0"]
+end
+"""
+
 
 class TestUpdateFormulae(unittest.TestCase):
     def _write_formula(self, tmpdir: str, name: str, content: str) -> Path:
@@ -494,6 +503,62 @@ end
             self.assertNotEqual(
                 ledger["packages"]["phanpy"]["formula_sha256"], "0" * 64
             )
+
+    def test_update_upstream_release_formula_skips_stale_release_downgrade(self):
+        # prefetcharr stopped publishing GitHub releases after 0.10.0
+        # while its v1.x tags continue, so /releases/latest resolves
+        # to the stale 0.10.0. The release updater must not rewrite
+        # the v1.7.1 tag pin backwards to it (and must not even
+        # download the stale tarball).
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "prefetcharr.rb", SAMPLE_PREFETCHARR_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "0.10.0", "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                ) as mock_download,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "p-hueber/prefetcharr", dry_run=False
+                )
+            self.assertFalse(changed)
+            mock_download.assert_not_called()
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"),
+                SAMPLE_PREFETCHARR_FORMULA,
+            )
+
+    def test_update_upstream_release_formula_advances_newer_tag(self):
+        # The stale-release guard must not block a genuine advance:
+        # a newer dotted-numeric release tag rewrites url + sha256.
+        new_digest = "c" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "prefetcharr.rb", SAMPLE_PREFETCHARR_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v1.7.2", "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "p-hueber/prefetcharr", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("/tags/v1.7.2.tar.gz", updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("v1.7.1", updated)
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
