@@ -2983,6 +2983,10 @@ class TestPackagesJson(unittest.TestCase):
         # writable non-symlink XDG_RUNTIME_DIR under the Homebrew sandbox.
         self.assertIn('runtime_dir = buildpath/".runtime"', formula)
         self.assertIn('ENV["XDG_RUNTIME_DIR"] = runtime_dir.to_s', formula)
+        # Optional LTTng EventPipe provider links liblttng-ust.so.0 which the
+        # standalone host contract does not provide; keep it out of the keg.
+        self.assertIn("libcoreclrtraceptprovider.so", formula)
+        self.assertIn('Dir["#{pkg_bin}/**/libcoreclrtraceptprovider.so"]', formula)
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_bookshelf() {", builder)
         self.assertRegex(builder, r"(?m)^relocate_bookshelf\s*$")
