@@ -754,6 +754,22 @@
           "--help"
         ]
       }
+    },
+    "gamehub-backlog": {
+      "binaries": [
+        "bin/gamehub-backlog"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/gamehub-backlog",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/gamehub-backlog",
+          "--help"
+        ]
+      }
     }
   }
 }

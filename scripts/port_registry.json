@@ -247,6 +247,12 @@
       "executable": "soularr",
       "configurable": true,
       "notes": "Set with SOULARR_HOST=127.0.0.1 SOULARR_PORT=18047 in the service environment (launcher defaults, passed to upstream webui --host/--port). The brew service runs the periodic Lidarr/Slskd worker loop plus the WebUI on this port; upstream Docker default is 0.0.0.0:8265 and the WebUI has no authentication, so the loopback bind is required. Renumbered from 18043 under the parent ruling for the 18043 collision: error-pages (PR #222) keeps 18043 as earliest-pushed, kanidm holds 18044 on main, stremio holds 18045 in-flight, and whisper-asr-webservice (PR #223) takes 18046, so soularr takes 18047 (18039 nutify and 18053 hickory-dns / 18054 photoview on main; open branches keila 18040 PR #207, claper 18041 PR #209, taggarr 18042 PR #208); verified live against main and all open branch registries at push, none claim 18047; soularr has no secondary/internal port."
+    },
+    "gamehub-backlog": {
+      "port": 18048,
+      "executable": "gamehub-backlog",
+      "configurable": true,
+      "notes": "Set with HOSTNAME=127.0.0.1 PORT=18048 in the service environment (Next standalone server honors HOSTNAME/PORT; NEXTAUTH_URL defaults to http://127.0.0.1:18048 in the launcher). Upstream `next start` default binds all interfaces on 3000. Sequential chain verified live 2026-12-16: keila 18040 (PR #207), claper 18041 (PR #209), taggarr 18042 (PR #208), error-pages 18043 (PR #222, earliest pushed, keeps it; whisper-asr-webservice PR #223 originally pushed on 18043 and is being renumbered to 18046 by its leaf), kanidm 18044 (main), prefetcharr 18045 (main), whisper-asr-webservice 18046 (PR #223 renumber), soularr 18047 (PR #224) \u2014 so gamehub-backlog takes 18048, the next free sequential tap-facing port; stremio-service moved on to 18049 (PR #229). No live registry (main or open branch) claimed 18048 at verification time."
     }
   }
 }

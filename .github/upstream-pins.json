@@ -100,6 +100,44 @@
         }
       }
     },
+    "gamehub-backlog": {
+      "formula": "gamehub-backlog",
+      "remote": "https://github.com/goncalojbsousa/gamehub-backlog.git",
+      "repo": "goncalojbsousa/gamehub-backlog",
+      "branch": "main",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "82465b7d363d2ac0d480cab10953e1bb0d0ed4cbc21246601ccb40551ee0e106",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "196a9b8083a317659982ba17ddd129a28bc5d7b7",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "cal-com": {
       "formula": "cal-com",
       "remote": "https://github.com/calcom/cal.com.git",
