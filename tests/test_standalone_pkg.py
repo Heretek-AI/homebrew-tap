@@ -1471,6 +1471,111 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotIn("/opt/brew", extracted)
 
+    def test_relocate_gamevault_symlinked_libexec(self):
+        # CodeRabbit #175: if <prefix>/libexec is an absolute symlink,
+        # `cp -a` staging preserves it and relocation's `sed -i` would
+        # edit the caller's original launcher through the link instead
+        # of the staged copy. Relocation must normalize the symlinked
+        # parent first (openregex parity): the staged copy is edited,
+        # the original is not.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "gamevault"
+            tool.write_text("#!/bin/sh\necho p\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'GAMEVAULT_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'GAMEVAULT_PG_BIN="/opt/brew/opt/libpq/bin"\n'
+                'GAMEVAULT_VAR_DEFAULT="/opt/brew/var/gamevault"\n'
+            )
+            (real_libexec / "gamevault").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "gamevault",
+                    "--version",
+                    "17.2.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "gamevault").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('GAMEVAULT_NODE="node"', extracted)
+            self.assertIn('GAMEVAULT_PG_BIN=""', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(
+                (real_libexec / "gamevault").read_text(encoding="utf-8"), original
+            )
+
+    def test_relocate_gamevault_symlinked_launcher_materialized(self):
+        # Parity with openregex/peergos: a symlinked libexec/gamevault
+        # launcher is replaced by a private copy before the sed edit,
+        # so only the staged copy is relocated and the original is
+        # not modified.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "gamevault"
+            tool.write_text("#!/bin/sh\necho p\n", encoding="utf-8")
+            tool.chmod(0o755)
+            real_launcher = tmp / "real-gamevault"
+            original = (
+                "#!/usr/bin/env bash\n"
+                'GAMEVAULT_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'GAMEVAULT_PG_BIN="/opt/brew/opt/libpq/bin"\n'
+                'GAMEVAULT_VAR_DEFAULT="/opt/brew/var/gamevault"\n'
+            )
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "libexec" / "gamevault").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "gamevault",
+                    "--version",
+                    "17.2.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "gamevault").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('GAMEVAULT_NODE="node"', extracted)
+            self.assertIn('GAMEVAULT_PG_BIN=""', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
         # prefix either; a /opt/brew-built keg still relocates.
