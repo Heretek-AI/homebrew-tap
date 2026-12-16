@@ -269,6 +269,49 @@ class TestKeilaRuntime(unittest.TestCase):
             )
             self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
 
+    def _run_cookie_failure_probe(self, prepare_cookie):
+        # Build a flat-layout stub launcher with a prepared pre-existing
+        # .erlang.cookie entry and run it; returns (result, cookie path,
+        # reached-marker path). Shared by the un-persistable and stale
+        # empty cookie regressions so the fixture boilerplate is not
+        # duplicated.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            var = root / "var" / "keila"
+            var.mkdir(parents=True)
+            cookie = var / ".erlang.cookie"
+            prepare_cookie(cookie)
+            reached = root / "reached-stub"
+            libexec = root / "libexec"
+            libexec.mkdir(parents=True)
+            app = libexec / "keila-app"
+            (app / "bin").mkdir(parents=True)
+            stub = app / "bin" / "keila"
+            stub.write_text(
+                f'#!/usr/bin/env bash\ntouch "{reached}"\nexit 0\n',
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            body = heredoc("EOS").replace("__VERSION__", FORMULA_VERSION)
+            body = body.replace(
+                'KEILA_VAR="$KEILA_PACKAGE_ROOT/var/keila"', f'KEILA_VAR="{var}"'
+            )
+            launcher = libexec / "keila"
+            launcher.write_text(body, encoding="utf-8")
+            launcher.chmod(0o755)
+            env = {
+                k: v
+                for k, v in __import__("os").environ.items()
+                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
+            }
+            res = subprocess.run(
+                [str(launcher), "start"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            return res, cookie.exists(), reached.exists()
+
     def test_cookie_persist_failure_aborts_startup(self) -> None:
         # A cookie that cannot be persisted must abort startup rather
         # than boot a node later remote/rpc commands cannot reach.
@@ -276,88 +319,25 @@ class TestKeilaRuntime(unittest.TestCase):
         # is an existing non-empty *directory*: the launcher's publish
         # and read-back both fail there, and startup must not reach
         # the release (the stub records if it is exec'ed).
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            var = root / "var" / "keila"
-            var.mkdir(parents=True)
-            (var / ".erlang.cookie").mkdir()
-            reached = root / "reached-stub"
-            libexec = root / "libexec"
-            libexec.mkdir(parents=True)
-            app = libexec / "keila-app"
-            (app / "bin").mkdir(parents=True)
-            stub = app / "bin" / "keila"
-            stub.write_text(
-                f'#!/usr/bin/env bash\ntouch "{reached}"\nexit 0\n',
-                encoding="utf-8",
-            )
-            stub.chmod(0o755)
-            body = heredoc("EOS").replace("__VERSION__", FORMULA_VERSION)
-            body = body.replace(
-                'KEILA_VAR="$KEILA_PACKAGE_ROOT/var/keila"', f'KEILA_VAR="{var}"'
-            )
-            launcher = libexec / "keila"
-            launcher.write_text(body, encoding="utf-8")
-            launcher.chmod(0o755)
-            env = {
-                k: v
-                for k, v in __import__("os").environ.items()
-                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
-            }
-            res = subprocess.run(
-                [str(launcher), "start"],
-                capture_output=True,
-                text=True,
-                env=env,
-            )
-            self.assertNotEqual(res.returncode, 0)
-            self.assertIn("cookie", (res.stdout + res.stderr).lower())
-            self.assertFalse(reached.exists())
+        res, _cookie_present, reached = self._run_cookie_failure_probe(
+            lambda cookie: cookie.mkdir()
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("cookie", (res.stdout + res.stderr).lower())
+        self.assertFalse(reached)
 
     def test_stale_empty_cookie_fails_closed_without_deletion(self) -> None:
         # A stale empty cookie file must not be deleted by a concurrent
         # first start (which could remove another invocation's freshly
         # published cookie); startup fails closed and leaves it for the
         # operator to remove.
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            var = root / "var" / "keila"
-            var.mkdir(parents=True)
-            cookie = var / ".erlang.cookie"
-            cookie.write_text("", encoding="utf-8")
-            reached = root / "reached-stub"
-            libexec = root / "libexec"
-            libexec.mkdir(parents=True)
-            app = libexec / "keila-app"
-            (app / "bin").mkdir(parents=True)
-            stub = app / "bin" / "keila"
-            stub.write_text(
-                f'#!/usr/bin/env bash\ntouch "{reached}"\nexit 0\n',
-                encoding="utf-8",
-            )
-            stub.chmod(0o755)
-            body = heredoc("EOS").replace("__VERSION__", FORMULA_VERSION)
-            body = body.replace(
-                'KEILA_VAR="$KEILA_PACKAGE_ROOT/var/keila"', f'KEILA_VAR="{var}"'
-            )
-            launcher = libexec / "keila"
-            launcher.write_text(body, encoding="utf-8")
-            launcher.chmod(0o755)
-            env = {
-                k: v
-                for k, v in __import__("os").environ.items()
-                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
-            }
-            res = subprocess.run(
-                [str(launcher), "start"],
-                capture_output=True,
-                text=True,
-                env=env,
-            )
-            self.assertNotEqual(res.returncode, 0)
-            self.assertIn("cannot persist", res.stdout + res.stderr)
-            self.assertTrue(cookie.exists())
-            self.assertFalse(reached.exists())
+        res, cookie_present, reached = self._run_cookie_failure_probe(
+            lambda cookie: cookie.write_text("", encoding="utf-8")
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("cannot persist", res.stdout + res.stderr)
+        self.assertTrue(cookie_present)
+        self.assertFalse(reached)
 
     def test_help_and_version_create_no_state(self) -> None:
         with tempfile.TemporaryDirectory() as td:
