@@ -471,9 +471,10 @@ class Icecast < Formula
       libexec paths, so it seeds <package>/var/icecast/icecast.xml
       (mode 600, generated passwords) the same way. Host libraries
       must resolve libxml2.so.2, libxslt.so.1, libvorbis.so.0,
-      libogg.so.0, libspeex.so.1 and libcurl.so.4 via the host
+      libogg.so.0 and libcurl.so.4 via the host
       loader path (the Homebrew keg links the brewed copies);
-      libigloo.so.0, librhash.so.1, libtheora.so.1, libssl.so.4 and
+      libigloo.so.0, librhash.so.1, libtheora.so.1, libspeex.so.1,
+      libcrypt.so.2, libssl.so.4 and
       libcrypto.so.4 (the openssl@4 closure; libssl needs libcrypto)
       are bundled under lib/ with $ORIGIN RPATHs.
     EOS

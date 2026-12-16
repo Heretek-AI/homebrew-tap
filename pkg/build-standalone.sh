@@ -1103,12 +1103,18 @@ relocate_icecast() {
     rm -f -- "$keg/libexec"
     mkdir -p "$keg/libexec"
     cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # `cp -a` preserves the source's read-only modes (0555 keg dirs,
+    # 0444 files); the launcher edit below would then fail, so make
+    # the staged copies owner-writable here -- the caller's source
+    # tree is untouched.
+    find "$keg/libexec" -exec chmod u+w {} + 2>/dev/null || true
   fi
   if [[ -L "$launcher" ]]; then
     local resolved_launcher
     resolved_launcher="$(readlink -f -- "$launcher")"
     rm -f -- "$launcher"
     cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
   fi
   # Same discipline for every other destination written below: a
   # symlinked share/var/lib parent (or an existing lib/<soname> link)
@@ -1126,6 +1132,10 @@ relocate_icecast() {
       mkdir -p "$keg/$icecast_dir"
       if [[ -d "$resolved_dir" ]]; then
         cp -a "$resolved_dir"/. "$keg/$icecast_dir"/
+        # See above: staged copies inherit the source's read-only
+        # modes; restore owner-writability so later relocation writes
+        # (sample edits, state-dir creation, lib bundling) succeed.
+        find "$keg/$icecast_dir" -exec chmod u+w {} + 2>/dev/null || true
       fi
     fi
   done
@@ -1135,6 +1145,7 @@ relocate_icecast() {
     rm -f -- "$keg/share/icecast/icecast.xml"
     mkdir -p "$keg/share/icecast"
     cp -a -- "$resolved_sample" "$keg/share/icecast/icecast.xml"
+    chmod u+w -- "$keg/share/icecast/icecast.xml"
   fi
   # Remember the baked keg paths before rewriting the assignments:
   # the packaged sample embeds the same roots (pkgshare and var), and

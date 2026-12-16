@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -997,6 +998,16 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("ICECAST_CONFIG", formula)
         self.assertIn("generated source/relay/admin passwords", entry["note"])
         self.assertIn("relocate_icecast", BUILD.read_text(encoding="utf-8"))
+        # The bundled-library closure (incl. speex/crypt) must be listed
+        # as bundled, never as a host-loader requirement: every soname
+        # in "libraries" ships under lib/, so the note must not ask the
+        # operator to provide it from the host loader path.
+        bundled_sonames = [lib.rsplit("/", 1)[-1] for lib in entry["libraries"]]
+        self.assertIn("libspeex.so.1", bundled_sonames)
+        self.assertIn("libcrypt.so.2", bundled_sonames)
+        host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
+        for soname in bundled_sonames:
+            self.assertNotIn(soname, host_clause)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -3592,6 +3603,16 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             ext_lib.mkdir()
             ext_libfile = ext_lib / "libigloo.so.0"
             ext_libfile.write_bytes(b"EXTERNAL-LIB")
+            # Read-only modes on the link targets: the staged copies
+            # inherit them via `cp -a` and must still be owner-writable
+            # afterwards, or the later relocation writes fail (a
+            # regular mode-0444 library would break the bundling copy;
+            # a mode-0555 directory would break later edits and state
+            # directory creation).
+            ext_sample.chmod(0o444)
+            ext_var.chmod(0o555)
+            ext_lib.chmod(0o555)
+            ext_libfile.chmod(0o444)
             # Symlinks at every write destination: the sample file
             # itself, the var/ and lib/ parents, and an existing
             # lib/<soname> inside the real lib/ dir.
@@ -3637,6 +3658,18 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertTrue(bundled.is_file())
             self.assertFalse(bundled.is_symlink())
             self.assertEqual(bundled.read_bytes(), b"stub")
+            # Read-only link targets were materialized owner-writable:
+            # the staged copies accept writes (later relocation steps
+            # edit the sample and overwrite lib/<soname> in place).
+            staged_sample = out / "extracted" / "share" / "icecast" / "icecast.xml"
+            staged_lib_dir = out / "extracted" / "lib"
+            self.assertTrue(os.access(staged_sample, os.W_OK))
+            self.assertTrue(os.access(staged_lib_dir, os.W_OK))
+            self.assertTrue(os.access(bundled, os.W_OK))
+            # The read-only sources are untouched.
+            self.assertEqual(stat.S_IMODE(ext_sample.stat().st_mode), 0o444)
+            self.assertEqual(stat.S_IMODE(ext_var.stat().st_mode), 0o555)
+            self.assertEqual(stat.S_IMODE(ext_libfile.stat().st_mode), 0o444)
 
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
