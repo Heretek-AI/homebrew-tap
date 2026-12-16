@@ -1623,7 +1623,7 @@
       "branch": "develop",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "c7c3c4be0eeacbd21f2cee7f9f45497b9911e39bd40d7802461d7e677933dc74",
+      "formula_sha256": "fab59a732f5691ae9f941bdbf8759c47f093be4f08acbb3546670f40a9b2c62a",
       "variants": {
         "cpu": {
           "status": "enabled",

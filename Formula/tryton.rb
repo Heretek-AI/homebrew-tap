@@ -535,7 +535,7 @@ class Tryton < Formula
     {
       "__PYTHON__"      => python_bin.to_s,
       "__LIBPQ_LIB__"   => formula_opt_lib("libpq").to_s,
-      "__XMLSEC1_BIN__" => formula_opt_bin("libxmlsec1")/"xmlsec1",
+      "__XMLSEC1_BIN__" => (formula_opt_bin("libxmlsec1")/"xmlsec1").to_s,
     }.each do |placeholder, value|
       escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
       inreplace libexec/"trytond", placeholder, escaped
