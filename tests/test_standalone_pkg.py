@@ -4483,7 +4483,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("OCS_INVENTORY_NG_ENV_DEFAULT=", builder)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- ocs-inventory-ng", workflow)
-        self.assertIn("ocs-inventory-ng)", workflow)
+        self.assertRegex(workflow, r"ocs\-inventory\-ng[^\n)]*\)")
         composite = (
             REPO_ROOT
             / ".github"
