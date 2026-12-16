@@ -21,7 +21,8 @@ from pathlib import Path
 
 
 MAX_RETRIES_EXCEEDED = "Max retries exceeded"
-BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com"}
+BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com", "piston-meta.mojang.com"}
+
 
 def load_json(path):
     with open(path, "r", encoding="utf-8") as f:
@@ -45,7 +46,13 @@ def fetch_remote_commit(remote_url, branch, retries=3):
     cmd = ["git", "ls-remote", remote_url, f"refs/heads/{branch}"]
     for attempt in range(1, retries + 1):
         try:
-            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+            res = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=20,
+            )
             if res.returncode == 0:
                 lines = res.stdout.strip().splitlines()
                 if lines:
@@ -123,7 +130,7 @@ def _livecheck_url(content):
     for index, line in enumerate(lines):
         if line.strip() != "livecheck do":
             continue
-        for following in lines[index + 1:index + 4]:
+        for following in lines[index + 1 : index + 4]:
             match = re.match(r'\s*url\s+"([^"]+)"', following)
             if match:
                 return match.group(1)
@@ -193,6 +200,16 @@ def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
             ]
             version = _latest_dotted_version(names)
             if version is None:
+                # Mojang piston-meta version manifest (used by
+                # minecraft-server): {"latest": {"release": "26.4", ...}}.
+                latest = data.get("latest")
+                if isinstance(latest, dict):
+                    match = re.match(
+                        r"^v?(\d+(?:\.\d+)+)$", str(latest.get("release", ""))
+                    )
+                    if match:
+                        version = match.group(1)
+            if version is None:
                 return None, "No dotted-numeric version in livecheck listing"
             return f"v{version}", None
         except Exception as e:
@@ -202,7 +219,9 @@ def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
     return None, MAX_RETRIES_EXCEEDED
 
 
-def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max_version="", offline_dir=None):
+def resolve_rocm_metadata(
+    repo_root, family="gfx1151", min_version="10.1.0", max_version="", offline_dir=None
+):
     if offline_dir:
         meta_file = Path(offline_dir) / f"rocm_{family}.json"
         if meta_file.is_file():
@@ -211,13 +230,15 @@ def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max
     # Native Python resolution for high speed, reliability, and cross-platform execution
     index_urls = [
         "https://nightly.repo.amd.com/rocm/core/tarball/",
-        "https://rocm.nightlies.amd.com/tarball-multi-arch/"
+        "https://rocm.nightlies.amd.com/tarball-multi-arch/",
     ]
     index_content = None
     resolved_index_url = None
 
     for url in index_urls:
-        req = urllib.request.Request(url, headers={"User-Agent": "Heretek-Tap-ChangeGate"})
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Heretek-Tap-ChangeGate"}
+        )
         try:
             with urllib.request.urlopen(req, timeout=12) as resp:
                 content = resp.read().decode("utf-8")
@@ -233,7 +254,7 @@ def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max
 
     # Parse files list
     file_names = []
-    m = re.search(r'const\s+files\s*=\s*(\[.*?\])\s*;', index_content, re.DOTALL)
+    m = re.search(r"const\s+files\s*=\s*(\[.*?\])\s*;", index_content, re.DOTALL)
     if m:
         try:
             entries = json.loads(m.group(1))
@@ -242,15 +263,22 @@ def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max
             pass
 
     if not file_names:
-        file_names = list(set(re.findall(r'therock-dist-linux-[A-Za-z0-9_.\-+]+?\.tar\.gz', index_content)))
+        file_names = list(
+            set(
+                re.findall(
+                    r"therock-dist-linux-[A-Za-z0-9_.\-+]+?\.tar\.gz", index_content
+                )
+            )
+        )
 
     pattern = re.compile(
-        r'^therock-dist-linux-' + re.escape(family) +
-        r'-(\d+)\.(\d+)\.(\d+)(a|rc)(\d{8})(?:\+bkc\.(\d{8}))?\.tar\.gz$'
+        r"^therock-dist-linux-"
+        + re.escape(family)
+        + r"-(\d+)\.(\d+)\.(\d+)(a|rc)(\d{8})(?:\+bkc\.(\d{8}))?\.tar\.gz$"
     )
 
     def parse_semver(v_str):
-        parts = [int(p) for p in re.findall(r'\d+', v_str)]
+        parts = [int(p) for p in re.findall(r"\d+", v_str)]
         while len(parts) < 3:
             parts.append(0)
         return tuple(parts[:3])
@@ -275,14 +303,23 @@ def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max
             continue
 
         stage_rank = 0 if stage == "a" else 1
-        sort_key = (semver[0], semver[1], semver[2], stage_rank, int(stamp), int(bkc_stamp or 0))
+        sort_key = (
+            semver[0],
+            semver[1],
+            semver[2],
+            stage_rank,
+            int(stamp),
+            int(bkc_stamp or 0),
+        )
 
-        candidates.append({
-            "name": name,
-            "version": f"{maj}.{minor}.{patch}{stage}",
-            "build_stamp": stamp,
-            "sort_key": sort_key
-        })
+        candidates.append(
+            {
+                "name": name,
+                "version": f"{maj}.{minor}.{patch}{stage}",
+                "build_stamp": stamp,
+                "sort_key": sort_key,
+            }
+        )
 
     if not candidates:
         return None
@@ -298,7 +335,11 @@ def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max
 
     # Query HEAD for ETag and size
     try:
-        h_req = urllib.request.Request(download_url, method="HEAD", headers={"User-Agent": "Heretek-Tap-ChangeGate"})
+        h_req = urllib.request.Request(
+            download_url,
+            method="HEAD",
+            headers={"User-Agent": "Heretek-Tap-ChangeGate"},
+        )
         with urllib.request.urlopen(h_req, timeout=10) as h_resp:
             etag = h_resp.headers.get("ETag", "").strip('"')
             size_val = h_resp.headers.get("Content-Length", "0")
@@ -316,18 +357,36 @@ def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max
         "build_stamp": winner["build_stamp"],
         "etag": etag,
         "size": size,
-        "last_modified": last_mod
+        "last_modified": last_mod,
     }
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check upstream changes & build matrix")
-    parser.add_argument("--ledger", default=".github/upstream-pins.json", help="Path to upstream ledger JSON")
-    parser.add_argument("--repo-root", default=".", help="Root of homebrew-tap repository")
-    parser.add_argument("--force", default="", help="Comma-separated formula names to force build, or 'all'")
-    parser.add_argument("--dry-run", action="store_true", help="Print summary without writing outputs")
-    parser.add_argument("--offline-fixtures", help="Directory with offline JSON fixtures for testing")
-    parser.add_argument("--token", default=os.getenv("GITHUB_TOKEN"), help="GitHub API Token")
+    parser = argparse.ArgumentParser(
+        description="Check upstream changes & build matrix"
+    )
+    parser.add_argument(
+        "--ledger",
+        default=".github/upstream-pins.json",
+        help="Path to upstream ledger JSON",
+    )
+    parser.add_argument(
+        "--repo-root", default=".", help="Root of homebrew-tap repository"
+    )
+    parser.add_argument(
+        "--force",
+        default="",
+        help="Comma-separated formula names to force build, or 'all'",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print summary without writing outputs"
+    )
+    parser.add_argument(
+        "--offline-fixtures", help="Directory with offline JSON fixtures for testing"
+    )
+    parser.add_argument(
+        "--token", default=os.getenv("GITHUB_TOKEN"), help="GitHub API Token"
+    )
     args = parser.parse_args()
 
     repo_root = Path(args.repo_root).resolve()
@@ -342,16 +401,30 @@ def main():
     max_rocm_ver = rocm_cfg.get("max_version") or ""
     packages = ledger.get("packages", {})
 
-    print(f"[*] Querying AMD ROCm nightly toolchain metadata (min_version={min_rocm_ver})...")
-    rocm_meta_gfx1151 = resolve_rocm_metadata(
-        repo_root, family="gfx1151", min_version=min_rocm_ver, max_version=max_rocm_ver, offline_dir=args.offline_fixtures
+    print(
+        f"[*] Querying AMD ROCm nightly toolchain metadata (min_version={min_rocm_ver})..."
     )
-    current_rocm_stamp = rocm_meta_gfx1151.get("build_stamp") if rocm_meta_gfx1151 else None
+    rocm_meta_gfx1151 = resolve_rocm_metadata(
+        repo_root,
+        family="gfx1151",
+        min_version=min_rocm_ver,
+        max_version=max_rocm_ver,
+        offline_dir=args.offline_fixtures,
+    )
+    current_rocm_stamp = (
+        rocm_meta_gfx1151.get("build_stamp") if rocm_meta_gfx1151 else None
+    )
     current_rocm_etag = rocm_meta_gfx1151.get("etag") if rocm_meta_gfx1151 else None
-    current_rocm_filename = rocm_meta_gfx1151.get("filename") if rocm_meta_gfx1151 else None
-    current_rocm_index = rocm_meta_gfx1151.get("index_url") if rocm_meta_gfx1151 else None
+    current_rocm_filename = (
+        rocm_meta_gfx1151.get("filename") if rocm_meta_gfx1151 else None
+    )
+    current_rocm_index = (
+        rocm_meta_gfx1151.get("index_url") if rocm_meta_gfx1151 else None
+    )
 
-    print(f"    Resolved ROCm nightly build stamp: {current_rocm_stamp} ({current_rocm_filename})")
+    print(
+        f"    Resolved ROCm nightly build stamp: {current_rocm_stamp} ({current_rocm_filename})"
+    )
 
     # Inspect upstreams in parallel
     print(f"[*] Checking {len(packages)} tracked packages for upstream changes...")
@@ -373,13 +446,30 @@ def main():
                 upstream_results[pkg_name] = (None, None)
                 continue
             elif track_type == "commit":
-                future = executor.submit(fetch_remote_commit, pkg_info["remote"], pkg_info["branch"])
-            elif track_type in ("release", "rolling_release", "multi_asset_release", "builder"):
-                future = executor.submit(fetch_latest_release, pkg_info["repo"], args.token)
+                future = executor.submit(
+                    fetch_remote_commit, pkg_info["remote"], pkg_info["branch"]
+                )
+            elif track_type in (
+                "release",
+                "rolling_release",
+                "multi_asset_release",
+                "builder",
+            ):
+                future = executor.submit(
+                    fetch_latest_release, pkg_info["repo"], args.token
+                )
             elif track_type == "bundle_release":
-                future = executor.submit(fetch_latest_bundle_version, pkg_info.get("formula", pkg_name), repo_root)
+                future = executor.submit(
+                    fetch_latest_bundle_version,
+                    pkg_info.get("formula", pkg_name),
+                    repo_root,
+                )
             else:
-                future = executor.submit(fetch_remote_commit, pkg_info["remote"], pkg_info.get("branch", "main"))
+                future = executor.submit(
+                    fetch_remote_commit,
+                    pkg_info["remote"],
+                    pkg_info.get("branch", "main"),
+                )
             future_to_pkg[future] = pkg_name
 
         for future in concurrent.futures.as_completed(future_to_pkg):
@@ -392,14 +482,20 @@ def main():
     changed_formulas = set()
     audit_table = []
 
-    force_all = (args.force == "all")
-    forced_set = set(re.split(r"[,\s]+", args.force.strip())) if args.force and not force_all else set()
+    force_all = args.force == "all"
+    forced_set = (
+        set(re.split(r"[,\s]+", args.force.strip()))
+        if args.force and not force_all
+        else set()
+    )
 
     for pkg_name, pkg_info in packages.items():
         formula = pkg_info.get("formula", pkg_name)
         variants = pkg_info.get("variants", {})
         current_formula_sha = get_formula_sha256(formula, repo_root)
-        formula_changed = (current_formula_sha and current_formula_sha != pkg_info.get("formula_sha256"))
+        formula_changed = current_formula_sha and current_formula_sha != pkg_info.get(
+            "formula_sha256"
+        )
 
         target_ref, err = upstream_results.get(pkg_name, (None, "Unknown error"))
         if err:
@@ -408,13 +504,15 @@ def main():
         for var_name, var_info in variants.items():
             status = var_info.get("status", "enabled")
             if status != "enabled":
-                audit_table.append({
-                    "formula": formula,
-                    "variant": var_name,
-                    "status": "excluded",
-                    "reason": var_info.get("reason", "Disabled in ledger"),
-                    "action": "SKIPPED"
-                })
+                audit_table.append(
+                    {
+                        "formula": formula,
+                        "variant": var_name,
+                        "status": "excluded",
+                        "reason": var_info.get("reason", "Disabled in ledger"),
+                        "action": "SKIPPED",
+                    }
+                )
                 continue
 
             backend = var_info.get("backend", "cpu")
@@ -422,12 +520,24 @@ def main():
             last_rocm_stamp = var_info.get("last_rocm_stamp")
 
             reasons = []
-            if force_all or formula in forced_set or f"{formula}:{var_name}" in forced_set:
+            if (
+                force_all
+                or formula in forced_set
+                or f"{formula}:{var_name}" in forced_set
+            ):
                 reasons.append("forced")
             if target_ref and target_ref != last_commit:
-                reasons.append(f"upstream-update({last_commit[:7] if last_commit else 'none'}->{target_ref[:7]})")
-            if backend == "rocm" and current_rocm_stamp and current_rocm_stamp != last_rocm_stamp:
-                reasons.append(f"rocm-bump({last_rocm_stamp or 'none'}->{current_rocm_stamp})")
+                reasons.append(
+                    f"upstream-update({last_commit[:7] if last_commit else 'none'}->{target_ref[:7]})"
+                )
+            if (
+                backend == "rocm"
+                and current_rocm_stamp
+                and current_rocm_stamp != last_rocm_stamp
+            ):
+                reasons.append(
+                    f"rocm-bump({last_rocm_stamp or 'none'}->{current_rocm_stamp})"
+                )
             if formula_changed:
                 reasons.append("formula-rb-edited")
 
@@ -451,42 +561,52 @@ def main():
                     "target_rocm_stamp": current_rocm_stamp or "",
                     "target_rocm_filename": current_rocm_filename or "",
                     "target_rocm_etag": current_rocm_etag or "",
-                    "reasons": reasons
+                    "reasons": reasons,
                 }
                 matrix_includes.append(matrix_entry)
 
                 if var_info.get("hw_validate", False) and backend == "rocm":
-                    hw_matrix_includes.append({
+                    hw_matrix_includes.append(
+                        {
+                            "formula": formula,
+                            "variant": var_name,
+                            "target_commit": target_ref or last_commit or "HEAD",
+                        }
+                    )
+
+                audit_table.append(
+                    {
                         "formula": formula,
                         "variant": var_name,
-                        "target_commit": target_ref or last_commit or "HEAD"
-                    })
-
-                audit_table.append({
-                    "formula": formula,
-                    "variant": var_name,
-                    "status": "DIRTY",
-                    "reason": ", ".join(reasons),
-                    "action": "BUILD"
-                })
+                        "status": "DIRTY",
+                        "reason": ", ".join(reasons),
+                        "action": "BUILD",
+                    }
+                )
             else:
-                audit_table.append({
-                    "formula": formula,
-                    "variant": var_name,
-                    "status": "UP-TO-DATE",
-                    "reason": f"commit={last_commit[:7] if last_commit else 'none'}",
-                    "action": "NO-OP"
-                })
+                audit_table.append(
+                    {
+                        "formula": formula,
+                        "variant": var_name,
+                        "status": "UP-TO-DATE",
+                        "reason": f"commit={last_commit[:7] if last_commit else 'none'}",
+                        "action": "NO-OP",
+                    }
+                )
 
     has_work = len(matrix_includes) > 0
     matrix_output = {"include": matrix_includes}
     hw_matrix_output = {"include": hw_matrix_includes}
 
     print("\n" + "=" * 80)
-    print(f"{'FORMULA':<22} {'VARIANT':<10} {'STATUS':<12} {'ACTION':<8} {'REASONS / DETAILS'}")
+    print(
+        f"{'FORMULA':<22} {'VARIANT':<10} {'STATUS':<12} {'ACTION':<8} {'REASONS / DETAILS'}"
+    )
     print("-" * 80)
     for row in audit_table:
-        print(f"{row['formula']:<22} {row['variant']:<10} {row['status']:<12} {row['action']:<8} {row['reason']}")
+        print(
+            f"{row['formula']:<22} {row['variant']:<10} {row['status']:<12} {row['action']:<8} {row['reason']}"
+        )
     print("=" * 80)
     print(f"Total jobs to execute: {len(matrix_includes)}")
 
@@ -497,11 +617,17 @@ def main():
         f"- **Active Jobs Scheduled**: `{len(matrix_includes)}`",
         "",
         "| Formula | Variant | Status | Action | Reasons / Details |",
-        "| :--- | :--- | :--- | :--- | :--- |"
+        "| :--- | :--- | :--- | :--- | :--- |",
     ]
     for row in audit_table:
-        status_badge = "🟢 Up-to-date" if row['status'] == "UP-TO-DATE" else ("🔴 Rebuild" if row['status'] == "DIRTY" else "⚪ Excluded")
-        summary_lines.append(f"| `{row['formula']}` | `{row['variant']}` | {status_badge} | **{row['action']}** | {row['reason']} |")
+        status_badge = (
+            "🟢 Up-to-date"
+            if row["status"] == "UP-TO-DATE"
+            else ("🔴 Rebuild" if row["status"] == "DIRTY" else "⚪ Excluded")
+        )
+        summary_lines.append(
+            f"| `{row['formula']}` | `{row['variant']}` | {status_badge} | **{row['action']}** | {row['reason']} |"
+        )
     summary_md = "\n".join(summary_lines)
 
     step_summary_path = os.getenv("GITHUB_STEP_SUMMARY")

@@ -512,6 +512,88 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("relocate_inbox_zero()", builder)
         self.assertIn("INBOX_ZERO_NODE=", builder)
 
+    def test_minecraft_server_standalone_registration_and_port(self):
+        # Official Mojang Minecraft: Java Edition server (issue #412) is a
+        # text keg: pinned server.jar + self-locating launcher, no ELF,
+        # loopback 127.0.0.1:18138 (wave54c assigned port), Java 25, and a
+        # proprietary Minecraft EULA posture.
+        formula = (REPO_ROOT / "Formula" / "minecraft-server.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("license :cannot_represent", formula)
+        self.assertIn(
+            'url "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar"',
+            formula,
+        )
+        self.assertIn('version "26.4"', formula)
+        self.assertIn(
+            'sha256 "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d"',
+            formula,
+        )
+        self.assertIn('depends_on "openjdk@25"', formula)
+        self.assertIn("Minecraft EULA", formula)
+        self.assertIn("server-port=18138", formula)
+        self.assertIn("127.0.0.1:18138", formula)
+        self.assertIn("enable-rcon=false", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["minecraft-server"]
+        self.assertEqual(entry["formula"], "minecraft-server")
+        self.assertEqual(entry["repo"], "Mojang/minecraft-server")
+        self.assertEqual(entry["version"], "26.4")
+        self.assertEqual(entry["binaries"], ["bin/minecraft-server"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("Minecraft EULA", entry["note"])
+        self.assertIn("Java 25", entry["note"])
+        self.assertIn("18138", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["minecraft-server"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(pin["track"], "bundle_release")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "26.4")
+        self.assertNotEqual(pin["formula_sha256"], "0" * 64)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["minecraft-server"]["port"], 18138)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18138
+        }
+        self.assertEqual(claimed, {"minecraft-server": 18138})
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["minecraft-server"]
+        self.assertEqual(spec["binaries"], ["bin/minecraft-server"])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/minecraft-server", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/minecraft-server", "--help"])
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "minecraft-server" ]', action)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^\s+- minecraft-server\s*$")
+        self.assertRegex(workflow, r"minecraft\-server(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_minecraft_server()", builder)
+        self.assertIn("MINECRAFT_SERVER_JAVA=", builder)
+        self.assertIn("MINECRAFT_SERVER_VAR_DEFAULT=", builder)
+        # Reserved range covers the wave54c 181xx assigned port.
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+
     def test_openregex_version_and_external_redis(self):
         # The standalone registry version must match the formula's
         # explicit (commit-derived) version at the pin, and Redis is an

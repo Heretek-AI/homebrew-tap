@@ -1618,44 +1618,6 @@
         }
       }
     },
-    "mantisbt": {
-      "formula": "mantisbt",
-      "remote": "https://github.com/mantisbt/mantisbt.git",
-      "repo": "mantisbt/mantisbt",
-      "branch": "master",
-      "track": "release",
-      "timeout_minutes": 60,
-      "formula_sha256": "37b49d65c5035084c20cdd7bf86d7a7eb6588cf2c9cdd31c7fa867cf98b1e49a",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "release-2.29.0",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "PHP web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "PHP web application; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "PHP web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "PHP web application; no Vulkan backend upstream"
-        }
-      }
-    },
     "tryton": {
       "formula": "tryton",
       "remote": "https://github.com/tryton/trytond.git",
@@ -2188,6 +2150,44 @@
         }
       }
     },
+    "mantisbt": {
+      "formula": "mantisbt",
+      "remote": "https://github.com/mantisbt/mantisbt.git",
+      "repo": "mantisbt/mantisbt",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "37b49d65c5035084c20cdd7bf86d7a7eb6588cf2c9cdd31c7fa867cf98b1e49a",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "release-2.29.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "PHP web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "PHP web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "PHP web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "PHP web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "grimmory": {
       "formula": "grimmory",
       "remote": "https://github.com/grimmory-tools/grimmory.git",
@@ -2339,6 +2339,43 @@
         "cpu": {
           "status": "excluded",
           "reason": "Plugins target AMD gfx1151 HIP only; CPU fake backend is test-only"
+        }
+      }
+    },
+    "minecraft-server": {
+      "formula": "minecraft-server",
+      "remote": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+      "repo": "Mojang/minecraft-server",
+      "track": "bundle_release",
+      "timeout_minutes": 60,
+      "formula_sha256": "75bfb33c683fea20ae540251a45731a71593c16346a5f1415fb22d8596e121be",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "26.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Java game server (proprietary jar); no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Java game server; CPU-only server jar"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Java game server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Java game server; no Vulkan backend upstream"
         }
       }
     }

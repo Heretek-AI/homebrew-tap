@@ -377,18 +377,6 @@
       ],
       "note": "C streaming media server (Ogg/Opus/WebM/MP3) built from the pinned upstream 2.5.0 source tarball (upstream publishes no Linux/macOS binaries; Homebrew core still ships 2.4.4). The self-locating launcher seeds the editable config on first run at <package>/var/icecast/icecast.xml (loopback 127.0.0.1:18034, generated source/relay/admin passwords, mode 600; the pkgshare copy is the pristine password-free sample, and relocation rewrites the baked var/libexec paths). Run ./bin/icecast (foreground; -b daemonizes) and verify with curl http://127.0.0.1:18034/status-json.xsl. Upstream icecast2 refuses to run as root (unless PID 1), so in an LXC/container or root shell create an unprivileged user owning var/icecast + var/log/icecast and launch as that user (e.g. sudo -u icecast ./bin/icecast); the launcher refuses root with this guidance. Public streaming needs an operator bind/port change plus own TLS reverse proxy or port-forward. libigloo.so.0, librhash.so.1, libtheora.so.1, libspeex.so.1, libcrypt.so.2 and the openssl@4 closure libssl.so.4 + libcrypto.so.4 are bundled under lib/ (relocation copies them from the dep kegs); every other DT_NEEDED (libxml2.so.2, libxslt.so.1, libvorbis.so.0, libogg.so.0, libtheora.so.0, libcurl.so.4, libc/libm) must resolve from the host loader path or an operator LD_LIBRARY_PATH pointed at the brewed copies."
     },
-    "mantisbt": {
-      "formula": "mantisbt",
-      "repo": "mantisbt/mantisbt",
-      "version": "2.29.0",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/mantisbt"
-      ],
-      "libraries": [],
-      "note": "PHP bug tracker (2.29.0; upstream publishes release tags with no GitHub Release assets) installed from the pinned release-2.29.0 source tarball minus upstream buildrelease.py exclusions (build/, tests/, docbook/, composer files, VCS/CI files) under libexec/app, with vendor/ populated by a pinned composer install --no-dev during the build (the tag archive ships none; composer is build-only), plus a self-locating launcher that renders nginx + php-fpm configs under var/mantisbt/run (php-fpm pool sets MANTIS_CONFIG_FOLDER=<package>/var/mantisbt/config) and supervises both processes. Text-only keg (no ELF). Standalone relocation (relocate_mantisbt in pkg/build-standalone.sh) rewrites the baked nginx/php-fpm paths to nginx/php-fpm from PATH (the host must provide nginx and PHP 8.1-8.5 php-fpm with mysqli or pgsql, mbstring and fileinfo extensions) and the var default to <package>/var/mantisbt (MANTISBT_VAR still overrides), so no Homebrew prefix is needed at runtime. An external MySQL/MariaDB or PostgreSQL database is required and is not bundled (no credentials seeded): edit the seeded var/mantisbt/config/config_inc.php (DB credentials, $g_crypto_master_salt), then run /admin/install.php once to create the schema. Service bind: 127.0.0.1:18059 (MANTISBT_HOST/MANTISBT_PORT; upstream has no server/port default); front public use with a TLS reverse proxy and set $g_path to the public URL."
-    },
     "notifuse": {
       "formula": "notifuse",
       "repo": "Notifuse/notifuse",
@@ -484,6 +472,18 @@
       "libraries": [],
       "note": "Ebook and audiobook collection manager (Readarr revival) built from the pinned develop commit 3ac41f7e31427684a37138e8e539b7e6c7b73869 (upstream publishes only Docker images, no tags or releases): Yarn 1.x + webpack frontend and self-contained .NET 6 linux-x64 publish built with the dotnet@8 SDK (the .NET 6 runtime is bundled). Text launcher bin/bookshelf -> libexec/bookshelf has baked Homebrew sqlite/ICU library directories, the publish tree path and the var default; standalone relocation (relocate_bookshelf in pkg/build-standalone.sh) rewrites them to package-relative libexec/bin and <package>/var/bookshelf and drops the Homebrew library directories, so the host must resolve libsqlite3.so.0 and ICU via the system loader path. The builder inventories and $ORIGIN-rewrites every ELF under libexec/bin (including Readarr.Update). Defaults to 127.0.0.1:18153 (Readarr__Server__BindAddress/Readarr__Server__Port env; upstream default *:8787) and Hardcover metadata (METADATA_URL=https://hardcover.bookinfo.pro, HARDCOVER=true; Goodreads softcover via https://api.bookinfo.pro + HARDCOVER=false). Data (config.xml, readarr.db, logs.db, cache.db) lives under var/bookshelf by default (BOOKSHELF_DATA_DIR overrides; must be absolute), with SQLite embedded; PostgreSQL is optional and external via Readarr__Postgres__* (create readarr-main, readarr-log and readarr-cache beforehand). Complete the first-run setup in the web UI immediately, enable authentication before any non-loopback use and front the loopback port with a TLS reverse proxy; a fresh install has no authentication method and accepts anonymous requests until one is set. The built-in self-updater is disabled via package_info UpdateMethod=External; update with brew upgrade or the standalone updater. Linux x86_64 only; GPL-3.0-only."
     },
+    "mantisbt": {
+      "formula": "mantisbt",
+      "repo": "mantisbt/mantisbt",
+      "version": "2.29.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/mantisbt"
+      ],
+      "libraries": [],
+      "note": "PHP bug tracker (2.29.0; upstream publishes release tags with no GitHub Release assets) installed from the pinned release-2.29.0 source tarball minus upstream buildrelease.py exclusions (build/, tests/, docbook/, composer files, VCS/CI files) under libexec/app, with vendor/ populated by a pinned composer install --no-dev during the build (the tag archive ships none; composer is build-only), plus a self-locating launcher that renders nginx + php-fpm configs under var/mantisbt/run (php-fpm pool sets MANTIS_CONFIG_FOLDER=<package>/var/mantisbt/config) and supervises both processes. Text-only keg (no ELF). Standalone relocation (relocate_mantisbt in pkg/build-standalone.sh) rewrites the baked nginx/php-fpm paths to nginx/php-fpm from PATH (the host must provide nginx and PHP 8.1-8.5 php-fpm with mysqli or pgsql, mbstring and fileinfo extensions) and the var default to <package>/var/mantisbt (MANTISBT_VAR still overrides), so no Homebrew prefix is needed at runtime. An external MySQL/MariaDB or PostgreSQL database is required and is not bundled (no credentials seeded): edit the seeded var/mantisbt/config/config_inc.php (DB credentials, $g_crypto_master_salt), then run /admin/install.php once to create the schema. Service bind: 127.0.0.1:18059 (MANTISBT_HOST/MANTISBT_PORT; upstream has no server/port default); front public use with a TLS reverse proxy and set $g_path to the public URL."
+    },
     "grimmory": {
       "formula": "grimmory",
       "repo": "grimmory-tools/grimmory",
@@ -538,6 +538,18 @@
         "lib/libcrucible_deepseekv41.so"
       ],
       "note": "Native C++20/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo (gfx1151) serving OpenAI and Anthropic APIs with MTP/DFlash2 speculative decoding and a tiered memory/SSD KV cache, built from the pinned upstream commit 9dfc8dc (VERSION 0.44.32) mirroring upstream's Dockerfile plugin builds (CMake/Ninja gfx1151 portable libcrucible_qwen4/flashnext/glm5next/inkling2/deepseekv41.so targets with CRUCIBLE_EMBED_RPATH=OFF) and the zero-Python Rust crucible server (cargo install --locked --offline against rust/Cargo.lock with CRUCIBLE_STATIC_CODECS=1 linking Homebrew's static jpeg-turbo/webp/zlib archives, so bin/crucible needs only core glibc/libm/libgcc_s and no distro libjpeg/libwebp/libz SONAME). The five plugins install as lib/libcrucible_*.so with RPATH normalized to the shared heretek-ai/tap/rocm-runtime 10.3.0a20261126 keg plus lib/crucible/ relative symlinks for upstream's <exe_dir>/../lib/crucible/ auto-discovery without CRUCIBLE_PLUGIN_DIR. Standalone publish builds with --with-rocm-runtime so the rocm-runtime libraries co-install under lib/ and every ELF resolves DT_NEEDED via $ORIGIN/../lib (bin/) or $ORIGIN (lib/). Requires AMD Strix Halo (gfx1151, Ryzen AI Max+ 395) with 96-128 GB unified memory and amdgpu.gttsize/ttm.pages_limit kernel parameters; model weights are not bundled (download a checkpoint such as ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw via crucible pull or Hugging Face before first serve). Defaults to 127.0.0.1:18159 in the tap service (upstream default is 127.0.0.1:8790) with CRUCIBLE_PLE_HOST=1; non-loopback binds require --api-key-file (the ProxmoxVE installer generates /opt/crucible/api-key). The ProxmoxVE tap-pkg contract installs the standalone tarball under /opt/crucible/current with bin/crucible + lib/libcrucible_*.so."
+    },
+    "minecraft-server": {
+      "formula": "minecraft-server",
+      "repo": "Mojang/minecraft-server",
+      "version": "26.4",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/minecraft-server"
+      ],
+      "libraries": [],
+      "note": "Official Minecraft: Java Edition dedicated server (Mojang 26.4) as a script-only text keg: the pinned official server.jar (64 MB bundler carrying META-INF/versions/26.4/server-26.4.jar; downloaded from Mojang's piston-data CDN per the piston-meta version manifest, SHA-256 1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d) sits under share/minecraft-server and a self-locating bin/minecraft-server -> libexec/minecraft-server shell launcher execs it. Mojang publishes no source repository or GitHub releases: repo is the vendor/product label only, used with the bundle_release livecheck (piston-meta version manifest) rather than a GitHub API. No ELF ships in the package; the host must provide Java 25 or newer on PATH (upstream java-runtime-epsilon; the Homebrew formula depends on openjdk@25 and standalone relocation rewrites MINECRAFT_SERVER_JAVA from the brewed openjdk@25 path to `java`). The launcher seeds share/minecraft-server/server.properties into <package>/var/minecraft-server/server.properties (loopback 127.0.0.1:18138, query/RCON disabled, upstream default 0.0.0.0:25565) and eula.txt with eula=false on first run only (mode 600), refusing to start until the operator accepts the proprietary Minecraft EULA by setting eula=true (https://aka.ms/MinecraftEULA); no secrets are bundled and no credentials are seeded (online-mode=true uses Mojang authentication; enable-rcon defaults false). Relocation (relocate_minecraft_server in pkg/build-standalone.sh) rewrites MINECRAFT_SERVER_JAVA to PATH java and defaults the var tree to <package>/var/minecraft-server (MINECRAFT_SERVER_VAR overrides; the ProxmoxVE installer pins /opt/minecraft-server/var/minecraft-server). The Java Edition protocol has no TLS listener; do not expose the loopback port raw."
     }
   }
 }

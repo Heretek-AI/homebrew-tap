@@ -146,6 +146,22 @@ SAMPLE_BUNDLE_FORMULA = """class StremioService < Formula
 end
 """
 
+SAMPLE_MOJANG_FORMULA = """class MinecraftServer < Formula
+  desc "Official Minecraft: Java Edition multiplayer server"
+  homepage "https://www.minecraft.net/en-us/download/server"
+  url "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar"
+  version "26.4"
+  sha256 "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d"
+  license :cannot_represent
+
+  livecheck do
+    url "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+    strategy :page_match
+    regex(/"latest"\\s*:\\s*\\{\\s*"release"\\s*:\\s*"(\\d+(?:\\.\\d+)*)"/i)
+  end
+end
+"""
+
 
 SAMPLE_MANTISBT_FORMULA = """class Mantisbt < Formula
   desc "PHP-based bug tracker with MySQL, MariaDB or PostgreSQL database"
@@ -912,6 +928,208 @@ end
             self.assertIn(
                 "https://dl.strem.io/server/v4.25.0/desktop/server.js",
                 formula_file.read_text(encoding="utf-8"),
+            )
+
+    def test_update_bundle_release_formula_resolves_mojang_release_artifact(self):
+        # Mojang's server.jar URL is content-addressed by SHA1 and does
+        # not embed the release version, so the bundle updater must
+        # resolve latest.release -> version metadata -> downloads.server
+        # .url and rewrite url/version/sha256 together.
+        manifest_url = (
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+        )
+        new_sha1 = "a" * 40
+        new_url = (
+            f"https://piston-data.mojang.com/v1/objects/{new_sha1}/server.jar"
+        )
+        metadata_url = (
+            f"https://piston-meta.mojang.com/v1/packages/{'b' * 40}/26.5.json"
+        )
+        manifest = {
+            "latest": {"release": "26.5", "snapshot": "26.5.1-rc-1"},
+            "versions": [
+                {
+                    "id": "26.4",
+                    "url": "https://piston-meta.mojang.com/v1/packages/"
+                    f"{'c' * 40}/26.4.json",
+                },
+                {"id": "26.5", "url": metadata_url},
+            ],
+        }
+        metadata = {
+            "downloads": {
+                "server": {"url": new_url, "sha1": new_sha1, "size": 12345}
+            }
+        }
+        new_digest = "d" * 64
+
+        def fake_fetch(url, token=None):
+            if url == manifest_url:
+                return manifest
+            if url == metadata_url:
+                return metadata
+            raise AssertionError(f"unexpected fetch: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json", side_effect=fake_fetch) as fetch,
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ) as download,
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn('version "26.5"', updated)
+            self.assertIn(f'url "{new_url}"', updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("61082a6d523bb729ae1e775a0c3c74bdee576c27", updated)
+            self.assertNotIn(
+                "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d",
+                updated,
+            )
+            self.assertEqual(
+                [call.args for call in fetch.call_args_list],
+                [(manifest_url,), (metadata_url,)],
+            )
+            download.assert_called_once_with(new_url)
+
+    def test_update_bundle_release_formula_mojang_no_advance_unchanged(self):
+        manifest_url = (
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+        )
+        manifest = {
+            "latest": {"release": "26.4"},
+            "versions": [
+                {
+                    "id": "26.4",
+                    "url": "https://piston-meta.mojang.com/v1/packages/"
+                    f"{'c' * 40}/26.4.json",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json", return_value=manifest) as fetch,
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                ) as download,
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertFalse(changed)
+            fetch.assert_called_once_with(manifest_url)
+            download.assert_not_called()
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_MOJANG_FORMULA
+            )
+
+    def test_update_bundle_release_formula_mojang_refuses_unsafe_artifact(self):
+        manifest_url = (
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+        )
+        new_sha1 = "a" * 40
+        metadata_url = (
+            f"https://piston-meta.mojang.com/v1/packages/{'b' * 40}/26.5.json"
+        )
+        manifest = {
+            "latest": {"release": "26.5"},
+            "versions": [{"id": "26.5", "url": metadata_url}],
+        }
+        unsafe_urls = (
+            f"https://evil.example/v1/objects/{new_sha1}/server.jar",
+            f"https://piston-data.mojang.com.evil.example/v1/objects/{new_sha1}/server.jar",
+        )
+        for unsafe_url in unsafe_urls:
+            with self.subTest(unsafe_url=unsafe_url):
+                metadata = {
+                    "downloads": {
+                        "server": {"url": unsafe_url, "sha1": new_sha1}
+                    }
+                }
+
+                def fake_fetch(url, token=None):
+                    if url == manifest_url:
+                        return manifest
+                    if url == metadata_url:
+                        return metadata
+                    raise AssertionError(f"unexpected fetch: {url}")
+
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    formula_file = self._write_formula(
+                        tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+                    )
+                    with (
+                        patch("update_formulae.fetch_json", side_effect=fake_fetch),
+                        patch(
+                            "update_formulae.download_and_compute_sha256",
+                        ) as download,
+                    ):
+                        changed = update_formulae.update_bundle_release_formula(
+                            str(formula_file), dry_run=False, base_dir=tmpdir
+                        )
+                    self.assertFalse(changed)
+                    download.assert_not_called()
+                    self.assertEqual(
+                        formula_file.read_text(encoding="utf-8"),
+                        SAMPLE_MOJANG_FORMULA,
+                    )
+
+    def test_update_bundle_release_formula_mojang_refuses_sha1_mismatch(self):
+        manifest_url = (
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+        )
+        new_sha1 = "a" * 40
+        artifact_url = (
+            f"https://piston-data.mojang.com/v1/objects/{new_sha1}/server.jar"
+        )
+        metadata_url = (
+            f"https://piston-meta.mojang.com/v1/packages/{'b' * 40}/26.5.json"
+        )
+        manifest = {
+            "latest": {"release": "26.5"},
+            "versions": [{"id": "26.5", "url": metadata_url}],
+        }
+        metadata = {
+            "downloads": {
+                "server": {"url": artifact_url, "sha1": "f" * 40}
+            }
+        }
+
+        def fake_fetch(url, token=None):
+            if url == manifest_url:
+                return manifest
+            if url == metadata_url:
+                return metadata
+            raise AssertionError(f"unexpected fetch: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json", side_effect=fake_fetch),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                ) as download,
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertFalse(changed)
+            download.assert_not_called()
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_MOJANG_FORMULA
             )
 
     def test_update_upstream_release_formula_updates_xiph_tarball(self):
