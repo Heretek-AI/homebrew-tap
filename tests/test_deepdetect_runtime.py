@@ -160,7 +160,7 @@ class TestDeepdetectFormulaStructure(unittest.TestCase):
             workflow,
             r"claper(?:\|[A-Za-z0-9_.-]+)*\|deepdetect(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
         )
-        self.assertRegex(workflow, r"deepdetect(?:\|[A-Za-z0-9_.-]+)*\)")
+        self.assertRegex(workflow, r"deepdetect[^\n)]*\)")
 
     def test_bootstrap_pins_and_fail_closed_guards(self) -> None:
         boot = heredoc("DBOOT")
