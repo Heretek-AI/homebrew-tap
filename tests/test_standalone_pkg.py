@@ -3007,7 +3007,7 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("jellyfin-vue", workflow)
         self.assertRegex(workflow, r"(?m)^\s*- jellyfin-vue$")
-        self.assertIn("|jellyfin-vue) script_only=1 ;;", workflow)
+        self.assertRegex(workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
         action = (
             REPO_ROOT
             / ".github"
