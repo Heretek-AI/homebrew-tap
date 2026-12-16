@@ -22,7 +22,7 @@
       "port": 18033,
       "executable": "mybibliotheca",
       "configurable": true,
-      "notes": "Set with MYBIBLIOTHECA_PORT=18033 in the service environment (launcher default; gunicorn -b 127.0.0.1:18033). Upstream Docker default binds 0.0.0.0:5054. Requires an external PostgreSQL (POSTGRES_* / POSTGRES_DSN via the service env file); Redis is optional (cache misses fall back, sessions default to filesystem). 18033 is the next free sequential tap-facing port: main uses 18027 stump, and open branches claim 18028 photo-gallery (PR #184), 18029 mermaid-live-editor (PR #185), 18030 dasharr (PR #191; 18031 is dasharr's internal backend port) and 18032 phanpy (PR #198)."
+      "notes": "Set with MYBIBLIOTHECA_PORT=18033 in the service environment (launcher default; gunicorn -b 127.0.0.1:18033). Upstream Docker default binds 0.0.0.0:5054. Requires an external PostgreSQL (POSTGRES_* / POSTGRES_DSN via the service env file); Redis is optional (cache misses fall back, sessions default to filesystem). 18033 is the next free sequential tap-facing port: main uses 18027 stump, 18029 mermaid-live-editor (PR #185) and 18032 phanpy (PR #198), and open branches claim 18028 photo-gallery (PR #184) and 18030 dasharr (PR #191; 18031 is dasharr's internal backend port)."
     },
     "project-maya": {
       "port": 18005,
