@@ -178,6 +178,137 @@ class Gamevault < Formula
         exit 1
       fi
 
+      # Upstream resolveEnv precedence is _FILE, then the direct
+      # variable, then the operator's config.yaml, then upstream's
+      # own default -- so exporting packaged defaults before Node
+      # starts would shadow YAML volumes (and DB_SYSTEM/SERVER_PORT)
+      # entirely. The helpers below extract just the scalar values
+      # this launcher needs (direct key first, then the nested
+      # VOLUMES:/DB:/SERVER: mapping, case-insensitively like
+      # upstream's getYamlValueByPath; plain nulls read as empty);
+      # resolution order is applied per variable where used.
+      _gamevault_yaml_scalar() {
+        local _yu_value="$1" _yu_rest="" _yu_char="" _yu_out=""
+        local _yu_i=0 _yu_next=0 _yu_backslash=$'\\'
+        _gv_scalar_value=""
+        _gv_scalar_quoted=0
+        _yu_value="${_yu_value#"${_yu_value%%[![:space:]]*}"}"
+        if [[ "$_yu_value" == \"* ]]; then
+          _gv_scalar_quoted=1
+          _yu_rest="${_yu_value:1}"
+          while [[ "$_yu_i" -lt "${#_yu_rest}" ]]; do
+            _yu_char="${_yu_rest:_yu_i:1}"
+            _yu_next=$((_yu_i + 1))
+            if [[ "$_yu_char" == "$_yu_backslash" && "$_yu_next" -lt "${#_yu_rest}" ]]; then
+              _yu_i="$_yu_next"
+              _yu_out+="${_yu_rest:_yu_i:1}"
+            elif [[ "$_yu_char" == '"' ]]; then
+              break
+            else
+              _yu_out+="$_yu_char"
+            fi
+            _yu_i=$((_yu_i + 1))
+          done
+          _gv_scalar_value="$_yu_out"
+        elif [[ "$_yu_value" == \'* ]]; then
+          _gv_scalar_quoted=1
+          _yu_rest="${_yu_value:1}"
+          while [[ "$_yu_i" -lt "${#_yu_rest}" ]]; do
+            _yu_char="${_yu_rest:_yu_i:1}"
+            _yu_next=$((_yu_i + 1))
+            if [[ "$_yu_char" == "'" ]]; then
+              if [[ "$_yu_next" -lt "${#_yu_rest}" && \
+                    "${_yu_rest:_yu_next:1}" == "'" ]]; then
+                _yu_out+="$_yu_char"
+                _yu_i=$((_yu_next + 1))
+                continue
+              fi
+              break
+            fi
+            _yu_out+="$_yu_char"
+            _yu_i=$((_yu_i + 1))
+          done
+          _gv_scalar_value="$_yu_out"
+        else
+          if [[ "$_yu_value" == \#* ]]; then
+            _yu_value=""
+          fi
+          _yu_value="${_yu_value%%[[:space:]]#*}"
+          _yu_value="${_yu_value%"${_yu_value##*[![:space:]]}"}"
+          _gv_scalar_value="$_yu_value"
+        fi
+      }
+      _gamevault_yaml_lookup() {
+        local _yl_name_lower="" _yl_suffix_lower="" _yl_parent_lower=""
+        local _yl_line="" _yl_trimmed="" _yl_key="" _yl_rest=""
+        local _yl_key_lower="" _yl_indent=0
+        local _yl_in_volumes=0 _yl_direct_found=0 _yl_nested_found=0
+        local _yl_direct_value="" _yl_nested_value=""
+        _gamevault_yaml_found=0
+        _gamevault_yaml_value=""
+        _yl_name_lower="$(printf %s "$2" | tr '[:upper:]' '[:lower:]')"
+        _yl_suffix_lower="$(printf %s "$3" | tr '[:upper:]' '[:lower:]')"
+        _yl_parent_lower="$(printf %s "${2%%_*}" | tr '[:upper:]' '[:lower:]')"
+        while IFS= read -r _yl_line || [[ -n "$_yl_line" ]]; do
+          _yl_line="${_yl_line%$'\r'}"
+          _yl_trimmed="${_yl_line#"${_yl_line%%[![:space:]]*}"}"
+          if [[ -z "$_yl_trimmed" || "$_yl_trimmed" == \#* || \
+                "$_yl_trimmed" == "-"* ]]; then
+            continue
+          fi
+          _yl_indent=$(( ${#_yl_line} - ${#_yl_trimmed} ))
+          if [[ "$_yl_trimmed" != *:* ]]; then
+            continue
+          fi
+          _yl_key="${_yl_trimmed%%:*}"
+          _yl_rest="${_yl_trimmed#*:}"
+          _yl_key="${_yl_key%"${_yl_key##*[![:space:]]}"}"
+          if [[ "${#_yl_key}" -ge 2 ]]; then
+            if [[ "$_yl_key" == \"*\" && "$_yl_key" == *\" ]] || \
+               [[ "$_yl_key" == \'*\' && "$_yl_key" == *\' ]]; then
+              _yl_key="${_yl_key:1:${#_yl_key}-2}"
+            fi
+          fi
+          _yl_key_lower="$(printf %s "$_yl_key" | tr '[:upper:]' '[:lower:]')"
+          _gamevault_yaml_scalar "$_yl_rest"
+          if [[ "$_gv_scalar_quoted" -eq 0 ]]; then
+            case "$_gv_scalar_value" in
+              '~'|'null'|'Null'|'NULL') _gv_scalar_value="" ;;
+            esac
+          fi
+          if [[ "$_yl_indent" -eq 0 ]]; then
+            if [[ "$_yl_key_lower" == "$_yl_parent_lower" ]]; then
+              # The nested parent (VOLUMES:/DB:/SERVER:) only when
+              # its value is empty (a mapping heading).
+              if [[ -z "$_gv_scalar_value" ]]; then
+                _yl_in_volumes=1
+              else
+                _yl_in_volumes=0
+              fi
+            else
+              _yl_in_volumes=0
+              if [[ "$_yl_key_lower" == "$_yl_name_lower" && \
+                    "$_yl_direct_found" -eq 0 ]]; then
+                _yl_direct_found=1
+                _yl_direct_value="$_gv_scalar_value"
+              fi
+            fi
+          elif [[ "$_yl_in_volumes" -eq 1 && \
+                "$_yl_key_lower" == "$_yl_suffix_lower" && \
+                "$_yl_nested_found" -eq 0 ]]; then
+            _yl_nested_found=1
+            _yl_nested_value="$_gv_scalar_value"
+          fi
+        done < "$1"
+        if [[ "$_yl_direct_found" -eq 1 ]]; then
+          _gamevault_yaml_found=1
+          _gamevault_yaml_value="$_yl_direct_value"
+        elif [[ "$_yl_nested_found" -eq 1 ]]; then
+          _gamevault_yaml_found=1
+          _gamevault_yaml_value="$_yl_nested_value"
+        fi
+      }
+
       # Upstream's Docker volume defaults are the absolute roots
       # /config, /files, /media, /logs, /db, /plugins, /savefiles; map
       # them under the Homebrew var root unless the operator overrode
@@ -187,15 +318,40 @@ class Gamevault < Formula
       # the directories the server will actually use, and relative
       # values must be anchored at the caller's directory before the
       # cd into libexec (plugin loading uses a relative dist/ path).
-      export VOLUMES_CONFIG="${VOLUMES_CONFIG:-$GAMEVAULT_VAR_DEFAULT/config}"
-      export VOLUMES_FILES="${VOLUMES_FILES:-$GAMEVAULT_VAR_DEFAULT/files}"
-      export VOLUMES_MEDIA="${VOLUMES_MEDIA:-$GAMEVAULT_VAR_DEFAULT/media}"
-      export VOLUMES_LOGS="${VOLUMES_LOGS:-$GAMEVAULT_VAR_DEFAULT/logs}"
-      export VOLUMES_SQLITEDB="${VOLUMES_SQLITEDB:-$GAMEVAULT_VAR_DEFAULT/db}"
-      export VOLUMES_PLUGINS="${VOLUMES_PLUGINS:-$GAMEVAULT_VAR_DEFAULT/plugins}"
-      export VOLUMES_SAVEFILES="${VOLUMES_SAVEFILES:-$GAMEVAULT_VAR_DEFAULT/savefiles}"
+      # The YAML file is chosen once, before any default is applied,
+      # mirroring upstream's cached getYamlConfiguration():
+      # getConfigVolumePath() reads the raw VOLUMES_CONFIG env (one
+      # trailing slash stripped, empty falling back to the default,
+      # here the packaged var config dir in place of upstream's
+      # /config), then config.yaml before config.yml.
+      _gamevault_yaml_file=""
+      _gamevault_yaml_dir="$GAMEVAULT_VAR_DEFAULT/config"
+      if [[ -n "${VOLUMES_CONFIG:-}" ]]; then
+        _gamevault_yaml_dir="${VOLUMES_CONFIG%/}"
+        if [[ -z "$_gamevault_yaml_dir" ]]; then
+          _gamevault_yaml_dir="$GAMEVAULT_VAR_DEFAULT/config"
+        fi
+      fi
+      if [[ "$_gamevault_yaml_dir" != /* ]]; then
+        _gamevault_yaml_dir="$PWD/$_gamevault_yaml_dir"
+      fi
+      for _gamevault_candidate in config.yaml config.yml; do
+        if [[ -f "$_gamevault_yaml_dir/$_gamevault_candidate" ]]; then
+          _gamevault_yaml_file="$_gamevault_yaml_dir/$_gamevault_candidate"
+          break
+        fi
+      done
       for _gamevault_volume in VOLUMES_CONFIG VOLUMES_FILES VOLUMES_MEDIA \
         VOLUMES_LOGS VOLUMES_SQLITEDB VOLUMES_PLUGINS VOLUMES_SAVEFILES; do
+        case "$_gamevault_volume" in
+          VOLUMES_CONFIG) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/config"; _gamevault_suffix="CONFIG" ;;
+          VOLUMES_FILES) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/files"; _gamevault_suffix="FILES" ;;
+          VOLUMES_MEDIA) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/media"; _gamevault_suffix="MEDIA" ;;
+          VOLUMES_LOGS) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/logs"; _gamevault_suffix="LOGS" ;;
+          VOLUMES_SQLITEDB) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/db"; _gamevault_suffix="SQLITEDB" ;;
+          VOLUMES_PLUGINS) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/plugins"; _gamevault_suffix="PLUGINS" ;;
+          VOLUMES_SAVEFILES) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/savefiles"; _gamevault_suffix="SAVEFILES" ;;
+        esac
         _gamevault_file_var="${_gamevault_volume}_FILE"
         if [[ -n "${!_gamevault_file_var:-}" ]]; then
           _gamevault_value="$(cat -- "${!_gamevault_file_var}")"
@@ -211,16 +367,7 @@ class Gamevault < Formula
             # An empty/whitespace-only _FILE still takes precedence
             # over any direct VOLUMES_* value (upstream resolveEnv):
             # fall back to this volume's packaged default, not to
-            # the direct value exported above.
-            case "$_gamevault_volume" in
-              VOLUMES_CONFIG) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/config" ;;
-              VOLUMES_FILES) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/files" ;;
-              VOLUMES_MEDIA) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/media" ;;
-              VOLUMES_LOGS) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/logs" ;;
-              VOLUMES_SQLITEDB) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/db" ;;
-              VOLUMES_PLUGINS) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/plugins" ;;
-              VOLUMES_SAVEFILES) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/savefiles" ;;
-            esac
+            # the direct value or the YAML value.
             export "${_gamevault_volume}=${_gamevault_default}"
           fi
           # Unset the consumed override: upstream re-reads _FILE in
@@ -228,13 +375,62 @@ class Gamevault < Formula
           # reselect a relative contents path under libexec instead
           # of the anchored export above.
           unset "${_gamevault_file_var}"
+        elif [[ -n "${!_gamevault_volume:-}" ]]; then
+          # Direct override: export it explicitly (it may be set but
+          # unexported in the launching shell).
+          export "${_gamevault_volume}=${!_gamevault_volume}"
+        elif [[ -n "${!_gamevault_volume+x}" ]]; then
+          # Set-but-empty direct value: upstream resolveEnv returns
+          # it without consulting YAML, and parsePath then falls
+          # back to the default -- here the packaged default.
+          export "${_gamevault_volume}=${_gamevault_default}"
+        else
+          # Unset: the operator's config.yaml (if any) outranks the
+          # packaged default, exactly as upstream's YAML fallback
+          # outranks its own /files-style defaults.
+          _gamevault_yaml_found=0
+          _gamevault_yaml_value=""
+          if [[ -n "$_gamevault_yaml_file" ]]; then
+            _gamevault_yaml_lookup "$_gamevault_yaml_file" \
+              "$_gamevault_volume" "$_gamevault_suffix"
+          fi
+          if [[ "$_gamevault_yaml_found" -eq 1 && \
+                -n "$_gamevault_yaml_value" ]]; then
+            export "${_gamevault_volume}=${_gamevault_yaml_value}"
+          else
+            export "${_gamevault_volume}=${_gamevault_default}"
+          fi
         fi
         _gamevault_value="${!_gamevault_volume:-}"
         if [[ -n "$_gamevault_value" && "$_gamevault_value" != /* ]]; then
           export "${_gamevault_volume}=$PWD/$_gamevault_value"
         fi
       done
-      unset _gamevault_volume _gamevault_file_var _gamevault_value _gamevault_default
+      unset _gamevault_volume _gamevault_file_var _gamevault_value \
+        _gamevault_default _gamevault_suffix _gamevault_candidate \
+        _gamevault_yaml_dir _gv_scalar_value _gv_scalar_quoted
+      # DB_SYSTEM/SERVER_PORT carry the same precedence: a set
+      # _FILE is Node's to read (resolveEnv checks it first) and a
+      # set direct value wins outright; only a fully unset variable
+      # may take its config.yaml value before the packaged default.
+      if [[ -z "${DB_SYSTEM+x}" && -z "${DB_SYSTEM_FILE:-}" && \
+            -n "$_gamevault_yaml_file" ]]; then
+        _gamevault_yaml_lookup "$_gamevault_yaml_file" DB_SYSTEM SYSTEM
+        if [[ "$_gamevault_yaml_found" -eq 1 && \
+              -n "$_gamevault_yaml_value" ]]; then
+          export DB_SYSTEM="$_gamevault_yaml_value"
+        fi
+      fi
+      if [[ -z "${SERVER_PORT+x}" && -z "${SERVER_PORT_FILE:-}" && \
+            -n "$_gamevault_yaml_file" ]]; then
+        _gamevault_yaml_lookup "$_gamevault_yaml_file" SERVER_PORT PORT
+        if [[ "$_gamevault_yaml_found" -eq 1 && \
+              -n "$_gamevault_yaml_value" ]]; then
+          export SERVER_PORT="$_gamevault_yaml_value"
+        fi
+      fi
+      unset _gamevault_yaml_file _gamevault_yaml_found \
+        _gamevault_yaml_value
       # Packaged default is upstream's SQLite mode (no database server
       # to provision); PostgreSQL stays one env file away (see caveats).
       export DB_SYSTEM="${DB_SYSTEM:-SQLITE}"
@@ -294,6 +490,10 @@ class Gamevault < Formula
       default) and reach the server with the GameVault desktop client
       or the built-in Web UI. Upstream license is CC-BY-NC-SA-4.0
       (non-commercial); this tap only redistributes the pinned build.
+      Each VOLUMES_* root (and DB_SYSTEM / SERVER_PORT) can also be
+      set in #{var}/gamevault/config/config.yaml: explicit
+      environment and VOLUMES_*_FILE values outrank YAML, which
+      outranks the packaged var/ defaults above.
 
       Packaged default database: SQLite (upstream's supported
       DB_SYSTEM=SQLITE mode). The database file is
@@ -440,7 +640,8 @@ class Gamevault < Formula
     # under var/ (never upstream's absolute /config-style roots).
     launcher = (libexec/"gamevault").read
     assert_match 'GAMEVAULT_NODE_MAJOR="24"', launcher
-    assert_match 'VOLUMES_SQLITEDB="${VOLUMES_SQLITEDB:-$GAMEVAULT_VAR_DEFAULT/db}"', launcher
+    assert_match 'VOLUMES_SQLITEDB) _gamevault_default="$GAMEVAULT_VAR_DEFAULT/db"', launcher
+    assert_match "_gamevault_yaml_lookup", launcher
     assert_match 'DB_SYSTEM="${DB_SYSTEM:-SQLITE}"', launcher
 
     # PostgreSQL clients: the launcher prepends the libpq bin dir,

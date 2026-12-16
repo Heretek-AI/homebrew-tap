@@ -8,9 +8,11 @@ roots (/config, /files, /media, /logs, /db, /plugins, /savefiles)
 under the var default while honoring VOLUMES_* overrides (with
 VOLUMES_*_FILE taking precedence, whole-string trimmed like
 upstream, consumed _FILE vars unset so the consumer cannot
-re-read them after the launcher's cd, and relative paths anchored
-at the launch directory), and (d) create no runtime directory for
---help/--version.
+re-read them after the launcher's cd, relative paths anchored
+at the launch directory, and config.yaml operator values taking
+precedence over the packaged defaults but not over explicit
+environment/_FILE overrides), and (d) create no runtime directory
+for --help/--version.
 """
 
 from __future__ import annotations
@@ -121,6 +123,28 @@ class TestGamevaultRuntime(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls.temp.cleanup()
+
+    def setUp(self) -> None:
+        # No test inherits an operator config.yaml left by an earlier
+        # YAML test (unittest runs methods alphabetically in one
+        # shared class fixture).
+        for name in ("config.yaml", "config.yml"):
+            (self.var_default / "config" / name).unlink(missing_ok=True)
+
+    def write_yaml(
+        self,
+        content: str,
+        *,
+        config_dir: Path | None = None,
+        filename: str = "config.yaml",
+    ) -> Path:
+        directory = (
+            config_dir if config_dir is not None else self.var_default / "config"
+        )
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / filename
+        path.write_text(content, encoding="utf-8")
+        return path
 
     def marker_path(self) -> Path:
         return self.root / (self.id().rsplit(".", 1)[-1] + ".marker")
@@ -322,6 +346,153 @@ class TestGamevaultRuntime(unittest.TestCase):
                     self.assertTrue(expected.is_dir(), name)
                     self.assertFalse(decoy.exists(), name)
 
+    def test_yaml_volume_overrides_apply_for_all_volumes(self) -> None:
+        # Upstream resolveEnv falls back to config.yaml when neither
+        # VOLUMES_* nor VOLUMES_*_FILE is set, so a YAML volume must
+        # win over the packaged var/ default -- for every volume.
+        # The launcher previously exported the packaged defaults
+        # unconditionally, so Node never consulted the YAML at all.
+        for name in (
+            "VOLUMES_CONFIG",
+            "VOLUMES_FILES",
+            "VOLUMES_MEDIA",
+            "VOLUMES_LOGS",
+            "VOLUMES_SQLITEDB",
+            "VOLUMES_PLUGINS",
+            "VOLUMES_SAVEFILES",
+        ):
+            with self.subTest(name=name):
+                external = self.root / "yaml-override" / name.lower()
+                self.write_yaml(f"{name}: {external}\n")
+                self.marker_path().unlink(missing_ok=True)
+                result = self.run_launcher()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                recorded = self.marker_path().read_text(encoding="utf-8")
+                self.assertIn(f"\n{name}={external}\n", recorded)
+                self.assertIn(f"\nCONSUMER_{name}={external}\n", recorded)
+                self.assertTrue(external.is_dir(), name)
+
+    def test_yaml_nested_quoted_and_direct_volume_values(self) -> None:
+        # Upstream looks up a direct VOLUMES_FILES key first, then
+        # the nested VOLUMES: FILES: path, case-insensitively, with
+        # YAML quoting honoured.
+        files_external = self.root / "yaml-nested" / "my files"
+        media_external = self.root / "yaml-nested" / "media"
+        logs_external = self.root / "yaml-nested" / "logs"
+        self.write_yaml(
+            "volumes: # operator volumes\n"
+            f'  files: "{files_external}"\n'
+            f"  media: '{media_external}'\n"
+            f"VOLUMES_LOGS: {logs_external} # logs dir\n"
+        )
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={files_external}\n", recorded)
+        self.assertIn(f"\nVOLUMES_MEDIA={media_external}\n", recorded)
+        self.assertIn(f"\nVOLUMES_LOGS={logs_external}\n", recorded)
+        for external in (files_external, media_external, logs_external):
+            self.assertTrue(external.is_dir(), str(external))
+        # A direct key beats the nested mapping for the same volume.
+        direct = self.root / "yaml-nested" / "direct-files"
+        self.write_yaml(
+            f"VOLUMES:\n  FILES: {files_external}\nVOLUMES_FILES: {direct}\n"
+        )
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={direct}\n", recorded)
+        self.assertTrue(direct.is_dir())
+
+    def test_yaml_volume_precedence_env_and_file_above_yaml(self) -> None:
+        # Explicit environment and _FILE overrides outrank YAML:
+        # the YAML directory must not even be created then.
+        yaml_external = self.root / "yaml-precedence" / "from-yaml"
+        env_external = self.root / "yaml-precedence" / "from-env"
+        file_external = self.root / "yaml-precedence" / "from-file"
+        self.write_yaml(f"VOLUMES_FILES: {yaml_external}\n")
+        result = self.run_launcher(env={"VOLUMES_FILES": str(env_external)})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={env_external}\n", recorded)
+        self.assertTrue(env_external.is_dir())
+        self.assertFalse(yaml_external.exists())
+        secret = self.root / "yaml-precedence" / "files.secret"
+        secret.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text(f"{file_external}\n", encoding="utf-8")
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher(
+            env={
+                "VOLUMES_FILES": str(env_external),
+                "VOLUMES_FILES_FILE": str(secret),
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={file_external}\n", recorded)
+        self.assertIn(f"\nCONSUMER_VOLUMES_FILES={file_external}\n", recorded)
+        self.assertTrue(file_external.is_dir())
+        self.assertFalse(yaml_external.exists())
+
+    def test_yaml_relative_override_and_config_yml_fallback(self) -> None:
+        # config.yml is used when config.yaml is absent (upstream
+        # candidate order), config.yaml wins when both exist, and a
+        # relative YAML path is anchored at the launch directory
+        # like every other relative volume override.
+        caller = self.root / "yaml-caller"
+        caller.mkdir(parents=True, exist_ok=True)
+        self.write_yaml("VOLUMES_FILES: ./yml-games\n", filename="config.yml")
+        result = self.run_launcher(cwd=caller)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={caller.resolve()}/./yml-games\n", recorded)
+        self.assertTrue((caller / "yml-games").is_dir())
+        self.assertFalse((self.libexec / "yml-games").exists())
+        yaml_external = self.root / "yaml-caller" / "from-yaml-file"
+        self.write_yaml(f"VOLUMES_FILES: {yaml_external}\n")
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher(cwd=caller)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_FILES={yaml_external}\n", recorded)
+        self.assertTrue(yaml_external.is_dir())
+
+    def test_yaml_read_from_custom_volumes_config_dir(self) -> None:
+        # With VOLUMES_CONFIG pointing at an operator directory,
+        # upstream reads config.yaml from there (its
+        # getConfigVolumePath), so the other volumes resolve from
+        # that file -- not from the packaged var/ config dir.
+        custom_config = self.root / "custom-config"
+        custom_files = self.root / "custom-config-files"
+        self.write_yaml(f"VOLUMES_FILES: {custom_files}\n", config_dir=custom_config)
+        result = self.run_launcher(env={"VOLUMES_CONFIG": str(custom_config)})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn(f"\nVOLUMES_CONFIG={custom_config}\n", recorded)
+        self.assertIn(f"\nVOLUMES_FILES={custom_files}\n", recorded)
+        self.assertTrue(custom_files.is_dir())
+
+    def test_yaml_db_system_and_server_port_above_packaged_defaults(
+        self,
+    ) -> None:
+        # The DB_SYSTEM/SERVER_PORT packaged defaults had the same
+        # precedence problem: upstream resolveEnv consults YAML
+        # before its own defaults, so operator YAML must beat the
+        # launcher's SQLITE/18024 defaults (but not explicit env).
+        self.write_yaml("DB:\n  SYSTEM: POSTGRESQL\nSERVER_PORT: 19099\n")
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn("\nDB_SYSTEM=POSTGRESQL\n", recorded)
+        self.assertIn("\nSERVER_PORT=19099\n", recorded)
+        self.marker_path().unlink(missing_ok=True)
+        result = self.run_launcher(env={"DB_SYSTEM": "SQLITE", "SERVER_PORT": "18024"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        recorded = self.marker_path().read_text(encoding="utf-8")
+        self.assertIn("\nDB_SYSTEM=SQLITE\n", recorded)
+        self.assertIn("\nSERVER_PORT=18024\n", recorded)
+
     def test_postgresql_client_bin_prepended_to_path(self) -> None:
         # DB_SYSTEM=POSTGRESQL backup/restore shells out to pg_dump /
         # pg_restore (and dropdb/createdb) by name; the libpq client
@@ -389,6 +560,17 @@ class TestGamevaultRuntime(unittest.TestCase):
         # PostgreSQL client tools the backup/restore subprocesses use.
         self.assertIn("PostgreSQL client tools on PATH", packages)
         self.assertIn("GAMEVAULT_PG_BIN", build)
+
+    def test_readme_lists_standalone_7z_prerequisite(self) -> None:
+        # The standalone package bundles no 7z: the host must supply
+        # it on PATH to index game archives, alongside Node 24.x and
+        # the PostgreSQL client tools. The README's standalone
+        # sentence (not merely the brew paragraph) must say so.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "the host must provide Node 24.x, a `7z` binary on PATH",
+            readme,
+        )
 
 
 if __name__ == "__main__":
