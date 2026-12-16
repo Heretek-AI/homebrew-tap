@@ -373,6 +373,76 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("PDFIUM_PATH", formula)
         self.assertIn("STUMP_CLIENT_DIR", entry["note"])
 
+    def test_phanpy_static_site_and_port(self):
+        # Phanpy is a pure static Vite/Preact PWA (hash-based URLs,
+        # no server process, database, or server-side state), built
+        # from the pinned release-tag tarball \u00e0 la mermaid-live-editor
+        # and served by nginx. The keg stages the built site under
+        # libexec/site and the launcher renders nginx serving it;
+        # the tap port must be the next free sequential tap-facing
+        # port and must not reuse dasharr's internal backend port.
+        formula = (REPO_ROOT / "Formula" / "phanpy.rb").read_text(encoding="utf-8")
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "node@24" => :build', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn("npm", formula)
+        self.assertIn("translang.phanpy.social", formula)
+        self.assertIn("127.0.0.1:18032", formula)
+        # A relative PHANPY_VAR must be canonicalized after mkdir
+        # and before the nginx exec: nginx resolves a relative -c
+        # filename against the -p prefix, so a relative run_dir
+        # would double-resolve and fail to start.
+        canonicalize = 'run_dir="$(cd "$run_dir" && pwd -P)"'
+        self.assertIn(canonicalize, formula)
+        self.assertLess(
+            formula.index('mkdir -p "$run_dir/logs"'),
+            formula.index(canonicalize),
+        )
+        self.assertLess(
+            formula.index(canonicalize),
+            formula.index('-c "$run_dir/nginx.conf"'),
+        )
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["phanpy"]
+        # The explicit version line must match the packages entry
+        # and the GitHub tag in the formula URL: Homebrew cannot
+        # derive a sane version from the `2026.11.30.d173716` tag
+        # filename (it yields `173716`), so phanpy carries an
+        # explicit version (openregex/mermaid pattern) that a bump
+        # must move together with the URL tag.
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(entry["version"], match.group(1))
+        self.assertIn(f"/tags/{match.group(1)}.tar.gz", formula)
+        self.assertEqual(entry["binaries"], ["bin/phanpy"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["phanpy"]["repo"])
+        self.assertEqual(pins["packages"]["phanpy"]["track"], "release")
+        # Port agreement: registry, formula service and launcher
+        # default must all be 18032, distinct from every other
+        # registered tap-facing port and from dasharr's internal
+        # backend port (18031, not a tap-facing port).
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(int(ports["services"]["phanpy"]["port"]), 18032)
+        service = re.search(r'PHANPY_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18032)
+        launcher_default = re.search(r"PHANPY_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18032)
+        self.assertNotEqual(18032, 18031)
+        # The listed binary is a shell launcher over a text-only keg,
+        # so the publish job must build it --script-only, and the
+        # standalone builder must relocate the baked nginx/var paths.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "phanpy" ]', workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        self.assertIn("relocate_phanpy()", builder)
+        self.assertIn("PHANPY_NGINX=", builder)
+        self.assertIn("PHANPY_VAR_DEFAULT=", builder)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -1014,6 +1084,7 @@ class TestWorkflow(unittest.TestCase):
             "fider",
             "stump",
             "gamevault",
+            "phanpy",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)

@@ -571,6 +571,33 @@ relocate_nutify() {
 }
 relocate_nutify
 
+# Phanpy standalone relocation. The Homebrew keg is the built static
+# site under libexec/site plus a self-locating text launcher; there
+# is no ELF anywhere in the keg. Only two baked absolute paths need
+# rewriting for a standalone host:
+#   * PHANPY_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx for the serving stage; no
+#     Homebrew prefix).
+#   * PHANPY_VAR_DEFAULT: the keg var path -> <package>/var/phanpy
+#     derived from the launcher's own real location (PHANPY_VAR
+#     still overrides it, like BLUESKY_PDS_VAR).
+# The launcher already derives libexec/site from readlink -f of its
+# own path, so no libexec rewrite is needed. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_phanpy() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/phanpy"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^PHANPY_NGINX=.*|PHANPY_NGINX="nginx"|' \
+    -e 's|^PHANPY_VAR_DEFAULT=.*|PHANPY_VAR_DEFAULT="${PHANPY_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/phanpy}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_phanpy
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute
