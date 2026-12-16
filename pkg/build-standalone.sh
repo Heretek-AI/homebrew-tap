@@ -2195,6 +2195,60 @@ relocate_chandra() {
 }
 relocate_chandra
 
+# Diskover CE standalone relocation. The Homebrew keg stages the
+# upstream Python indexer and PHP web UI under libexec/diskover and
+# libexec/diskover-web, the pinned wheels under libexec/site-packages,
+# and a self-locating text launcher; only three baked absolute paths
+# need rewriting for a standalone host:
+#   * DISKOVER_CE_PHP: the keg's php opt-bin path -> "php" from PATH
+#     (the host must provide PHP 8 CLI with the sqlite3 and curl
+#     extensions for the built-in web server).
+#   * DISKOVER_CE_PYTHON: the keg's python@3.12 opt-bin path ->
+#     "python3" from PATH (the host must provide Python >= 3.8 for the
+#     scan command; the only compiled wheel is PyYAML's optional cp312
+#     accelerator, which PyYAML skips in favor of its pure-Python
+#     loader when the host interpreter minor differs).
+#   * DISKOVER_CE_VAR_DEFAULT: the keg var path ->
+#     <package>/var/diskover-ce derived from the launcher's own real
+#     location (DISKOVER_CE_VAR still overrides it, like LIGHTRAG_VAR).
+# The launcher already derives libexec from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheel.
+# The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_diskover_ce() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/diskover-ce"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified (openregex/lightrag parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^DISKOVER_CE_PHP=.*|DISKOVER_CE_PHP="php"|' \
+    -e 's|^DISKOVER_CE_PYTHON=.*|DISKOVER_CE_PYTHON="python3"|' \
+    -e 's|^DISKOVER_CE_VAR_DEFAULT=.*|DISKOVER_CE_VAR_DEFAULT="${DISKOVER_CE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/diskover-ce}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone php/python/state paths)\n' "$launcher"
+}
+relocate_diskover_ce
+
 relocate_claper() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/claper"

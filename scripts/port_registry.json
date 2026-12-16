@@ -493,6 +493,12 @@
       "executable": "glass-keep",
       "configurable": true,
       "notes": "Set with API_HOST=127.0.0.1 API_PORT=18065 in the service environment (launcher defaults match). Upstream v1.0.22 hardcodes app.listen(PORT, \"0.0.0.0\") with no host knob and falls back to the shipped dev-secret JWT default, so Formula/glass-keep.rb applies two minimal documented build-time patches: API_HOST (default 127.0.0.1) selects the listen address, and JWT_SECRET fails closed unless set (never seeded by the formula; supplied via glass-keep.env). Upstream Docker default is 0.0.0.0:8080. 18065 is the next free sequential tap-facing port in the live census at push time (2026-12-16): main holds through 18057 inbox-zero (18053 hickory-dns, 18054 photoview, 18055 lightrag, 18056 overtalkerr, 18057 inbox-zero), and open PR branches claim 18058 immich-power-tools, 18059 mantisbt, 18060 timetracker, 18061 notifuse, 18062 tryton, 18063 vaultls and 18064 lampa; no live registry claims 18065."
+    },
+    "diskover-ce": {
+      "port": 18140,
+      "executable": "diskover-ce",
+      "configurable": true,
+      "notes": "Set with DISKOVER_CE_HOST=127.0.0.1 DISKOVER_CE_PORT=18140 in the service environment; the launcher passes them to `php -S`. Upstream's nginx sample listens on port 8000. Wave54c assigned 18140 in the extended 18100-18199 block to avoid collisions with open 180xx registrations; front non-loopback binds with a TLS reverse proxy."
     }
   }
 }

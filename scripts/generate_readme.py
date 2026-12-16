@@ -495,6 +495,8 @@ def cask_catalog_table(casks: list[dict]) -> str:
 
 def port_registry_table(registry: dict) -> str:
     bind_host = registry.get("bind_host", "127.0.0.1")
+    reserved_range = registry.get("reserved_range") or [18000, 18099]
+    reserved_low, reserved_high = (int(value) for value in reserved_range)
     rows = []
     for name, service in registry.get("services", {}).items():
         port = int(service["port"])
@@ -547,6 +549,7 @@ def port_registry_table(registry: dict) -> str:
         port = row[0]
         in_reserved_range = reserve_low <= port <= reserve_high
         in_reserved_range = 18000 <= port <= 18199
+        in_reserved_range = reserved_low <= port <= reserved_high
         return (0 if in_reserved_range else 1, port, row[1])
 
     lines = [

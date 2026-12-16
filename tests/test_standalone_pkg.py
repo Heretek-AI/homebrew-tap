@@ -3975,6 +3975,108 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18132", section)
         self.assertIn("Apache-2.0", section)
 
+    def test_diskover_ce_standalone_registration_and_relocation(self):
+        # Diskover CE v2.3.5 is a Python indexer CLI plus a vendored PHP
+        # web UI served by PHP's built-in HTTP server. The standalone
+        # registry entry must match the pinned source tarball, the tap
+        # port (18140 in the wave54c 18100-18199 extension block), the
+        # script-only publish lists and the text-keg relocation that
+        # rewrites the baked PHP/Python paths and var default.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("diskover-ce", data["packages"])
+        entry = data["packages"]["diskover-ce"]
+        formula = (REPO_ROOT / "Formula" / "diskover-ce.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "diskover-ce")
+        self.assertEqual(entry["repo"], "diskoverdata/diskover-community")
+        self.assertEqual(entry["binaries"], ["bin/diskover-ce"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("/tags/v2.3.5.tar.gz", formula)
+        self.assertEqual(entry["version"], "2.3.5")
+        self.assertIn('depends_on "php"', formula)
+        self.assertIn('depends_on "python@3.12"', formula)
+        self.assertIn('depends_on "uv" => :build', formula)
+        self.assertIn('libexec/"diskover-ce"', formula)
+        self.assertIn("strtobool", formula)
+        self.assertIn("18140", formula)
+        self.assertIn("Elasticsearch 8.x", formula)
+        self.assertIn("darkdata", formula)
+        self.assertIn("sqlite3 and curl", formula)
+        self.assertIn("Python 3.8-3.13", formula)
+        self.assertIn("pkgutil.get_loader", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["diskover-ce"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["diskover-ce"]["formula"])
+        self.assertEqual(pins["packages"]["diskover-ce"]["track"], "release")
+        self.assertEqual(pins["packages"]["diskover-ce"]["branch"], "master")
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["diskover-ce"]["port"]), 18140)
+        self.assertLessEqual(ports["reserved_range"][0], 18140)
+        self.assertGreaterEqual(ports["reserved_range"][1], 18140)
+        for name, cfg in ports["services"].items():
+            if name != "diskover-ce":
+                self.assertNotEqual(18140, int(cfg["port"]), name)
+        service = re.search(r'DISKOVER_CE_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18140)
+        launcher_default = re.search(r"DISKOVER_CE_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18140)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "diskover-ce" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- diskover-ce", workflow)
+        self.assertIn("|diskover-ce) script_only=1 ;;", workflow)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_diskover_ce\s*$")
+        func = re.search(r"(?ms)^relocate_diskover_ce\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("DISKOVER_CE_PHP", "DISKOVER_CE_PYTHON", "DISKOVER_CE_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            launcher = stage / "libexec" / "diskover-ce"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("\n".join(assignments) + "\n", encoding="utf-8")
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_diskover_ce\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('DISKOVER_CE_PHP="php"', relocated)
+            self.assertIn('DISKOVER_CE_PYTHON="python3"', relocated)
+            self.assertIn('DISKOVER_CE_VAR_DEFAULT="${DISKOVER_CE_VAR:-', relocated)
+            self.assertIn('/var/diskover-ce}"', relocated)
+            self.assertNotIn("__PHP__", relocated)
+            self.assertNotIn("__PYTHON__", relocated)
+            self.assertNotIn("__VAR__", relocated)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        crawlab = readme.index("\n### crawlab\n")
+        error_pages = readme.index("\n### error-pages\n")
+        diskover = readme.index("\n### diskover-ce\n")
+        self.assertLess(crawlab, diskover)
+        self.assertLess(diskover, error_pages)
+        section = readme[diskover:error_pages]
+        self.assertIn(
+            "[diskoverdata/diskover-community](https://github.com/diskoverdata/diskover-community)",
+            section,
+        )
+        self.assertIn("18140", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

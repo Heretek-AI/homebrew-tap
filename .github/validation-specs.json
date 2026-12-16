@@ -1407,6 +1407,22 @@
           "--help"
         ]
       }
+    },
+    "diskover-ce": {
+      "binaries": [
+        "bin/diskover-ce"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/diskover-ce",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/diskover-ce",
+          "--help"
+        ]
+      }
     }
   }
 }
