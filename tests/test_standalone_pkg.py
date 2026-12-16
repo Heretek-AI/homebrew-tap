@@ -917,21 +917,23 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(entry["binaries"], ["bin/lampa"])
         self.assertNotIn("rocm_version", entry)
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        # The URL commit must track the pinned upstream commit: extract
-        # it from the formula URL (autobump rewrites the full SHA on
-        # every upstream-commit bump) and require it to equal the
-        # cpu variant's last_built_commit, so a later commit retaining
-        # app version 3.5.3 does not fail the assertion while the
-        # URL/pin consistency check still holds.
+        # The formula URL and the version's -git<sha> suffix must name
+        # the same upstream commit: update_upstream_commit_formula
+        # rewrites both together on every commit bump. Do not compare
+        # against the cpu variant's last_built_commit -- that is
+        # historical bottle build state, not source-selection
+        # metadata, and the updater leaves it unchanged on a bump.
         url_match = re.search(
             r"https://github\.com/yumata/lampa/archive/([a-f0-9]{40})\.tar\.gz",
             formula,
         )
         self.assertIsNotNone(url_match)
-        self.assertEqual(
-            url_match.group(1),
-            pins["packages"]["lampa"]["variants"]["cpu"]["last_built_commit"],
+        version_commit = re.search(
+            r"-git([a-f0-9]{7})$",
+            match.group(1),
         )
+        self.assertIsNotNone(version_commit, match.group(1))
+        self.assertTrue(url_match.group(1).startswith(version_commit.group(1)))
         self.assertEqual(entry["repo"], pins["packages"]["lampa"]["repo"])
         self.assertEqual(pins["packages"]["lampa"]["track"], "commit")
         # Port agreement: registry, formula service and launcher
@@ -997,6 +999,64 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertIn('/var/lampa}"', relocated)
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
+
+    def test_relocate_lampa_symlinked_libexec_readonly_source(self):
+        # CodeRabbit PR #244: if <prefix>/libexec is a symlink to a
+        # directory with mode 0555, `cp -a source/. dest/` copies that
+        # read-only mode onto the newly materialized staged libexec
+        # directory, so the subsequent sed -i rewrite fails with
+        # Permission denied. Relocation must restore owner-write on
+        # the private staged copy (not the source) and succeed.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        func = re.search(r"(?ms)^relocate_lampa\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            source_libexec = tmp / "real-libexec"
+            source_libexec.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'LAMPA_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'LAMPA_VAR_DEFAULT="/opt/brew/var/lampa"\n'
+            )
+            source_launcher = source_libexec / "lampa"
+            source_launcher.write_text(original, encoding="utf-8")
+            stage = tmp / "stage"
+            stage.mkdir()
+            (stage / "libexec").symlink_to(source_libexec, target_is_directory=True)
+            (stage / "bin").mkdir()
+            (stage / "bin" / "lampa").symlink_to("../libexec/lampa")
+            input_dir = tmp / "input"
+            input_dir.mkdir()
+            source_launcher.chmod(0o555)
+            source_libexec.chmod(0o555)
+            try:
+                script = tmp / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\nINPUT_DIR="{input_dir}"\n'
+                    + func.group(0)
+                    + "\nrelocate_lampa\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse((stage / "libexec").is_symlink())
+                self.assertTrue(
+                    (stage / "libexec").stat().st_mode & 0o200,
+                    "staged libexec directory must be owner-writable",
+                )
+                relocated = (stage / "libexec" / "lampa").read_text(encoding="utf-8")
+                self.assertIn('LAMPA_NGINX="nginx"', relocated)
+                self.assertIn('LAMPA_VAR_DEFAULT="${LAMPA_VAR:-', relocated)
+                self.assertIn('/var/lampa}"', relocated)
+                # The caller's source tree is untouched.
+                self.assertEqual(source_launcher.read_text(encoding="utf-8"), original)
+                self.assertEqual(source_libexec.stat().st_mode & 0o777, 0o555)
+            finally:
+                source_libexec.chmod(0o755)
+                source_launcher.chmod(0o755)
 
     def test_relocate_lampa_symlinked_bin_rejected(self):
         # CodeRabbit PR #244: if <prefix>/bin is a symlink, `cp -a`

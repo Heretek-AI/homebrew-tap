@@ -552,6 +552,21 @@ kyojin-chat --help
 
 The keg contains only source, wrappers, and metadata. The first runtime-creating invocation creates a Python 3.12 runtime under `$(brew --prefix)/var/kyojin/<variant>`: it installs the pinned ROCm torch + `rocm-sdk-devel` wheels, runs `rocm-sdk init` (about 12 GB), and compiles `exllamav3_ext`. `kyojin-serve --help`, `--version`, and `--list-devices`, plus `--help` and `--version` for the other wrappers, skip setup. The runtime is about 20 GB installed; preflight requires at least 25 GiB free, network access, and 8-10 minutes. Run `kyojin-setup` up front, or use `--status`, `--check`, `--repair` (a full runtime repair), and `--reset --yes` to manage it. Running commands hold a shared variant lock, so setup and reset wait until active Kyojin processes exit. The runtime sources `tools/strix_halo/env.sh`, unsets `HSA_OVERRIDE_GFX_VERSION`, and preloads the SDK `libhsa-runtime64.so.1`.
 
+### lampa
+
+**Upstream:** [yumata/lampa](https://github.com/yumata/lampa)
+**Purpose:** Movie and TV catalog web client for online streaming (pure static JS frontend: `index.html` + `app.min.js`, no server process, database, or server-side state).
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes the built static site in `yumata/lampa` (sources in `yumata/lampa-source`) at app version `3.5.3` with stale tags (`v1.4.1`, 2022), and `lampa-source`'s gulpfile exports no reproducible one-shot web build, so the formula pins the published tree at commit `a299315` and mirrors upstream's Docker `httpd` stage: the site is staged under `libexec/site` (Docker-only files dropped, `msx/start.json` baked for the loopback bind) and served by the brew `nginx`, rendering its config under `var/lampa/run/nginx` at every launch. The keg is text-only.
+**Options:** None.
+**Commands:** `lampa` (service launcher; serves the static site in the foreground).
+
+```bash
+brew services start lampa   # client on http://127.0.0.1:18064/
+curl http://127.0.0.1:18064/
+```
+
+Lampa is a pure static frontend with no backend in this formula: catalog data and playback run in the browser against third-party sources (by default the public CUB API `cub.best`, or `cub.black` in some regions) and any plugins or optional Lampac backend URL you configure in the app (`Lampac` is a separate .NET application, `yumata/lampac` or `lampac-nextgen/lampac`, not packaged here). Serving it locally does not make content offline, does not add a local media library, and does not stop the browser from contacting those sources. Settings, profiles, and bookmarks live in the browser (localStorage) on each device; the launcher writes nginx access and error logs on this host under `$(brew --prefix)/var/lampa/run/nginx/logs`. The brew service binds `127.0.0.1:18064` (`LAMPA_HOST`/`LAMPA_PORT`, overridable via the service env file documented in `brew info heretek-ai/tap/lampa` caveats); upstream's Docker default binds all interfaces on port 8080, so front the loopback port with your own TLS reverse proxy for public use. The MSX entry `$(brew --prefix)/opt/lampa/libexec/site/msx/start.json` is baked for `http://127.0.0.1:18064/`: behind a reverse proxy or whenever `LAMPA_HOST`/`LAMPA_PORT` change the bound address, edit it to the reachable origin if you use the MSX client (the same applies to the standalone package's staged site copy). A package path containing a literal `$` is rejected before rendering `nginx.conf`, because nginx compiles `$` in `root` as a variable reference. The standalone package (`lampa-3.5.3.20261213070401-gita299315-linux-x86_64.tar.zst`) carries the same launcher, mime-types copy, and static site for root consumption inside LXCs: the host must provide `nginx` on PATH (relocation rewrites the baked nginx path and defaults the var tree to `<package>/var/lampa`); run `./bin/lampa` with `LAMPA_HOST`/`LAMPA_PORT` set in your shell if you want a non-default bind.
+
 ### lemmy
 
 **Upstream:** [LemmyNet/lemmy](https://github.com/LemmyNet/lemmy)

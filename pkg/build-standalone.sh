@@ -789,6 +789,11 @@ relocate_lampa() {
     rm -f -- "$keg/libexec"
     mkdir -p "$keg/libexec"
     cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # cp -a copies the source directory's mode onto the staged
+    # destination; a 0555 source directory would leave the private
+    # copy read-only and make the sed -i rewrite below fail with
+    # Permission denied. Restore owner-write on the staged copy only.
+    chmod u+w -- "$keg/libexec"
   fi
   if [[ -L "$launcher" ]]; then
     rm -f -- "$launcher"

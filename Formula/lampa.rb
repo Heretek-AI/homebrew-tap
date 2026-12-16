@@ -207,6 +207,7 @@ class Lampa < Formula
         printf 'lampa: error: invalid LAMPA_HOST/LAMPA_PORT\n' >&2
         exit 1
       fi
+      run_dir="$LAMPA_VAR/run/nginx"
       # nginx compiles `$` in `root` (and other quoted path tokens)
       # as a variable reference even inside double quotes, and `\$`
       # does not escape it (verified against nginx 1.31: `root
@@ -222,7 +223,6 @@ class Lampa < Formula
         ;;
       esac
 
-      run_dir="$LAMPA_VAR/run/nginx"
       mkdir -p "$run_dir/logs" "$run_dir/tmp/client_body" \
         "$run_dir/tmp/proxy" "$run_dir/tmp/fastcgi" \
         "$run_dir/tmp/uwsgi" "$run_dir/tmp/scgi"
@@ -423,21 +423,6 @@ class Lampa < Formula
     )
     assert_match "invalid LAMPA_HOST", output
 
-    # A package path containing a literal `$` cannot be served:
-    # nginx compiles `$` in `root` as a variable reference even
-    # inside double quotes (verified: `root "/pkg/lampa$/site"`
-    # fails `nginx -t` with `invalid variable name`, and `\$`
-    # does not escape it), so the launcher rejects it before
-    # writing nginx.conf. The stub launcher derives libexec from
-    # its own path (no `$` there), so drive the guard through a
-    # dollar-bearing LAMPA_VAR. Space/quote/backslash paths stay
-    # valid (covered by the quoted-path case below).
-    dollar_output = shell_output(
-      "cd #{testpath} && LAMPA_VAR='./stub-var$dollar' " \
-      "#{stub_launcher} 2>&1", 1
-    )
-    assert_match(/literal dollar sign/, dollar_output)
-
     # 2. Keg layout: the pinned upstream static site, with the
     # Docker-only files dropped and the MSX entry baked for the
     # loopback bind.
@@ -483,6 +468,30 @@ class Lampa < Formula
       ),
     )
     stub_launcher.chmod 0755
+
+    # A package/var path containing a literal `$` cannot be served:
+    # nginx compiles `$` in `root` as a variable reference even
+    # inside double quotes (verified: `root "/pkg/lampa$/site"`
+    # fails `nginx -t` with `invalid variable name`, and `\$`
+    # does not escape it), so the launcher rejects it before
+    # writing nginx.conf. Drive the guard through both a
+    # dollar-bearing LAMPA_VAR and a dollar-bearing package path.
+    dollar_output = shell_output(
+      "cd #{testpath} && LAMPA_VAR='./stub-var$dollar' " \
+      "#{stub_launcher} 2>&1", 1
+    )
+    assert_match(/literal dollar sign/, dollar_output)
+    dollar_root = testpath/"stub-libexec$dollar"
+    dollar_root.mkpath
+    dollar_launcher = dollar_root/"lampa"
+    cp stub_launcher, dollar_launcher
+    dollar_launcher.chmod 0755
+    dollar_pkg_output = shell_output(
+      "LAMPA_VAR=#{testpath}/stub-var-dollar '#{dollar_launcher}' 2>&1", 1
+    )
+    assert_match(/literal dollar sign/, dollar_pkg_output)
+    refute_path_exists testpath/"stub-var-dollar/run/nginx/nginx.conf"
+
     output = shell_output(
       "LAMPA_VAR=#{testpath}/stub-var " \
       "LAMPA_PORT=18064 #{stub_launcher} 2>&1",
