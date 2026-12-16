@@ -20,6 +20,7 @@ class Tryton < Formula
   depends_on "patchelf" => :build
   depends_on "uv" => :build
   depends_on "libpq"
+  depends_on "libxmlsec1"
   depends_on :linux
   depends_on "python@3.13"
   # Pillow's vendored libpng/freetype/tiff libraries NEED libz.so.1
@@ -425,12 +426,29 @@ class Tryton < Formula
 
     # --- Sao web client -------------------------------------------------
     # The pinned tarball carries src/ and a prebuilt dist/ but no
-    # node_modules/, which index.html loads individually. Populate it
-    # the way upstream's Docker builder does; --legacy-peer-deps accepts
-    # upstream's grunt 1.x vs grunt-po2json peer conflict, and
-    # --omit=dev keeps the qunit/puppeteer test toolchain out of the keg.
+    # node_modules/ and no lockfile, while its index.html loads the
+    # dependencies individually. Build a lockfile at build time
+    # (--package-lock-only resolves the pinned package.json ranges to
+    # exact integrity-pinned versions) and install it with `npm ci`,
+    # so rebuilding the same formula resolves the identical files;
+    # `npm ci` also fails loudly on package.json/lock drift, surfacing
+    # a stale upstream tarball at build time. This mirrors upstream's
+    # Docker builder scope (--legacy-peer-deps accepts upstream's grunt
+    # 1.x vs grunt-po2json peer conflict, and --omit=dev keeps the
+    # qunit/puppeteer test toolchain out of the keg); the tap does not
+    # vendor node_modules or a lockfile into git (CONTRIBUTING.md: the
+    # standard is cache+retry+serialize). Keep the fetch-hardening
+    # flags (including on the lockfile step) alongside std_npm_args.
     resource("sao").stage do
-      system "npm", "install", *std_npm_args(prefix: false),
+      system "npm", "install", "--package-lock-only",
+             *std_npm_args(prefix: false),
+             "--legacy-peer-deps", "--omit=dev", "--no-audit", "--no-fund",
+             "--maxsockets", "1",
+             "--fetch-retries=5",
+             "--fetch-retry-mintimeout=20000",
+             "--fetch-retry-maxtimeout=120000"
+      system "npm", "ci",
+             *std_npm_args(prefix: false),
              "--legacy-peer-deps", "--omit=dev", "--no-audit", "--no-fund",
              "--maxsockets", "1",
              "--fetch-retries=5",
@@ -493,6 +511,7 @@ class Tryton < Formula
 
       TRYTOND_PYTHON="__PYTHON__"
       TRYTOND_LIBPQ_LIB="__LIBPQ_LIB__"
+      TRYTOND_XMLSEC1_BIN="__XMLSEC1_BIN__"
 
       # Self-locating so the same launcher works from the Homebrew keg
       # (bin/ symlinks) and from the standalone package.
@@ -504,13 +523,19 @@ class Tryton < Formula
       # at the brewed libpq keg (a runtime dependency) instead of
       # relying on a host libpq being installed.
       export LD_LIBRARY_PATH="$TRYTOND_LIBPQ_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      # pysaml2 (trytond-authentication-saml) shells out to the xmlsec1
+      # binary found on PATH; prefer the brewed libxmlsec1 (a runtime
+      # dependency) instead of relying on a host xmlsec1 being
+      # installed.
+      export PATH="$(dirname -- "$TRYTOND_XMLSEC1_BIN")${PATH:+:$PATH}"
       exec "$TRYTOND_PYTHON" "$TRYTOND_LIBEXEC/trytond-entry.py" "$TRYTOND_COMMAND" "$@"
     EOS
     (libexec/"trytond").chmod 0755
     (libexec/"trytond-entry.py").chmod 0755
     {
-      "__PYTHON__"    => python_bin.to_s,
-      "__LIBPQ_LIB__" => formula_opt_lib("libpq").to_s,
+      "__PYTHON__"      => python_bin.to_s,
+      "__LIBPQ_LIB__"   => formula_opt_lib("libpq").to_s,
+      "__XMLSEC1_BIN__" => formula_opt_bin("libxmlsec1")/"xmlsec1",
     }.each do |placeholder, value|
       escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
       inreplace libexec/"trytond", placeholder, escaped
@@ -611,7 +636,8 @@ class Tryton < Formula
       in the database, and any bundled module name can be activated
       the same way). Supply the admin password non-interactively via a
       0600 TRYTONPASSFILE (never commit it):
-        printf '%s\\n' '<admin password>' > ~/.config/tryton/admin.pass
+        mkdir -p ~/.config/tryton
+        (umask 077; printf '%s\\n' '<admin password>' > ~/.config/tryton/admin.pass)
         chmod 600 ~/.config/tryton/admin.pass
         TRYTONPASSFILE="$HOME/.config/tryton/admin.pass" \\
           trytond-admin -c #{etc}/trytond/trytond.conf -d tryton \\
@@ -633,7 +659,10 @@ class Tryton < Formula
       trytond-worker) and are not registered as brew services here; run
       them manually or under your own supervisor if you enable queued
       work. The brewed libpq runtime library is on the launcher's
-      LD_LIBRARY_PATH, so psycopg needs no host libpq.
+      LD_LIBRARY_PATH, so psycopg needs no host libpq. The bundled
+      trytond-authentication-saml module shells out to the brewed
+      libxmlsec1 (a runtime dependency, on the launcher's PATH), so
+      configured SAML logins need no host xmlsec1.
     EOS
   end
 
