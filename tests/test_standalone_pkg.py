@@ -2910,6 +2910,172 @@ class TestPackagesJson(unittest.TestCase):
             r'\s*set_permissions "trytond/db", "0700", base: :var, recursive: false',
         )
 
+    def test_jellyfin_vue_static_site_port_and_script_only(self):
+        # Jellyfin Vue is an experimental browser-only Vue 3 static SPA
+        # (upstream packages/frontend/dist served by nginx; no server
+        # process, database, account system or server-side state), built
+        # from the pinned master commit tarball (upstream tags stopped at
+        # the 2023 prerelease 0.3.1; no stable releases) and served by
+        # the brew nginx. The keg is text-only; relocation rewrites the
+        # baked nginx path and var default for standalone hosts.
+        formula = (REPO_ROOT / "Formula" / "jellyfin-vue.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('license "GPL-3.0-only"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "node@24" => :build', formula)
+        self.assertIn('depends_on "pnpm" => :build', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn('pkgshare/"config.json"', formula)
+        self.assertIn("pnpm", formula)
+        self.assertIn("HISTORY_ROUTER_MODE", formula)
+        self.assertIn("DISABLE_SERVER_SELECTION", formula)
+        self.assertIn("DEFAULT_SERVERS", formula)
+        self.assertIn("JELLYFIN_VUE_CONFIG_FILE", formula)
+        self.assertIn("127.0.0.1:18114", formula)
+        self.assertIn("no server account system", formula)
+        self.assertIn("not feature-complete", formula)
+        self.assertIn("GPL-3.0-only", formula)
+        self.assertIn("standalone", formula)
+        self.assertIn("112c143f91b7c65c2d9425e4d3292cd46bb458f9", formula)
+        self.assertIn("0.3.1.20261202000227-git112c143", formula)
+        self.assertIn("upstream's last tag is the 2023 prerelease", formula)
+
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["jellyfin-vue"]
+        self.assertEqual(entry["formula"], "jellyfin-vue")
+        self.assertEqual(entry["repo"], "jellyfin/jellyfin-vue")
+        self.assertEqual(entry["version"], "0.3.1.20261202000227-git112c143")
+        self.assertEqual(entry["binaries"], ["bin/jellyfin-vue"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("browser-only", entry["note"])
+        self.assertIn("nginx", entry["note"])
+        self.assertIn("18114", entry["note"])
+        self.assertIn("GPL-3.0-only", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["jellyfin-vue"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["track"], "commit")
+        self.assertIsInstance(pin["timeout_minutes"], int)
+        self.assertGreater(pin["timeout_minutes"], 0)
+        cpu = pin["variants"]["cpu"]
+        self.assertEqual(cpu["status"], "enabled")
+        self.assertEqual(cpu["backend"], "cpu")
+        self.assertEqual(
+            cpu["last_built_commit"], "112c143f91b7c65c2d9425e4d3292cd46bb458f9"
+        )
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][variant]["status"], "excluded")
+
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["jellyfin-vue"]
+        self.assertEqual(spec["binaries"], ["bin/jellyfin-vue"])
+        self.assertEqual(spec["cpu"]["required_libs"], [])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/jellyfin-vue", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/jellyfin-vue", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["jellyfin-vue"]["port"]), 18114)
+        self.assertTrue(ports["services"]["jellyfin-vue"]["configurable"])
+        self.assertIn("JELLYFIN_VUE_HOST", ports["services"]["jellyfin-vue"]["notes"])
+        lo, hi = ports["reserved_range"]
+        self.assertLessEqual(lo, 18114)
+        self.assertGreaterEqual(hi, 18114)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18114
+        }
+        self.assertEqual(claimed, {"jellyfin-vue": 18114})
+        service = re.search(r'JELLYFIN_VUE_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18114)
+        launcher_default = re.search(r"JELLYFIN_VUE_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18114)
+
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("jellyfin-vue", workflow)
+        self.assertRegex(workflow, r"(?m)^\s*- jellyfin-vue$")
+        self.assertIn("|jellyfin-vue) script_only=1 ;;", workflow)
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "jellyfin-vue" ]', action)
+
+        # Relocation is exercised for real: the extracted
+        # relocate_jellyfin_vue rewrites both baked assignments the
+        # formula emits, including when indented, for any prefix.
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_jellyfin_vue\s*$")
+        func = re.search(r"(?ms)^relocate_jellyfin_vue\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("JELLYFIN_VUE_NGINX", "JELLYFIN_VUE_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "jellyfin-vue"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
+                script = stage / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\n'
+                    + func.group(0)
+                    + "\nrelocate_jellyfin_vue\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('JELLYFIN_VUE_NGINX="nginx"', relocated)
+                self.assertIn(
+                    'JELLYFIN_VUE_VAR_DEFAULT="${JELLYFIN_VUE_VAR:-', relocated
+                )
+                self.assertIn('/var/jellyfin-vue}"', relocated)
+                self.assertNotIn("__NGINX__", relocated)
+                self.assertNotIn("__VAR__", relocated)
+
+        # README manual section sits alphabetically between inbox-zero
+        # and kanidm and documents the runtime config, no-state caveat
+        # and TLS/HTTPS guidance.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("### jellyfin-vue", readme)
+        self.assertLess(
+            readme.index("### inbox-zero"), readme.index("### jellyfin-vue")
+        )
+        self.assertLess(readme.index("### jellyfin-vue"), readme.index("### kanidm"))
+        section = readme.split("### jellyfin-vue", 1)[1].split("\n### ", 1)[0]
+        self.assertIn(
+            "[jellyfin/jellyfin-vue](https://github.com/jellyfin/jellyfin-vue)", section
+        )
+        self.assertIn("18114", section)
+        self.assertIn("DEFAULT_SERVERS", section)
+        self.assertIn("JELLYFIN_VUE_CONFIG_FILE", section)
+        self.assertIn("no default credentials", section)
+        self.assertIn("GPL-3.0-only", section)
+
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:

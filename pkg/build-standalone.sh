@@ -772,6 +772,35 @@ relocate_mantisbt
 # own path, so no libexec rewrite is needed. The rewrites run whenever
 # the launcher exists, for kegs built under any HOMEBREW_PREFIX
 # (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+
+# Jellyfin Vue standalone relocation. The Homebrew keg is the built
+# static site under libexec/site plus a self-locating text launcher
+# (upstream packages/frontend/dist SPA staged with nginx); there is no
+# ELF anywhere in the keg. Only two baked absolute paths need
+# rewriting for a standalone host:
+#   * JELLYFIN_VUE_NGINX: the keg's nginx opt-bin path -> "nginx" from
+#     PATH (the host must provide nginx for the serving stage; no
+#     Homebrew prefix).
+#   * JELLYFIN_VUE_VAR_DEFAULT: the keg var path -> <package>/var/jellyfin-vue
+#     derived from the launcher's own real location (JELLYFIN_VUE_VAR
+#     still overrides it, like PHANPY_VAR/BLUESKY_PDS_VAR).
+# The launcher already derives libexec/site from readlink -f of its
+# own path, so no libexec rewrite is needed. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds/phanpy).
+relocate_jellyfin_vue() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/jellyfin-vue"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*JELLYFIN_VUE_NGINX=.*|JELLYFIN_VUE_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*JELLYFIN_VUE_VAR_DEFAULT=.*|JELLYFIN_VUE_VAR_DEFAULT="${JELLYFIN_VUE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/jellyfin-vue}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_jellyfin_vue
+
 relocate_mermaid_live_editor() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/mermaid-live-editor"

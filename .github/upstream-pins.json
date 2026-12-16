@@ -2225,6 +2225,44 @@
           "reason": "Java/Spring Boot web application; no Vulkan backend upstream"
         }
       }
+    },
+    "jellyfin-vue": {
+      "formula": "jellyfin-vue",
+      "remote": "https://github.com/jellyfin/jellyfin-vue.git",
+      "repo": "jellyfin/jellyfin-vue",
+      "branch": "master",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "b27b5ba04aaab81a084b0c7ddfff2d3a1665a61f75bc12502f95257263c4f279",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "112c143f91b7c65c2d9425e4d3292cd46bb458f9",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/Vue static web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream (static site served by nginx)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/Vue static web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/Vue static web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
