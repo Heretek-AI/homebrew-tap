@@ -7222,7 +7222,7 @@ class TestPackagesJson(unittest.TestCase):
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|whishper(?:\|[A-Za-z0-9_.-]+)*\|bluesky\-pds(?:\|[A-Za-z0-9_.-]+)*\|cal\-com(?:\|[A-Za-z0-9_.-]+)*\|openregex(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|gamevault(?:\|[A-Za-z0-9_.-]+)*\|nutify(?:\|[A-Za-z0-9_.-]+)*\|phanpy(?:\|[A-Za-z0-9_.-]+)*\|mermaid\-live\-editor(?:\|[A-Za-z0-9_.-]+)*\|inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|invokeai")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])cal\\-com(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])mermaid\\-live\\-editor(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])invokeai(?![A-Za-z0-9_.-]))[^\\n]*\\)')
         self.assertIn("          - invokeai\n", workflow)
         # The hand-written README section sits between inbox-zero and kanidm.
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
