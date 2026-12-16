@@ -7374,6 +7374,97 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("Smaug6739/Alexandrie", section)
         self.assertIn("18123", section)
 
+    def test_janitorr_registration_and_reserved_port(self):
+        # Janitorr is a socketless media-cleanup scheduler (Spring Boot
+        # without an embedded servlet container), so tap port 18139 is
+        # reserved-only in the registry and the formula/launcher must not
+        # pretend to bind it. The standalone entry is a script-only text
+        # keg (fat jar + shell launcher, no ELF), built from the pinned
+        # v2.2.2 source tarball with Gradle on Java 25.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("janitorr", data["packages"])
+        entry = data["packages"]["janitorr"]
+        formula = (REPO_ROOT / "Formula" / "janitorr.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "janitorr")
+        self.assertEqual(entry["repo"], "Schaka/janitorr")
+        self.assertEqual(entry["binaries"], ["bin/janitorr"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["formula"], pins["packages"]["janitorr"]["formula"])
+        self.assertEqual(entry["repo"], pins["packages"]["janitorr"]["repo"])
+        self.assertEqual(pins["packages"]["janitorr"]["track"], "release")
+        self.assertEqual(pins["packages"]["janitorr"]["branch"], "main")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["janitorr"]
+        self.assertEqual(spec["binaries"], ["bin/janitorr"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/janitorr", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/janitorr", "--help"])
+        import importlib.util
+
+        spec_loader = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec_loader)
+        spec_loader.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertEqual(derived, "2.2.2")
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        self.assertIn(
+            'sha256 "21a5aff422a6c8e1487b9bf29226c7e37207bd49afa759b3116c6086cf465b31"',
+            formula,
+        )
+        self.assertIn('license "GPL-3.0-only"', formula)
+        self.assertIn('depends_on "openjdk@25"', formula)
+        self.assertIn('"bootJar", "--no-daemon"', formula)
+        self.assertIn("src/main/resources/application-template.yml", formula)
+        self.assertIn("dry-run", formula)
+        self.assertIn("no listening socket", formula)
+        self.assertIn("application.yml", formula)
+        self.assertIn("chmod 600", formula)
+        self.assertIn("18139", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["janitorr"]["port"], 18139)
+        self.assertIs(ports["services"]["janitorr"]["configurable"], False)
+        self.assertIn("binds no socket", ports["services"]["janitorr"]["notes"])
+        self.assertIn("no listening socket", entry["note"])
+        self.assertIn("18139", entry["note"])
+        self.assertIn("GPL-3.0-only", entry["note"])
+        build = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_janitorr", build)
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "janitorr" ]', action)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- janitorr", workflow)
+        self.assertRegex(workflow, r"\|janitorr(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`janitorr`](#janitorr) |", readme)
+        self.assertIn("\n### janitorr\n", readme)
+        inbox = readme.index("\n### inbox-zero\n")
+        janitorr = readme.index("\n### janitorr\n")
+        kanidm = readme.index("\n### kanidm\n")
+        self.assertLess(inbox, janitorr)
+        self.assertLess(janitorr, kanidm)
+        section = readme[janitorr:kanidm]
+        self.assertIn("[Schaka/janitorr](https://github.com/Schaka/janitorr)", section)
+        self.assertIn("18139", section)
+        self.assertIn("application-template.yml", section)
+
+
 
 
 
@@ -12342,6 +12433,113 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotIn("/opt/brew", wrapper)
             self.assertIn('readlink -f -- "${BASH_SOURCE[0]}"', wrapper)
+
+    def test_relocate_janitorr_rewrites_defaults(self):
+        # The Janitorr keg is text-only (fat jar + shell launcher). The
+        # launcher's baked openjdk@25 path must become PATH-resolved java
+        # and the baked brew var default must become the package-relative
+        # var/janitorr (JANITORR_VAR still overrides); the jar is preserved.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "janitorr").mkdir(parents=True)
+            (prefix / "share" / "janitorr" / "janitorr.jar").write_bytes(b"jar")
+            (prefix / "share" / "janitorr" / "application-template.yml").write_text(
+                "dry-run: true\n", encoding="utf-8"
+            )
+            launcher = prefix / "bin" / "janitorr"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'JANITORR_VERSION="2.2.2"\n'
+                'JANITORR_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+                'JANITORR_VAR_DEFAULT="/opt/brew/var/janitorr"\n'
+                'JANITORR_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"\n'
+                'JANITORR_VAR="${JANITORR_VAR:-$JANITORR_VAR_DEFAULT}"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "janitorr",
+                    "--version",
+                    "2.2.2",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            entry = manifest["releases"]["2.2.2"]["linux-x86_64"]
+            self.assertEqual(entry["binaries"], ["bin/janitorr"])
+            extracted = (out / "extracted" / "bin" / "janitorr").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('JANITORR_JAVA="${JANITORR_JAVA:-java}"', extracted)
+            self.assertIn(
+                'JANITORR_VAR_DEFAULT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)/var/janitorr"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # The jar payload ships verbatim (not rewritten as a script).
+            self.assertEqual(
+                (
+                    out / "extracted" / "share" / "janitorr" / "janitorr.jar"
+                ).read_bytes(),
+                b"jar",
+            )
+
+    def test_relocate_janitorr_symlinked_bin_rejected(self):
+        # CodeRabbit/peergos parity: a symlinked bin/ must fail before sed
+        # can edit the caller's original launcher through the staged link.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            prefix.mkdir(parents=True)
+            real_bin = tmp / "real-bin"
+            real_bin.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'JANITORR_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+                'JANITORR_VAR_DEFAULT="/opt/brew/var/janitorr"\n'
+            )
+            (real_bin / "janitorr").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "janitorr",
+                    "--version",
+                    "2.2.2",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            self.assertEqual(
+                (real_bin / "janitorr").read_text(encoding="utf-8"), original
+            )
+
 
 
 

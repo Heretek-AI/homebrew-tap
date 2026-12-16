@@ -157,6 +157,12 @@
       "configurable": true,
       "notes": "Set in the seeded var/YACReader/YACReaderLibrary/YACReaderLibrary.ini ([listener] host = \"127.0.0.1\", port = 18025; the share/yac-reader-library copy is the pristine packaged sample); the service sets XDG_DATA_HOME=var so the server reads that file. Upstream has no --host flag (--port is temporary) and defaults to any-address 8080. Renumbered from 18023 after peergos (#178) merged on that port; 18022 is openregex's internal backend port, 18024 is claimed by gamevault PR #175 and 18026 is fider (#179), so yac-reader-library uses 18025."
     },
+    "janitorr": {
+      "port": 18139,
+      "executable": "janitorr",
+      "configurable": false,
+      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
+    },
     "prefetcharr": {
       "port": 18045,
       "executable": "prefetcharr --config",

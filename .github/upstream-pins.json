@@ -3784,6 +3784,44 @@
           "reason": "Node.js/Go web application; no Vulkan backend upstream"
         }
       }
+    },
+    "janitorr": {
+      "formula": "janitorr",
+      "remote": "https://github.com/Schaka/janitorr.git",
+      "repo": "Schaka/janitorr",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "d5ebe2fdadf8989e518faddfd8f396a3de63ac45914b0c9df3049a56964faab4",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v2.2.2",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Kotlin/Java media cleanup daemon; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Kotlin/Java media cleanup daemon; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Kotlin/Java media cleanup daemon; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Kotlin/Java media cleanup daemon; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

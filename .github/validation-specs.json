@@ -1602,6 +1602,22 @@
           "--help"
         ]
       }
+    },
+    "janitorr": {
+      "binaries": [
+        "bin/janitorr"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/janitorr",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/janitorr",
+          "--help"
+        ]
+      }
     }
   }
 }

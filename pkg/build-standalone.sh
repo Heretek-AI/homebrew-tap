@@ -1140,6 +1140,47 @@ relocate_xwiki() {
 }
 relocate_xwiki
 
+# Janitorr standalone relocation. The Homebrew keg is the fat jar under
+# share/janitorr plus the self-locating bin/janitorr launcher; there is no
+# ELF anywhere in the keg (jar is a zip archive, launcher a shell script).
+# The launcher derives the jar and sample from its own real path, which is
+# identical in the keg and standalone layouts, so the two baked Homebrew
+# paths are:
+#   * JANITORR_JAVA: the keg-only openjdk@25 java -> "${JANITORR_JAVA:-java}"
+#     so the standalone host provides Java >= 25 on PATH (override with
+#     JANITORR_JAVA);
+#   * JANITORR_VAR_DEFAULT: the brew var/janitorr -> a self-contained
+#     package-relative expression derived from the launcher location at
+#     runtime (JANITORR_VAR still overrides it, and the LXC installer points
+#     it outside the versioned keg).
+# No Homebrew prefix reference ships in the package. The rewrite runs
+# whenever the launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_janitorr() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/janitorr"
+  [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before editing (peergos parity): `cp -a`
+  # staging preserves an absolute bin link verbatim, and `sed -i` through
+  # it would rewrite the caller's original launcher instead of the staged
+  # copy (relativize_links runs later).
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...}/$() must reach the launcher literally
+  sed -i \
+    -e 's|^JANITORR_JAVA=.*|JANITORR_JAVA="${JANITORR_JAVA:-java}"|' \
+    -e 's|^JANITORR_VAR_DEFAULT=.*|JANITORR_VAR_DEFAULT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." \&\& pwd -P)/var/janitorr"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/var defaults)\n' "$launcher"
+}
+relocate_janitorr
+
 relocate_gamevault() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/gamevault"
