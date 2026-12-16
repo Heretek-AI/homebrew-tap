@@ -3883,6 +3883,106 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertEqual(list(external.iterdir()), [])
                 self.assertEqual(stat.S_IMODE(external.stat().st_mode), mode)
 
+    def test_ory_dockertest_registration_reserved_port_and_library_package(self):
+        # Ory Dockertest is a Go integration-test library (no daemon/CLI,
+        # no upstream release assets): the package must pin the v4.0.1
+        # source tree, ship a self-locating tap helper script-only, and
+        # keep port 18132 reserved-only in the registry with no service.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("ory-dockertest", data["packages"])
+        entry = data["packages"]["ory-dockertest"]
+        formula = (REPO_ROOT / "Formula" / "ory-dockertest.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "ory-dockertest")
+        self.assertEqual(entry["repo"], "ory/dockertest")
+        self.assertEqual(entry["version"], "4.0.1")
+        self.assertEqual(entry["binaries"], ["bin/ory-dockertest"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("reserved-only", entry["note"])
+        self.assertIn("18132", entry["note"])
+        self.assertIn("share/ory-dockertest/module", entry["note"])
+        self.assertIn("no standalone relocation helper is needed", entry["note"])
+        self.assertIn(
+            "https://github.com/ory/dockertest/archive/refs/tags/v4.0.1.tar.gz",
+            formula,
+        )
+        self.assertIn(
+            'sha256 "feeb08192811f83bf1990d17d93e84946e1731204be353705152ebcd2c814f2b"',
+            formula,
+        )
+        self.assertIn('license "Apache-2.0"', formula)
+        self.assertIn('depends_on "go" => :build', formula)
+        self.assertNotRegex(formula, r"(?m)^\s*service\s+do\b")
+        self.assertIn('root_url "https://ghcr.io/v2/heretek-ai/tap"', formula)
+        self.assertIn("go", formula)
+        self.assertIn('"mod", "vendor"', formula)
+        self.assertIn("18132", formula)
+        self.assertIn("#{pkgshare}/module", formula)
+        self.assertIn("tap helper", formula.lower())
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["ory-dockertest"]
+        self.assertEqual(pin["repo"], "ory/dockertest")
+        self.assertEqual(pin["branch"], "v4")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v4.0.1")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["ory-dockertest"]["binaries"],
+            ["bin/ory-dockertest"],
+        )
+        self.assertEqual(
+            specs["formulas"]["ory-dockertest"]["cpu"]["version_cmd"],
+            ["bin/ory-dockertest", "--version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        registry = ports["services"]["ory-dockertest"]
+        self.assertEqual(registry["port"], 18132)
+        self.assertIs(registry["configurable"], False)
+        self.assertIn("Reserved only", registry["notes"])
+        self.assertIn("library", registry["notes"])
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- ory-dockertest", workflow)
+        self.assertIn(
+            "kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|"
+            "phanpy|mermaid-live-editor|inbox-zero|claper|ory-dockertest) script_only=1",
+            workflow,
+        )
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "ory-dockertest" ]', composite)
+        script_only = re.search(
+            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
+            r"[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertIn("ory-dockertest", script_only.group(0))
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`ory-dockertest`](#ory-dockertest) |", readme)
+        openregex = readme.index("\n### openregex\n")
+        ory = readme.index("\n### ory-dockertest\n")
+        overtalkerr = readme.index("\n### overtalkerr\n")
+        self.assertLess(openregex, ory)
+        self.assertLess(ory, overtalkerr)
+        section = readme[ory:overtalkerr]
+        self.assertIn("[ory/dockertest](https://github.com/ory/dockertest)", section)
+        self.assertIn("18132", section)
+        self.assertIn("Apache-2.0", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

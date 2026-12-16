@@ -1375,6 +1375,22 @@
           "--help"
         ]
       }
+    },
+    "ory-dockertest": {
+      "binaries": [
+        "bin/ory-dockertest"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/ory-dockertest",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/ory-dockertest",
+          "--help"
+        ]
+      }
     }
   }
 }

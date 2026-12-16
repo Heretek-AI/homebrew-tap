@@ -848,6 +848,18 @@
       ],
       "libraries": [],
       "note": "Python watched-history sync daemon (Plex/Jellyfin/Emby) built from the pinned v9.1.0 source tarball mirroring the upstream Docker image: the committed uv.lock runtime closure (Python 3.13, matching .python-version/Dockerfile) is exported with uv export --frozen --no-dev and installed as cp313 manylinux wheels into libexec/site-packages with uv pip install --only-binary :all:; the only ELF payloads are pydantic-core/PyYAML/charset-normalizer extension wheels linking system libc/libgcc_s/libpthread/librt/libdl. Upstream publishes no release assets for v9.1.0; the keg stages main.py, src/, sample.config.yaml and LICENSE under libexec/app plus a self-locating text launcher (bin/jellyplex-watched -> libexec/jellyplex-watched). Standalone relocation (relocate_jellyplex_watched in pkg/build-standalone.sh) rewrites the launcher's baked python path to python3.13 from PATH (host must provide CPython 3.13) and its var default to <package>/var/jellyplex-watched. The daemon binds no socket: it is an outbound-only periodic sync client toward configured media servers, so tap port 18129 is reserved-only in scripts/port_registry.json (configurable: false). Configuration is YAML (YAML_FILE, default <var>/config.yaml) or legacy dotenv; the packaged sample in share/jellyplex-watched/config.yaml carries placeholder Plex/Jellyfin/Emby credentials and dryrun: true, which the operator must edit (operator-supplied credentials are never seeded, printed or baked into the keg); keep the writable config mode 0600. Set dryrun: false (or JPW_DRYRUN=false) to apply updates. No media server, database or web interface is bundled."
+    },
+    "ory-dockertest": {
+      "formula": "ory-dockertest",
+      "repo": "ory/dockertest",
+      "version": "4.0.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/ory-dockertest"
+      ],
+      "libraries": [],
+      "note": "Upstream ory/dockertest v4.0.1 is a Go integration-test library (Apache-2.0), not a daemon or CLI: no listening socket (tap port 18132 is reserved-only in scripts/port_registry.json, configurable: false) and no brew service. The package ships the pinned upstream module source with its vendored dependencies under share/ory-dockertest/module plus a tap-generated POSIX-sh helper bin/ory-dockertest (version/path/doctor/verify; not an upstream CLI). The helper is self-locating with no baked Homebrew-prefix paths, so no standalone relocation helper is needed. Using the library requires an operator-supplied Go toolchain >= 1.25.5 and a reachable Docker daemon (Docker-in-LXC needs nesting; docker socket access is root-equivalent). `verify` compile-checks the vendored module offline with GOPROXY=off go test -mod=vendor -run '^$'; consuming projects still resolve their own dependencies through Go's module proxy unless they vendor/cache them."
     }
   }
 }

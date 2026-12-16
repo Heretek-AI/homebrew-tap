@@ -3252,6 +3252,44 @@
           "reason": "Python media-history sync daemon; no Vulkan backend upstream"
         }
       }
+    },
+    "ory-dockertest": {
+      "formula": "ory-dockertest",
+      "remote": "https://github.com/ory/dockertest.git",
+      "repo": "ory/dockertest",
+      "branch": "v4",
+      "track": "release",
+      "timeout_minutes": 45,
+      "formula_sha256": "942aceee46c4486ef11955a4c9583998b5f6a5acd8ed50df52c8486074e1670c",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v4.0.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go integration-test library; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go integration-test library; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go integration-test library; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go integration-test library; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

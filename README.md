@@ -1245,6 +1245,23 @@ curl http://127.0.0.1:18021/api/engines
 ```
 
 The combined service supervises the nginx frontend, the backend, and the Python worker together (the `python3.14_re` and `python3.14_regex` engines). The frontend binds `127.0.0.1:18021` (tap port registry; upstream Docker default 5000) and proxies `/api` to the internal backend on `127.0.0.1:18022` (upstream default 8000); override with `OPENREGEX_HOST`/`OPENREGEX_PORT`/`OPENREGEX_BACKEND_PORT` in the service environment. The launcher renders its nginx configuration under `$(brew --prefix)/var/openregex/run/nginx` on every start, and the service logs to `$(brew --prefix)/var/log/openregex.log`. Redis is required and external — the backend rate limiter, worker discovery, and job queues live there, and the worker registers over `REDIS_URL` (default `redis://127.0.0.1:6379`), so start a Redis first (for example `brew install redis && brew services start redis`); without one the combined service exits and `/api/health` reports degraded. If `REDIS_URL` carries a password, keep it out of the service env file (Homebrew merges it into a mode-0644 generated unit) and run the components directly instead. The other twelve upstream regex workers (C/C++, Go, Rust, JVM, JVM8, .NET, PHP, Ruby, Perl, POSIX/GNU, Vim, V8), the PostgreSQL/MySQL-backed workers, and the optional AI worker are not bundled — they are separate `sunnev/openregex-worker-*` images that self-register on the same `REDIS_URL` when run; the AI endpoint stays disabled upstream-default (`API_AI_ENDPOINT_ENABLE=false`) and its `LLM_API_KEY` must likewise stay out of the service env file. The standalone package (`openregex-2.3.1.20260823075524-git85f0a80-linux-x86_64.tar.zst`) ships the same launcher, sources, wheels, and built frontend with `$ORIGIN` RPATHs on the extension wheels; its relocation resolves `python3.14` and `nginx` from PATH (the host must provide both, plus Redis) and defaults the var tree to `<package>/var/openregex`.
+### ory-dockertest
+
+**Upstream:** [ory/dockertest](https://github.com/ory/dockertest)
+**Purpose:** Go integration-test library that boots ephemeral Docker containers for tests (for example PostgreSQL, MySQL, Redis or custom Dockerfiles) and tears them down when the test finishes; it auto-reuses containers across runs and runs `TestMain`/`Wrap` cleanup for owned containers and networks.
+**Platforms/backends:** Linux + macOS library, CPU only. Upstream publishes no release binary assets and has no main package: v4 lives on the `v4` branch and consumers import it with `go get github.com/ory/dockertest/v4`. The formula pins the `v4.0.1` source tarball, runs `go mod vendor`, stages the module under `share/ory-dockertest/module`, and adds a clearly labelled **tap helper** at `bin/ory-dockertest` (not an upstream executable) for `version`, `path`, `doctor` and `verify`; `verify` compile-checks the vendored module offline with `GOPROXY=off go test -mod=vendor -run '^$' ./...`.
+**Options:** None. The helper reads `ORY_DOCKERTEST_GOCACHE` (verify build cache, default `${TMPDIR:-/tmp}/ory-dockertest-gocache`); the library itself is configured in Go test code through `dockertest` options and environment variables on the test process.
+**Commands:** `ory-dockertest` (`--version`, `--help`, `path`, `doctor`, `verify`).
+
+```bash
+ory-dockertest --version
+ory-dockertest path
+ory-dockertest doctor
+ory-dockertest verify
+```
+
+Ory Dockertest is a library, not a daemon: there is no `brew services` entry, no editable config file and no generated secret. Tap port = 18132 is reserved only in `scripts/port_registry.json` (`configurable: false`) and nothing listens on it. `doctor` checks that Go is at least 1.25.5 and that a Docker daemon is reachable (Docker-in-LXC needs nesting enabled; docker socket/group access is root-equivalent inside the container, so treat such an LXC as trusted-only). `verify` checks the packaged module source offline using its vendored dependencies and a writable build cache. Consuming projects create their own Go module, `go get github.com/ory/dockertest/v4@v4.0.1` (or point a local `replace` at `$(ory-dockertest path)`), and need network access only for the container images their tests pull. The standalone package (`ory-dockertest-4.0.1-linux-x86_64.tar.zst`) contains the same self-locating helper and module tree with no Homebrew-prefix paths baked in (no relocation helper is required); the host must supply Go >= 1.25.5 and a Docker daemon. Licence: Apache-2.0; vendored third-party modules keep their own upstream licences.
+
 ### overtalkerr
 
 **Upstream:** [mscodemonkey/overtalkerr](https://github.com/mscodemonkey/overtalkerr)
