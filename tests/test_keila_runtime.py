@@ -98,7 +98,7 @@ class TestKeilaRuntime(unittest.TestCase):
         env = {
             k: v
             for k, v in __import__("os").environ.items()
-            if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
+            if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
         }
         env["KEILA_TEST_MARKER"] = "1"
         if extra_env:
@@ -244,7 +244,7 @@ class TestKeilaRuntime(unittest.TestCase):
             env = {
                 k: v
                 for k, v in __import__("os").environ.items()
-                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
+                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
             }
             env["KEILA_TEST_MARKER"] = "1"
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -302,7 +302,7 @@ class TestKeilaRuntime(unittest.TestCase):
             env = {
                 k: v
                 for k, v in __import__("os").environ.items()
-                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
+                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
             }
             res = subprocess.run(
                 [str(launcher), "start"],
@@ -369,7 +369,7 @@ class TestKeilaRuntime(unittest.TestCase):
                 env={
                     k: v
                     for k, v in __import__("os").environ.items()
-                    if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
+                    if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
                 },
             )
             self.assertEqual(res.returncode, 0, res.stderr)
@@ -389,6 +389,57 @@ class TestKeilaRuntime(unittest.TestCase):
             self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
             self.assertFalse((keg / "var").exists())
 
+
+    def test_keila_var_override_relocates_state_and_rejects_relative(self) -> None:
+        # Brew test's sandbox cannot write the prefix var/ tree, so
+        # the launcher accepts an absolute KEILA_VAR override for the
+        # var root (uploads + per-install cookie); relative paths are
+        # rejected before exec'ing the release.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _launcher, bindir = make_stub_tree(root / "pkg")
+            custom = root / "custom-var"
+            env = {
+                k: v
+                for k, v in __import__("os").environ.items()
+                if k not in (
+                    "USER_CONTENT_DIR",
+                    "ERLANG_COOKIE",
+                    "RELEASE_COOKIE",
+                    "KEILA_VAR",
+                )
+            }
+            env["KEILA_VAR"] = str(custom)
+            res = subprocess.run(
+                [str(bindir / "keila"), "start"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(
+                self._field(res.stdout, "ucd"), str(custom / "uploads")
+            )
+            cookie = custom / ".erlang.cookie"
+            cookie_value = self._field(res.stdout, "cookie")
+            self.assertTrue(cookie_value)
+            self.assertEqual(
+                cookie.read_text(encoding="utf-8").strip(), cookie_value
+            )
+            self.assertEqual(self._field(res.stdout, "rcookie"), cookie_value)
+            self.assertEqual(cookie.stat().st_mode & 0o777, 0o600)
+            self.assertFalse((root / "pkg" / "var").exists())
+
+            env["KEILA_VAR"] = "relative/var"
+            bad = subprocess.run(
+                [str(bindir / "keila"), "start"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("absolute", bad.stderr)
+
     def test_formula_documents_required_env_and_migrate_step(self) -> None:
         formula = FORMULA.read_text(encoding="utf-8")
         for needle in (
@@ -399,6 +450,8 @@ class TestKeilaRuntime(unittest.TestCase):
             "Keila.ReleaseTasks.migrate()",
             "keila.env",
             "PORT=18040",
+            "KEILA_VAR",
+            "KEILA_VAR=#{testpath}/var/keila",
         ):
             self.assertIn(needle, formula)
 
