@@ -34,6 +34,12 @@ def load_config_from_ledger():
             packages = data.get("packages", {})
             cfg = {}
             for name, pdata in packages.items():
+                # Packages with "autoupdate": false are still tracked by
+                # check_upstreams.py but opt out of this generic updater
+                # (e.g. tryton: a commit-tracked PyPI sdist cannot be
+                # rewritten by the GitHub commit-archive updater).
+                if pdata.get("autoupdate") is False:
+                    continue
                 track = pdata.get("track", "commit")
                 if track == "commit":
                     ttype = "upstream_commit"
@@ -59,8 +65,7 @@ def load_config_from_ledger():
                     "formulae": [f"{pdata.get('formula', name)}.rb"],
                 }
                 cfg[name] = entry
-            if cfg:
-                return cfg
+            return cfg
         except Exception:
             pass
 
@@ -1132,6 +1137,21 @@ def update_upstream_commit_formula(
 
     with open(formula_path, "r", encoding="utf-8") as f:
         content = f.read()
+
+    # The generic commit updater rewrites the primary GitHub commit-archive
+    # url and the first sha256 together. Refuse formulae whose primary url
+    # is anything else (e.g. a PyPI sdist): replacing only the checksum
+    # would make url and sha256 describe different archives.
+    first_url = re.search(r'(?m)^\s*url\s+"([^"]+)"', content)
+    if not first_url or not re.fullmatch(
+        r"https://github\.com/[^/]+/[^/]+/archive/[a-fA-F0-9]+\.tar\.gz",
+        first_url.group(1),
+    ):
+        print(
+            f"[*] Skipping {formula_path}: generic commit updater only rewrites "
+            "GitHub commit-archive formulae (url and sha256 together)"
+        )
+        return False
 
     current_ver_match = re.search(r'version\s+"([^"]+)"', content)
     current_version = current_ver_match.group(1) if current_ver_match else "0.0.0"

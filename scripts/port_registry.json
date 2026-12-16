@@ -191,7 +191,7 @@
       "port": 18042,
       "executable": "taggarr",
       "configurable": false,
-      "notes": "Reserved only: the pinned stable 0.4.23 daemon binds no socket (periodic Sonarr scan; upstream's stable Docker image exposes no port), so nothing currently listens on 18042. Held for upstream's beta web UI (0.6.1b UI_PORT knob, but hardcoded 0.0.0.0 bind) if it stabilizes. Renumbered twice: from 18040 (keila keeps 18040, PR #207, MERGEABLE, earlier, per ruling), then from 18041 (claper claimed 18041, PR #209, pushed after taggarr's first renumber census) — taggarr takes the next free tap-facing port. Live chain at renumber: main 18024/18026/18027/18032(phanpy, merged)/18036/18039/18044/18053/18054; open branches yac-reader-library 18025 (PR #181), photo-gallery 18028 (PR #184), mermaid-live-editor 18029 (PR #185), dasharr 18030 (PR #191; 18031 internal backend), mybibliotheca 18033 (PR #206), icecast 18034 (PR #197), rybbit 18035 (PR #199; 18037/18038 internal backend/client), keila 18040 (PR #207), claper 18041 (PR #209) — leaving 18042 next (verified against main and each branch registry + formula port constants; fix/nutify-patelf-nonelf PR #210 claims no port)."
+      "notes": "Reserved only: the pinned stable 0.4.23 daemon binds no socket (periodic Sonarr scan; upstream's stable Docker image exposes no port), so nothing currently listens on 18042. Held for upstream's beta web UI (0.6.1b UI_PORT knob, but hardcoded 0.0.0.0 bind) if it stabilizes. Renumbered twice: from 18040 (keila keeps 18040, PR #207, MERGEABLE, earlier, per ruling), then from 18041 (claper claimed 18041, PR #209, pushed after taggarr's first renumber census) \u2014 taggarr takes the next free tap-facing port. Live chain at renumber: main 18024/18026/18027/18032(phanpy, merged)/18036/18039/18044/18053/18054; open branches yac-reader-library 18025 (PR #181), photo-gallery 18028 (PR #184), mermaid-live-editor 18029 (PR #185), dasharr 18030 (PR #191; 18031 internal backend), mybibliotheca 18033 (PR #206), icecast 18034 (PR #197), rybbit 18035 (PR #199; 18037/18038 internal backend/client), keila 18040 (PR #207), claper 18041 (PR #209) \u2014 leaving 18042 next (verified against main and each branch registry + formula port constants; fix/nutify-patelf-nonelf PR #210 claims no port)."
     },
     "claper": {
       "port": 18041,
@@ -228,7 +228,12 @@
       "executable": "icecast",
       "configurable": true,
       "notes": "Set in the editable var/icecast/icecast.xml (`<bind-address>`127.0.0.1`</bind-address>`, `<port>`18034`</port>`; the pkgshare copy is the pristine password-free packaged sample; the launcher seeds the editable copy on first run with generated passwords, mode 600); the service block passes -c var/icecast/icecast.xml. Upstream default binds all interfaces on port 8000. Renumbered from 18030 after dasharr (PR #191) claimed 18030 (18031 is dasharr's internal backend port, not a tap-facing port), phanpy (PR #198) claimed 18032 and mybibliotheca's staged package claims 18033, so icecast uses the next free sequential tap-facing port 18034 (18028 photo-gallery PR #184, 18029 mermaid-live-editor PR #185)."
+    },
+    "tryton": {
+      "port": 18062,
+      "executable": "trytond",
+      "configurable": true,
+      "notes": "Set with listen = 127.0.0.1:18062 in the [web] section of the editable etc/trytond/trytond.conf (seeded 0600 from the pristine share/tryton/trytond.conf sample; the service passes it via -c). Upstream default is localhost:8000. Renumbered from 18043 after error-pages (PR #222, merged to main) claimed that port, then from 18059 after mantisbt (PR #250) pushed that claim in the push-time re-census. 18062 is the first free tap-facing port in the live census at final renumber time (verified 2026-12-16 against main and every open-PR branch registry, plus the wave51c timetracker/notifuse/bookshelf/librebooking worktree registries): main holds 18043 error-pages, 18044 kanidm, 18045 prefetcharr, 18053 hickory-dns, 18054 photoview and 18055 lightrag; open PRs claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251), 18058 immich-power-tools (PR #252), 18059 mantisbt (PR #250), 18060 timetracker (PR #253) and 18061 notifuse (PR #255); no live registry claims 18062. 18022/18031/18037/18038 are internal ports (openregex/dasharr/rybbit), not tap-facing."
     }
-
   }
 }

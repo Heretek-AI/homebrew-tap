@@ -1118,6 +1118,71 @@ class TestPackagesJson(unittest.TestCase):
         # "usage: osmos-api" on one line is absent from the 0.30.0 output.
         self.assertNotIn("usage: osmos-api", help_030.lower())
         self.assertRegex(help_030, assertion)
+    def test_tryton_coderabbit_round2_remediation(self):
+        # CodeRabbit PR #254 round 2 (all four threads verified at live
+        # head 86baf4baf): the tryton/trytond mirror is archived (no
+        # releases, tags stall at 6.6.1), pysaml2 shells out to xmlsec1,
+        # the Sao tarball ships ranges without a lockfile, and the
+        # TRYTONPASSFILE caveats assumed ~/.config/tryton exists.
+        formula = (REPO_ROOT / "Formula" / "tryton.rb").read_text(encoding="utf-8")
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))["packages"]["tryton"]
+        # T1: track the live mirror branch, not its absent releases --
+        # check_upstreams must report UP-TO-DATE at develop HEAD, not a
+        # spurious 8.2.5 -> 6.6.1 downgrade.
+        self.assertEqual(pins["track"], "commit")
+        self.assertEqual(pins["repo"], "tryton/trytond")
+        self.assertEqual(pins["branch"], "develop")
+        self.assertEqual(
+            pins["variants"]["cpu"]["last_built_commit"],
+            "3df41d95dd2758c253cbf1c52043a104a2cae51a",
+        )
+        # T2: xmlsec1 comes from the brewed libxmlsec1 (dependency +
+        # launcher PATH wiring, mirroring the libpq LD_LIBRARY_PATH
+        # precedent), not from the host.
+        self.assertIn('depends_on "libxmlsec1"', formula)
+        self.assertIn('formula_opt_bin("libxmlsec1")/"xmlsec1"', formula)
+        self.assertIn("TRYTOND_XMLSEC1_BIN", formula)
+        self.assertIn("no host xmlsec1", formula)
+        # T3: reproducible Sao install -- lockfile resolved at build
+        # time, installed with npm ci (fetch-hardened like every other
+        # npm statement; no vendored node_modules/lockfile in git).
+        self.assertIn('"npm", "install", "--package-lock-only"', formula)
+        self.assertIn('"npm", "ci"', formula)
+        self.assertNotIn(
+            '"npm", "install", *std_npm_args(prefix: false),\n'
+            '             "--legacy-peer-deps"',
+            formula,
+        )
+        # T4: the password setup creates its directory and writes the
+        # file private from the first byte.
+        self.assertIn("mkdir -p ~/.config/tryton", formula)
+        self.assertIn("(umask 077;", formula)
+
+    def test_tryton_coderabbit_round3_remediation(self):
+        # CodeRabbit PR #254 round 3: the scheduled all-target autobump
+        # pass sent tryton through update_upstream_commit_formula, which
+        # matched only GitHub archive URLs for the url rewrite but
+        # rewrote the first sha256 anyway, leaving the PyPI sdist url
+        # paired with a GitHub commit-archive digest. Keep develop
+        # commit tracking for check_upstreams but opt out of the generic
+        # updater until a PyPI-sdist-aware path exists; and make the
+        # SQLite/filestore directory owner-only in both the install and
+        # post-install paths.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))["packages"]["tryton"]
+        self.assertEqual(pins["track"], "commit")
+        self.assertEqual(pins["branch"], "develop")
+        self.assertIs(pins["autoupdate"], False)
+        formula = (REPO_ROOT / "Formula" / "tryton.rb").read_text(encoding="utf-8")
+        self.assertRegex(
+            formula,
+            r'\(var/"trytond/db"\)\.mkpath\n'
+            r'(?:[^\n]*\n){0,5}\s*\(var/"trytond/db"\)\.chmod 0700',
+        )
+        self.assertRegex(
+            formula,
+            r'mkdir_p "trytond/db", base: :var\n'
+            r'\s*set_permissions "trytond/db", "0700", base: :var, recursive: false',
+        )
 
 
 class TestGenerateManifest(unittest.TestCase):

@@ -1060,6 +1060,63 @@ end
             output = captured.getvalue()
             self.assertIn("the formula URL was not checked", output)
             self.assertNotIn("already at", output)
+    def test_config_excludes_autoupdate_false_packages(self):
+        # CodeRabbit PR #254: tryton tracks the develop branch for
+        # check_upstreams change detection but must not be scheduled
+        # through the generic GitHub commit-archive updater (it would
+        # pair the PyPI sdist url with a GitHub archive sha256).
+        config = update_formulae.load_config_from_ledger()
+        self.assertNotIn("tryton", config)
+        pins = json.loads(
+            (
+                Path(__file__).resolve().parent.parent
+                / ".github"
+                / "upstream-pins.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertEqual(pins["packages"]["tryton"]["track"], "commit")
+        self.assertEqual(pins["packages"]["tryton"]["branch"], "develop")
+        self.assertIs(pins["packages"]["tryton"]["autoupdate"], False)
+
+    def test_config_empty_when_all_packages_opt_out(self):
+        # An all-disabled ledger is still a successfully parsed ledger:
+        # returning an empty config must not fall back to hardcoded
+        # entries (which would re-enable opted-out packages).
+        ledger = json.dumps(
+            {"packages": {"disabled": {"autoupdate": False, "repo": "x/y"}}}
+        )
+        with (
+            patch("update_formulae.os.path.exists", return_value=True),
+            patch("builtins.open", return_value=io.StringIO(ledger)),
+        ):
+            config = update_formulae.load_config_from_ledger()
+        self.assertEqual(config, {})
+
+    def test_update_upstream_commit_formula_refuses_non_github_archive_url(self):
+        # A PyPI sdist formula has no GitHub commit-archive url to
+        # replace; rewriting only its first sha256 would leave url and
+        # checksum describing different archives.
+        sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
+        pypi_formula = """class Tryton < Formula
+  url "https://files.pythonhosted.org/packages/ab/ee/8020e85fd1cf695e9aac4b7d66fbe504ca2ff0ac23bbf819c5af1cba4186/trytond-8.2.5.tar.gz"
+  sha256 "6e7f9fbe8745bc51c9de66d397a2abb346457152c9df1596e79f61aa32e4d704"
+  license "GPL-3.0-or-later"
+end
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "tryton.rb", pypi_formula)
+            commit = _commit_payload(sha, "2026-11-26T08:46:36Z")
+            with patch("update_formulae.get_commit", return_value=commit):
+                changed = update_formulae.update_upstream_commit_formula(
+                    str(formula_file),
+                    "tryton/trytond",
+                    branch="develop",
+                    commit_sha=sha,
+                    sha256_digest="a" * 64,
+                    dry_run=False,
+                )
+            self.assertFalse(changed)
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), pypi_formula)
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
