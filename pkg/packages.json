@@ -260,7 +260,7 @@
     "mermaid-live-editor": {
       "formula": "mermaid-live-editor",
       "repo": "mermaid-js/mermaid-live-editor",
-      "version": "2.0.67.20261210152954-gitccd5ad2",
+      "version": "2.0.67.20261216012040-gitaf20715",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
