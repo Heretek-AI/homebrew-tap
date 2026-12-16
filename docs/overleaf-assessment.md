@@ -16,8 +16,9 @@ multi-service Docker Compose deployment (§§2–3), not a single
 prefix-relocatable process: the supported install is a set of Docker
 images managed by the toolkit (`bin/up` → `docker compose`), where one
 `sharelatex` container runs ten Node services under Phusion/runit
-behind an in-container nginx on a full TeX Live base image, beside
-mandatory MongoDB (initialised as a replica set) and Redis containers.
+behind an in-container nginx on a full TeX Live base image, beside the
+default MongoDB (initialised as a replica set) and Redis containers
+(deselectable only by pointing at external MongoDB/Redis services, §4).
 Upstream publishes no release assets a bottle could pin (§1), and
 rebuilding the image contents as a keg would mean reimplementing the
 Phusion init system, the runit service tree, the in-container nginx
@@ -100,8 +101,10 @@ rejects (§6).
 
 ### 2. The supported runtime is multi-container Compose
 
-Both Compose definitions upstream ships describe the same topology —
-three mandatory containers, plus optional ones:
+Both Compose definitions upstream ships describe the same default topology —
+three default containers, plus optional ones (the bundled MongoDB/Redis
+containers are deselectable via external-service settings, §4 — the
+MongoDB and Redis *services* stay required):
 
 - **Monorepo `docker-compose.yml`:** `sharelatex` (image
   `sharelatex/sharelatex`, `ports: 80:80`, volume
@@ -121,7 +124,7 @@ three mandatory containers, plus optional ones:
   and an optional git-bridge service. `lib/default.rc` defaults
   `MONGO_ENABLED=true`, `REDIS_ENABLED=true`, `OVERLEAF_PORT=80`.
 
-That is at minimum a three-container deployment with named volumes, a
+That is at minimum a three-container default deployment with named volumes, a
 replica-set bootstrap script, health-gated startup ordering, and a
 60 s stop grace period — none of which a single `service do` process
 expresses. This tap has precedents for supervising a frontend plus one
@@ -336,12 +339,23 @@ follows:
    Do not offer it as a multi-tenant public service; that is
    Server Pro's sandboxed-compiles territory.
 6. **Operate:** upgrades with `bin/upgrade` (same toolkit pin
-   discipline); back up the configured application and database
-   paths — `OVERLEAF_DATA_PATH` (`data/overleaf` in the current
-   seed, `data/sharelatex` in older checkouts), `MONGO_DATA_PATH`
-   (`data/mongo`), `REDIS_DATA_PATH` (`data/redis`) *and* `config/`
-   (toolkit warns backups contain secrets) as one consistent set;
-   check logs with `bin/logs`.
+   discipline); back up by first stopping user writes and stopping
+   the services, then copying the configured application and
+   database paths — `OVERLEAF_DATA_PATH` (`data/overleaf` in the
+   current seed, `data/sharelatex` in older checkouts),
+   `MONGO_DATA_PATH` (`data/mongo`), `REDIS_DATA_PATH`
+   (`data/redis`) *and* `config/` (toolkit warns backups contain
+   secrets) as one consistent set. Upstream's data-and-backups
+   guidance (`overleaf/toolkit` `doc/persistent-data.md` →
+   `overleaf/overleaf` wiki "Data and Backups") is explicit:
+   producing a consistent backup *mandates* stopping users from
+   producing new data while the backup runs (a maintenance window
+   during which users cannot edit), and the procedure stops the
+   `sharelatex` container (`bin/stop` for a toolkit layout, `docker
+   stop sharelatex mongo redis` for a plain Compose layout) before
+   copying. Copying live directories while users edit yields
+   mutually inconsistent MongoDB/Redis/filesystem stores; check
+   logs with `bin/logs`.
 
 The monorepo root `docker-compose.yml` (mongo:8.0 replica set,
 redis:6.2, `sharelatex/sharelatex`) is an equally supported
@@ -355,7 +369,7 @@ Keep Heretek-AI/ProxmoxVE issue 363 as a ProxmoxVE LXC/VM installer
 request implementing the toolkit deployment above, citing this
 assessment; do not add an Overleaf formula, standalone package, or
 port reservation to this tap. CE's supported form is a
-three-container Compose deployment (§2) whose main container is a
+three-container default Compose deployment (§2) whose main container is a
 Phusion/runit image running ten Node services behind in-container
 nginx on a TeX Live base (§§1, 3), with mandatory replica-set
 MongoDB and Redis (§4) and an explicitly trusted-users-only compile
