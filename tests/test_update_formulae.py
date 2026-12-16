@@ -91,6 +91,20 @@ end
 """
 
 
+SAMPLE_TAGGARR_FORMULA = """class Taggarr < Formula
+  desc "Scan media libraries and tag shows by dub language in Sonarr"
+  homepage "https://github.com/BassHous3/taggarr"
+  url "https://github.com/BassHous3/taggarr/archive/refs/tags/0.4.23.tar.gz"
+  sha256 "c5d7c1159d679f437b54f86463d2f451131db67d2901ae8fb386758f392e2573"
+  license "GPL-3.0-only"
+
+  livecheck do
+    skip "Tracks the latest stable X.Y.Z tag; upstream 0.6.1b is a beta UI release"
+  end
+end
+"""
+
+
 SAMPLE_PHANPY_FORMULA = """class Phanpy < Formula
   desc "Minimalistic opinionated Mastodon web client (PWA)"
   homepage "https://phanpy.social"
@@ -559,6 +573,67 @@ end
             self.assertIn("/tags/v1.7.2.tar.gz", updated)
             self.assertIn(f'sha256 "{new_digest}"', updated)
             self.assertNotIn("v1.7.1", updated)
+
+    def test_stable_release_tag_accepts_only_plain_xyz_tags(self):
+        self.assertTrue(update_formulae.is_stable_release_tag("0.4.23"))
+        self.assertTrue(update_formulae.is_stable_release_tag("v0.4.23"))
+        self.assertFalse(update_formulae.is_stable_release_tag("0.6.1b"))
+        self.assertFalse(update_formulae.is_stable_release_tag("0.6.1-beta"))
+        self.assertFalse(update_formulae.is_stable_release_tag(""))
+
+    def test_update_upstream_release_rejects_taggarr_beta_tag(self):
+        # CodeRabbit PR #208: a dispatched taggarr update fetched
+        # releases/latest (0.6.1b, a beta published as an ordinary
+        # release with prerelease=False) and rewrote the formula URL
+        # and SHA-256 to it. The stable-only guard must refuse before
+        # any download or rewrite.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "taggarr.rb", SAMPLE_TAGGARR_FORMULA
+            )
+            original = formula_file.read_text(encoding="utf-8")
+
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "0.6.1b", "assets": []},
+                ),
+                patch("update_formulae.download_and_compute_sha256") as download,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "BassHous3/taggarr", dry_run=False
+                )
+
+            self.assertFalse(changed)
+            download.assert_not_called()
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), original)
+
+    def test_update_upstream_release_allows_taggarr_stable_tag(self):
+        new_digest = "d" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "taggarr.rb", SAMPLE_TAGGARR_FORMULA
+            )
+
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "0.4.24", "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "BassHous3/taggarr", dry_run=False
+                )
+
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("/tags/0.4.24.tar.gz", updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("0.4.23.tar.gz", updated)
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
