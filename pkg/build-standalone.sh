@@ -1071,6 +1071,181 @@ relocate_rybbit() {
   printf 'relocated: %s (standalone node/nginx/state paths)\n' "$launcher"
 }
 relocate_rybbit
+# Get_iPlayer standalone relocation. The Homebrew keg is the upstream
+# get_iplayer/get_iplayer.cgi Perl scripts plus the bundled CPAN
+# closure under libexec/lib/perl5, fronted by self-locating text
+# launchers that derive libexec and PERL5LIB from their own real
+# path. Two things need rewriting/bundling for a standalone host:
+#   * GETIPLAYER_FFMPEG: the keg's ffmpeg opt-bin path ->
+#     "ffmpeg" from PATH (the host must provide ffmpeg).
+#   * The XS modules (XML::LibXML, Net::SSLeay) link brewed
+#     libxml2.so.16 / libssl.so.4 / libcrypto.so.4 / libz.so.1. The
+#     host ships OpenSSL 3 sonames (and version symbols that lack
+#     OPENSSL_4.1.0, verified: the extracted SSLeay.so fails to load
+#     against the system libcrypto.so.4), so all four libraries are
+#     bundled from their dep kegs into lib/ (icecast openssl@4
+#     precedent); their own DT_NEEDED closure is only libc/libm and
+#     each other. Declared in pkg/packages.json (libraries); the
+#     deep-ELF pass reaches lib/ as $ORIGIN.
+# Get_iPlayer staged-tree writability. Homebrew kegs install regular
+# files read-only (0555 launchers, 0444 libraries) and `cp -a` staging
+# preserves those modes; GNU sed -i creates its temp file inside the
+# file's own directory, so a 0555 libexec/ breaks the launcher edit
+# and a 0444 lib/<soname> breaks the bundled-copy overwrite. Make the
+# private staged libexec/ + lib/ trees owner-writable WITHOUT following
+# any remaining external links (-P: chmod the staged link or dir
+# itself, never the referent outside the stage); caller-owned modes
+# stay unchanged and the earlier global find -type f pass never sees
+# post-staging copies.
+get_iplayer_ensure_writable() {
+  local keg="$STAGE_DIR"
+  local dir target
+  for dir in "$keg/libexec" "$keg/lib"; do
+    [[ -e "$dir" || -L "$dir" ]] || continue
+    if [[ -L "$dir" && ! -e "$dir" ]]; then
+      # Dangling link: relativize_links dies on it below with the
+      # package-qualified message; leave it untouched here.
+      continue
+    fi
+    if [[ -f "$dir" && ! -L "$dir" ]]; then
+      chmod u+w -- "$dir"
+    elif [[ -d "$dir" ]]; then
+      # -P: never follow a staged symlink to a caller-owned dir.
+      find -P "$dir" -type d -exec chmod u+w {} +
+      find -P "$dir" -type f -exec chmod u+w {} +
+    else
+      target="$(readlink -f -- "$dir" 2>/dev/null || true)"
+      case "$target" in
+      "$STAGE_DIR"/*)
+        chmod u+w -- "$dir"
+        ;;
+      esac
+    fi
+  done
+}
+
+# Get_iPlayer staged-link materialization. `cp -a` staging preserves an
+# absolute libexec/ (or launcher) symlink verbatim, and `sed -i` through
+# it would rewrite the caller's original launcher instead of the staged
+# copy (the relativize_links containment check below runs too late,
+# after the edit). Replace staged links with real copies so only the
+# staged tree is ever modified (openregex/gamevault parity). A symlinked
+# lib/ (or an existing lib/<soname> link) is materialized before
+# writing, so cp -L can never follow a link out of the staged tree
+# (icecast discipline).
+get_iplayer_materialize_links() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/get-iplayer-web"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  # The staged libexec is now a private directory; restore owner-write
+  # before unlinking a symlinked launcher inside it (rm -f needs write
+  # permission on the containing directory, and cp -a may have
+  # preserved a 0555 mode from the keg or a symlinked source dir).
+  chmod u+w -- "$keg/libexec"
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  if [[ -L "$keg/lib" ]]; then
+    local resolved_lib
+    resolved_lib="$(readlink -f -- "$keg/lib" 2>/dev/null || true)"
+    if [[ -z "$resolved_lib" || ! -d "$resolved_lib" ]]; then
+      die "relocate_get_iplayer: dangling staged lib link: $keg/lib"
+    fi
+    rm -f -- "$keg/lib"
+    mkdir -p "$keg/lib"
+    cp -a "$resolved_lib"/. "$keg/lib"/
+  fi
+  mkdir -p "$keg/lib"
+}
+
+# Get_iPlayer bundled-library source search. The XS modules (XML::LibXML,
+# Net::SSLeay) link brewed libxml2.so.16 / libssl.so.4 / libcrypto.so.4 /
+# libz.so.1; each dep is found under its dep keg, trying the brew prefix
+# derived from the baked ffmpeg path first, then the prefix above the
+# staged input, then the input's own physical tree.
+get_iplayer_find_library() {
+  local brew_prefix="$1" dep_name="$2" dep_lib="$3"
+  local candidate result=""
+  for candidate in \
+    "$brew_prefix/opt/$dep_name/lib/$dep_lib" \
+    "$(dirname -- "$(dirname -- "$(dirname -- "$(readlink -f -- "$INPUT_DIR")")")")/opt/$dep_name/lib/$dep_lib" \
+    "$(cd "$INPUT_DIR" 2>/dev/null && pwd -P)/opt/$dep_name/lib/$dep_lib"; do
+    if [[ -f "$candidate" ]]; then
+      result="$candidate"
+      break
+    fi
+  done
+  printf '%s' "$result"
+}
+
+# Get_iPlayer bundled-library materialization. Copy each XS-linked brewed
+# library into lib/ (host OpenSSL 3 sonames cannot load SSLeay.so), first
+# replacing a staged lib/<soname> symlink so cp -L can never follow a
+# link out of the staged tree.
+get_iplayer_bundle_libraries() {
+  local keg="$STAGE_DIR" brew_prefix="$1"
+  local dep_lib dep_name dep_src
+  for dep_lib in libssl.so.4 libcrypto.so.4 libxml2.so.16 libz.so.1; do
+    case "$dep_lib" in
+    libssl.so.4 | libcrypto.so.4) dep_name="openssl@4" ;;
+    libxml2.so.16) dep_name="libxml2" ;;
+    libz.so.1) dep_name="zlib-ng-compat" ;;
+    *) die "relocate_get_iplayer: unknown bundled library $dep_lib" ;;
+    esac
+    dep_src="$(get_iplayer_find_library "$brew_prefix" "$dep_name" "$dep_lib")"
+    if [[ -n "$dep_src" ]]; then
+      if [[ -d "$keg/lib/$dep_lib" && ! -L "$keg/lib/$dep_lib" ]]; then
+        die "relocate_get_iplayer: bundled library path is a directory: $keg/lib/$dep_lib"
+      fi
+      if [[ -L "$keg/lib/$dep_lib" ]]; then
+        rm -f -- "$keg/lib/$dep_lib"
+      fi
+      cp -LT -- "$dep_src" "$keg/lib/$dep_lib"
+      # cp without -p keeps the source's read-only mode (0444 in the
+      # opt keg); patchelf later in the pipeline rewrites every ELF
+      # (rpath trimming), so restore owner-write on the private copy
+      # while leaving the caller's source untouched.
+      chmod u+w -- "$keg/lib/$dep_lib"
+      printf 'bundled: %s -> %s/lib/%s\n' "$dep_src" "$keg" "$dep_lib"
+    else
+      die "relocate_get_iplayer: bundled library source not found for $dep_lib (tried $brew_prefix/opt/$dep_name/lib/)"
+    fi
+  done
+}
+
+relocate_get_iplayer() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/get-iplayer-web"
+  [[ -f "$launcher" ]] || return 0
+  get_iplayer_materialize_links
+  # Writability for read-only keg trees (thread 4: 0555 libexec
+  # breaking sed -i, 0444 soname breaking the bundled copy) is
+  # restored on the private staged copies -- after materialization
+  # so post-copy modes are covered, before the first modification.
+  get_iplayer_ensure_writable
+  # Derive the brew prefix that built this keg from the baked ffmpeg
+  # opt-bin path (<prefix>/opt/ffmpeg/bin/ffmpeg, four levels up) so
+  # relocation works for kegs built under any HOMEBREW_PREFIX.
+  local baked_ffmpeg brew_prefix
+  baked_ffmpeg="$(sed -n 's|^[[:space:]]*GETIPLAYER_FFMPEG="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  brew_prefix="$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "$baked_ffmpeg")")")")"
+  sed -i \
+    -e 's|^[[:space:]]*GETIPLAYER_FFMPEG=.*|GETIPLAYER_FFMPEG="ffmpeg"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone ffmpeg path)\n' "$launcher"
+  get_iplayer_bundle_libraries "$brew_prefix"
+}
+relocate_get_iplayer
 
 # LightRAG standalone relocation. The Homebrew keg is the staged
 # Python sources + built WebUI under libexec/lightrag, the vendored
