@@ -834,8 +834,11 @@ class TestPackagesJson(unittest.TestCase):
         # pattern), so the keg mirrors that tree under
         # libexec/notifuse-app and bin/notifuse cds there. Tap
         # port 18061 is the first free port at or above 18061 in
-        # the live census (renumbered from 18056: overtalkerr
-        # PR #248 claims 18056; 18055 lightrag PR #241). Migrations are
+        # the live census (renumbered from 18057: inbox-zero
+        # PR #251, lower number and pushed first, also claimed
+        # 18057 and keeps it; 18058 immich-power-tools PR #252,
+        # 18059 tryton PR #254 and 18060 timetracker PR #253
+        # ahead of it). Migrations are
         # compiled into the binary and run at startup, so there
         # is deliberately no migrate step. v45.1 is BUSL-1.1 for
         # the main work and AGPL-3.0-or-later for
@@ -869,7 +872,7 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertEqual(ports["services"]["notifuse"]["port"], 18061)
         self.assertIs(ports["services"]["notifuse"]["configurable"], True)
-        self.assertIn("18055 lightrag (PR #241", ports["services"]["notifuse"]["notes"])
+        self.assertIn("18057 inbox-zero (PR #251", ports["services"]["notifuse"]["notes"])
         specs = json.loads(
             (REPO_ROOT / ".github" / "validation-specs.json").read_text(
                 encoding="utf-8"
