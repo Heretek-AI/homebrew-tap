@@ -1046,6 +1046,44 @@
         }
       }
     },
+    "photo-gallery": {
+      "formula": "photo-gallery",
+      "remote": "https://github.com/rigon/photo-gallery.git",
+      "repo": "rigon/photo-gallery",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "42303cd83f3247079822b68728b05285a5db47d0e8338e063707c0a43d93bee6",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.6.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "mermaid-live-editor": {
       "formula": "mermaid-live-editor",
       "remote": "https://github.com/mermaid-js/mermaid-live-editor.git",
