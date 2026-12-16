@@ -435,6 +435,46 @@ claper seed
 
 `claper migrate` runs the release's `Claper.Release.migrate/0` and `claper seed` runs `Claper.Release.seeds/0` (the upstream Docker CMD tasks), both idempotent; re-run migrate after upgrading. The seed creates the default admin `admin@claper.co` / `claper` when no users exist — log in and change that password immediately. For the brew-managed service, supply both variables through a private mode-600 env file at `var/claper.env`; the service unit carries only its path (`CLAPER_ENV_FILE`) and the launcher parses the file at runtime without shell evaluation, keeping secrets out of the mode-0644 unit and preserving percent-encoded URLs (see `brew info heretek-ai/tap/claper` caveats; never commit them to the formula), then `brew services start heretek-ai/tap/claper`. The service binds `127.0.0.1:18041` (`LISTEN_IP`/`PORT`/`BASE_URL`; upstream's default is `0.0.0.0:4000`); set `BASE_URL` to your public URL before first use (baked into generated URLs, cookies and the endpoint config at boot, so a change needs a restart) and front the loopback port with your own TLS reverse proxy. Slide conversion needs host tools the keg cannot bundle: Ghostscript (`gs`) and ImageMagick (`magick`/`convert`) are brewed runtime deps, but LibreOffice (`libreoffice`/`soffice`) has no Homebrew formula or cask — install it from your OS package manager for PPT/PPTX uploads (PDF uploads need only the first two). Uploaded slides live under `var/claper/uploads` (`PRESENTATION_STORAGE_DIR` relocates both the conversion writes and the `/uploads` serving at boot; `PRESENTATION_STORAGE=s3` plus the `S3_*` variables from upstream's `.env.sample` is supported unchanged). The service logs to `var/log/claper.log`. The standalone package (`claper-3.3.0-linux-x86_64.tar.zst`) ships the same release with `$ORIGIN`-relative ERTS paths for root consumption inside LXCs; the host must additionally provide PostgreSQL (`DATABASE_URL`), `gs`, `magick`/`convert`, `libreoffice`/`soffice` for PPT/PPTX, the usual glibc loader libraries, and a `libcrypto.so.4` provider (OpenSSL 4; most distributions ship only `libcrypto.so.3`, so copy or symlink the brewed `openssl@4` `libcrypto.so.4` into the host loader path, e.g. `/usr/local/lib`, and run `ldconfig`). Erlang distribution defaults off (`RELEASE_DISTRIBUTION=none`); `remote`/`stop` require an explicit `sname`/`name` opt-in plus a private per-install `RELEASE_COOKIE`.
 
+### cloudflare-mesh
+
+**Upstream:** [Cloudflare Mesh](https://developers.cloudflare.com/mesh/) (headless Cloudflare One Client `cloudflare-mesh` package from [pkg.cloudflareclient.com](https://pkg.cloudflareclient.com/); no public source repository or GitHub release feed)
+**Purpose:** Runs a Cloudflare Mesh node (formerly WARP Connector): a Linux server joins your Cloudflare Zero Trust private network with its own Mesh IP (100.96.0.0/12) so peers, devices, and Workers VPC can reach it or private subnets advertised through it by TCP, UDP, or ICMP through Cloudflare's MASQUE network.
+**Platforms/backends:** Linux only (x86_64 standalone package; upstream client also supports arm64), CPU only. Upstream's Cloudflare One Client is proprietary/closed-source and distributed only as the `cloudflare-mesh` Debian/RPM package or the `cloudflare/mesh` container image. This formula is a pure text-keg wrapper with no ELF and bundles no Cloudflare binaries: its pinned URL is the official trixie amd64 `.deb` whose SHA-256 records the upstream version reference (`using: :nounzip`), and `bin/cloudflare-mesh` only orchestrates the operating system's apt-installed `warp-svc`/`warp-cli`.
+**Options:** None.
+**Commands:** `cloudflare-mesh` (`start` default; also `status`, `connect`, `disconnect`, `registration-show`, `registration-delete`; `--help`/`--version` are read-only). All commands except help/version pass through to `warp-cli`.
+
+Install the upstream client first from Cloudflare's apt repository (it provides `warp-svc`, `warp-cli`, and the `warp-svc.service` daemon), and pass `/dev/net/tun` through in a container:
+
+```bash
+curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(. /etc/os-release && echo $VERSION_CODENAME) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
+sudo apt-get update && sudo apt-get install -y cloudflare-mesh
+```
+
+Create a Mesh node in the Cloudflare dashboard (Networking > Mesh > Add participant > Add node) or via `cf mesh nodes create` and copy its connector token (starts with `eyJhIjoi`). Store the token in a private mode-600 env file containing only `MESH_NODE_TOKEN=<token>` (comments and blank lines are allowed), then start the service:
+
+```bash
+env_file="$(brew --prefix)/var/cloudflare-mesh.env"
+install -m 600 /dev/null "$env_file"
+$EDITOR "$env_file"          # add: MESH_NODE_TOKEN=<your token>
+brew services start heretek-ai/tap/cloudflare-mesh
+cloudflare-mesh status       # expects: Status update: Connected
+```
+
+The brew service carries only `CLOUDFLARE_MESH_ENV_FILE` in its generated unit, never the token: keeping the secret out of Homebrew's mode-0644 `services/cloudflare-mesh.env` merge and parsing the file line-by-line without shell evaluation. `cloudflare-mesh start` registers the node once with `warp-cli --accept-tos connector new <token>` when no registration exists, calls `warp-cli connect`, and follows `warp-cli --listen` while the upstream `warp-svc` daemon holds registration state under `/var/lib/cloudflare-warp`; the upstream client reconnects after reboots. A sample placeholder lives at `share/cloudflare-mesh/cloudflare-mesh.env.example`.
+
+Cloudflare Mesh opens **no local listening port**: the node is an outbound connector, so tap port 18106 is reserved in `scripts/port_registry.json` only (`configurable: false`) and nothing listens on it. There is no local HTTP/TLS endpoint to expose; outbound firewall rules must allow Cloudflare's WARP ports/IPs. The node's own Mesh IP is reachable without IP forwarding; advertising CIDR routes needs forwarding and the sysctl file applied with `sysctl -p <file>` (inside an unprivileged LXC `sysctl --system` fails):
+
+```bash
+printf 'net.ipv4.ip_forward = 1\nnet.ipv6.conf.all.forwarding = 1\nnet.ipv6.conf.all.accept_ra = 2\n' | sudo tee /etc/sysctl.d/99-zzz-cloudflare-warp-connector.conf
+sudo sysctl -p /etc/sysctl.d/99-zzz-cloudflare-warp-connector.conf
+```
+
+Account requirements: a Zero Trust organization with an active subscription (the Free plan works); a Mesh-node device profile using MASQUE (the default) with Split Tunnels in Include mode routing `100.96.0.0/12` through Cloudflare; unique device IPs, Mesh/offramp connectivity, TCP/UDP Gateway proxying, and the Cloudflare One Client in Traffic and DNS mode. Hostname routes, IPv6 CIDR routes, and high availability do not work with a WireGuard device profile. Do not run a Mesh node in the same container as `cloudflared`: the node captures outbound traffic and breaks cloudflared's connections. Logs come from the upstream daemon (`journalctl -u warp-svc`); updating the upstream client is an apt operation (`apt-get update && apt-get install --only-upgrade -y cloudflare-mesh`), while a tap bottle update only refreshes this wrapper and its caveats.
+
+The standalone package (`cloudflare-mesh-2026.9.3927.0-linux-x86_64.tar.zst`, see `pkg/packages.json`) ships only the same text-keg wrapper (`bin/cloudflare-mesh` -> `libexec/cloudflare-mesh`) and env sample for root consumption inside LXCs; relocation rewrites the baked var default to `<package>/var/cloudflare-mesh`. It still requires the OS `cloudflare-mesh` package from pkg.cloudflareclient.com (the ProxmoxVE LXC installer installs it with the Cloudflare apt repository and passes `/dev/net/tun` through with `var_tun=yes`), a real operator token, and a MASQUE Mesh-node profile. Until the standalone artifact is published to Heretek-AI/homebrew-tap, the LXC installer and updater fail closed pinning the exact version.
+
+Licence honesty: the upstream Cloudflare One Client (`cloudflare-mesh`) is proprietary/closed-source (its Debian control records `License: unknown`) and subject to Cloudflare's terms; no Cloudflare binary is redistributed by this formula or standalone package. Only the tap's own wrapper scripts are installed here; review Cloudflare's terms before production use.
 ### crawlab
 
 **Upstream:** [crawlab-team/crawlab](https://github.com/crawlab-team/crawlab)

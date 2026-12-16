@@ -2720,6 +2720,44 @@
           "reason": "Python Flask ADS-B setup UI and feeder orchestration; no Vulkan backend upstream"
         }
       }
+    },
+    "cloudflare-mesh": {
+      "formula": "cloudflare-mesh",
+      "remote": "https://pkg.cloudflareclient.com/",
+      "repo": "pkg.cloudflareclient.com",
+      "branch": "main",
+      "track": "runtime",
+      "timeout_minutes": 60,
+      "formula_sha256": "2c140f31953d6dcc44e95bf4c9fabe1cd92f5097e4515eb7ba940f00e9ff1c0c",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "2026.9.3927.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Proprietary Cloudflare One Client wrapper; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); Cloudflare Mesh node client is Linux-only"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Proprietary Cloudflare One Client wrapper; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Proprietary Cloudflare One Client wrapper; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

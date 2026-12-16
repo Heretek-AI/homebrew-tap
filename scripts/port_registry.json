@@ -332,6 +332,12 @@
       "configurable": true,
       "notes": "Set with PORT=18148 OH_BIND_HOST=127.0.0.1 in the service environment (launcher defaults; upstream's Docker/ingress default is 8000). The keg is the built Agent Canvas static frontend plus launcher; the agent-server (1.69.0) and automation (1.40.0) services are fetched from PyPI by uvx on first launch. Internal loopback ports are 18149 (agent-server), 18150 (automation), 18152 (static frontend, distinct from artwork-uploader-for-plex's tap port 18151) and 19149 (bundled editor, reached under /vscode on the same origin); none is tap-facing. 18148 is the wave54c assigned port outside the former 18000-18099 sub-range (reserved_range extended to 18199 for the parallel wave allocation)."
     },
+    "wygiwyh": {
+      "port": 18116,
+      "executable": "wygiwyh",
+      "configurable": true,
+      "notes": "Set with WYGIWYH_HOST=127.0.0.1 WYGIWYH_PORT=18116 in the service environment (launcher defaults; gunicorn binds that address, and the procrastinate worker shares the database rather than a socket). Upstream Docker default is 0.0.0.0:8000. Requires an external PostgreSQL and operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD via the service env file; the launcher runs migrate/setup_users/setup_oauth at start. Port 18116 is the wave54c tap assignment (reserved range extended to 18199 for the wave54c batch)."
+    },
     "mantisbt": {
       "port": 18059,
       "executable": "mantisbt",
@@ -386,17 +392,17 @@
       "configurable": true,
       "notes": "Set with DLLAMA_HOST=127.0.0.1 DLLAMA_PORT=18135 in the service environment (launcher defaults; dllama-api also accepts --host/--port). Upstream dllama-api default is 0.0.0.0:9990. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. Model weights and tokenizers are not bundled (operator-supplied DLLAMA_MODEL/DLLAMA_TOKENIZER). Assigned 18135 for ProxmoxVE issue #416 in the wave54c extended reserve 18100-18199; the original 18000-18099 block is held by earlier waves."
     },
-    "wygiwyh": {
-      "port": 18116,
-      "executable": "wygiwyh",
-      "configurable": true,
-      "notes": "Set with WYGIWYH_HOST=127.0.0.1 WYGIWYH_PORT=18116 in the service environment (launcher defaults; gunicorn binds that address, and the procrastinate worker shares the database rather than a socket). Upstream Docker default is 0.0.0.0:8000. Requires an external PostgreSQL and operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD via the service env file; the launcher runs migrate/setup_users/setup_oauth at start. Port 18116 is the wave54c tap assignment (reserved range extended to 18199 for the wave54c batch)."
-    },
     "adsb-feeder-image": {
       "port": 18103,
       "executable": "adsb-feeder-image",
       "configurable": true,
       "notes": "Set with ADSB_FEEDER_IMAGE_HOST=127.0.0.1 ADSB_FEEDER_IMAGE_PORT=18103 in the service environment (launcher defaults; the launcher seeds AF_WEBPORT=18103 into the runtime base config/.env on first run and passes ADSBIM_HOST/ADSBIM_PORT to the patched Flask setup app). Upstream app mode listens all interfaces on 1099 (80 on image builds); the loopback bind is the safe default. The Flask setup stack drives upstream Docker Compose feeder containers (not bundled; Docker Engine + Compose plugin and USB/network SDR hardware required). Many upstream scripts hardcode /opt/adsb, so the standalone LXC pins the runtime base there. 18103 is assigned to wave54c (ProxmoxVE issue #577) in the 18000-18199 reserved range."
+    },
+    "cloudflare-mesh": {
+      "port": 18106,
+      "executable": "cloudflare-mesh start",
+      "configurable": false,
+      "notes": "Reserved only: the Cloudflare Mesh node connector opens no listening socket (outbound Cloudflare One Client connector; local warp-svc IPC is root-only), so nothing listens on 18106; the service runs `cloudflare-mesh start` to enroll/connect via warp-cli and follow `warp-cli --listen`. Upstream is the proprietary Cloudflare One Client `cloudflare-mesh` Debian package from pkg.cloudflareclient.com; this tap installs only a text-keg orchestration wrapper and requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN)."
     }
   }
 }

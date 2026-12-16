@@ -1140,6 +1140,22 @@
           "--help"
         ]
       }
+    },
+    "cloudflare-mesh": {
+      "binaries": [
+        "bin/cloudflare-mesh"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/cloudflare-mesh",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/cloudflare-mesh",
+          "--help"
+        ]
+      }
     }
   }
 }

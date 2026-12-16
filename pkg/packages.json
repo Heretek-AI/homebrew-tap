@@ -522,6 +522,18 @@
       "libraries": [],
       "note": "Node 24 + Python uvx agent control center (OpenHands Agent Canvas) built from the pinned v1.54.0 source tarball mirroring the upstream Dockerfile frontend stage (npm ci with tap fetch-hardening flags, npm run build) and staging build/, bin/, scripts/, config/, tools/, package.json plus the production node_modules subset (ws, httpxy, sirv, @polka, mrmime, totalist, @openhands/extensions). Script-only (no ELF payload; --script-only in the publish job). Standalone relocation (relocate_openhands in pkg/build-standalone.sh) rewrites the launcher's baked keg node/uvx/var paths to PATH tools plus <package>/var/openhands, and the launcher resolves its libexec/app tree portably from its own path. The host must provide Node 24.x and uv/uvx on PATH plus PyPI network access on first launch: the pinned openhands-agent-server 1.69.0 and openhands-automation 1.40.0 packages are installed from PyPI by uvx into the uv cache on first start (nothing Python or model-related is bundled). Defaults to 127.0.0.1:18148 (PORT/OH_BIND_HOST overridable; internal loopback ports 18149/18150/18152, editor 19149) with state under <package>/var/openhands (state/, automation/automations.db, mode-0600 api-key.txt and secret-key.txt when no credentials are supplied). Local mode injects the generated session API key into the HTML for loopback trust; non-loopback binds strip it and show the API-key entry screen, and public use passes --public with operator-supplied LOCAL_BACKEND_API_KEY/OH_SECRET_KEY via OPENHANDS_ENV_FILE mode 0600. LLM provider keys are configured in the UI (not seeded). The agent runs shell commands and edits files as the service user: keep loopback and front with a TLS reverse proxy plus authentication. MIT licensed."
     },
+    "wygiwyh": {
+      "formula": "wygiwyh",
+      "repo": "eitchtee/WYGIWYH",
+      "version": "0.28.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/wygiwyh"
+      ],
+      "libraries": [],
+      "note": "Django personal finance tracker built from the pinned 0.28.0 source tarball mirroring the upstream Dockerfile: the Vite frontend is npm-built (node build-only), the uv.lock-pinned runtime closure is exported with uv and installed as cp314 wheels into libexec/site-packages with uv pip install --only-binary :all:, and compilemessages/collectstatic populate translated messages and static files in the staged app tree. One build-time settings patch makes ATTACHMENT_MEDIA_ROOT honor WYGIWYH_ATTACHMENT_MEDIA_ROOT so uploads live under var/wygiwyh instead of the versioned keg (IMPORT_TEMP_ROOT and CACHE_ROOT already read env). Text launcher (bin/wygiwyh -> libexec/wygiwyh) runs upstream single-container startup steps on every start (migrate --noinput, setup_users, setup_oauth, defer check_for_updates) and supervises gunicorn WYGIWYH.wsgi:application plus manage.py procrastinate worker together; standalone relocation (relocate_wygiwyh in pkg/build-standalone.sh) rewrites WYGIWYH_PYTHON to python3.14 from PATH (the host must provide CPython 3.14) and the var default to <package>/var/wygiwyh. Requires operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD and an external PostgreSQL (not bundled); defaults to 127.0.0.1:18116 (WYGIWYH_HOST/WYGIWYH_PORT). The builder inventories and $ORIGIN-rewrites every ELF (cp314 extension wheels such as psycopg-binary, pydantic-core, cryptography, curl-cffi, numpy and pandas); host loader must resolve their system libraries."
+    },
     "artlite": {
       "formula": "artlite",
       "repo": "artlite-project/artlite",
@@ -645,18 +657,6 @@
       "libraries": [],
       "note": "Distributed tensor-parallel LLM inference engine (C++11, MIT) built from the pinned v0.17.1 source tarball with upstream Makefile targets dllama and dllama-api (upstream publishes no release binary assets). The formula patches -march=native to the portable x86-64 AVX2 baseline (-mavx2 -mfma -mf16c -mtune=generic), so the host CPU must support AVX2/FMA/F16C. The native ELF binaries link only the host system glibc/libstdc++/libgcc_s/libm (no Homebrew, ROCm or CUDA libraries; no rocm_version). Text launcher bin/distributed-llama defaults to loopback 127.0.0.1:18135 (upstream API default 0.0.0.0:9990) and reads DLLAMA_HOST/PORT/MODE/MODEL/TOKENIZER/NTHREADS/BUFFER_FLOAT_TYPE/MAX_SEQ_LEN/CHAT_TEMPLATE/WORKERS/EXTRA_ARGS/VAR; standalone relocation (relocate_distributed_llama in pkg/build-standalone.sh) rewrites its baked default var root to <package>/var/distributed-llama (DLLAMA_VAR still overrides). Model weights and tokenizers are NOT bundled and upstream publishes no checksums for them: download a Q40 model and matching tokenizer (for example qwen3_0.6b_q40) into <package>/var/distributed-llama/models/<name>/ or set DLLAMA_MODEL/DLLAMA_TOKENIZER. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. The builder inventories and $ORIGIN-rewrites every ELF and the validator scans all extracted ELFs; upstream's experimental Vulkan GPU build (DLLAMA_VULKAN=1) is not packaged, and upstream supports only 1/2/4... 2^n nodes with Q40 weights + q80 sync."
     },
-    "wygiwyh": {
-      "formula": "wygiwyh",
-      "repo": "eitchtee/WYGIWYH",
-      "version": "0.28.0",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/wygiwyh"
-      ],
-      "libraries": [],
-      "note": "Django personal finance tracker built from the pinned 0.28.0 source tarball mirroring the upstream Dockerfile: the Vite frontend is npm-built (node build-only), the uv.lock-pinned runtime closure is exported with uv and installed as cp314 wheels into libexec/site-packages with uv pip install --only-binary :all:, and compilemessages/collectstatic populate translated messages and static files in the staged app tree. One build-time settings patch makes ATTACHMENT_MEDIA_ROOT honor WYGIWYH_ATTACHMENT_MEDIA_ROOT so uploads live under var/wygiwyh instead of the versioned keg (IMPORT_TEMP_ROOT and CACHE_ROOT already read env). Text launcher (bin/wygiwyh -> libexec/wygiwyh) runs upstream single-container startup steps on every start (migrate --noinput, setup_users, setup_oauth, defer check_for_updates) and supervises gunicorn WYGIWYH.wsgi:application plus manage.py procrastinate worker together; standalone relocation (relocate_wygiwyh in pkg/build-standalone.sh) rewrites WYGIWYH_PYTHON to python3.14 from PATH (the host must provide CPython 3.14) and the var default to <package>/var/wygiwyh. Requires operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD and an external PostgreSQL (not bundled); defaults to 127.0.0.1:18116 (WYGIWYH_HOST/WYGIWYH_PORT). The builder inventories and $ORIGIN-rewrites every ELF (cp314 extension wheels such as psycopg-binary, pydantic-core, cryptography, curl-cffi, numpy and pandas); host loader must resolve their system libraries."
-    },
     "adsb-feeder-image": {
       "formula": "adsb-feeder-image",
       "repo": "dirkhh/adsb-feeder-image",
@@ -668,6 +668,18 @@
       ],
       "libraries": [],
       "note": "Text keg mirroring upstream src/modules/adsb-feeder/filesystem/root/opt/adsb (the Flask setup/management UI and shell orchestration scripts/compose templates from the pinned v3.0.16 source tarball; the SBC/x86 SD-card image builder is not packaged). Python closure pinned as cp312 wheels under libexec/site-packages (Flask 3.1.3, requests 2.34.2, cryptography 51.0.1 with transitive pins; no ROCm/GPU libraries, so no rocm_version); the launcher needs CPython 3.12 on PATH as python3.12 after standalone relocation. The setup UI drives upstream Docker Compose feeder containers (ghcr.io images, not bundled): Docker Engine + Compose plugin, root privileges and USB/network SDR hardware passthrough are required for actual reception. Default loopback bind 127.0.0.1:18103 (ADSB_FEEDER_IMAGE_HOST/PORT; upstream app mode 0.0.0.0:1099); reads the editable runtime base from ADSB_FEEDER_IMAGE_BASE/ADSB_BASE_DIR (package var/adsb-feeder-image by default; the ProxmoxVE installer pins /opt/adsb because many upstream scripts hardcode that path) and seeds config/.env from share/adsb-feeder-image/env.sample only when absent, preserving operator config across upgrades."
+    },
+    "cloudflare-mesh": {
+      "formula": "cloudflare-mesh",
+      "repo": "pkg.cloudflareclient.com",
+      "version": "2026.9.3927.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/cloudflare-mesh"
+      ],
+      "libraries": [],
+      "note": "Text-keg orchestration wrapper (shell launcher only; no ELF or Cloudflare binaries bundled) for Cloudflare Mesh nodes, which upstream distributes only as the proprietary `cloudflare-mesh` Debian/RPM package (Cloudflare One Client, the GUI-less `cloudflare-warp` variant) from pkg.cloudflareclient.com; there is no upstream source repository or GitHub release feed. The standalone tarball provides the wrapper; the ProxmoxVE LXC installer apt-installs cloudflare-mesh from Cloudflare's repository and passes TUN through (/dev/net/tun). Requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN, never seeded with a working credential) and a MASQUE Mesh-node device profile; `cloudflare-mesh start` registers via `warp-cli connector new` once then `warp-cli connect` and follows `warp-cli --listen`. No listening socket: tap port 18106 is reserved-only (configurable false). Do not co-locate with cloudflared (the Mesh node captures outbound traffic and breaks it). Upstream licence is proprietary/unknown; no Cloudflare binary is redistributed by this package."
     }
   }
 }

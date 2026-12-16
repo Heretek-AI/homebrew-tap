@@ -427,6 +427,43 @@ relocate_bluesky_pds
 # for kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with
 # kyojin/whishper/bluesky-pds), and after the chmod u+w staging pass
 # above so sed -i can rewrite the staged launcher copy.
+
+# MusicBrainz Server standalone relocation. The Homebrew keg is a text-only
+# Docker Compose wrapper: upstream musicbrainz-docker deployment files under
+# share/musicbrainz-server/docker-stack plus a self-locating libexec launcher
+# (bin/musicbrainz-server symlinks into it). Two baked absolute paths need
+# rewriting for a standalone host:
+#   * MUSICBRAINZ_SERVER_STACK: the keg pkgshare docker-stack path ->
+#     <package>/share/musicbrainz-server/docker-stack derived from the
+#     launcher's own real location.
+#   * MUSICBRAINZ_SERVER_VAR: the keg var root -> <package>/var/
+#     musicbrainz-server (MUSICBRAINZ_SERVER_VAR / MUSICBRAINZ_SERVER_ENV_FILE
+#     still override it at runtime).
+# There is no ELF anywhere in the keg; Docker Engine + Compose v2 (plus bash
+# and openssl or od for secret generation, curl for the probe) are host
+# requirements. The rewrites run whenever the launcher exists, for kegs built
+# under any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_musicbrainz_server() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/musicbrainz-server"
+  [[ -f "$launcher" ]] || return 0
+  # Materialize a symlinked launcher before editing so only the staged copy
+  # is ever modified (whishper/openregex parity).
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^MUSICBRAINZ_SERVER_STACK=.*|MUSICBRAINZ_SERVER_STACK="${MUSICBRAINZ_SERVER_STACK:-$MUSICBRAINZ_SERVER_ROOT/share/musicbrainz-server/docker-stack}"|' \
+    -e 's|^MUSICBRAINZ_SERVER_VAR=.*|MUSICBRAINZ_SERVER_VAR="${MUSICBRAINZ_SERVER_VAR:-$MUSICBRAINZ_SERVER_ROOT/var/musicbrainz-server}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone stack/state paths)\n' "$launcher"
+}
+relocate_musicbrainz_server
+
 relocate_cal_com() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/cal-com"
@@ -1969,6 +2006,31 @@ relocate_airconnect() {
 }
 relocate_airconnect
 
+# Cloudflare Mesh standalone relocation. The Homebrew keg is a pure
+# text-keg wrapper (libexec/cloudflare-mesh shell launcher + pkgshare
+# env sample); no Cloudflare binary ships in the package. Only one baked
+# absolute path needs rewriting for a standalone host:
+#   * CLOUDFLARE_MESH_VAR_DEFAULT: the keg var/cloudflare-mesh path ->
+#     <package>/var/cloudflare-mesh derived from the launcher's own real
+#     location (CLOUDFLARE_MESH_VAR still overrides it). The launcher's
+#     env-file default derives from that var root, and the LXC installer
+#     additionally sets CLOUDFLARE_MESH_ENV_FILE to its stable path.
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (kyojin/whishper/phanpy parity). The publish job
+# passes --script-only because the launcher is the only binary.
+relocate_cloudflare_mesh() {
+  [[ "$PACKAGE" == "cloudflare-mesh" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/cloudflare-mesh"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^CLOUDFLARE_MESH_VAR_DEFAULT=.*|CLOUDFLARE_MESH_VAR_DEFAULT="${CLOUDFLARE_MESH_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/cloudflare-mesh}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state path)\n' "$launcher"
+}
+relocate_cloudflare_mesh
+
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
   # --package name and relocate_icecast keys off libexec/icecast, so a
@@ -2544,6 +2606,83 @@ relocate_adsb_feeder_image() {
   printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
 }
 relocate_adsb_feeder_image
+
+# Owntone standalone relocation: the keg is a shell launcher
+# (libexec/owntone -> bin/owntone) around the real ELF
+# (libexec/owntone.real), plus the pristine config sample
+# (share/owntone/owntone.conf), web UI tree (share/owntone/htdocs) and
+# sqlite extension (lib/owntone/owntone-sqlext.so). Rewrite the
+# launcher's baked keg assignments to package-relative paths derived
+# from the launcher's own real path, rewrite the sample's baked var
+# paths to __OWNTONE_VAR_TOKEN__ (the launcher substitutes OWNTONE_VAR
+# or the package-relative var root when seeding), and stage the
+# writable var/owntone/{music,cache} directories that the keg
+# post_install would otherwise create. No shared libraries are bundled
+# here: the host loader path must provide the DT_NEEDED closure (see
+# pkg/packages.json and the build-shape LD_LIBRARY_PATH export used only
+# for validation).
+relocate_owntone() {
+  [[ "$PACKAGE" == "owntone" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/owntone"
+  [[ -e "$launcher" ]] || return 0
+  # Materialize a symlinked libexec/ or launcher before editing so only
+  # the staged tree is ever modified (icecast/peergos precedent).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  else
+    chmod u+w -- "$keg/libexec" 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # Remember the baked var root before rewriting the assignment: the
+  # packaged sample embeds the same root, and deriving it from the
+  # launcher keeps relocation correct for kegs built under any prefix
+  # (test fixtures stage a fake prefix root).
+  local baked_var
+  baked_var="$(sed -n 's|^OWNTONE_VAR_DEFAULT="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^OWNTONE_REAL_BIN=.*|OWNTONE_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/owntone.real"|' \
+    -e 's|^OWNTONE_SAMPLE=.*|OWNTONE_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/owntone/owntone.conf"|' \
+    -e 's|^OWNTONE_PKG_SHARE=.*|OWNTONE_PKG_SHARE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/owntone"|' \
+    -e 's|^OWNTONE_VAR_DEFAULT=.*|OWNTONE_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/owntone"|' \
+    -e 's|^OWNTONE_SQLITE_EXT=.*|OWNTONE_SQLITE_EXT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/owntone/owntone-sqlext.so"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone bin/sample/var/lib paths)\n' "$launcher"
+  local sample="$keg/share/owntone/owntone.conf"
+  if [[ -L "$sample" ]]; then
+    local resolved_sample
+    resolved_sample="$(readlink -f -- "$sample")"
+    rm -f -- "$sample"
+    cp -a -- "$resolved_sample" "$sample"
+  fi
+  if [[ -f "$sample" && -n "$baked_var" ]]; then
+    chmod u+w -- "$sample" 2>/dev/null || true
+    local esc_var
+    esc_var="$(printf '%s' "$baked_var" | sed 's/[&|\\]/\\&/g')"
+    # The token is resolved by the launcher at seed time (OWNTONE_VAR or
+    # the package-relative default), never baked as the builder temp path.
+    sed -i -e "s|$esc_var|__OWNTONE_VAR_TOKEN__|g" "$sample"
+    printf 'relocated: %s (standalone sample paths)\n' "$sample"
+  fi
+  mkdir -p "$keg/var/owntone/music" "$keg/var/owntone/cache"
+  chmod u+w -- "$keg/var" "$keg/var/owntone" "$keg/var/owntone/music" "$keg/var/owntone/cache" 2>/dev/null || true
+  printf 'relocated: %s (standalone var/owntone)\n' "$keg/var"
+}
+relocate_owntone
 
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
