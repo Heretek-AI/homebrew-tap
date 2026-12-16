@@ -623,7 +623,8 @@ class Claper < Formula
     assert_match 'RELEASE_DISTRIBUTION="${RELEASE_DISTRIBUTION:-none}"', env_sh_text
     assert_match "private RELEASE_COOKIE", env_sh_text
     assert_equal "none",
-                 shell_output("env -u RELEASE_DISTRIBUTION -u RELEASE_COOKIE sh -c '. #{env_sh}; printf %s \"$RELEASE_DISTRIBUTION\"'")
+                 shell_output("env -u RELEASE_DISTRIBUTION -u RELEASE_COOKIE sh -c " \
+                              "'. #{env_sh}; printf %s \"$RELEASE_DISTRIBUTION\"'")
     distributed = shell_output(
       "env -u RELEASE_COOKIE RELEASE_DISTRIBUTION=sname sh -c '. #{env_sh}' 2>&1",
       1,
