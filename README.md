@@ -210,6 +210,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `prefetcharr` | `prefetcharr` (`--config <path>`) | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
 | `rtorrent` | `rtorrent` | None |
+| `rybbit` | `rybbit` (all components; `backend`, `client`, `frontend`, `migrate` subcommands) | None |
 | `stump` | `stump_server` | None |
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 | `yac-reader-library` | `YACReaderLibraryServer` | None |
@@ -720,6 +721,23 @@ rtorrent
 ```
 
 rtorrent is an interactive ncurses client, not a daemon, so there is deliberately no `brew services` service and no entry in `scripts/port_registry.json`: a service has no terminal for the UI (run it in a terminal or tmux/screen instead), and its peer/DHT listen ports are torrent-stack settings chosen in rtorrent itself (`-p`, `network.listen.port.range.set`, `network.local_port.set`) for the operator to publish in their firewall. The packaged `share/rtorrent/rtorrent.rc` is upstream's annotated sample; the editable copy at `~/.config/rtorrent/rtorrent.rc` (or `$XDG_CONFIG_HOME/rtorrent/rtorrent.rc`, or `~/.rtorrent.rc`) persists across upgrades, and a `session.path` belongs to a single running instance. The ruTorrent and Flood web interfaces are external and not bundled: both talk to rtorrent over its SCGI XMLRPC socket (enable `network.scgi.open_port` or `network.scgi.open_local` in your rc, as shown commented in the sample) behind a web server you run yourself (ruTorrent additionally needs PHP); packaging those front ends is a separate step from this binary.
+
+### rybbit
+
+**Upstream:** [rybbit.com](https://rybbit.com) (source: [rybbit-io/rybbit](https://github.com/rybbit-io/rybbit))
+**Purpose:** Privacy-friendly, self-hosted web analytics: a Fastify tracking/API backend plus a Next.js dashboard client, fronted by an embedded nginx that mirrors upstream's Caddy same-origin routing (`/api/*` and `/.well-known/*` to the backend, everything else to the client).
+**Platforms/backends:** Linux, CPU only. Upstream publishes no release binaries (only Docker images), so the formula builds both services from the pinned `v2.10.0` source tarball mirroring the upstream Dockerfiles (pnpm frozen installs, `build:server`, `pnpm deploy --legacy --prod` for the backend tree, `build:client` Next standalone output staged with `.next/static` and `public/`; Puppeteer's Chromium download is skipped). The backend listen is patched at build time from upstream's hardcoded `0.0.0.0:3001` to the internal loopback port `127.0.0.1:18037` (upstream exposes no host/port knob), and the client bundle's build-time `NEXT_PUBLIC_BACKEND_URL` placeholder is rewritten to the runtime `BASE_URL` on first start, so set `BASE_URL` correctly before the first start.
+**Options:** None. Ports and the frontend bind are environment-driven (see below).
+**Commands:** `rybbit` (all components together; `backend`, `client` and `frontend` run a single component, `migrate` applies the PostgreSQL migrations).
+
+```bash
+rybbit --help
+rybbit --version
+brew services start heretek-ai/tap/rybbit
+curl http://127.0.0.1:18035/api/health
+```
+
+The brew service binds the embedded nginx frontend on `127.0.0.1:18035` (`RYBBIT_HOST`/`RYBBIT_PORT`; upstream's Caddy fronts backend 3001 + client 3002), proxies `/api/*` and `/.well-known/*` to the internal backend on `127.0.0.1:18037` and everything else to the internal client on `127.0.0.1:18038` (`RYBBIT_CLIENT_PORT`; neither internal port is tap-facing, and the backend port is patched at build time and not configurable). Three datastores are required and external, exactly as upstream's compose stack wires them, and none is bundled: ClickHouse 26.3.x over HTTP (upstream pins `clickhouse/clickhouse-server:26.3.62.3`; there is no Linux ClickHouse formula in Homebrew core, and access management must be enabled for the connecting user so the backend can provision its least-privilege `rybbit_query` user at startup — without ClickHouse the backend exits before listening), PostgreSQL 17 (upstream pins `postgres:17.4`; create the database and user first), and Redis 8 with a password (upstream pins `redis:8.6.4-alpine`). Six environment variables are required before the backend can start (`BETTER_AUTH_SECRET`, `BASE_URL`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PASSWORD`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD` — hosts, ports and database names default to `127.0.0.1`/5432/6379 and the `analytics` databases when unset), supplied for the brew service through the mode-600 `rybbit.env` service env file documented in `brew info heretek-ai/tap/rybbit` caveats (Homebrew serializes that file into the generated systemd unit mode 0644 on Linux, so do not use the service with real secrets on a multi-user host). Run `rybbit migrate` once before first use and again after upgrades that ship new migrations, in a shell with the `POSTGRES_*` variables exported (single-quoted; do not source the service env file): the server itself never migrates, and the migrate subcommand mirrors upstream's Docker entrypoint. For public use, front `127.0.0.1:18035` with your own TLS reverse proxy (TLS termination is not bundled) and set `BASE_URL` to the public `https://` URL; keep that proxy on the same host as a loopback peer, because the embedded nginx honours forwarded visitor addresses only from loopback proxies and rebuilds the outgoing `X-Real-IP`/`X-Forwarded-For` headers from the validated client address (a remote proxy's forwarded address is ignored, and client-supplied forwarding headers are stripped on a direct bind). PDF export is the only feature needing Chromium: point `PUPPETEER_EXECUTABLE_PATH` at a system Chromium to enable it. The standalone package (`rybbit-2.10.0-linux-x86_64.tar.zst`) carries the same backend and client trees with the launcher relocated to PATH `node`/`nginx` (the host must provide Node 24.x — the launcher refuses other majors, matching the packaged native addons — and nginx, plus the three external datastores) and `<package>/var/rybbit` state; supply the required variables in the shell, run `./bin/rybbit migrate` once, then start it with `RYBBIT_HOST=127.0.0.1 RYBBIT_PORT=18035 ./bin/rybbit`.
 
 ### stump
 

@@ -368,6 +368,20 @@ class Rybbit < Formula
               default upgrade;
               '' close;
           }
+          # Trusted-proxy boundary for the visitor address: only a
+          # loopback peer (the documented same-host TLS proxy in
+          # front of this frontend) may supply forwarded addresses.
+          # With real_ip_recursive, nginx walks X-Forwarded-For from
+          # the right, skipping trusted loopback hops, so
+          # \$remote_addr becomes the validated visitor IP -- never
+          # a client-supplied leftmost entry. A direct client's
+          # \$remote_addr is its own address and its spoofed
+          # forwarding headers are dropped below, where both
+          # outgoing headers are rebuilt from \$remote_addr alone.
+          set_real_ip_from 127.0.0.1;
+          set_real_ip_from ::1;
+          real_ip_header X-Forwarded-For;
+          real_ip_recursive on;
           access_log "$run_dir/logs/access.log";
           client_body_temp_path "$run_dir/tmp/client_body";
           proxy_temp_path "$run_dir/tmp/proxy";
@@ -385,7 +399,7 @@ class Rybbit < Formula
                   proxy_pass http://127.0.0.1:${RYBBIT_BACKEND_PORT};
                   proxy_set_header Host \$host;
                   proxy_set_header X-Real-IP \$remote_addr;
-                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-For \$remote_addr;
                   proxy_set_header X-Forwarded-Proto \$scheme;
                   proxy_read_timeout 600s;
                   proxy_connect_timeout 600s;
@@ -395,7 +409,7 @@ class Rybbit < Formula
                   proxy_pass http://127.0.0.1:${RYBBIT_BACKEND_PORT};
                   proxy_set_header Host \$host;
                   proxy_set_header X-Real-IP \$remote_addr;
-                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-For \$remote_addr;
                   proxy_set_header X-Forwarded-Proto \$scheme;
                   proxy_read_timeout 600s;
                   proxy_connect_timeout 600s;
@@ -405,7 +419,7 @@ class Rybbit < Formula
                   proxy_pass http://127.0.0.1:${RYBBIT_CLIENT_PORT};
                   proxy_set_header Host \$host;
                   proxy_set_header X-Real-IP \$remote_addr;
-                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-For \$remote_addr;
                   proxy_set_header X-Forwarded-Proto \$scheme;
                   proxy_http_version 1.1;
                   proxy_set_header Upgrade \$http_upgrade;
@@ -651,6 +665,14 @@ class Rybbit < Formula
       front 127.0.0.1:18035 with your own TLS reverse proxy (the
       whole origin forwards to the embedded nginx; TLS termination
       is not bundled) and set BASE_URL to the public https:// URL.
+      Keep that proxy on the same host as a loopback peer: the
+      embedded nginx honours forwarded visitor addresses only from
+      loopback proxies and rebuilds the outgoing X-Real-IP and
+      X-Forwarded-For headers from the validated client address,
+      so client-supplied forwarding headers are stripped on a
+      direct bind, while a remote (non-loopback) proxy's forwarded
+      address is ignored and all its visitors would share the
+      proxy's own address.
       Verify a running instance with:
         curl http://127.0.0.1:18035/api/health
       Service logs are at #{var}/log/rybbit.log. PDF export is the
@@ -733,6 +755,14 @@ class Rybbit < Formula
     launcher = (libexec/"rybbit").read
     assert_match 'RYBBIT_NODE_MAJOR="24"', launcher
     assert_match "NEXT_PUBLIC_BACKEND_URL_PLACEHOLDER", launcher
+    # Visitor-IP handling: forwarded addresses are honoured only
+    # from the trusted loopback proxy, and both outgoing headers
+    # are rebuilt from the validated \$remote_addr (never the
+    # client-supplied \$proxy_add_x_forwarded_for chain).
+    assert_match "set_real_ip_from 127.0.0.1", launcher
+    assert_match "real_ip_recursive on", launcher
+    assert_match 'X-Forwarded-For \\$remote_addr', launcher
+    refute_match "proxy_add_x_forwarded_for", launcher
 
     # 2d. Service credentials are supplied via the `brew services` env
     # file documented in caveats, never via environment_variables,
