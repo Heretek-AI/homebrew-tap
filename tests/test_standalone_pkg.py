@@ -3184,6 +3184,120 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertIn("18124", section)
 
+    def test_crucible_standalone_registration_and_rocm_coinstall(self):
+        # Crucible is a native C++/HIP + Rust engine built from the pinned
+        # upstream commit 9dfc8dc. The standalone registration must list the
+        # server and all five model plugins, co-install rocm-runtime through
+        # the composite action (its plugins NEED libamdhip64.so), and keep
+        # upstream's <exe_dir>/../lib/crucible/ plugin discovery working via
+        # the relative lib/crucible symlinks under the standalone layout.
+        formula = (REPO_ROOT / "Formula" / "crucible.rb").read_text(encoding="utf-8")
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("crucible", data["packages"])
+        entry = data["packages"]["crucible"]
+        self.assertEqual(entry["formula"], "crucible")
+        self.assertEqual(entry["repo"], "jaedync/crucible-strix-halo")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["crucible"]["repo"])
+        self.assertEqual(pins["packages"]["crucible"]["track"], "commit")
+        self.assertEqual(pins["packages"]["crucible"]["branch"], "main")
+        self.assertEqual(entry["rocm_version"], pins["rocm"]["pinned_version"])
+        explicit = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(explicit)
+        self.assertEqual(entry["version"], explicit.group(1))
+        self.assertEqual(entry["version"], "0.44.32.20261216101800-git9dfc8dc")
+        self.assertIn(
+            "/archive/9dfc8dc7debf950ebaa06aa4653cc9f94b174d65.tar.gz", formula
+        )
+        families = ["qwen4", "flashnext", "glm5next", "inkling2", "deepseekv41"]
+        self.assertEqual(entry["binaries"], ["bin/crucible"])
+        self.assertEqual(
+            entry["libraries"], [f"lib/libcrucible_{family}.so" for family in families]
+        )
+        self.assertIn("rocm-runtime", entry["note"])
+        self.assertIn("lib/crucible", entry["note"])
+        self.assertIn("18159", entry["note"])
+        # Formula build contract: CMake/Ninja portable plugin targets with
+        # embedded RPATH off, static codec Rust server, patchelf to the
+        # shared rocm-runtime keg, and the lib/crucible discovery symlinks.
+        self.assertIn('depends_on "heretek-ai/tap/rocm-runtime"', formula)
+        self.assertIn("-DCRUCIBLE_EMBED_RPATH=OFF", formula)
+        self.assertIn("-DROCM_PATH=#{rocm}", formula)
+        self.assertIn("-DHIPCC=#{hipcc}", formula)
+        self.assertIn("-DGPU_ARCH=gfx1151", formula)
+        self.assertIn("-DQWEN4_MODEL_TARGET=ON", formula)
+        self.assertIn("-DQWEN4_MODEL_TARGET=OFF", formula)
+        for target in (
+            "crucible_plugin",
+            "crucible_plugin_glm5next",
+            "crucible_plugin_inkling2",
+            "crucible_plugin_deepseekv41",
+        ):
+            self.assertIn(target, formula)
+        self.assertIn("CRUCIBLE_STATIC_CODECS", formula)
+        self.assertIn("CRUCIBLE_STATIC_CODECS_DIR", formula)
+        self.assertIn('std_cargo_args(path: "rust/crucible-server")', formula)
+        self.assertIn('"patchelf", "--set-rpath", runtime_rpath', formula)
+        self.assertIn('(lib/"crucible").install_symlink', formula)
+        # Port agreement: registry, service block and upstream default note.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["crucible"]["port"], 18159)
+        service_port = re.search(r'"--port", "([0-9]+)"', formula)
+        self.assertIsNotNone(service_port)
+        self.assertEqual(int(service_port.group(1)), 18159)
+        for name, cfg in ports["services"].items():
+            if name != "crucible":
+                self.assertNotEqual(18159, int(cfg["port"]), name)
+        # Validation spec must name the unified CLI and require libamdhip64.
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["crucible"]
+        self.assertEqual(spec["binaries"], ["bin/crucible"])
+        self.assertEqual(spec["rocm"]["required_libs"], ["libamdhip64.so"])
+        self.assertEqual(spec["rocm"]["version_cmd"], ["bin/crucible", "--version"])
+        self.assertEqual(spec["rocm"]["help_cmd"], ["bin/crucible", "--help"])
+        # Standalone dispatch, co-install condition and script-only exclusion.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- crucible", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        coinstall = re.search(
+            r"(?m)^[^\n]*libosmos[^\n]*gufo[^\n]*\]; then\n", composite
+        )
+        self.assertIsNotNone(coinstall)
+        self.assertIn("crucible", coinstall.group(0))
+        script_only = re.search(
+            r"(?m)^[^\n]*kyojin[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertNotIn("crucible", script_only.group(0))
+        # Manual README section and catalog link between crawlab and error-pages.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`crucible`](#crucible) |", readme)
+        crawlab = readme.index("\n### crawlab\n")
+        crucible = readme.index("\n### crucible\n")
+        error_pages = readme.index("\n### error-pages\n")
+        self.assertLess(crawlab, crucible)
+        self.assertLess(crucible, error_pages)
+        section = readme[crucible:error_pages]
+        self.assertIn("jaedync/crucible-strix-halo", section)
+        self.assertIn("18159", section)
+        self.assertIn("CRUCIBLE_PLE_HOST", section)
+
+
 
 
 

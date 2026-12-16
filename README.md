@@ -19,6 +19,10 @@ Install a formula by its fully qualified name. Homebrew adds the tap automatical
 
 ```bash
 brew install heretek-ai/tap/gufo
+
+# crucible
+crucible --version
+crucible serve /path/to/Qwen4-35B-A3B-EXL3-5.05bpw --host 127.0.0.1 --port 18159 --no-update-check
 ```
 
 Replace `gufo` with any formula name from the [catalog](#formula-catalog). Direct installation is the safest one-off path because it does not trust the rest of the tap.
@@ -216,6 +220,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `cal-com` | `cal-com` | None |
 | `crawlab` | `crawlab` (`crawlab server`) | None |
 | `dasharr` | `dasharr` (launcher; `dasharr backend`, `dasharr frontend`) | None |
+| `crucible` | `crucible` (`serve`, `setup`, `pull`, `fetch-mtp`, `version`, `help`); engine plugins under `lib/crucible` | None |
 | `fider` | `fider` (server; `fider migrate`, `fider ping`) | None |
 | `gamevault` | `gamevault` | None |
 | `gufo` | `gufo`, `gufo-server`; with `--with-tools`: `gufo-kernel-bench`, `gufo-tune-hipblaslt` | `--with-tools`, `--with-znver4`, `--with-npu` |
@@ -372,6 +377,22 @@ dasharr
 
 The brew service binds the web UI to `127.0.0.1:18030` (`DASHARR_HOST`/`DASHARR_PORT` in the service environment) and the backend API only to the internal loopback `127.0.0.1:18031` (`DASHARR_BACKEND_PORT`); upstream's Docker defaults are nginx on port 80 proxying to the backend on 8080, and the backend's `127.0.0.1` bind host is hardcoded upstream (the Swagger UI is embedded in the backend, at `http://127.0.0.1:18031/swagger-ui/`). Front `127.0.0.1:18030` with your own TLS reverse proxy for public use (not bundled). The standalone package (`dasharr-0.5.1-linux-x86_64.tar.zst`) carries the same launcher, backend binary and built frontend with `$ORIGIN` RPATHs for root consumption inside LXCs: the host must provide `nginx` on PATH, a reachable PostgreSQL, and system OpenSSL 3 libraries, export `DATABASE_URL`/`API_KEY` in the shell, then run `./bin/dasharr`.
 
+### crucible
+
+**Upstream:** [jaedync/crucible-strix-halo](https://github.com/jaedync/crucible-strix-halo)
+**Purpose:** Native C++/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo (`gfx1151`) serving OpenAI Chat/Responses and Anthropic Messages APIs with MTP / DFlash2 speculative decoding, `--vision`, and a tiered memory/SSD KV cache.
+**Platforms/backends:** Linux x86_64 only; ROCm 10.2+ (`gfx1151`). The formula builds the five gfx1151 portable plugins (`libcrucible_qwen4.so`, `libcrucible_flashnext.so`, `libcrucible_glm5next.so`, `libcrucible_inkling2.so`, `libcrucible_deepseekv41.so`) with CMake/Ninja against the ROCm SDK selected by `HOMEBREW_ROCM_PATH`/`ROCM_PATH`, and the zero-Python Rust `crucible` server with Cargo and statically linked JPEG/zlib/WebP codecs (`CRUCIBLE_STATIC_CODECS=1`). The plugins' RPATH is normalized with patchelf to the keg-only `heretek-ai/tap/rocm-runtime` (`10.3.0a20261126`); `lib/crucible/` relative symlinks match upstream's `<exe_dir>/../lib/crucible/` plugin auto-discovery layout.
+**Options:** None.
+**Commands:** `crucible` (`serve CHECKPOINT`, `setup`, `pull`, `fetch-mtp`, `version`, `help`); the five plugins are installed under `lib/` with discovery symlinks under `lib/crucible/`.
+
+```bash
+crucible --version
+crucible --help
+crucible serve /path/to/Qwen4-35B-A3B-EXL3-5.05bpw --host 127.0.0.1 --port 18159 --no-update-check
+brew services start heretek-ai/tap/crucible
+```
+
+Model weights are not bundled: download a checkpoint separately (for example `ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw` or the native FP8/EXL3 pack of choice) and point `serve` at it. The brew service binds `127.0.0.1:18159` (tap port registry; upstream default is `127.0.0.1:8790`) with `CRUCIBLE_PLE_HOST=1` and expects the checkpoint at `$(brew --prefix)/var/crucible/model` (symlink or download a pack there); logs go to `$(brew --prefix)/var/log/crucible.log`. The engine targets AMD Strix Halo (`gfx1151`, Ryzen AI Max+ 395) with 96 to 128 GB unified memory and needs the host `amdgpu.gttsize`/`ttm.pages_limit` kernel parameters from upstream's quickstart. Non-loopback binds require `--api-key-file` (upstream exits 2 without one). The standalone package (`crucible-<version>-linux-x86_64.tar.zst`) ships `bin/crucible` plus the five `lib/libcrucible_*.so` plugins with `$ORIGIN/../lib` / `$ORIGIN` RPATHs and the co-installed `rocm-runtime` libraries under `lib/` for root consumption inside LXCs; the ProxmoxVE `tap-pkg` contract installs it under `/opt/crucible/current`, where the same layout loads the plugins and the installer generates the API key and service wrapper.
 ### error-pages
 
 **Upstream:** [tarampampam/error-pages](https://github.com/tarampampam/error-pages)
@@ -1316,7 +1337,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 ### Prebuilt artifacts and source builds
 
 - **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
-- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets); `rtorrent` builds its C++ client from the pinned release tarball with autotools (upstream publishes source tarballs only). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Source by default:** `crucible`, `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `crucible` also builds its Rust server with Cargo and static JPEG/zlib/WebP codecs; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets); `rtorrent` builds its C++ client from the pinned release tarball with autotools (upstream publishes source tarballs only). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
 - **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
 - **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
 
@@ -1439,6 +1460,7 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 | `gufo` | `gufo serve llm` | `127.0.0.1:18001` | Requires a GGUF at `$(brew --prefix)/var/gufo/model.gguf`; logs to `$(brew --prefix)/var/log/gufo.log` |
 | `hipfire` | `hipfire serve 127.0.0.1:18011 --no-prewarm` | `127.0.0.1:18011` | Loads the configured default model on demand; port uses the positional bind |
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
+| `crucible` | `crucible serve var/crucible/model --host 127.0.0.1 --port 18159 --no-update-check` | `127.0.0.1:18159` | Expects a checkpoint at `var/crucible/model` (not bundled); `CRUCIBLE_PLE_HOST=1`; logs to `$(brew --prefix)/var/log/crucible.log` |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
 | `hickory-dns` | `hickory-dns -c <etc>/hickory-dns/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the editable `etc/hickory-dns/named.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/hickory-dns.log` |
 | `kanidm` | `kanidmd server -c <etc>/kanidm/server.toml` | `127.0.0.1:18044` | Identity server from the editable `etc/kanidm/server.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/kanidm.log` |

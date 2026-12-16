@@ -519,6 +519,25 @@
       ],
       "libraries": [],
       "note": "Text-only keg: pinned upstream LinuxGSM v26.6.0 Bash scripts, config templates, game icons and serverlist under libexec/linuxgsm-src, plus the self-locating bin/linuxgsm (-> libexec/linuxgsm) text wrapper. Standalone relocation (relocate_linuxgsm in pkg/build-standalone.sh) rewrites the baked source/state paths in libexec/linuxgsm-version to <package>/libexec/linuxgsm-src and <package>/var/linuxgsm (LINUXGSM_VAR still overrides); no ELF and no ROCm/GPU libraries, so no rocm_version. LinuxGSM opens no listening socket and runs no background service by itself: tap port 18124 is reserved only in scripts/port_registry.json, and each game server picks its own ports in its per-instance lgsm/config-lgsm/<gameservername>/ config. The wrapper lists servers, creates pinned per-instance copies under var/linuxgsm/servers/<gameservername> (never overwriting an existing instance directory; secret templates seeded mode 0600 with placeholders only, no generated credentials), and execs the upstream server script for `<servername> <command>`. Installing/updating game servers uses upstream network downloads (SteamCMD/HTTP mirrors/apt) and game dependencies at operator request; game files and licenses are not bundled. Upstream MIT license (LICENSE.md; bundled game icon is CC BY-SA 3.0 per that file). Host needs bash, curl, ca-certificates and standard Linux tools; LinuxGSM refuses root except install/auto-install."
+    },
+    "crucible": {
+      "formula": "crucible",
+      "repo": "jaedync/crucible-strix-halo",
+      "version": "0.44.32.20261216101800-git9dfc8dc",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "rocm_version": "10.3.0a20261126",
+      "binaries": [
+        "bin/crucible"
+      ],
+      "libraries": [
+        "lib/libcrucible_qwen4.so",
+        "lib/libcrucible_flashnext.so",
+        "lib/libcrucible_glm5next.so",
+        "lib/libcrucible_inkling2.so",
+        "lib/libcrucible_deepseekv41.so"
+      ],
+      "note": "Native C++20/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo (gfx1151) serving OpenAI and Anthropic APIs with MTP/DFlash2 speculative decoding and a tiered memory/SSD KV cache, built from the pinned upstream commit 9dfc8dc (VERSION 0.44.32) mirroring upstream's Dockerfile plugin builds (CMake/Ninja gfx1151 portable libcrucible_qwen4/flashnext/glm5next/inkling2/deepseekv41.so targets with CRUCIBLE_EMBED_RPATH=OFF) and the zero-Python Rust crucible server (cargo install --locked --offline against rust/Cargo.lock with CRUCIBLE_STATIC_CODECS=1 linking Homebrew's static jpeg-turbo/webp/zlib archives, so bin/crucible needs only core glibc/libm/libgcc_s and no distro libjpeg/libwebp/libz SONAME). The five plugins install as lib/libcrucible_*.so with RPATH normalized to the shared heretek-ai/tap/rocm-runtime 10.3.0a20261126 keg plus lib/crucible/ relative symlinks for upstream's <exe_dir>/../lib/crucible/ auto-discovery without CRUCIBLE_PLUGIN_DIR. Standalone publish builds with --with-rocm-runtime so the rocm-runtime libraries co-install under lib/ and every ELF resolves DT_NEEDED via $ORIGIN/../lib (bin/) or $ORIGIN (lib/). Requires AMD Strix Halo (gfx1151, Ryzen AI Max+ 395) with 96-128 GB unified memory and amdgpu.gttsize/ttm.pages_limit kernel parameters; model weights are not bundled (download a checkpoint such as ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw via crucible pull or Hugging Face before first serve). Defaults to 127.0.0.1:18159 in the tap service (upstream default is 127.0.0.1:8790) with CRUCIBLE_PLE_HOST=1; non-loopback binds require --api-key-file (the ProxmoxVE installer generates /opt/crucible/api-key). The ProxmoxVE tap-pkg contract installs the standalone tarball under /opt/crucible/current with bin/crucible + lib/libcrucible_*.so."
     }
   }
 }

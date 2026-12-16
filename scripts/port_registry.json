@@ -331,6 +331,12 @@
       "executable": "linuxgsm",
       "configurable": false,
       "notes": "Reserved only: LinuxGSM is a command-line manager for Linux dedicated game servers (pinned upstream scripts under libexec/linuxgsm-src, per-instance copies under var/linuxgsm/servers/<gameservername>) that opens no listening socket and has no brew service, so nothing listens on 18124. Each game server chooses its own game/query/RCON ports in the per-instance lgsm/config-lgsm/<gameservername>/ config files (upstream defaults vary per game). Game server installs and updates run upstream SteamCMD/download commands only when the operator invokes `<gameservername> install` and require network access."
+    },
+    "crucible": {
+      "port": 18159,
+      "executable": "crucible serve",
+      "configurable": true,
+      "notes": "Set with --host 127.0.0.1 --port 18159 in the formula service block (crucible serve <checkpoint>; upstream default is 127.0.0.1:8790). The service expects the model checkpoint at var/crucible/model and sets CRUCIBLE_PLE_HOST=1; no model weights are bundled. The standalone ProxmoxVE installer uses its own crucible-serve systemd wrapper with CRUCIBLE_PORT (upstream default 8790) under /opt/crucible/current, where bin/crucible auto-discovers lib/libcrucible_*.so through the lib/crucible/ relative symlinks. Reassigned from 18065 to 18159 on 2026-12-16 to resolve the port collision with open PRs #273 artlite and #274 glass-keep, both of which claimed 18065; glass-keep keeps 18065 because its ProxmoxVE installer already targets that port, so crucible moves to 18159."
     }
   }
 }
