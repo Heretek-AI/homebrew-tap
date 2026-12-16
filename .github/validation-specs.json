@@ -548,6 +548,22 @@
           "--help"
         ]
       }
+    },
+    "lightrag": {
+      "binaries": [
+        "bin/lightrag-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/lightrag-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/lightrag-server",
+          "--help"
+        ]
+      }
     }
   }
 }

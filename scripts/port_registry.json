@@ -168,6 +168,12 @@
       "executable": "prefetcharr --config",
       "configurable": false,
       "notes": "Reserved only: prefetcharr binds no socket (periodic outbound poller toward the configured Sonarr and Jellyfin/Emby/Plex/Tautulli hosts; the only TcpListener upstream is the #[cfg(test)] fake_sonarr stub), so nothing listens on 18045; the service runs `prefetcharr --config etc/prefetcharr/config.toml`. Renumbered from 18043: three wave50 leaves pushed after this branch's first census claim 18043 (error-pages PR #222, whisper-asr-webservice PR #223, soularr PR #224). 18045 is the next free tap-facing port in the live census: main holds 18039 nutify, 18044 kanidm (held), 18053 hickory-dns and 18054 photoview; open branches claim 18040 keila (PR #207), 18041 claper (PR #209), 18042 taggarr (PR #208, likewise reserved-only for its socketless Sonarr daemon) and 18043 error-pages (PR #222) / whisper-asr-webservice (PR #223) / soularr (PR #224), plus 18028 photo-gallery (merged #184), 18030 dasharr (PR #191; 18031 internal), 18033 mybibliotheca (merged #206), 18034 icecast (PR #197) and 18035 rybbit (PR #199; 18037/18038 internal). 18022 is openregex's internal backend port."
+    },
+    "lightrag": {
+      "port": 18055,
+      "executable": "lightrag-server",
+      "configurable": true,
+      "notes": "Set with HOST=127.0.0.1 PORT=18055 in the service environment (launcher defaults; upstream --host/--port flags and env vars exist). Upstream default is 0.0.0.0:9621 with authentication off, so the loopback bind is the safe default and a non-loopback HOST requires LIGHTRAG_API_KEY or AUTH_ACCOUNTS+TOKEN_SECRET in var/lightrag/.env. 18055 is the next free sequential tap-facing port in the live census (verified 2026-12-16 against main and every open-PR branch registry): 18043 error-pages (PR #222, earliest pushed, keeps it), 18044 kanidm and 18045 prefetcharr (main), 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (renumber in flight, documented in sibling registries), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18053 hickory-dns and 18054 photoview (main); no live registry claims 18055. Renumbered from 18043 after error-pages PR #222 claimed it. 18022/18031/18037/18038 are internal ports of openregex/dasharr/rybbit, not tap-facing. An external LLM and embedding endpoint are required (operator .env under var/lightrag, mode 600); neither is bundled."
     }
   }
 }
