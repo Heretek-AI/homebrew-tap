@@ -144,6 +144,12 @@
       "executable": "mermaid-live-editor",
       "configurable": true,
       "notes": "Set with MERMAID_LIVE_EDITOR_HOST=127.0.0.1 MERMAID_LIVE_EDITOR_PORT=18029 in the service environment (launcher defaults); the launcher renders an nginx config serving the static site with upstream's try_files fallback. Upstream Docker default is all interfaces on port 8080. Renumbered from 18028, which photo-gallery (feat/photo-gallery-standalone #184) also claims; 18029 is the next free sequential tap port after photo-gallery 18028 (18027 stump #183, 18026 fider on main, 18024 gamevault #175, 18025 yac-reader-library #181; 18022 is openregex's internal backend port, not a tap-facing port)."
+    },
+    "yac-reader-library": {
+      "port": 18025,
+      "executable": "YACReaderLibraryServer start",
+      "configurable": true,
+      "notes": "Set in the seeded var/YACReader/YACReaderLibrary/YACReaderLibrary.ini ([listener] host = \"127.0.0.1\", port = 18025; the share/yac-reader-library copy is the pristine packaged sample); the service sets XDG_DATA_HOME=var so the server reads that file. Upstream has no --host flag (--port is temporary) and defaults to any-address 8080. Renumbered from 18023 after peergos (#178) merged on that port; 18022 is openregex's internal backend port, 18024 is claimed by gamevault PR #175 and 18026 is fider (#179), so yac-reader-library uses 18025."
     }
   }
 }

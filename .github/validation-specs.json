@@ -499,6 +499,22 @@
           "--help"
         ]
       }
+    },
+    "yac-reader-library": {
+      "binaries": [
+        "bin/YACReaderLibraryServer"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/YACReaderLibraryServer",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/YACReaderLibraryServer",
+          "--help"
+        ]
+      }
     }
   }
 }
