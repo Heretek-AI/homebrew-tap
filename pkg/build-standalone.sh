@@ -869,6 +869,54 @@ relocate_jellyfin_vue() {
 }
 relocate_jellyfin_vue
 
+# OpenHands standalone relocation. The Homebrew keg is the built Agent
+# Canvas frontend tree under libexec/app plus a self-locating text
+# launcher; there is no ELF anywhere in the keg. Three baked absolute
+# paths in the launcher need rewriting for a standalone host:
+#   * OPENHANDS_NODE: the keg's node@24 opt-bin path -> "node" from PATH
+#     (the host must provide Node 24: the launcher refuses any other
+#     major before starting).
+#   * OPENHANDS_UVX: the keg's uv opt-bin path -> "uvx" from PATH (the
+#     host must provide uv/uvx; the pinned agent-server/automation
+#     packages are fetched from PyPI on first launch).
+#   * OPENHANDS_VAR_ROOT: the keg var path -> <package>/var/openhands
+#     derived from the launcher's own real location (OPENHANDS_VAR still
+#     overrides it, like WHISHPER_VAR / BLUESKY_PDS_VAR).
+# The launcher already derives libexec/app from its own path, so no
+# libexec rewrite is needed; no Python runtime or ELF is baked into the
+# package. The rewrites run whenever the launcher exists, for kegs built
+# under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_openhands() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/openhands"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (openregex parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^OPENHANDS_NODE=.*|OPENHANDS_NODE="node"|' \
+    -e 's|^OPENHANDS_UVX=.*|OPENHANDS_UVX="uvx"|' \
+    -e 's|^OPENHANDS_VAR_ROOT=.*|OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/openhands}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/uvx/state paths)\n' "$launcher"
+}
+relocate_openhands
+
 relocate_mermaid_live_editor() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/mermaid-live-editor"

@@ -2492,6 +2492,44 @@
           "reason": "Python/Flask web application; no Vulkan backend upstream"
         }
       }
+    },
+    "openhands": {
+      "formula": "openhands",
+      "remote": "https://github.com/OpenHands/OpenHands.git",
+      "repo": "OpenHands/OpenHands",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "8ff8bdce4976105ac6e672e1d787d689cf1fdf3e56e19af43622a54614df95b7",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.54.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; model inference runs on operator-configured LLM endpoints, no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; no Metal inference backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

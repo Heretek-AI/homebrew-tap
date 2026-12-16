@@ -1036,6 +1036,22 @@
           "--help"
         ]
       }
+    },
+    "openhands": {
+      "binaries": [
+        "bin/openhands"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/openhands",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/openhands",
+          "--help"
+        ]
+      }
     }
   }
 }

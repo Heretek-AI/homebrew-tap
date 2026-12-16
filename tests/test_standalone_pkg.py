@@ -3614,6 +3614,155 @@ class TestPackagesJson(unittest.TestCase):
 
 
 
+    def test_openhands_standalone_registration_and_script_only(self):
+        # OpenHands Agent Canvas v1.54.0: Node 24 static frontend plus
+        # uvx-fetched Python agent-server/automation (no ELF payload in
+        # the keg). Registry, pins, validation specs, workflow options,
+        # both script-only lists, builder relocation, README manual
+        # section and the assigned port 18148 must agree.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("openhands", data["packages"])
+        entry = data["packages"]["openhands"]
+        formula = (REPO_ROOT / "Formula" / "openhands.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "openhands")
+        self.assertEqual(entry["repo"], "OpenHands/OpenHands")
+        self.assertEqual(entry["version"], "1.54.0")
+        self.assertEqual(entry["binaries"], ["bin/openhands"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertIn('url "https://github.com/OpenHands/OpenHands/archive/refs/tags/v1.54.0.tar.gz"', formula)
+        self.assertIn(
+            'sha256 "7f19d1dbcacce48cfdf9be482722ccc3d23ad4ac1b1e8e7a748930c7b0679e38"',
+            formula,
+        )
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn('depends_on "uv"', formula)
+        self.assertIn("libexec/\"app\"", formula)
+        self.assertIn("OPENHANDS_ENV_FILE", formula)
+        self.assertIn("LOCAL_BACKEND_API_KEY", formula)
+        self.assertIn("OH_SECRET_KEY", formula)
+        self.assertIn("relocate_openhands", entry["note"])
+        self.assertIn("18148", entry["note"])
+        self.assertIn("--public", formula)
+        self.assertIn("18148", formula)
+        self.assertIn("agent-server 1.69.0", formula)
+        self.assertIn("automation 1.40.0", formula)
+        self.assertIn("MIT", formula)
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["openhands"]
+        self.assertEqual(pin["formula"], "openhands")
+        self.assertEqual(pin["repo"], "OpenHands/OpenHands")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertTrue(pin["variants"]["cpu"]["default"])
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][variant]["status"], "excluded")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["openhands"]["binaries"], ["bin/openhands"])
+        self.assertEqual(
+            specs["formulas"]["openhands"]["cpu"]["version_cmd"],
+            ["bin/openhands", "--version"],
+        )
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["openhands"]["port"], 18148)
+        self.assertIn(18148, range(ports["reserved_range"][0], ports["reserved_range"][1] + 1))
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18148)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18148
+        }
+        self.assertEqual(claimed, {"openhands": 18148})
+
+        # CodeRabbit PR #272: the internal static frontend listener must
+        # not share a port with a registered tap service or another
+        # internal listener (18151 is artwork-uploader-for-plex's
+        # tap-facing port). Check every baked launcher default/editor
+        # port against the full registry and each other.
+        placeholder_ports = {
+            name: int(port)
+            for name, port in re.findall(r'"(__[A-Z_]+__)"\s*=>\s*"(\d+)"', formula)
+        }
+        self.assertEqual(placeholder_ports["__PORT__"], 18148)
+        self.assertEqual(placeholder_ports["__BACKEND_PORT__"], 18149)
+        self.assertEqual(placeholder_ports["__AUTOMATION_PORT__"], 18150)
+        frontend_port = placeholder_ports["__VITE_PORT__"]
+        self.assertEqual(frontend_port, 18152)
+        self.assertNotEqual(frontend_port, 18151)
+        internal_ports = [
+            placeholder_ports["__BACKEND_PORT__"],
+            placeholder_ports["__AUTOMATION_PORT__"],
+            frontend_port,
+            19149,
+        ]
+        self.assertEqual(
+            sorted(internal_ports),
+            sorted(set(internal_ports)),
+            "OpenHands internal listener defaults must be distinct",
+        )
+        registered_ports = {
+            int(svc["port"]): name for name, svc in ports["services"].items()
+        }
+        for port in internal_ports:
+            self.assertNotIn(
+                port,
+                registered_ports,
+                f"OpenHands internal port {port} collides with registered service {registered_ports.get(port)}",
+            )
+        self.assertIn(
+            f"{frontend_port} (static frontend", ports["services"]["openhands"]["notes"]
+        )
+        self.assertNotIn(
+            "18151 (static frontend", ports["services"]["openhands"]["notes"]
+        )
+        self.assertIn(f"18149/18150/{frontend_port}", entry["note"])
+
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("- openhands", workflow)
+        self.assertIn('[ "${PACKAGE}" = "openhands" ]', composite)
+        self.assertRegex(workflow, r"\|openhands(?:\|[A-Za-z0-9_.-]+)*\)")
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_openhands()", builder)
+        self.assertIn('OPENHANDS_NODE="node"', builder)
+        self.assertIn('OPENHANDS_UVX="uvx"', builder)
+
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        nutify = readme.index("\n### nutify\n")
+        openhands = readme.index("\n### openhands\n")
+        openregex = readme.index("\n### openregex\n")
+        self.assertLess(nutify, openhands)
+        self.assertLess(openhands, openregex)
+        section = readme[openhands:openregex]
+        self.assertIn("[OpenHands/OpenHands](https://github.com/OpenHands/OpenHands)", section)
+        self.assertIn("18148", section)
+        self.assertIn(f"`{frontend_port}` (static frontend", section)
+        self.assertIn(f"{frontend_port} (static frontend", formula)
+        self.assertIn(f"{frontend_port} (static frontend", readme)
+        self.assertIn("--public", section)
+        self.assertIn("uvx", section)
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:
@@ -5221,6 +5370,52 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertIn('WHISHPER_PYTHON="python3.12"', extracted)
             self.assertIn("WHISHPER_ALLOW_ROOT=1", extracted)
             self.assertIn("WHISHPER_PACKAGE_ROOT=", extracted)
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_openhands_nondefault_prefix(self):
+        # Non-/home/linuxbrew prefix still relocates: node/uvx resolve from
+        # PATH and the var root defaults to <package>/var/openhands while
+        # OPENHANDS_VAR still overrides at runtime.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            launcher = prefix / "libexec" / "openhands"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'OPENHANDS_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'OPENHANDS_UVX="/opt/brew/opt/uv/bin/uvx"\n'
+                'OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-/opt/brew/var/openhands}"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "openhands").symlink_to("../libexec/openhands")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "openhands",
+                    "--version",
+                    "1.54.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "openhands").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('OPENHANDS_NODE="node"', extracted)
+            self.assertIn('OPENHANDS_UVX="uvx"', extracted)
+            self.assertIn('OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/openhands}"', extracted)
             self.assertNotIn("/opt/brew", extracted)
 
     def test_relocate_bluesky_pds_nondefault_prefix(self):
