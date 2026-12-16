@@ -17,21 +17,21 @@ FORMULA = REPO_ROOT / "Formula" / "overtalkerr.rb"
 README = REPO_ROOT / "README.md"
 
 
-def extract_launcher() -> str:
+def extract_script(marker: str) -> str:
     lines = FORMULA.read_text(encoding="utf-8").splitlines()
     start = None
     for idx, line in enumerate(lines):
-        if '(libexec/"overtalkerr").write <<~SH' in line:
+        if marker in line:
             start = idx + 1
             break
-    assert start is not None, "missing overtalkerr launcher heredoc"
+    assert start is not None, "missing overtalkerr script heredoc: " + marker
     body = []
     for line in lines[start:]:
         if line.strip() == "SH":
             break
         body.append(line)
     else:  # pragma: no cover - guarded by the assert above
-        raise AssertionError("unterminated overtalkerr launcher heredoc")
+        raise AssertionError("unterminated overtalkerr script heredoc")
     text = textwrap.dedent(chr(10).join(body) + chr(10)).replace("#{version}", "1.11")
     # The formula heredoc is a Ruby double-quoted heredoc: the
     # installed launcher sees a doubled backslash collapsed to one
@@ -43,6 +43,14 @@ def extract_launcher() -> str:
     text = text.replace(bs + bs, placeholder)
     text = text.replace(bs + "n", chr(10)).replace(bs + "t", chr(9))
     return text.replace(placeholder, bs)
+
+
+def extract_launcher() -> str:
+    return extract_script('(libexec/"overtalkerr").write <<~SH')
+
+
+def extract_migrate_launcher() -> str:
+    return extract_script('(libexec/"overtalkerr-migrate").write <<~SH')
 
 
 class TestOvertalkerrLauncher(unittest.TestCase):
@@ -145,8 +153,10 @@ class TestOvertalkerrLauncher(unittest.TestCase):
             if line.strip()
         ]
         # Extract the two `python -c` bodies from the launcher source
-        # so ordering (dotenv load before DATABASE_URL setdefault) can
-        # be asserted directly.
+        # so ordering (dotenv call before DATABASE_URL setdefault)
+        # can be asserted directly. Match the call `load_dotenv(`,
+        # not the bare name, so a swapped ordering cannot hide
+        # behind the `from dotenv import load_dotenv` import line.
         cls.py_calls: list = []
         for line in launcher.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
@@ -156,7 +166,7 @@ class TestOvertalkerrLauncher(unittest.TestCase):
                 cls.py_calls.append(
                     {
                         "kind": "python-c",
-                        "dotenv_pos": body.find("load_dotenv"),
+                        "dotenv_pos": body.find("load_dotenv("),
                         "setdefault_pos": body.find('setdefault("DATABASE_URL"'),
                     }
                 )
@@ -194,11 +204,22 @@ class TestOvertalkerrLauncher(unittest.TestCase):
         for call in dotenv_calls:
             self.assertEqual(call["path"], expected)
             self.assertIs(call["override"], False)
-        # Both extracted python -c bodies must setdefault DATABASE_URL
-        # after the dotenv load.
+        # Both extracted python -c bodies must call load_dotenv(
+        # (not merely import it) and setdefault DATABASE_URL after
+        # that call.
         bodies = [c for c in self.py_calls if c["kind"] == "python-c"]
         self.assertEqual(len(bodies), 2)
         for body in bodies:
+            self.assertNotEqual(
+                body["dotenv_pos"],
+                -1,
+                "launcher python body must call load_dotenv(",
+            )
+            self.assertNotEqual(
+                body["setdefault_pos"],
+                -1,
+                "launcher python body must setdefault DATABASE_URL",
+            )
             self.assertLess(
                 body["dotenv_pos"],
                 body["setdefault_pos"],
@@ -277,6 +298,159 @@ class TestOvertalkerrLauncher(unittest.TestCase):
         self.assertIn("from gunicorn.app.wsgiapp import run", exec_lines[0])
 
 
+class TestOvertalkerrMigrate(unittest.TestCase):
+    # Regression (CodeRabbit PR #248): a DATABASE_URL set only in
+    # var/overtalkerr/.env was ignored by a bare `migrate_db.py`
+    # run because its load_dotenv() searches from libexec, not the
+    # state dir. The overtalkerr-migrate wrapper must load the state
+    # .env explicitly and apply the state-root default afterwards,
+    # like the service launcher.
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temp = tempfile.TemporaryDirectory()
+        root = Path(cls.temp.name)
+        cls.prefix = root / "prefix"
+        cls.libexec = cls.prefix / "Cellar" / "overtalkerr" / "1.11" / "libexec"
+        cls.libexec.mkdir(parents=True)
+
+        venv_bin = cls.libexec / "venv" / "bin"
+        venv_bin.mkdir(parents=True)
+        shim = venv_bin / "python"
+        shim.write_text(
+            "#!/usr/bin/env bash"
+            + chr(10)
+            + "exec "
+            + shlex.quote(sys.executable)
+            + ' "$@"'
+            + chr(10)
+        )
+        shim.chmod(0o755)
+
+        # Stand-in for upstream's migrate_db.py: reads DATABASE_URL
+        # at import exactly like db.py/migrate_db.py do.
+        (cls.libexec / "migrate_db.py").write_text(
+            "import json, os\n"
+            "url = os.getenv('DATABASE_URL', 'sqlite:///./overtalkerr.db')\n"
+            "rec = os.environ.get('OT_STUB_RECORD')\n"
+            "assert rec, 'missing OT_STUB_RECORD'\n"
+            "open(rec, 'a').write(json.dumps({'database_url': url}) + chr(10))\n"
+        )
+
+        launcher = cls.libexec / "overtalkerr-migrate"
+        launcher.write_text(extract_migrate_launcher(), encoding="utf-8")
+        launcher.chmod(0o755)
+        cls.migrate_source = launcher.read_text(encoding="utf-8")
+
+        stub = root / "stub"
+        (stub).mkdir(parents=True)
+        (stub / "dotenv.py").write_text(
+            textwrap.dedent("""\
+            import os
+
+            def load_dotenv(dotenv_path=None, override=False, **kwargs):
+                if dotenv_path and os.path.isfile(dotenv_path):
+                    with open(dotenv_path, encoding="utf-8") as fh:
+                        for line in fh:
+                            line = line.strip()
+                            if not line or line.startswith("#") or "=" not in line:
+                                continue
+                            key, _, value = line.partition("=")
+                            key = key.strip()
+                            if override or key not in os.environ:
+                                os.environ[key] = value.strip()
+                return False
+            """)
+        )
+        cls.stub = stub
+        cls.root = root
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.temp.cleanup()
+
+    def run_migrate(self, var_dir: Path, extra_env: dict, record: Path):
+        var_dir.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(self.stub)
+        env["OT_STUB_RECORD"] = str(record)
+        env["OVERTALKERR_VAR"] = str(var_dir)
+        env.update(extra_env)
+        for key in ("DATABASE_URL", "SECRET_KEY"):
+            if key not in extra_env:
+                env.pop(key, None)
+        return subprocess.run(
+            [str(self.libexec / "overtalkerr-migrate")],
+            env=env,
+            cwd=str(self.root),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+    def test_migrate_uses_dotenv_only_database_url(self) -> None:
+        custom = "sqlite:///" + str(self.prefix / "var" / "custom.db")
+        var_dir = self.prefix / "var" / "mig-envonly"
+        (var_dir).mkdir(parents=True, exist_ok=True)
+        (var_dir / ".env").write_text("DATABASE_URL=" + custom + "\n")
+        record = self.root / "record-mig-envonly.jsonl"
+        record.write_text("", encoding="utf-8")
+        result = self.run_migrate(var_dir, {}, record)
+        self.assertEqual(
+            result.returncode, 0, "migrate failed: " + result.stdout + result.stderr
+        )
+        rows = [
+            json.loads(line)
+            for line in record.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["database_url"], custom)
+
+    def test_migrate_process_env_wins_over_dotenv(self) -> None:
+        dotenv_url = "sqlite:///" + str(self.prefix / "var" / "dotenv.db")
+        proc_url = "sqlite:///" + str(self.prefix / "var" / "proc.db")
+        var_dir = self.prefix / "var" / "mig-precedence"
+        (var_dir).mkdir(parents=True, exist_ok=True)
+        (var_dir / ".env").write_text("DATABASE_URL=" + dotenv_url + "\n")
+        record = self.root / "record-mig-precedence.jsonl"
+        record.write_text("", encoding="utf-8")
+        result = self.run_migrate(var_dir, {"DATABASE_URL": proc_url}, record)
+        self.assertEqual(
+            result.returncode, 0, "migrate failed: " + result.stdout + result.stderr
+        )
+        rows = [
+            json.loads(line)
+            for line in record.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["database_url"], proc_url)
+
+    def test_migrate_launcher_loads_state_env_before_setdefault(self) -> None:
+        body = self.migrate_source
+        call_pos = body.find("load_dotenv(")
+        default_pos = body.find('setdefault("DATABASE_URL"')
+        self.assertNotEqual(call_pos, -1, "migrate wrapper must call load_dotenv(")
+        self.assertNotEqual(
+            default_pos, -1, "migrate wrapper must setdefault DATABASE_URL"
+        )
+        self.assertLess(
+            call_pos,
+            default_pos,
+            "migrate wrapper must load the state .env before the DATABASE_URL default",
+        )
+        self.assertIn(".env", body)
+        self.assertIn("overtalkerr.db", body)
+        self.assertNotIn(
+            "export DATABASE_URL=",
+            body,
+            "migrate wrapper must not export a DATABASE_URL shell default",
+        )
+        self.assertIn("overtalkerr-migrate", body)
+
+
 class TestOvertalkerrDocs(unittest.TestCase):
     def normalized(self, text: str) -> str:
         return " ".join(text.split())
@@ -306,6 +480,14 @@ class TestOvertalkerrDocs(unittest.TestCase):
         self.assertIn("$HOMEBREW_USER_CONFIG_HOME/services/overtalkerr.env", flat)
         self.assertNotIn("$(brew --prefix)/Homebrew/services/overtalkerr.env", flat)
         self.assertIn("/api/config", flat)
+        # The formula seeds var/overtalkerr/.env.example only; the
+        # operator must copy it to var/overtalkerr/.env (CodeRabbit
+        # PR #248: README previously read as if .env itself were
+        # seeded).
+        self.assertIn(
+            "first copy the `var/overtalkerr/.env.example` sample there", flat
+        )
+        self.assertIn("overtalkerr-migrate", flat)
 
 
 if __name__ == "__main__":

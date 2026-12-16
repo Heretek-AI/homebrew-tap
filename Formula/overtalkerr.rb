@@ -117,8 +117,10 @@ class Overtalkerr < Formula
     # .env and the default SQLite path from the working directory,
     # while Flask resolves static/ from the app module location).
     # migrate_db.py ships so operators mirroring upstream's manual
-    # upgrade path can run it; the current schema is created by
-    # db.py at import, so no migration step runs at install.
+    # upgrade path can run it via the overtalkerr-migrate wrapper
+    # below (state-aware: it loads var/overtalkerr/.env first); the
+    # current schema is created by db.py at import, so no migration
+    # step runs at install.
     libexec.install %w[
       VERSION
       alexa_handlers.py
@@ -290,6 +292,57 @@ class Overtalkerr < Formula
     chmod 0755, libexec/"overtalkerr"
     bin.install_symlink libexec/"overtalkerr" => "overtalkerr"
 
+    # State-aware migration entry point: upstream's migrate_db.py
+    # calls bare load_dotenv(), which searches from the caller's
+    # file (libexec) when run with the keg python and misses
+    # var/overtalkerr/.env, so a DATABASE_URL set only there would
+    # be ignored and the wrong database migrated. The wrapper cds
+    # into the state root and loads the state .env explicitly
+    # (override=False, so real environment values still win) before
+    # applying the launcher DATABASE_URL default, exactly like the
+    # service launcher above, then runs migrate_db.py as __main__
+    # in the same process.
+    (libexec/"overtalkerr-migrate").write <<~SH
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      case "${1:-}" in
+        -h|--help)
+          printf '%s\n' \\
+            'Usage: overtalkerr-migrate' \\
+            'Run upstream migrate_db.py with var/overtalkerr/.env loaded' \\
+            '(DATABASE_URL defaults to var/overtalkerr/overtalkerr.db).'
+          exit 0
+          ;;
+      esac
+
+      launcher_dir="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+      venv_python="${launcher_dir}/venv/bin/python"
+
+      if [[ ! -x "${venv_python}" ]]; then
+        printf 'overtalkerr-migrate: venv python not found at %s\n' "${venv_python}" >&2
+        exit 1
+      fi
+
+      # State root: operator override wins, otherwise the Homebrew
+      # prefix var dir (same derivation as the service launcher).
+      var_root="${OVERTALKERR_VAR:-$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "${launcher_dir}")")")")/var/overtalkerr}"
+      mkdir -p -- "${var_root}"
+      export PYTHONPATH="${launcher_dir}${PYTHONPATH:+:${PYTHONPATH}}"
+
+      # cwd is the state root so the explicit .env load and the
+      # relative DATABASE_URL default resolve there, never in the
+      # keg. migrate_db.py takes no arguments; it reads DATABASE_URL
+      # at import, so the load and the setdefault must happen in
+      # this same process before run_path executes it.
+      cd -- "${var_root}"
+
+      exec "${venv_python}" -c 'import os, runpy, sys; from dotenv import load_dotenv; load_dotenv(dotenv_path=os.path.join(os.getcwd(), ".env"), override=False); os.environ.setdefault("DATABASE_URL", "sqlite:///" + os.path.join(os.getcwd(), "overtalkerr.db")); runpy.run_path(sys.argv[1], run_name="__main__")' \\
+        "${launcher_dir}/migrate_db.py"
+    SH
+    chmod 0755, libexec/"overtalkerr-migrate"
+    bin.install_symlink libexec/"overtalkerr-migrate" => "overtalkerr-migrate"
+
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant: "cpu",
       version: version.to_s,
@@ -413,7 +466,13 @@ class Overtalkerr < Formula
       so leave DATABASE_URL unset or point it at a sqlite:/// URL.
       Upstream's one-click dashboard auto-update (git pull inside a
       source checkout) is not available in the keg; upgrade with
-      `brew upgrade overtalkerr` instead. The service logs to
+      `brew upgrade overtalkerr` instead. Manual database upgrades
+      (upstream's migrate_db.py path) run with `overtalkerr-migrate`,
+      which loads #{var}/overtalkerr/.env and the DATABASE_URL
+      default exactly like the service launcher so the configured
+      database is migrated; invoking the keg python on
+      libexec/migrate_db.py directly misses the state .env and can
+      migrate the wrong file. The service logs to
       #{var}/log/overtalkerr.log.
 
       Note: no standalone .tar.zst package (pkg/packages.json) is
@@ -440,6 +499,15 @@ class Overtalkerr < Formula
     assert_predicate bin/"overtalkerr", :executable?
     assert_predicate libexec/"overtalkerr", :executable?
     assert_predicate libexec/"venv/bin/python", :executable?
+    assert_predicate libexec/"overtalkerr-migrate", :executable?
+    assert_predicate bin/"overtalkerr-migrate", :executable?
+
+    # 2a. The migration wrapper answers --help before any state is
+    # created (it handles the flag before mkdir, like the service
+    # launcher) and loads the state .env the same way.
+    migrate_help = shell_output("OVERTALKERR_VAR=#{testpath}/var-migrate-help #{bin}/overtalkerr-migrate --help")
+    assert_match(/overtalkerr-migrate/, migrate_help)
+    refute_path_exists testpath/"var-migrate-help"
 
     # 2. Read-only --version/--help answer before any state is
     # created (the launcher handles them before mkdir).
@@ -528,6 +596,7 @@ class Overtalkerr < Formula
     assert_match "/alexa", caveats
     assert_match "/api/config", caveats
     assert_match "overtalkerr.env", caveats
+    assert_match "overtalkerr-migrate", caveats
     assert_match "chmod 600", caveats
     assert_match ".env.example", caveats
     assert_match "brew upgrade overtalkerr", caveats
