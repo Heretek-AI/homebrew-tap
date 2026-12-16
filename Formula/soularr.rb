@@ -700,6 +700,8 @@ class Soularr < Formula
       SOULARR_WORKER_PID=""
       SOULARR_SLEEP_PID=""
       SOULARR_MONITOR_PID=""
+      SOULARR_SPAWNING=""
+      SOULARR_SHUTDOWN_CODE=""
       # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
       soularr_cleanup() {
         local pid
@@ -709,9 +711,33 @@ class Soularr < Formula
           fi
         done
       }
+      # A TERM/INT can land after a background spawn forks its child but
+      # before `$!` is assigned to the PID variable. Exiting immediately
+      # would run soularr_cleanup with that variable still empty and
+      # orphan the new child (WebUI, worker, monitor, or sleep). While
+      # SOULARR_SPAWNING is set, record the requested code instead;
+      # soularr_finish_spawn clears the flag and exits once the PID is
+      # saved, so the EXIT trap kills the child. When the launcher is
+      # already blocked on a tracked child the flag is clear, so the
+      # trap still exits promptly and cleanup terminates it.
+      # shellcheck disable=SC2329 # invoked indirectly via the TERM/INT traps
+      soularr_request_shutdown() {
+        local code="$1"
+        if [[ -n "$SOULARR_SPAWNING" ]]; then
+          SOULARR_SHUTDOWN_CODE="$code"
+          return 0
+        fi
+        exit "$code"
+      }
+      soularr_finish_spawn() {
+        SOULARR_SPAWNING=""
+        if [[ -n "$SOULARR_SHUTDOWN_CODE" ]]; then
+          exit "$SOULARR_SHUTDOWN_CODE"
+        fi
+      }
       trap soularr_cleanup EXIT
-      trap 'exit 143' TERM
-      trap 'exit 130' INT
+      trap 'soularr_request_shutdown 143' TERM
+      trap 'soularr_request_shutdown 130' INT
 
       # kill -0 alone is not enough: a crashed background WebUI sits
       # as an unreaped zombie and still answers it, so also reject
@@ -745,12 +771,16 @@ class Soularr < Formula
       }
 
       if [[ "$WEBUI_ENABLED" == "true" ]]; then
+        SOULARR_SPAWNING=1
         soularr_start_webui &
         SOULARR_WEBUI_PID=$!
+        soularr_finish_spawn
         # Give the WebUI a moment to fail fast (e.g. port in use) so
         # the service reports failure instead of looping worker-only.
+        SOULARR_SPAWNING=1
         sleep 1 &
         SOULARR_SLEEP_PID=$!
+        soularr_finish_spawn
         wait "$SOULARR_SLEEP_PID" || true
         SOULARR_SLEEP_PID=""
         if ! soularr_webui_alive; then
@@ -761,17 +791,21 @@ class Soularr < Formula
       fi
 
       while true; do
+        SOULARR_SPAWNING=1
         soularr_start_worker &
         SOULARR_WORKER_PID=$!
+        soularr_finish_spawn
         # Upstream run.sh loops regardless of the worker exit code
         # (a failed scan is retried next interval); keep that. The wait
         # is interruptible by the WebUI monitor below: killing the wait
         # when the WebUI dies lets the daemon exit promptly instead of
         # sitting behind a worker blocked on Slskd (the pinned worker
         # constructs its client with timeout=None) or a long interval.
-        soularr_monitor_webui "$SOULARR_WORKER_PID" &
         SOULARR_SLEEP_PID=""
+        SOULARR_SPAWNING=1
+        soularr_monitor_webui "$SOULARR_WORKER_PID" &
         SOULARR_MONITOR_PID=$!
+        soularr_finish_spawn
         wait "$SOULARR_WORKER_PID" || true
         SOULARR_WORKER_PID=""
         # Stop the monitor: it either already fired (WebUI dead -> it
@@ -785,10 +819,14 @@ class Soularr < Formula
         fi
         printf '%s - Waiting for %s seconds before checking again...\n' \
           "$(date '+%d/%m/%Y %H:%M:%S')" "$SCRIPT_INTERVAL"
+        SOULARR_SPAWNING=1
         sleep "$SCRIPT_INTERVAL" &
         SOULARR_SLEEP_PID=$!
+        soularr_finish_spawn
+        SOULARR_SPAWNING=1
         soularr_monitor_webui "$SOULARR_SLEEP_PID" &
         SOULARR_MONITOR_PID=$!
+        soularr_finish_spawn
         wait "$SOULARR_SLEEP_PID" || true
         SOULARR_SLEEP_PID=""
         kill "$SOULARR_MONITOR_PID" 2>/dev/null || true

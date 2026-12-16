@@ -42,6 +42,10 @@ Both tests describe review findings on the launcher:
 * the daemon monitors the WebUI during worker and sleep waits: without it
   a dead WebUI goes unnoticed behind a worker blocked on Slskd (no
   request timeout) or a long retry sleep.
+* a TERM/INT landing in the gap between a background spawn and the
+  assignment of ``$!`` must be deferred until the new child's PID is
+  recorded, otherwise EXIT cleanup skips the still-empty PID and the
+  WebUI, worker, monitor, or sleep survives the launcher.
 * secret-adjacent runtime files must be owner-only. Upstream's WebUI writes
   ``config.ini`` with plain ``open(..., "w")``, so with ``umask 022`` a
   WebUI-created config lands 0644; the launcher sets ``umask 077`` before
@@ -342,9 +346,14 @@ class TestSoularrRuntime(unittest.TestCase):
         return {**self.env, **extra}
 
     def start(self, *args: str, **env_extra: str) -> subprocess.Popen:
+        return self.start_script(self.launcher, *args, **env_extra)
+
+    def start_script(
+        self, script: Path, *args: str, **env_extra: str
+    ) -> subprocess.Popen:
         cwd = env_extra.pop("SOULARR_TEST_CWD", None)
         return subprocess.Popen(
-            ["bash", str(self.launcher), *args],
+            ["bash", str(script), *args],
             env=self.env_with(**env_extra),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -352,6 +361,61 @@ class TestSoularrRuntime(unittest.TestCase):
             start_new_session=True,
             cwd=cwd,
         )
+
+    def launcher_variant(self, name: str, replacements: list[tuple[str, str]]) -> Path:
+        """Write an instrumented launcher copy into the same libexec dir."""
+        text = self.launcher_text
+        for old, new in replacements:
+            self.assertEqual(
+                text.count(old),
+                1,
+                f"spawn instrumentation anchor is not unique: {old!r}",
+            )
+            text = text.replace(old, new)
+        path = self.libexec / f"soularr-{name}"
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def sleep_shim(self, name: str) -> tuple[Path, Path]:
+        """PATH shim that records each spawned sleep's pid before exec."""
+        bindir = Path(self.temp.name) / f"bin-{name}"
+        bindir.mkdir(exist_ok=True)
+        shim = bindir / "sleep"
+        shim.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [[ -n "${SOULARR_TEST_SLEEP_PIDFILE:-}"'
+            ' && "${1:-}" == "${SOULARR_TEST_SLEEP_RECORD:-}" ]]; then\n'
+            '  printf \'%s\\n\' "$$" >> "$SOULARR_TEST_SLEEP_PIDFILE"\n'
+            "fi\n"
+            'exec /bin/sleep "$@"\n',
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+        pidfile = Path(self.temp.name) / f"sleep-pids-{name}"
+        pidfile.unlink(missing_ok=True)
+        return bindir, pidfile
+
+    def force_stop_group(self, proc: subprocess.Popen) -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.communicate(timeout=SHUTDOWN_GRACE)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate(timeout=SHUTDOWN_GRACE)
+
+    def wait_for_sleep_pid(self, pidfile: Path) -> int:
+        deadline = time.monotonic() + STARTUP_GRACE
+        while time.monotonic() < deadline:
+            if pidfile.exists():
+                lines = pidfile.read_text(encoding="utf-8").split()
+                if lines:
+                    return int(lines[-1])
+            time.sleep(0.05)
+        self.fail(f"no sleep pid recorded in {pidfile}")
 
     def run_launcher(self, *args: str, **env_extra: str) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -489,6 +553,137 @@ class TestSoularrRuntime(unittest.TestCase):
             self.assert_stops(webui_pid, "WebUI")
         finally:
             self.stop(proc)
+
+    def test_every_daemon_spawn_defers_shutdown_until_pid_saved(self) -> None:
+        # Each background spawn must set SOULARR_SPAWNING=1 before the
+        # fork, assign $! immediately, then clear the flag and honour a
+        # deferred shutdown so the EXIT trap can kill the new child.
+        self.assertIn("trap 'soularr_request_shutdown 143' TERM", self.launcher_text)
+        self.assertIn("trap 'soularr_request_shutdown 130' INT", self.launcher_text)
+        lines = self.launcher_text.splitlines()
+        spawns = [i for i, line in enumerate(lines) if line.rstrip().endswith(" &")]
+        self.assertEqual(len(spawns), 6, [lines[i] for i in spawns])
+        for idx in spawns:
+            self.assertEqual(lines[idx - 1].strip(), "SOULARR_SPAWNING=1")
+            self.assertRegex(lines[idx + 1].strip(), r"^SOULARR_[A-Z]+_PID=\$!$")
+            self.assertEqual(lines[idx + 2].strip(), "soularr_finish_spawn")
+
+    def test_term_in_webui_spawn_window_kills_new_child(self) -> None:
+        # Simulate TERM arriving after the WebUI fork but before $! is
+        # assigned: the child writes its pid first so the test can prove
+        # the deferred shutdown still kills it (pre-fix exits early with
+        # an empty pid and leaves the WebUI orphaned).
+        script = self.launcher_variant(
+            "term-webui-spawn",
+            [
+                (
+                    "  soularr_start_webui &\n  SOULARR_WEBUI_PID=$!",
+                    "  soularr_start_webui &\n"
+                    "  for _i in {1..100}; do\n"
+                    '    [[ -s "$SOULARR_VAR/webui.pid" ]] && break\n'
+                    "    /bin/sleep 0.05\n"
+                    "  done\n"
+                    '  kill -TERM "$$"\n'
+                    "  SOULARR_WEBUI_PID=$!",
+                )
+            ],
+        )
+        proc = self.start_script(script, WEBUI_ENABLED="true")
+        try:
+            self.assertEqual(proc.wait(timeout=SHUTDOWN_GRACE), 143)
+            webui_pid = self.wait_for_pid("webui.pid")
+            self.assert_stops(webui_pid, "WebUI")
+        finally:
+            self.force_stop_group(proc)
+
+    def test_term_in_worker_spawn_window_kills_new_child(self) -> None:
+        script = self.launcher_variant(
+            "term-worker-spawn",
+            [
+                (
+                    "  soularr_start_worker &\n  SOULARR_WORKER_PID=$!",
+                    "  soularr_start_worker &\n"
+                    "  for _i in {1..100}; do\n"
+                    '    [[ -s "$SOULARR_VAR/worker.pid" ]] && break\n'
+                    "    /bin/sleep 0.05\n"
+                    "  done\n"
+                    '  kill -TERM "$$"\n'
+                    "  SOULARR_WORKER_PID=$!",
+                )
+            ],
+        )
+        proc = self.start_script(script, WEBUI_ENABLED="false")
+        try:
+            self.assertEqual(proc.wait(timeout=SHUTDOWN_GRACE), 143)
+            worker_pid = self.wait_for_pid("worker.pid")
+            self.assert_stops(worker_pid, "worker")
+        finally:
+            self.force_stop_group(proc)
+
+    def test_term_in_startup_sleep_spawn_window_kills_new_sleep(self) -> None:
+        bindir, pidfile = self.sleep_shim("startup-spawn")
+        script = self.launcher_variant(
+            "term-startup-sleep-spawn",
+            [
+                (
+                    "  sleep 1 &\n  SOULARR_SLEEP_PID=$!",
+                    "  sleep 30 &\n"
+                    "  for _i in {1..100}; do\n"
+                    '    [[ -s "$SOULARR_TEST_SLEEP_PIDFILE" ]] && break\n'
+                    "    /bin/sleep 0.05\n"
+                    "  done\n"
+                    '  kill -TERM "$$"\n'
+                    "  SOULARR_SLEEP_PID=$!",
+                )
+            ],
+        )
+        proc = self.start_script(
+            script,
+            WEBUI_ENABLED="true",
+            PATH=f"{bindir}:{os.environ['PATH']}",
+            SOULARR_TEST_SLEEP_PIDFILE=str(pidfile),
+            SOULARR_TEST_SLEEP_RECORD="30",
+        )
+        try:
+            self.assertEqual(proc.wait(timeout=SHUTDOWN_GRACE), 143)
+            sleep_pid = self.wait_for_sleep_pid(pidfile)
+            self.assert_stops(sleep_pid, "startup sleep")
+            self.assert_stops(self.wait_for_pid("webui.pid"), "WebUI")
+        finally:
+            self.force_stop_group(proc)
+
+    def test_term_in_interval_sleep_spawn_window_kills_new_sleep(self) -> None:
+        bindir, pidfile = self.sleep_shim("interval-spawn")
+        script = self.launcher_variant(
+            "term-interval-sleep-spawn",
+            [
+                (
+                    '  sleep "$SCRIPT_INTERVAL" &\n  SOULARR_SLEEP_PID=$!',
+                    '  sleep "$SCRIPT_INTERVAL" &\n'
+                    "  for _i in {1..100}; do\n"
+                    '    [[ -s "$SOULARR_TEST_SLEEP_PIDFILE" ]] && break\n'
+                    "    /bin/sleep 0.05\n"
+                    "  done\n"
+                    '  kill -TERM "$$"\n'
+                    "  SOULARR_SLEEP_PID=$!",
+                )
+            ],
+        )
+        proc = self.start_script(
+            script,
+            WEBUI_ENABLED="false",
+            SCRIPT_INTERVAL="300",
+            SOULARR_TEST_WORKER_MODE="exit",
+            PATH=f"{bindir}:{os.environ['PATH']}",
+            SOULARR_TEST_SLEEP_PIDFILE=str(pidfile),
+            SOULARR_TEST_SLEEP_RECORD="300",
+        )
+        try:
+            self.assertEqual(proc.wait(timeout=SHUTDOWN_GRACE), 143)
+            sleep_pid = self.wait_for_sleep_pid(pidfile)
+            self.assert_stops(sleep_pid, "interval sleep")
+        finally:
+            self.force_stop_group(proc)
 
     # -- launcher input validation -----------------------------------
 
