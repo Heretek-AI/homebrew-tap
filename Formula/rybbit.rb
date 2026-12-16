@@ -918,7 +918,7 @@ class Rybbit < Formula
     # Shutdown coordination: one shared seen_pids record serves the
     # child-exit path and the EXIT trap, and the cleanup waits out a
     # grace for children systemd already signalled directly.
-    assert_match 'RYBBIT_SHUTDOWN_GRACE_SECONDS="\$\{RYBBIT_SHUTDOWN_GRACE_SECONDS:-15\}"', launcher
+    assert_match 'RYBBIT_SHUTDOWN_GRACE_SECONDS="${RYBBIT_SHUTDOWN_GRACE_SECONDS:-15}"', launcher
     assert_match "rybbit_signal_children", launcher
     assert_match "rybbit_wait_for_direct_signal", launcher
 
