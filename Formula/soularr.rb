@@ -704,7 +704,7 @@ class Soularr < Formula
     # post-install seed already chmods the seeded copy 0600).
     umask_var = testpath/"umask"
     shell_output("SOULARR_VAR=#{umask_var} #{bin}/soularr webui --help 2>&1")
-    assert_equal 0o700, (umask_var.stat.mode & 0o777)
+    assert_equal 0700, (umask_var.stat.mode & 0777)
 
     # 5. WebUI flags reach upstream argparse, and invalid daemon /
     # WebUI values fail fast before anything starts.
