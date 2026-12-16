@@ -694,8 +694,8 @@ class TestPackagesJson(unittest.TestCase):
         # list; the text keg has no ELF, so it must list whisper too
         # or validate-standalone.py fails it without --allow-no-elf.
         # (Union with main's inbox-zero entry; both must be listed.)
-        self.assertIn("whisper-asr-webservice) script_only=1", workflow)
-        self.assertIn("inbox-zero|claper|whisper-asr-webservice", workflow)
+        self.assertRegex(workflow, r"whisper\-asr\-webservice(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|whisper\-asr\-webservice")
 
     def test_stump_standalone_registration_and_pinned_binary(self):
         # Stump installs the pinned upstream v0.1.16 binary bundle
