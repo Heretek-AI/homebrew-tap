@@ -15,9 +15,13 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
+
+MAX_RETRIES_EXCEEDED = "Max retries exceeded"
+BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com"}
 
 def load_json(path):
     with open(path, "r", encoding="utf-8") as f:
@@ -55,7 +59,7 @@ def fetch_remote_commit(remote_url, branch, retries=3):
             if attempt == retries:
                 return None, str(e)
         time.sleep(attempt * 1.5)
-    return None, "Max retries exceeded"
+    return None, MAX_RETRIES_EXCEEDED
 
 
 def fetch_latest_release(repo, token=None, retries=3):
@@ -94,7 +98,7 @@ def fetch_latest_release(repo, token=None, retries=3):
             if attempt == retries:
                 return None, str(e)
         time.sleep(attempt * 1.5)
-    return None, "Max retries exceeded"
+    return None, MAX_RETRIES_EXCEEDED
 
 
 def _latest_dotted_version(names):
@@ -113,6 +117,35 @@ def _latest_dotted_version(names):
     return max(versions, key=lambda v: tuple(int(p) for p in v.split(".")))
 
 
+def _livecheck_url(content):
+    """URL declared in the first ``livecheck`` block, scanned line by line."""
+    lines = content.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() != "livecheck do":
+            continue
+        for following in lines[index + 1:index + 4]:
+            match = re.match(r'\s*url\s+"([^"]+)"', following)
+            if match:
+                return match.group(1)
+        return None
+    return None
+
+
+def _is_allowed_bundle_livecheck_url(url):
+    """Only fetch https listings from known bundle registries (SSRF guard).
+
+    The URL comes from formula file content, so it is validated before
+    any request: https scheme, no credentials, allowlisted hostname.
+    """
+    parsed = urllib.parse.urlparse(url)
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname in BUNDLE_LIVECHECK_HOSTS
+        and parsed.username is None
+        and parsed.password is None
+    )
+
+
 def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
     """Latest ``v<version>`` from a bundle formula's livecheck listing.
 
@@ -129,10 +162,12 @@ def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
         content = formula_path.read_text(encoding="utf-8")
     except OSError as e:
         return None, str(e)
-    livecheck = re.search(r'livecheck\s+do\s*\n\s*url\s+"([^"]+)"', content)
-    if not livecheck:
+    livecheck_url = _livecheck_url(content)
+    if not livecheck_url:
         return None, f"No livecheck URL in {formula_path}"
-    req = urllib.request.Request(livecheck.group(1))
+    if not _is_allowed_bundle_livecheck_url(livecheck_url):
+        return None, f"Livecheck URL not allowlisted in {formula_path}"
+    req = urllib.request.Request(livecheck_url)
     req.add_header("User-Agent", "Heretek-Tap-ChangeGate")
     for attempt in range(1, retries + 1):
         try:
@@ -151,7 +186,7 @@ def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
             if attempt == retries:
                 return None, str(e)
         time.sleep(attempt * 1.5)
-    return None, "Max retries exceeded"
+    return None, MAX_RETRIES_EXCEEDED
 
 
 def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max_version="", offline_dir=None):

@@ -703,7 +703,7 @@ end
                 ) as download,
             ):
                 changed = update_formulae.update_bundle_release_formula(
-                    str(formula_file), token="gh-token", dry_run=False
+                    str(formula_file), dry_run=False, base_dir=tmpdir
                 )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
@@ -735,7 +735,7 @@ end
                 ) as download,
             ):
                 changed = update_formulae.update_bundle_release_formula(
-                    str(formula_file), dry_run=False
+                    str(formula_file), dry_run=False, base_dir=tmpdir
                 )
             self.assertFalse(changed)
             download.assert_not_called()
@@ -757,7 +757,7 @@ end
                 ),
             ):
                 changed = update_formulae.update_bundle_release_formula(
-                    str(formula_file), tag="v4.25.0", dry_run=False
+                    str(formula_file), tag="v4.25.0", dry_run=False, base_dir=tmpdir
                 )
             self.assertTrue(changed)
             fetch.assert_not_called()
@@ -949,6 +949,42 @@ end
             )
         )
 
+    def test_update_bundle_release_formula_refuses_path_outside_base(self):
+        # S8707: a formula path escaping --formula-dir (or a symlink
+        # target outside it) must be refused untouched.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            other = Path(tmpdir) / "elsewhere"
+            other.mkdir()
+            changed = update_formulae.update_bundle_release_formula(
+                str(formula_file), dry_run=False, base_dir=str(other)
+            )
+            self.assertFalse(changed)
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_BUNDLE_FORMULA
+            )
+
+    def test_update_bundle_release_formula_rejects_unlisted_livecheck_host(self):
+        # The livecheck URL comes from formula content: only https
+        # listings on allowlisted registries may be fetched (SSRF guard).
+        formula = SAMPLE_BUNDLE_FORMULA.replace(
+            "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100",
+            "https://example.com/tags.json",
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", formula
+            )
+            with patch("update_formulae.fetch_json") as fetch:
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertFalse(changed)
+            fetch.assert_not_called()
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), formula)
+
 
 class TestSyncPackagesEntry(unittest.TestCase):
     """pkg/packages.json version sync on formula bumps (CodeRabbit PR #170)."""
@@ -1130,6 +1166,7 @@ class TestSyncPackagesEntry(unittest.TestCase):
             before = packages.read_text(encoding="utf-8")
             update_formulae.sync_packages_entry(str(packages), str(formula))
             self.assertEqual(packages.read_text(encoding="utf-8"), before)
+
 
 
 if __name__ == "__main__":

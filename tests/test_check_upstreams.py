@@ -172,3 +172,27 @@ def test_fetch_latest_bundle_version_reads_formula_livecheck(tmp_path, monkeypat
     assert seen_urls == [
         "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
     ]
+
+
+def test_fetch_latest_bundle_version_rejects_unlisted_livecheck_host(tmp_path, monkeypatch):
+    # SSRF guard: a livecheck URL pointing at an unlisted host must
+    # never be fetched.
+    module = _load_check_upstreams()
+    formula_dir = tmp_path / "Formula"
+    formula_dir.mkdir()
+    (formula_dir / "stremio-service.rb").write_text(
+        'class StremioService < Formula\n'
+        '  livecheck do\n'
+        '    url "https://example.com/tags.json"\n'
+        '  end\n'
+        'end\n',
+        encoding="utf-8",
+    )
+
+    def fail_urlopen(req, timeout=None):
+        raise AssertionError("urlopen must not be called for unlisted hosts")
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", fail_urlopen)
+    target, err = module.fetch_latest_bundle_version("stremio-service", tmp_path)
+    assert target is None
+    assert "not allowlisted" in err

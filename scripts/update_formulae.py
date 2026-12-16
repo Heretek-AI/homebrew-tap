@@ -15,6 +15,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -704,6 +705,9 @@ def update_upstream_release_formula(
         return False
 
 
+BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com"}
+
+
 def _bundle_version_from_livecheck_json(data) -> Optional[str]:
     """Pick the newest dotted-numeric version from a livecheck tag listing.
 
@@ -726,6 +730,36 @@ def _bundle_version_from_livecheck_json(data) -> Optional[str]:
     return max(versions, key=_dotted_version_tuple)
 
 
+def _livecheck_url(content: str) -> Optional[str]:
+    """URL declared in the first ``livecheck`` block, scanned line by line."""
+    lines = content.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() != "livecheck do":
+            continue
+        for following in lines[index + 1 : index + 4]:
+            match = re.match(r'\s*url\s+"([^"]+)"', following)
+            if match:
+                return match.group(1)
+        return None
+    return None
+
+
+def _is_allowed_bundle_livecheck_url(url: str) -> bool:
+    """Only fetch https listings from known bundle registries.
+
+    The URL comes from formula file content, so it is validated
+    before any request: https scheme, no credentials, and an
+    allowlisted hostname.
+    """
+    parsed = urllib.parse.urlparse(url)
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname in BUNDLE_LIVECHECK_HOSTS
+        and parsed.username is None
+        and parsed.password is None
+    )
+
+
 def _formula_current_version(content: str) -> Optional[str]:
     """Explicit ``version`` line wins; otherwise derive from the first URL."""
     explicit = re.search(r'^\s*version\s+"([^"]+)"', content, re.MULTILINE)
@@ -739,11 +773,69 @@ def _formula_current_version(content: str) -> Optional[str]:
     return None
 
 
+def _bundle_latest_version(content: str, tag: str, formula_path: str) -> Optional[str]:
+    """Newest bundle version: explicit tag wins, else the livecheck listing."""
+    if tag and tag != "latest":
+        return _release_version(tag)
+    url = _livecheck_url(content)
+    if not url:
+        print(f"[-] No livecheck URL in {formula_path}; leaving unchanged")
+        return None
+    if not _is_allowed_bundle_livecheck_url(url):
+        print(f"[-] Livecheck URL not allowlisted in {formula_path}; leaving unchanged")
+        return None
+    try:
+        return _bundle_version_from_livecheck_json(fetch_json(url))
+    except Exception as ex:
+        print(f"[-] Failed to fetch livecheck listing for {formula_path}: {ex}")
+        return None
+
+
+_BUNDLE_URL_LINE_RE = re.compile(r'^([ \t]*url[ \t]+")([^"\n]+)("[^\n]*\n?)$')
+_BUNDLE_SHA_LINE_RE = re.compile(r'^([ \t]*sha256[ \t]+")[0-9a-fA-F]+("[^\n]*\n?)$')
+
+
+def _bundle_pair_index(lines, current_version):
+    """Index of the first url line containing the version, sha-paired next."""
+    for index, line in enumerate(lines[:-1]):
+        match = _BUNDLE_URL_LINE_RE.match(line)
+        if (
+            match
+            and current_version in match.group(2)
+            and _BUNDLE_SHA_LINE_RE.match(lines[index + 1])
+        ):
+            return index
+    return None
+
+
+def _rewrite_bundle_pair(content, current_version, latest_version, sha256_digest):
+    """Substitute version + sha256 into the paired url/sha256 lines."""
+    lines = content.splitlines(keepends=True)
+    index = _bundle_pair_index(lines, current_version)
+    if index is None:
+        return None
+    url_match = _BUNDLE_URL_LINE_RE.match(lines[index])
+    sha_match = _BUNDLE_SHA_LINE_RE.match(lines[index + 1])
+    new_url = url_match.group(2).replace(current_version, latest_version, 1)
+    lines[index] = f"{url_match.group(1)}{new_url}{url_match.group(3)}"
+    lines[index + 1] = f"{sha_match.group(1)}{sha256_digest}{sha_match.group(2)}"
+    updated = "".join(lines)
+    if re.search(r'^\s*version\s+"', updated, re.MULTILINE):
+        updated = re.sub(
+            r'^(\s*version\s+")[^"]+(")',
+            lambda m: f"{m.group(1)}{latest_version}{m.group(2)}",
+            updated,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    return new_url, updated
+
+
 def update_bundle_release_formula(
     formula_path: str,
-    token: str = None,
     tag: str = "latest",
     dry_run: bool = False,
+    base_dir: str = None,
 ) -> bool:
     """Update a direct-bundle formula (e.g. stremio-service's server.js).
 
@@ -756,14 +848,19 @@ def update_bundle_release_formula(
     the new version into the pinned URL, and its sha256 is computed
     from the bundle itself. No GitHub token is sent to the vendor
     host. An explicit ``--tag`` overrides the livecheck listing.
+
+    ``formula_path`` must resolve inside ``base_dir`` (the CLI
+    ``--formula-dir``); paths escaping it are refused.
     """
-    if not os.path.exists(formula_path):
-        print(f"[-] Formula not found: {formula_path}")
+    if not base_dir:
+        print("[-] Bundle update requires a base directory; leaving unchanged")
+        return False
+    resolved_path = _resolve_contained(formula_path, Path(base_dir).resolve())
+    if resolved_path is None or not resolved_path.is_file():
+        print(f"[-] Formula not found under {base_dir}: {formula_path}")
         return False
 
-    with open(formula_path, "r", encoding="utf-8") as f:
-        content = f.read()
-
+    content = resolved_path.read_text(encoding="utf-8")
     current_version = _formula_current_version(content)
     if not current_version:
         print(
@@ -771,20 +868,7 @@ def update_bundle_release_formula(
         )
         return False
 
-    if tag and tag != "latest":
-        latest_version = _release_version(tag)
-    else:
-        livecheck = re.search(r'livecheck\s+do\s*\n\s*url\s+"([^"]+)"', content)
-        if not livecheck:
-            print(f"[-] No livecheck URL in {formula_path}; leaving unchanged")
-            return False
-        try:
-            latest_version = _bundle_version_from_livecheck_json(
-                fetch_json(livecheck.group(1))
-            )
-        except Exception as ex:
-            print(f"[-] Failed to fetch livecheck listing for {formula_path}: {ex}")
-            return False
+    latest_version = _bundle_latest_version(content, tag, formula_path)
     if not latest_version:
         print(f"[-] No bundle version found for {formula_path}; leaving unchanged")
         return False
@@ -802,13 +886,13 @@ def update_bundle_release_formula(
         )
         return False
 
-    pair = re.search(r'(url\s+")([^"]+)("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")', content)
-    if not pair or current_version not in pair.group(2):
+    pair = _rewrite_bundle_pair(content, current_version, latest_version, "0" * 64)
+    if pair is None:
         print(
             f"[*] No bundle URL containing {current_version} in {formula_path}; left unchanged"
         )
         return False
-    new_url = pair.group(2).replace(current_version, latest_version, 1)
+    new_url = pair[0]
 
     print(f"[*] Computing SHA256 for bundle release {latest_version} ({new_url})...")
     try:
@@ -817,21 +901,9 @@ def update_bundle_release_formula(
         print(f"[-] Error downloading {new_url}: {ex}")
         return False
 
-    updated = (
-        content[: pair.start()]
-        + f"{pair.group(1)}{new_url}{pair.group(3)}{sha256_digest}{pair.group(4)}"
-        + content[pair.end() :]
+    _, updated = _rewrite_bundle_pair(
+        content, current_version, latest_version, sha256_digest
     )
-    # Keep an explicit version line (when present) in step with the URL.
-    if re.search(r'^\s*version\s+"', updated, re.MULTILINE):
-        updated = re.sub(
-            r'^(\s*version\s+")[^"]+(")',
-            lambda m: f"{m.group(1)}{latest_version}{m.group(2)}",
-            updated,
-            count=1,
-            flags=re.MULTILINE,
-        )
-
     if updated == content:
         print(f"[*] No changes needed for {formula_path} (already at {latest_version})")
         return False
@@ -841,11 +913,9 @@ def update_bundle_release_formula(
             f"[DRY-RUN] Bundle release formula {formula_path} has updates -> version: {latest_version}, sha256: {sha256_digest}"
         )
     else:
-        with open(formula_path, "w", encoding="utf-8") as f:
-            f.write(updated)
+        resolved_path.write_text(updated, encoding="utf-8")
         print(f"[OK] Updated {formula_path} to {latest_version}")
     return True
-
 
 def update_upstream_commit_formula(
     formula_path: str,
@@ -1341,7 +1411,10 @@ def main():
             elif target_type == "bundle_release":
                 try:
                     changed = update_bundle_release_formula(
-                        formula_path, args.token, args.tag, args.dry_run
+                        formula_path,
+                        tag=args.tag,
+                        dry_run=args.dry_run,
+                        base_dir=args.formula_dir,
                     )
                 except Exception as e:
                     print(
