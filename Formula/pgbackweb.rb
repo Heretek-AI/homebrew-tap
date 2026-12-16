@@ -1,8 +1,8 @@
 class Pgbackweb < Formula
   desc "Effortless PostgreSQL backups with a user-friendly web interface"
   homepage "https://github.com/eduardolat/pgbackweb"
-  url "https://github.com/eduardolat/pgbackweb/archive/refs/tags/v0.5.2.tar.gz"
-  sha256 "904e502cae3de444cde7ad21e7b3f87cf8f18b27d6efe4729547dbc31d9a3d15"
+  url "https://github.com/eduardolat/pgbackweb/archive/refs/tags/v0.6.2.tar.gz"
+  sha256 "30bf922877b94bb61f106de923c6d42f140e061431964cf73d4a2419f3afef02"
   license "AGPL-3.0-only"
 
   livecheck do
