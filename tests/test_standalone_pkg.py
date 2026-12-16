@@ -943,6 +943,19 @@ class TestPackagesJson(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "claper" ]', workflow)
         self.assertIn("for dep in openssl@4 ncurses zlib-ng-compat", workflow)
+        # Catalog + port-registry carry `#claper` links; the generator only
+        # rewrites the marker blocks and cannot produce the heading, so a
+        # hand-written section must exist between cal-com and crawlab.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`claper`](#claper) |", readme)
+        cal = readme.index("\n### cal-com\n")
+        crawlab = readme.index("\n### crawlab\n")
+        claper = readme.index("\n### claper\n")
+        self.assertLess(cal, claper)
+        self.assertLess(claper, crawlab)
+        section = readme[claper:crawlab]
+        self.assertIn("[ClaperCo/Claper](https://github.com/ClaperCo/Claper)", section)
+        self.assertIn("18041", section)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -3433,6 +3446,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         # edit the caller's original launcher through the link instead
         # of the staged copy. Relocation must normalize the symlinked
         # parent first: the staged copy is edited, the original is not.
+        # The relative-launcher case: the launcher resolves differently
+        # once libexec is materialized, so resolution must happen before
+        # the copy (mermaid-live-editor parity).
         if not ZSTD:
             self.skipTest("needs zstd")
         with tempfile.TemporaryDirectory() as td:
@@ -3475,6 +3491,128 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # The caller's original launcher must be untouched.
             self.assertEqual(
                 (real_libexec / "claper").read_text(encoding="utf-8"), original
+            )
+
+    def test_relocate_claper_bin_alias_retargeted(self):
+        # bin/claper ships as a symlink to libexec/claper (bin.install_symlink).
+        # Materializing a symlinked libexec without retargeting the alias
+        # leaves bin/claper pointing at the unrelocated original under
+        # share/, so the packaged command keeps the baked Homebrew paths.
+        # The alias must point at the relocated staged copy instead
+        # (mermaid-live-editor parity, incl. the share/libexec layout).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            (prefix / "libexec").symlink_to(
+                prefix / "share" / "libexec", target_is_directory=True
+            )
+            original = (
+                "#!/usr/bin/env bash\n"
+                'CLAPER_RELEASE_BIN="/opt/brew/opt/claper/libexec/release/bin/claper"\n'
+                'CLAPER_STORAGE_DEFAULT="/opt/brew/var/claper"\n'
+            )
+            (prefix / "share" / "libexec" / "claper").write_text(
+                original, encoding="utf-8"
+            )
+            alias_target_before = os.readlink(prefix / "libexec")
+            self.assertTrue((prefix / "libexec").is_symlink())
+            # Mirror the keg layout from the review: bin/claper reaches
+            # the launcher through the symlinked parent, i.e. a relative
+            # alias like Homebrew's bin.install_symlink produces.
+            (prefix / "bin" / "claper").symlink_to(Path("../share/libexec/claper"))
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "claper",
+                    "--version",
+                    "3.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "claper").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            alias_link = out / "extracted" / "bin" / "claper"
+            self.assertTrue(alias_link.is_symlink())
+            resolved = alias_link.resolve()
+            self.assertEqual(resolved.read_text(encoding="utf-8"), extracted)
+            self.assertNotIn("/opt/brew", resolved.read_text(encoding="utf-8"))
+
+    def test_relocate_claper_relative_launcher_identity(self):
+        # A relative launcher link resolves against its own directory, so
+        # re-resolving after libexec is materialized selects a different
+        # file (<stage>/real-launcher instead of the original). The
+        # source must be cached before the copy (mermaid-live-editor
+        # parity), or an absent reselected path aborts packaging.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            # Relative launcher link INSIDE the prefix: libexec is itself
+            # the symlink, and the launcher link lives under share/libexec
+            # pointing one level up, so it resolves to share/real-launcher
+            # before materialization but <stage>/real-launcher after.
+            real = prefix / "share" / "real-launcher"
+            real.write_text(
+                "#!/usr/bin/env bash\n"
+                'CLAPER_RELEASE_BIN="/opt/brew/opt/claper/libexec/release/bin/claper"\n'
+                'CLAPER_STORAGE_DEFAULT="/opt/brew/var/claper"\n',
+                encoding="utf-8",
+            )
+            (prefix / "share" / "libexec" / "claper").symlink_to(
+                os.path.relpath(real, prefix / "share" / "libexec")
+            )
+            (prefix / "libexec").symlink_to(
+                prefix / "share" / "libexec", target_is_directory=True
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "claper",
+                    "--version",
+                    "3.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "claper").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(
+                extracted,
+                real.read_text(encoding="utf-8")
+                .replace(
+                    'CLAPER_RELEASE_BIN="/opt/brew/opt/claper/libexec/release/bin/claper"',
+                    'CLAPER_RELEASE_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/release/bin/claper"',
+                )
+                .replace(
+                    'CLAPER_STORAGE_DEFAULT="/opt/brew/var/claper"',
+                    'CLAPER_STORAGE_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/claper"',
+                ),
             )
 
     def test_traversal_binary_rejected(self):

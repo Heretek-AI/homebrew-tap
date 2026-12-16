@@ -149,16 +149,22 @@ class Claper < Formula
     # under assets/, mix compile, mix assets.deploy, mix release. The
     # pinned assets mix task also runs `cmd --cd assets npm install`
     # itself; keep the explicit install so a missing JS toolchain fails
-    # at the install step rather than inside the assets task.
+    # at the install step rather than inside the assets task. Deps live
+    # in assets/package.json only (no root package.json); run the
+    # hardened install from assets/ so its fetch limits cover the real
+    # download. The later `mix assets.deploy` then finds node_modules
+    # already present.
     system "mix", "deps.get", "--only", "prod"
     # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
     # fetches and retry with backoff; mitigation for registry egress
     # flakes (fider/dasharr precedent), not a cure for runner outages.
-    system "npm", "install", *std_npm_args(prefix: false),
-           "--maxsockets", "1",
-           "--fetch-retries=5",
-           "--fetch-retry-mintimeout=20000",
-           "--fetch-retry-maxtimeout=120000"
+    cd "assets" do
+      system "npm", "install", *std_npm_args(prefix: false),
+             "--maxsockets", "1",
+             "--fetch-retries=5",
+             "--fetch-retry-mintimeout=20000",
+             "--fetch-retry-maxtimeout=120000"
+    end
     system "mix", "compile"
     system "mix", "assets.deploy"
     system "mix", "release", "--overwrite"
@@ -230,8 +236,17 @@ class Claper < Formula
       # LC_ALL=C Bash counts UTF-8 bytes while the Elixir binary view
       # is the raw byte string, so ask Elixir itself (via the staged
       # release eval, without starting the app) for the true length.
-      secret_len="$("$CLAPER_RELEASE_BIN" eval \
-        'IO.puts(byte_size(System.get_env("SECRET_KEY_BASE") || ""))' 2>/dev/null || true)"
+      # Preserve a failed eval's own diagnostic: with a valid secret but
+      # an unwritable RELEASE_TMP the release errors before printing,
+      # and swallowing it under `|| true` misreports "must be at least
+      # 32 bytes long". A missing/empty print still means short.
+      if secret_len="$("$CLAPER_RELEASE_BIN" eval \
+        'IO.puts(byte_size(System.get_env("SECRET_KEY_BASE") || ""))' 2>/dev/null)"; then
+        :
+      else
+        printf 'claper: cannot validate SECRET_KEY_BASE: release eval failed (exit %s)\n' "$?" >&2
+        exit 1
+      fi
       if [[ -z "$secret_len" || "$secret_len" -lt 32 ]]; then
         printf 'claper: SECRET_KEY_BASE must be at least 32 bytes long (openssl rand -base64 48)\n' >&2
         exit 1
