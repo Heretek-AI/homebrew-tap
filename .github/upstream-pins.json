@@ -2195,7 +2195,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "648b4846316bace07f73603272ca3b16be11b45aca896516fdfd4b2b555ad212",
+      "formula_sha256": "95378f8e628a3e828a9ec0af013ac8b8fbe3a4103154aba63be5ae110a589efb",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2271,7 +2271,7 @@
       "branch": "master",
       "track": "release",
       "timeout_minutes": 45,
-      "formula_sha256": "9db8ebee5f4489299094e83fe16fc136c531ccda890608983d57d7b589a5e434",
+      "formula_sha256": "a0c9aff4f89ecc74425322ca8af2b6d02195575bd0d7097ffa5fc33e457c15cf",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2299,6 +2299,46 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Bash game-server management CLI; no Vulkan backend upstream"
+        }
+      }
+    },
+    "crucible": {
+      "formula": "crucible",
+      "remote": "https://github.com/jaedync/crucible-strix-halo.git",
+      "repo": "jaedync/crucible-strix-halo",
+      "branch": "main",
+      "track": "commit",
+      "timeout_minutes": 120,
+      "formula_sha256": "a0b440c1718b21bc039788e53d2cdf90c26d65d452b464cd59b47294e4bbae7b",
+      "variants": {
+        "rocm": {
+          "status": "enabled",
+          "backend": "rocm",
+          "default": true,
+          "runner": "hosted-rocm",
+          "bottle_tag": "x86_64_linux",
+          "amdgpu_targets": "gfx1151",
+          "rocm_family": "gfx1151",
+          "hw_validate": false,
+          "last_built_commit": "9dfc8dc7debf950ebaa06aa4653cc9f94b174d65",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Native C++/HIP and Rust inference engine for AMD Strix Halo gfx1151"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        },
+        "cpu": {
+          "status": "excluded",
+          "reason": "Plugins target AMD gfx1151 HIP only; CPU fake backend is test-only"
         }
       }
     }

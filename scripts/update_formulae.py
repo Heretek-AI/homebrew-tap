@@ -719,11 +719,36 @@ def _is_not_found(exc: Exception) -> bool:
     return "404" in str(exc) and "Not Found" in str(exc)
 
 
-def get_repo_tags(repo: str, token: str = None, per_page: int = 100) -> list:
-    """List git tags for *repo* (newest first), tolerating API failures."""
-    url = f"{GITHUB_API_BASE}/{repo}/tags?per_page={per_page}"
-    tags = fetch_json(url, token)
-    return tags if isinstance(tags, list) else []
+TAGS_PER_PAGE = 100
+# The tags endpoint has no sort parameter and no documented ordering, and a
+# newer release tag can sit past the first page. Read up to 10 pages
+# (1000 tags) so resolve_tag_release sees the complete bounded set.
+TAGS_MAX_PAGES = 10
+
+
+def get_repo_tags(
+    repo: str,
+    token: str = None,
+    per_page: int = TAGS_PER_PAGE,
+    max_pages: int = TAGS_MAX_PAGES,
+) -> list:
+    """List git tags for *repo* across paginated API responses.
+
+    Fetches at most *max_pages* pages of *per_page* entries (default
+    10 x 100 = 1000 tags), stopping early at the first short or empty
+    page. The GitHub tags endpoint does not promise newest-first order,
+    so callers must not assume any ordering.
+    """
+    tags = []
+    for page in range(1, max_pages + 1):
+        url = f"{GITHUB_API_BASE}/{repo}/tags?per_page={per_page}&page={page}"
+        batch = fetch_json(url, token)
+        if not isinstance(batch, list) or not batch:
+            break
+        tags.extend(batch)
+        if len(batch) < per_page:
+            break
+    return tags
 
 
 def resolve_tag_release(
@@ -731,9 +756,10 @@ def resolve_tag_release(
 ) -> Optional[str]:
     """Resolve a tag name for tag-only upstreams (no Release objects).
 
-    Returns the requested tag when it exists, the newest numeric tag for
+    Returns the requested tag when it exists, the highest numeric tag for
     ``latest`` (ordered by ``_dotted_version_tuple`` on the derived
-    version, falling back to API order), or None when no tag matches.
+    version across all fetched tag pages; non-numeric tags fall back to
+    API order), or None when no tag matches.
     """
     try:
         tags = get_repo_tags(repo, token)

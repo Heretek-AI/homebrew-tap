@@ -19,6 +19,11 @@ Install a formula by its fully qualified name. Homebrew adds the tap automatical
 
 ```bash
 brew install heretek-ai/tap/gufo
+
+# crucible
+brew install heretek-ai/tap/crucible
+crucible --version
+crucible serve /path/to/Qwen4-35B-A3B-EXL3-5.05bpw --host 127.0.0.1 --port 18159 --no-update-check
 ```
 
 Replace `gufo` with any formula name from the [catalog](#formula-catalog). Direct installation is the safest one-off path because it does not trust the rest of the tap.
@@ -145,6 +150,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`cal-com`](#cal-com) | [calcom/cal.com](https://github.com/calcom/cal.com) | Scheduling and booking platform for self-hosting (Cal.com) | Linux, CPU |
 | [`claper`](#claper) | [ClaperCo/Claper](https://github.com/ClaperCo/Claper) | Interactive live presentations from uploaded slides (self-hosted) | Linux, CPU |
 | [`crawlab`](#crawlab) | [crawlab-team/crawlab](https://github.com/crawlab-team/crawlab) | Distributed web crawler management platform | Linux + macOS, CPU |
+| [`crucible`](#crucible) | [jaedync/crucible-strix-halo](https://github.com/jaedync/crucible-strix-halo) | Native C++/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo | Linux x86_64, ROCm |
 | [`dasharr`](#dasharr) | [Arcadia-Solutions/Dasharr](https://github.com/Arcadia-Solutions/Dasharr) | Dashboard of your indexers' usage | Linux + macOS, CPU |
 | [`error-pages`](#error-pages) | [tarampampam/error-pages](https://github.com/tarampampam/error-pages) | Tiny HTTP server and static generator for pretty, themeable error pages | Linux + macOS, CPU |
 | [`fider`](#fider) | [fider.io](https://fider.io) | Open-source platform to collect and prioritize user feedback | Linux + macOS, CPU |
@@ -216,6 +222,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `cal-com` | `cal-com` | None |
 | `crawlab` | `crawlab` (`crawlab server`) | None |
 | `dasharr` | `dasharr` (launcher; `dasharr backend`, `dasharr frontend`) | None |
+| `crucible` | `crucible` (`serve`, `setup`, `pull`, `fetch-mtp`, `version`, `help`); engine plugins under `lib/crucible` | None |
 | `fider` | `fider` (server; `fider migrate`, `fider ping`) | None |
 | `gamevault` | `gamevault` | None |
 | `gufo` | `gufo`, `gufo-server`; with `--with-tools`: `gufo-kernel-bench`, `gufo-tune-hipblaslt` | `--with-tools`, `--with-znver4`, `--with-npu` |
@@ -372,6 +379,22 @@ dasharr
 
 The brew service binds the web UI to `127.0.0.1:18030` (`DASHARR_HOST`/`DASHARR_PORT` in the service environment) and the backend API only to the internal loopback `127.0.0.1:18031` (`DASHARR_BACKEND_PORT`); upstream's Docker defaults are nginx on port 80 proxying to the backend on 8080, and the backend's `127.0.0.1` bind host is hardcoded upstream (the Swagger UI is embedded in the backend, at `http://127.0.0.1:18031/swagger-ui/`). Front `127.0.0.1:18030` with your own TLS reverse proxy for public use (not bundled). The standalone package (`dasharr-0.5.1-linux-x86_64.tar.zst`) carries the same launcher, backend binary and built frontend with `$ORIGIN` RPATHs for root consumption inside LXCs: the host must provide `nginx` on PATH, a reachable PostgreSQL, and system OpenSSL 3 libraries, export `DATABASE_URL`/`API_KEY` in the shell, then run `./bin/dasharr`.
 
+### crucible
+
+**Upstream:** [jaedync/crucible-strix-halo](https://github.com/jaedync/crucible-strix-halo)
+**Purpose:** Native C++/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo (`gfx1151`) serving OpenAI Chat/Responses and Anthropic Messages APIs with MTP / DFlash2 speculative decoding, `--vision`, and a tiered memory/SSD KV cache.
+**Platforms/backends:** Linux x86_64 only; ROCm 10.2+ (`gfx1151`). The formula builds the five gfx1151 portable plugins (`libcrucible_qwen4.so`, `libcrucible_flashnext.so`, `libcrucible_glm5next.so`, `libcrucible_inkling2.so`, `libcrucible_deepseekv41.so`) with CMake/Ninja against the ROCm SDK selected by `HOMEBREW_ROCM_PATH`/`ROCM_PATH`, and the zero-Python Rust `crucible` server with Cargo and statically linked JPEG/zlib/WebP codecs (`CRUCIBLE_STATIC_CODECS=1`). The plugins' RPATH is normalized with patchelf to the keg-only `heretek-ai/tap/rocm-runtime` (`10.3.0a20261126`); `lib/crucible/` relative symlinks match upstream's `<exe_dir>/../lib/crucible/` plugin auto-discovery layout.
+**Options:** None.
+**Commands:** `crucible` (`serve CHECKPOINT`, `setup`, `pull`, `fetch-mtp`, `version`, `help`); the five plugins are installed under `lib/` with discovery symlinks under `lib/crucible/`.
+
+```bash
+crucible --version
+crucible --help
+crucible serve /path/to/Qwen4-35B-A3B-EXL3-5.05bpw --host 127.0.0.1 --port 18159 --no-update-check
+brew services start heretek-ai/tap/crucible
+```
+
+Model weights are not bundled: download a checkpoint separately (for example `ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw` or the native FP8/EXL3 pack of choice) and point `serve` at it. The brew service binds `127.0.0.1:18159` (tap port registry; upstream default is `127.0.0.1:8790`) with `CRUCIBLE_PLE_HOST=1` and expects the checkpoint at `$(brew --prefix)/var/crucible/model` (symlink or download a pack there); logs go to `$(brew --prefix)/var/log/crucible.log`. The engine targets AMD Strix Halo (`gfx1151`, Ryzen AI Max+ 395) with 96 to 128 GB unified memory and needs the host `amdgpu.gttsize`/`ttm.pages_limit` kernel parameters from upstream's quickstart. Non-loopback binds require `--api-key-file` (upstream exits 2 without one). The standalone package (`crucible-<version>-linux-x86_64.tar.zst`) ships `bin/crucible` plus the five `lib/libcrucible_*.so` plugins with `$ORIGIN/../lib` / `$ORIGIN` RPATHs (the plugins keep `$ORIGIN` and `$ORIGIN/..` so the `lib/crucible/` discovery symlinks resolve the co-installed `rocm-runtime` libraries in `lib/`) and the co-installed `rocm-runtime` libraries under `lib/` for root consumption inside LXCs; the ProxmoxVE `tap-pkg` contract installs it under `/opt/crucible/current`, where the same layout loads the plugins and the installer generates the API key and service wrapper.
 ### error-pages
 
 **Upstream:** [tarampampam/error-pages](https://github.com/tarampampam/error-pages)
@@ -457,7 +480,7 @@ brew services start heretek-ai/tap/grimmory
 curl http://127.0.0.1:18102/api/v1/healthcheck
 ```
 
-A MariaDB server is required and external (MariaDB is the only supported database; the pinned jar bundles only the MariaDB JDBC driver): create a database and user (for example database/user `grimmory`), then supply `DATABASE_PASSWORD` plus any overrides (`DATABASE_URL`, default `jdbc:mariadb://127.0.0.1:3306/grimmory`; `DATABASE_USERNAME`, default `grimmory`; `API_DOCS_ENABLED=false`; `DISK_TYPE=LOCAL`; `ALLOWED_ORIGINS`, default `*` allows all origins so set an explicit comma-separated allowlist) through the per-service environment file `$HOMEBREW_USER_CONFIG_HOME/services/grimmory.env` (mode 0600; never commit credentials to the formula) as documented in `brew info heretek-ai/tap/grimmory` caveats. On Linux, Homebrew copies that env file's values into the generated systemd user unit (mode `0644`), so other local users who can traverse your home directory can read `DATABASE_PASSWORD` despite the env file's 0600 mode; on a multi-user host, run `grimmory` directly with the variables exported in your shell instead of via `brew services`. Upstream has no editable config file: all settings are environment variables. Flyway migrations embedded in the jar run automatically on first start and on every upgrade; back up the database together with the data directory. The brew service binds `127.0.0.1:18102` (tap port registry; upstream Docker default binds all interfaces on 6060) and speaks plain HTTP with no TLS listener, so keep the loopback bind and put your own TLS reverse proxy in front for LAN or public use; change `SERVER_ADDRESS`/`SERVER_PORT` in the env file only behind that proxy or on a trusted network. Data defaults to `$(brew --prefix)/var/grimmory/data` (`APP_PATH_CONFIG`) and `$(brew --prefix)/var/grimmory/bookdrop` (`APP_BOOKDROP_FOLDER`); create or mount the library directory (for example `var/grimmory/books`) and add it as a library path in the web UI. The first visit opens the `/setup` wizard to create the initial admin account; no default credentials are seeded. Logs go to `$(brew --prefix)/var/log/grimmory.log`. The standalone package (`grimmory-3.6.0-linux-x86_64.tar.zst`) ships the same jar and wrapper with the java default relocated to `java` on PATH (host must provide Java 25, or set `GRIMMORY_JAVA`) and the var default to `<package>/var/grimmory`; the host must supply an external MariaDB database and, for audiobook chapters and Kobo conversion, `ffprobe`/`kepubify` on PATH (no JRE or database is bundled). Licence: AGPL-3.0-only.
+A MariaDB server is required and external (MariaDB is the only supported database; the pinned jar bundles only the MariaDB JDBC driver): create a database and user (for example database/user `grimmory`). The launcher always passes `-XX:-UseBASE64Intrinsics` (upstream's required non-Docker mitigation for CVE-2026-114938) independent of `GRIMMORY_JAVA_OPTS`, and reads `DATABASE_PASSWORD` at startup from a private mode-0600 secrets file (`$HOMEBREW_USER_CONFIG_HOME/services/grimmory.secrets`, or set `GRIMMORY_SECRETS_FILE`), never from the Homebrew service env file: Homebrew serializes `grimmory.env` values verbatim into the generated systemd user unit (mode `0644` on Linux), whereas the secrets file stays out of the unit. Use `$HOMEBREW_USER_CONFIG_HOME/services/grimmory.env` only for non-secret overrides (`DATABASE_URL`, default `jdbc:mariadb://127.0.0.1:3306/grimmory`; `DATABASE_USERNAME`, default `grimmory`; `API_DOCS_ENABLED=false`; `DISK_TYPE=LOCAL`; `ALLOWED_ORIGINS`, default `*` allows all origins so set an explicit comma-separated allowlist), one `KEY=value` line per variable, mode 0600; never commit credentials to the formula. For direct startup, export `DATABASE_PASSWORD` from a privately sourced file or point `GRIMMORY_SECRETS_FILE` at the secrets file (this avoids exposing `DATABASE_PASSWORD` despite the env file's 0600 mode, since Homebrew copies that env file's values into the generated systemd user unit mode `0644`); on a multi-user host, run `grimmory` directly with the variables exported in your shell instead of via `brew services`. An explicitly exported value takes precedence. Upstream has no editable config file: all settings are environment variables. Flyway migrations embedded in the jar run automatically on first start and on every upgrade; back up the database together with the data directory. The brew service binds `127.0.0.1:18102` (tap port registry; upstream Docker default binds all interfaces on 6060) and speaks plain HTTP with no TLS listener, so keep the loopback bind and put your own TLS reverse proxy in front for LAN or public use; change `SERVER_ADDRESS`/`SERVER_PORT` in the env file only behind that proxy or on a trusted network. Data defaults to `$(brew --prefix)/var/grimmory/data` (`APP_PATH_CONFIG`) and `$(brew --prefix)/var/grimmory/bookdrop` (`APP_BOOKDROP_FOLDER`); create or mount the library directory (for example `var/grimmory/books`) and add it as a library path in the web UI. The first visit opens the `/setup` wizard to create the initial admin account; no default credentials are seeded. Logs go to `$(brew --prefix)/var/log/grimmory.log`. The standalone package (`grimmory-3.6.0-linux-x86_64.tar.zst`) ships the same jar and wrapper with the java default relocated to `java` on PATH (host must provide Java 25, or set `GRIMMORY_JAVA`) and the var default to `<package>/var/grimmory`; the host must supply an external MariaDB database and, for audiobook chapters and Kobo conversion, `ffprobe`/`kepubify` on PATH (no JRE or database is bundled). Licence: AGPL-3.0-only.
 ### gufo
 
 **Upstream:** [gufo-org/gufo](https://github.com/gufo-org/gufo)
@@ -763,10 +786,10 @@ A database is required and is not bundled: create a MySQL/MariaDB (upstream defa
 ```bash
 linuxgsm --version
 linuxgsm list
-linuxgsm create minecraftserver
-linuxgsm minecraftserver install
-linuxgsm minecraftserver start
-linuxgsm minecraftserver details
+linuxgsm create mcserver
+linuxgsm mcserver install
+linuxgsm mcserver start
+linuxgsm mcserver details
 linuxgsm instances
 ```
 
@@ -1296,7 +1319,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 <!-- BEGIN GENERATED: hardware-matrix -->
 | Hardware family | Recommended formulae / install commands |
 | :--- | :--- |
-| AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya` |
+| AMD Strix Halo (`gfx1151`) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install heretek-ai/tap/crucible`<br>`brew install heretek-ai/tap/gufo`<br>`brew install heretek-ai/tap/gufo-ds41`<br>`brew install heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/libosmos`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA3 (`gfx1100` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1100 heretek-ai/tap/hipfire`<br>`brew install heretek-ai/tap/nib`<br>`brew install heretek-ai/tap/project-maya` |
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
@@ -1316,7 +1339,7 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 ### Prebuilt artifacts and source builds
 
 - **Always prebuilt:** `hipfire` installs the upstream CLI/engine archive and kernel pack. It needs no compiler for its default artifact.
-- **Source by default:** `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets); `rtorrent` builds its C++ client from the pinned release tarball with autotools (upstream publishes source tarballs only). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
+- **Source by default:** `crucible`, `gufo`, `gufo-ds41`, `libosmos`, `nib`, and `project-maya` install from pinned source revisions and build with CMake or `make` against the host ROCm SDK; `crucible` also builds its Rust server with Cargo and static JPEG/zlib/WebP codecs; `hickory-dns` builds its Rust binary with Cargo (upstream publishes no binary assets); `mcaptcha` builds its Rust server and embedded frontend from the pinned source tarball with Cargo/Yarn and a rustup-pinned toolchain (upstream publishes no binary assets); `rtorrent` builds its C++ client from the pinned release tarball with autotools (upstream publishes source tarballs only). `kyojin` installs source plus wrappers, then creates its pinned Python/ROCm runtime on first use. Homebrew may pour a matching CI bottle; if no bottle matches your OS/architecture/variant, it builds from source.
 - **Toolchain coupling:** source-built binaries link against the ROCm installation present at build time. Prebuilt ROCm binaries such as `hipfire` load the host ROCm runtime dynamically and need a compatible SDK on the loader path. Rebuild or reinstall if that SDK moves. The tap's `rocm-runtime` formula provides the shared runtime without compilers.
 - **Bottles are platform- and variant-specific.** There is no universal bottle for a formula with `gfx` options. Use `--build-from-source` when you need a non-default option.
 
@@ -1439,6 +1462,7 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 | `gufo` | `gufo serve llm` | `127.0.0.1:18001` | Requires a GGUF at `$(brew --prefix)/var/gufo/model.gguf`; logs to `$(brew --prefix)/var/log/gufo.log` |
 | `hipfire` | `hipfire serve 127.0.0.1:18011 --no-prewarm` | `127.0.0.1:18011` | Loads the configured default model on demand; port uses the positional bind |
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
+| `crucible` | `crucible serve var/crucible/model --host 127.0.0.1 --port 18159 --no-update-check` | `127.0.0.1:18159` | Expects a checkpoint at `var/crucible/model` (not bundled); `CRUCIBLE_PLE_HOST=1`; logs to `$(brew --prefix)/var/log/crucible.log` |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
 | `hickory-dns` | `hickory-dns -c <etc>/hickory-dns/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the editable `etc/hickory-dns/named.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/hickory-dns.log` |
 | `kanidm` | `kanidmd server -c <etc>/kanidm/server.toml` | `127.0.0.1:18044` | Identity server from the editable `etc/kanidm/server.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/kanidm.log` |
@@ -1519,6 +1543,7 @@ The table between the generated markers is maintained from the registry.
 | [`jellyfin-vue`](#jellyfin-vue) | `jellyfin-vue` | `127.0.0.1:18114` | Set with JELLYFIN_VUE_HOST=127.0.0.1 JELLYFIN_VUE_PORT=18114 in the service environment (launcher defaults rendered into the nginx listen directive). Jellyfin Vue is a pure static browser SPA with no server of its own: upstream's Docker nginx listens on port 80; this tap launcher serves the pinned static site with the brew nginx on loopback 127.0.0.1:18114. Runtime /config.json is rendered under var/jellyfin-vue/run/nginx from DEFAULT_SERVERS / HISTORY_ROUTER_MODE / DISABLE_SERVER_SELECTION (or copied verbatim from JELLYFIN_VUE_CONFIG_FILE). Port 18114 is the wave54c assigned sequential tap-facing port; the tap reserved range is widened to 18000-18199 for the wave54c ports. |
 | [`linuxgsm`](#linuxgsm) | `linuxgsm` | `127.0.0.1:18124` | Reserved only: LinuxGSM is a command-line manager for Linux dedicated game servers (pinned upstream scripts under libexec/linuxgsm-src, per-instance copies under var/linuxgsm/servers/<gameservername>) that opens no listening socket and has no brew service, so nothing listens on 18124. Each game server chooses its own game/query/RCON ports in the per-instance lgsm/config-lgsm/<gameservername>/ config files (upstream defaults vary per game). Game server installs and updates run upstream SteamCMD/download commands only when the operator invokes `<gameservername> install` and require network access. |
 | [`bookshelf`](#bookshelf) | `bookshelf` | `127.0.0.1:18153` | Set with Readarr__Server__BindAddress=127.0.0.1 and Readarr__Server__Port=18153 in the service environment (launcher defaults match; environment values override config.xml). Upstream default binds * on port 8787. Assigned port 18153 by the wave worktree ledger (unique among registered services; main's 18055 is lightrag and 18056 is overtalkerr). Embedded SQLite databases live under var/bookshelf by default; PostgreSQL is optional and external via Readarr__Postgres__* variables (create readarr-main, readarr-log and readarr-cache beforehand; on multi-user hosts keep Readarr__Postgres__Password out of the brew-services env file, since Homebrew copies its values into the mode-0644 generated systemd user unit, and run bookshelf directly from a shell-sourced mode-600 env file instead, never storing the password in config.xml). Complete the first-run setup in the web UI immediately, enable authentication before any non-loopback use and front the loopback port with a TLS reverse proxy; a fresh install has no authentication method and accepts anonymous requests until one is set. |
+| [`crucible`](#crucible) | `crucible serve` | `127.0.0.1:18159` | Set with --host 127.0.0.1 --port 18159 in the formula service block (crucible serve <checkpoint>; upstream default is 127.0.0.1:8790). The service expects the model checkpoint at var/crucible/model and sets CRUCIBLE_PLE_HOST=1; no model weights are bundled. The standalone ProxmoxVE installer uses its own crucible-serve systemd wrapper with CRUCIBLE_PORT (upstream default 8790) under /opt/crucible/current, where bin/crucible auto-discovers lib/libcrucible_*.so through the lib/crucible/ relative symlinks. Reassigned from 18065 to 18159 on 2026-12-16 to resolve the port collision with open PRs #273 artlite and #274 glass-keep, both of which claimed 18065; glass-keep keeps 18065 because its ProxmoxVE installer already targets that port, so crucible moves to 18159. |
 <!-- END GENERATED: port-registry -->
 
 ## Updating

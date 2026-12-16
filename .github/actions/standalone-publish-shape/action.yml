@@ -209,7 +209,7 @@ runs:
         # Thread 9 co-install layout: ROCm-consuming packages resolve
         # libamdhip64.so via $ORIGIN/../lib from the rocm-runtime prefix
         # staged by the ingestion step above.
-        if [ "${PACKAGE}" = "libosmos" ] || [ "${PACKAGE}" = "gufo" ]; then
+        if [ "${PACKAGE}" = "libosmos" ] || [ "${PACKAGE}" = "gufo" ] || [ "${PACKAGE}" = "crucible" ]; then
           rocm_prefix="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
           if [ -d "${rocm_prefix}/lib" ]; then
             extra_args+=(--with-rocm-runtime "${rocm_prefix}")

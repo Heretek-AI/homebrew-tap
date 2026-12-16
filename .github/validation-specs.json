@@ -952,6 +952,24 @@
           "--help"
         ]
       }
+    },
+    "crucible": {
+      "binaries": [
+        "bin/crucible"
+      ],
+      "rocm": {
+        "required_libs": [
+          "libamdhip64.so"
+        ],
+        "version_cmd": [
+          "bin/crucible",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/crucible",
+          "--help"
+        ]
+      }
     }
   }
 }
