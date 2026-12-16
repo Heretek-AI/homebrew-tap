@@ -12,7 +12,7 @@ name: Build Standalone Packages
 # isolation, HOME redirect, and pre-tap of homebrew/core outside the
 # Landlock sandbox, then the same real (non-dry-run) build-standalone.sh
 # pass — patchelf RPATH rewrites and the in-builder validator included.
-# The shadow job never publishes (contents: none, dummy credentials,
+# The shadow job never publishes (contents: none, no token at all,
 # no release step); it is the pre-merge proof that the publish shape
 # still runs sandboxed. Linux-only by design (publish runs
 # ubuntu-latest; D1 = macos-26 only for bottles).
@@ -324,7 +324,7 @@ jobs:
   # failures surface pre-merge instead of 3 post-merge publish
   # iterations. Hard guards against publishing: this job only runs on
   # pull_request, holds NO permissions (contents: none), receives only a
-  # dummy token literal, and contains no release/upload step — the
+  # no token at all, and contains no release/upload step — the
   # publish step below (publish job only) is unreachable from here.
   # One package per run bounds wall time; see the detect step.
   shadow-publish:
@@ -426,15 +426,19 @@ jobs:
       # Non-publishing twin of the publish job's steps: identical
       # bootstrap (gitconfig isolation above, HOME redirect and core
       # pre-tap inside the composite) and identical real build, but the
-      # token is a dummy literal — this job holds contents: none and
-      # must never be able to authenticate. All inputs here are public
+      # token is empty — this job holds contents: none and must never
+      # be able to authenticate (a dummy literal would be worse than
+      # none: setup-homebrew writes an auth extraheader for any
+      # non-empty token, and the resulting 401s make its public
+      # fetches retry on a username prompt, run 49715153225).
+      # All inputs here are public
       # (this tap, homebrew/core, pinned upstream sources/bottles).
       - name: Ingest and build standalone tarball (shadow, never publishes)
         uses: ./.github/actions/standalone-publish-shape
         with:
           package: ${{ steps.resolve.outputs.package }}
           version: ${{ steps.resolve.outputs.version }}
-          github-token: dummy-shadow-token-not-a-credential
+          github-token: ""
 
       - name: Re-validate extracted tarball
         env:

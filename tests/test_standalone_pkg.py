@@ -499,10 +499,20 @@ class TestPackagesJson(unittest.TestCase):
         # list yac (it is a Qt ELF binary). Asserted on that condition
         # specifically, because a PACKAGE-equality test elsewhere in
         # the publish job is legitimate (the LD_LIBRARY_PATH export).
+        # The script-only condition lives in the shared composite
+        # since #212 extracted the publish build steps there; search
+        # the composite, not the workflow.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
         script_only = re.search(
             r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
             r"[^\n]*extra_args\+=\(--script-only\)",
-            workflow,
+            composite,
         )
         self.assertIsNotNone(script_only)
         self.assertNotIn("yac-reader-library", script_only.group(0))
@@ -1745,7 +1755,7 @@ class TestShadowPublish(unittest.TestCase):
     """D5 Phase 1.1: the PR shadow job runs the publish shape but can
     never publish. Stdlib-only text assertions, same style as
     TestWorkflow. Guards: pull_request-only, contents: none (job-level
-    ``permissions: {}``), dummy token literal, no release step inside
+    ``permissions: {}``), no token (empty), no release step inside
     the shadow job, shared composite action with the publish job, and
     changed-package detection with the stump fallback."""
 
@@ -1767,7 +1777,8 @@ class TestShadowPublish(unittest.TestCase):
         self.assertIn("timeout-minutes: 45", block)
         self.assertNotIn("contents: write", block)
         self.assertNotIn("secrets.GITHUB_TOKEN", block)
-        self.assertIn("dummy-shadow-token-not-a-credential", block)
+        self.assertIn('github-token: ""', block)
+        self.assertNotIn("dummy-shadow-token", block)
 
     def test_shadow_job_cannot_publish_and_uses_shared_composite(self):
         block = self._job_block("shadow-publish")
@@ -1807,7 +1818,7 @@ class TestShadowPublish(unittest.TestCase):
         # the runner reject the whole action ("Unrecognized
         # named-value: 'secrets'") before any step ran. Callers pass
         # the token at the uses: site instead (publish: real secret,
-        # shadow: dummy literal); the composite may only ever
+        # shadow: empty token); the composite may only ever
         # reference inputs.*.
         self.assertNotIn("secrets.", text)
         self.assertNotIn("${{ secrets", text)
