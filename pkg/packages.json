@@ -444,6 +444,19 @@
         "lib/libz.so.1"
       ],
       "note": "Perl CLI + Web PVR Manager (upstream get_iplayer + get_iplayer.cgi scripts) built from the pinned v3.37 source tarball with the CPAN closure (LWP, LWP::Protocol::https, XML::LibXML, CGI, Mojolicious) staged under libexec/lib/perl5; the builder inventories and $ORIGIN-rewrites every ELF incl. the bundled XS modules (XML::LibXML, Net::SSLeay). The closure bundles Mozilla::CA so LWP::Protocol::https finds a trusted CA store on brew-less hosts (the bundled OpenSSL default trust path points at the absent build prefix). Text launchers derive libexec/PERL5LIB from their own real path; standalone relocation (relocate_get_iplayer in pkg/build-standalone.sh) rewrites the baked ffmpeg path to PATH ffmpeg. The host must provide perl 5.44 x86_64-linux-thread-multi (the XS ABI the bundled modules were built against), ffmpeg and atomicparsley on PATH. The brewed libssl/libcrypto (OpenSSL 4), libxml2 and libz libraries the XS modules link are bundled under lib/ (see libraries) because host OpenSSL 3 sonames cannot load SSLeay.so (missing OPENSSL_4.1.0 version symbols, verified against the extracted package). Service equivalent: create <package>/var/get-iplayer/recordings, then HOME=<package>/var/get-iplayer GETIPLAYER_HOST=127.0.0.1 GETIPLAYER_PORT=18051 ./bin/get-iplayer-web (upstream CGI has no authentication -- keep the loopback bind and front it with an authenticated TLS proxy; upstream default binds 0.0.0.0). Behind an HTTPS TLS proxy that preserves Host, also set GETIPLAYER_BASE_URL to the full public proxy URL (e.g. https://get-iplayer.example.com/): the launcher passes it to the v3.37 CGI as --baseurl so generated streaming/playlist links use HTTPS; leave it unset for direct local use. The CLI PVR queue runner (--pvr) exits after one run by upstream design -- schedule it with cron/systemd timer; the web service does not run PVR searches on a timer."
+    },
+    "whisper-asr-webservice": {
+      "formula": "whisper-asr-webservice",
+      "repo": "ahmetoner/whisper-asr-webservice",
+      "version": "2.0.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/whisper-asr-webservice",
+        "bin/whisper-asr-webservice-setup"
+      ],
+      "libraries": [],
+      "note": "OpenAI-compatible Whisper ASR API (faster_whisper default; openai_whisper and whisperx engines included) built from the pinned v2.0.1 source tarball. Text keg: upstream app sources under libexec/src, no ELF; the Python 3.12 CPU runtime (PyTorch CPU wheels, several GiB) is created on first use under var/whisper-asr-webservice via uv sync --locked --no-default-groups --group cpu, mirroring the upstream CPU Dockerfile. Standalone relocation (relocate_whisper_asr_webservice in pkg/build-standalone.sh) rewrites the baked python/uv paths to PATH tools, the var default to <package>/var/whisper-asr-webservice and sets WHISPER_ASR_ALLOW_ROOT=1 for root/LXC consumers (the Homebrew keg keeps the root refusal); the host must provide python3.12 and uv on PATH. First start downloads ASR_MODEL (default base) into var/whisper-asr-webservice/cache (XDG_CACHE_HOME pinned by the launcher), so outbound network is needed once for setup and once for the model; audio is decoded in-process by PyAV (bundled FFmpeg libraries). CPU only: ASR_DEVICE=cuda is rejected (upstream CUDA is the separate -gpu Docker image) and AMD ROCm is unsupported upstream. The Swagger UI assets from upstream's Docker image are not bundled, so /docs loads them from a CDN. Defaults to 127.0.0.1:18046 (WHISPER_ASR_HOST/WHISPER_ASR_PORT overridable); upstream Docker default is 0.0.0.0:9000."
     }
   }
 }

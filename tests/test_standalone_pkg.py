@@ -630,6 +630,73 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "nutify" ]', composite)
         self.assertIn("- nutify", workflow)
 
+    def test_whisper_asr_webservice_registration_port_and_cpu_scope(self):
+        # Whisper ASR Webservice (ahmetoner, ProxmoxVE #329) is a text
+        # keg: the Python CPU runtime bootstraps under var on first use,
+        # so the standalone entry carries no ELF and no rocm_version.
+        # Port 18046, renumbered from 18043 after a live census
+        # (2026-12-15) showed 18043 claimed by three in-flight leaves
+        # and 18044 held by kanidm on main. The live chain is 18043
+        # error-pages (PR #222, earliest pushed, keeps the port),
+        # 18044 kanidm on main, 18045 stremio-service (wave50c, in
+        # flight; soularr PR #224 moves to 18047 in its own renumber)
+        # and 18046 whisper-asr-webservice, which no main or
+        # open-branch registry claims (18040 keila #207, 18041 claper
+        # #209, 18042 taggarr #208, 18028 photo-gallery #184, 18030
+        # dasharr #191, 18033 mybibliotheca #206, 18034 icecast #197,
+        # 18035 rybbit #199). Formula, port registry, pins and the
+        # standalone entry must agree, and the CPU-only scope
+        # (ASR_DEVICE=cuda rejected) must stay documented.
+        formula = (REPO_ROOT / "Formula" / "whisper-asr-webservice.rb").read_text(
+            encoding="utf-8"
+        )
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["whisper-asr-webservice"]
+        self.assertEqual(entry["formula"], "whisper-asr-webservice")
+        self.assertEqual(entry["repo"], "ahmetoner/whisper-asr-webservice")
+        self.assertEqual(
+            entry["binaries"],
+            ["bin/whisper-asr-webservice", "bin/whisper-asr-webservice-setup"],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(
+            entry["repo"], pins["packages"]["whisper-asr-webservice"]["repo"]
+        )
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/ahmetoner/whisper-asr-webservice/archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(
+            url_tag, "whisper-asr-webservice formula URL tag not found"
+        )
+        self.assertEqual(entry["version"], url_tag.group(1))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["whisper-asr-webservice"]["port"], 18046)
+        self.assertIn("127.0.0.1:18046", formula)
+        self.assertIn('SERVICE_PORT = "18046"', formula)
+        self.assertIn("ASR_DEVICE=cuda is rejected", formula)
+        self.assertIn("relocate_whisper_asr_webservice", entry["note"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "whisper-asr-webservice" ]', composite)
+        self.assertIn("- whisper-asr-webservice", workflow)
+        # The shadow re-validate step carries its own script-only case
+        # list; the text keg has no ELF, so it must list whisper too
+        # or validate-standalone.py fails it without --allow-no-elf.
+        # (Union with main's inbox-zero entry; both must be listed.)
+        self.assertIn("whisper-asr-webservice) script_only=1", workflow)
+        self.assertIn("inbox-zero|claper|whisper-asr-webservice", workflow)
+
     def test_stump_standalone_registration_and_pinned_binary(self):
         # Stump installs the pinned upstream v0.1.16 binary bundle
         # (stump_server + client web bundle), unlike lemmy which has

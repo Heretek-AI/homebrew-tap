@@ -280,6 +280,58 @@ relocate_whishper() {
 }
 relocate_whishper
 
+# Whisper ASR Webservice standalone relocation. The Homebrew keg is text
+# only (upstream sources under libexec/src, no ELF); whisper-asr-version
+# embeds absolute var/tool paths. On a standalone host those paths do not
+# exist, so rewrite them like kyojin/whishper:
+#   * WHISPER_ASR_PACKAGE_ROOT is derived from whisper-asr-version's own
+#     location; the var root defaults to <package>/var/whisper-asr-webservice
+#     (WHISPER_ASR_VAR still overrides it via the ${WHISPER_ASR_VAR:-...}
+#     expansion on the same line), and the keg source dir becomes
+#     package-relative under libexec/src.
+#   * python3.12/uv resolve from PATH at runtime.
+#   * The wrappers bake the keg libexec path (__LIBEXEC__ inreplace) into
+#     source/exec/helper invocations; relativize them to the wrapper's own
+#     directory so the extracted package sources its siblings, not the keg
+#     it was built from. bin/<cmd> are symlinks into libexec/, so resolve
+#     BASH_SOURCE through readlink -f, as in relocate_whishper.
+# The standalone tarball is consumed as root inside LXCs, so relocation
+# also sets WHISPER_ASR_ALLOW_ROOT=1 (appended when the version file has
+# no such line): the bootstrap EUID guard then permits root only in the
+# standalone build, while the Homebrew keg keeps the root refusal. The
+# first-run venv still bootstraps under var/whisper-asr-webservice and is
+# never baked in. The version-file rewrites run whenever the file exists,
+# for kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity).
+relocate_whisper_asr_webservice() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/whisper-asr-version"
+  [[ -f "$version_file" ]] || return 0
+  if true; then
+    # shellcheck disable=SC2016 # $(...) must reach the file literally
+    sed -i \
+      -e '1i WHISPER_ASR_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+      -e 's|^WHISPER_ASR_VAR_ROOT=.*|WHISPER_ASR_VAR_ROOT="${WHISPER_ASR_VAR:-$WHISPER_ASR_PACKAGE_ROOT/var/whisper-asr-webservice}"|' \
+      -e 's|^WHISPER_ASR_SRC_DIR=.*|WHISPER_ASR_SRC_DIR="$WHISPER_ASR_PACKAGE_ROOT/libexec/src"|' \
+      -e 's|^WHISPER_ASR_PYTHON=.*|WHISPER_ASR_PYTHON="python3.12"|' \
+      -e 's|^WHISPER_ASR_UV=.*|WHISPER_ASR_UV="uv"|' \
+      -e 's|^WHISPER_ASR_ALLOW_ROOT=.*|WHISPER_ASR_ALLOW_ROOT=1|' \
+      "$version_file"
+    grep -q '^WHISPER_ASR_ALLOW_ROOT=' "$version_file" || printf 'WHISPER_ASR_ALLOW_ROOT=1\n' >>"$version_file"
+    printf 'relocated: %s (standalone tool/state paths)\n' "$version_file"
+  fi
+  local wrapper
+  for wrapper in whisper-asr-webservice whisper-asr-webservice-setup whisper-asr-common.sh whisper-asr-bootstrap; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # $() must reach the file literally
+      sed -i \
+        -e 's|"/[^"]*/libexec/|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: whisper-asr-webservice wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_whisper_asr_webservice
+
 # Bluesky PDS standalone relocation. The Homebrew keg is the upstream
 # service/ tree plus production node_modules (better-sqlite3 .node addon
 # under libexec/service) and a self-locating launcher; only two baked

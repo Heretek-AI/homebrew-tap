@@ -844,6 +844,23 @@
           "--help"
         ]
       }
+    },
+    "whisper-asr-webservice": {
+      "binaries": [
+        "bin/whisper-asr-webservice",
+        "bin/whisper-asr-webservice-setup"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/whisper-asr-webservice",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/whisper-asr-webservice",
+          "--help"
+        ]
+      }
     }
   }
 }
