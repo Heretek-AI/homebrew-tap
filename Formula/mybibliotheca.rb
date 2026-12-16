@@ -219,9 +219,11 @@ class Mybibliotheca < Formula
       launcher_dir="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
       venv_python="${launcher_dir}/venv/bin/python"
 
-      # State root: operator override wins, otherwise <keg>/../../var
-      # (i.e. the Homebrew var dir for a keg under the prefix).
-      var_root="${MYBIBLIOTHECA_VAR:-$(dirname -- "$(dirname -- "${launcher_dir}")")/var/mybibliotheca}"
+      # State root: operator override wins, otherwise the Homebrew
+      # prefix var dir. launcher_dir is <prefix>/Cellar/mybibliotheca/
+      # <version>/libexec, so four dirname steps reach the prefix --
+      # the same ../../../../var the keg data symlink points at.
+      var_root="${MYBIBLIOTHECA_VAR:-$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "${launcher_dir}")")")")/var/mybibliotheca}"
       export KUZU_DB_PATH="${KUZU_DB_PATH:-${var_root}/kuzu}"
       export APP_DATA_DIR="${APP_DATA_DIR:-${var_root}}"
       export GRAPH_DATABASE_ENABLED="${GRAPH_DATABASE_ENABLED:-true}"
@@ -302,20 +304,22 @@ class Mybibliotheca < Formula
       active_backend="postgres"
       if [[ -f "${state_path}" ]]; then
         active_backend="$("${venv_python}" -c 'import json,sys
-        try:
-            state = json.load(open(sys.argv[1], encoding="utf-8"))
-            backend = state.get("backend", "")
-            if backend == "postgres" and not state.get("migration_run_id"):
-                raise ValueError("postgres backend has no migration_run_id")
-        except Exception as exc:
-            print(f"invalid persistence state: {exc}", file=sys.stderr)
-            raise SystemExit(1)
-        print(backend)' "${state_path}")"
+      try:
+          state = json.load(open(sys.argv[1], encoding="utf-8"))
+          backend = state.get("backend", "")
+          if backend == "postgres" and not state.get("migration_run_id"):
+              raise ValueError("postgres backend has no migration_run_id")
+      except Exception as exc:
+          print(f"invalid persistence state: {exc}", file=sys.stderr)
+          raise SystemExit(1)
+      print(backend)' "${state_path}")"
         if [[ "${active_backend}" != "postgres" && "${active_backend}" != "kuzu" ]]; then
           printf 'mybibliotheca: invalid persistence backend in %s\\n' "${state_path}" >&2
           exit 1
         fi
-      elif [[ ! -d "${KUZU_DB_PATH}/bibliotheca.db" ]]; then
+      # Upstream _has_legacy_kuzu_database uses exists(): the
+      # database may be a regular file or a directory.
+      elif [[ ! -e "${KUZU_DB_PATH}/bibliotheca.db" ]]; then
         active_backend="postgres"
       else
         active_backend="kuzu"
@@ -329,6 +333,14 @@ class Mybibliotheca < Formula
       case "${workers}" in
         ''|*[!0-9]*) workers=6 ;;
       esac
+      # Bound the digit string before arithmetic: Bash int64 wraps
+      # on oversized inputs (18446744073709551617 -> 1), which would
+      # defeat the comparisons below. Strip leading zeros, then any
+      # remaining 3+-digit value exceeds the 32 cap.
+      while [[ ${#workers} -gt 1 && ${workers} == 0* ]]; do
+        workers="${workers#0}"
+      done
+      if [[ ${#workers} -gt 2 ]]; then workers=32; fi
       if [[ "${workers}" -lt 1 ]]; then workers=6; fi
       if [[ "${workers}" -gt 32 ]]; then workers=32; fi
       if [[ "${active_backend}" == "kuzu" || "${active_backend}" == "pending_cutover" ]]; then
@@ -581,6 +593,47 @@ class Mybibliotheca < Formula
     )
     assert_match(/PoolTimeout|connection failed|ConnectTimeout/, output)
     refute_path_exists testpath/"var-check/persistence_state.json"
+
+    # 3a. Restart with an existing persistence marker: the launcher
+    # parses the marker with its embedded Python before exec, so a
+    # valid PostgreSQL marker reaches the same unreachable-database
+    # failure, and a malformed marker is rejected fail-closed. Both
+    # paths go through the state-file branch test 3 cannot reach.
+    (testpath/"var-check-state/covers").mkpath
+    (testpath/"var-check-state/uploads").mkpath
+    (testpath/"var-check-state/flask_sessions").mkpath
+    (testpath/"var-check-state/persistence_state.json").write(
+      '{"backend": "postgres", "migration_run_id": "formula-test"}',
+    )
+    output = shell_output(
+      "env -i PATH=#{ENV.fetch("PATH", nil)} HOME=#{testpath} " \
+      "SECRET_KEY=test-secret-for-formula-test-only " \
+      "SECURITY_PASSWORD_SALT=test-salt-for-formula-test-only " \
+      "POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=1 " \
+      "POSTGRES_DB=bibliotheca POSTGRES_USER=bibliotheca " \
+      "POSTGRES_PASSWORD=test-password " \
+      "POSTGRES_CONNECT_TIMEOUT=2 " \
+      "MYBIBLIOTHECA_VAR=#{testpath}/var-check-state #{bin}/mybibliotheca 2>&1", 1
+    )
+    assert_match(/PoolTimeout|connection failed|ConnectTimeout/, output)
+
+    (testpath/"var-check-bad/covers").mkpath
+    (testpath/"var-check-bad/uploads").mkpath
+    (testpath/"var-check-bad/flask_sessions").mkpath
+    (testpath/"var-check-bad/persistence_state.json").write(
+      '{"backend": "bogus-backend", "migration_run_id": "formula-test"}',
+    )
+    output = shell_output(
+      "env -i PATH=#{ENV.fetch("PATH", nil)} HOME=#{testpath} " \
+      "SECRET_KEY=test-secret-for-formula-test-only " \
+      "SECURITY_PASSWORD_SALT=test-salt-for-formula-test-only " \
+      "POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=1 " \
+      "POSTGRES_DB=bibliotheca POSTGRES_USER=bibliotheca " \
+      "POSTGRES_PASSWORD=test-password " \
+      "POSTGRES_CONNECT_TIMEOUT=2 " \
+      "MYBIBLIOTHECA_VAR=#{testpath}/var-check-bad #{bin}/mybibliotheca 2>&1", 1
+    )
+    assert_match "invalid persistence backend", output
 
     # 3b. Caveat/service contract stays visible: loopback tap port,
     # external PostgreSQL, env-file secrets, Kuzu upgrade path.
