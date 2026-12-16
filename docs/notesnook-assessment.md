@@ -14,8 +14,9 @@ server is not a single program with a loopback service path. Upstream
 ships it only as a Docker Compose stack (three .NET 9 servers + a
 MongoDB replica set + an S3 store + a monograph web app + an autoheal
 watcher, plus one-shot validation and bucket-bootstrap services), the
-three .NET servers bind `ListenAnyIP` with no host knob, the compose
-file publishes every published port on `0.0.0.0`, and the client apps
+three .NET servers bind `ListenAnyIP` with no host knob and the compose
+file publishes every published port on `0.0.0.0` (both documented
+exceptions in this tap, §1 — neither blocks on its own), and the client apps
 refuse to self-host against fewer than four separately reachable
 server URLs (HTTPS in any real deployment; see §3). A Homebrew
 `service do` block runs one command on one loopback `180xx` port;
@@ -87,8 +88,23 @@ network wires the services by DNS name (`notesnook-db`, `notesnook-s3`,
 
 This tap's contract (`CONTRIBUTING.md`, `scripts/port_registry.json`)
 is one prefix-relocatable keg, one loopback service (`127.0.0.1` on a
-reserved 18000–18099 port), state under `var/<formula>`. Notesnook's
-supported deployment is the opposite: image-pinned containers on a
+reserved 18000–18099 port), state under `var/<formula>`. Two parts of
+that contract carry documented exceptions and are not hard blockers
+on their own. `CONTRIBUTING.md:31` requires every `service do` block
+to bind loopback on a registry port, but permits keeping the
+documented command (recording the limitation in the registry notes,
+without inventing flags) when an upstream binary exposes no host or
+port control — the `bluesky-pds`, `gamevault` and `photoview` registry
+entries exercise exactly that exception. And running multiple
+processes from one launcher is established packaging here: `openregex`
+supervises its nginx frontend, FastAPI backend and Python worker from
+one `service do` block (`Formula/openregex.rb:435-450` caveats,
+`:532-546` service block), with per-component loopback binds. Neither
+missing host/port control nor multi-process supervision alone rejects
+Notesnook. The contract mismatch is the rest: Notesnook's client
+contract needs four separately reachable public HTTPS URLs (§3), its
+mandatory MongoDB replica set and S3 bootstrap have no keg-local form
+(§4), and its only supported deployment is image-pinned containers on a
 private network, **five** always-on ports published on all host
 interfaces (`9000`, `8264`, `5264`, `7264`, `6264`; three more with
 `--profile extras`), Docker volumes as the state
@@ -130,9 +146,13 @@ Bun service is usable standalone (§5, "Loopback paths considered").
 
 Contrast the pgbackweb exemplar: one Go binary, `PBW_LISTEN_HOST` /
 `PBW_LISTEN_PORT` env knobs, loopback bind in the service block,
-secrets via the per-service env file. Notesnook has no equivalent
-single-process shape — there is no upstream configuration in which one
-process serves the client. The guide is blunt about why:
+secrets via the per-service env file. The missing host knob alone
+would only invoke the `CONTRIBUTING.md:31` exception (§1): a formula
+could keep the documented command, record the limitation in the
+registry notes, and front the service with a TLS proxy, as
+`bluesky-pds` does. The blocker is not the bind — it is that no
+upstream configuration lets one process serve the client, because the
+client validates all four server URLs together:
 
 > The apps validate all four together — you cannot self-host the sync
 > server and leave the others pointing at Notesnook.
@@ -181,10 +201,13 @@ restore), not a bottle `post_install` step.
   (`pgsty/silo`, MinIO-compatible) via presigned URLs; the `setup-s3`
   one-shot creates the bucket (`mc mb silo/attachments -p`), and
   `examples/garage/` / `examples/external-silo/` document the same
-  bucket/key bootstrap for alternative S3 backends. Notesnook clients
-  never talk to this store directly — the sync server mints the signed
-  URLs — which is why `ATTACHMENTS_SERVER_PUBLIC_URL` must be a
-  browser-reachable public URL, not a loopback address.
+  bucket/key bootstrap for alternative S3 backends. The sync server
+  mints presigned URLs, and Notesnook clients use them to transfer
+  attachments directly with this store (upload and download) — the
+  server never proxies the bytes. `ATTACHMENTS_SERVER_PUBLIC_URL`
+  must therefore be a browser-reachable (client-reachable) public URL,
+  not a loopback address, so operators expose the attachments host to
+  clients, not only to the sync server.
 - **Redis is the SignalR backplane when configured, optional otherwise
   — and that does not rescue the stack.** `SIGNALR_REDIS_CONNECTION_STRING`
   gates the Redis health check and `AddStackExchangeRedis`
@@ -196,11 +219,16 @@ restore), not a bottle `post_install` step.
   three additional server processes.
 
 External-database formulae in this tap (lemmy, cal-com, fider,
-pgbackweb) work because the application is a single binary/process
-that merely *connects* to an operator-supplied PostgreSQL. Notesnook
-is different: four cooperating server processes (sync, identity, SSE,
-monograph) plus MongoDB and S3 are the product, wired together by
-Compose DNS names and discovery constants. A keg that ships
+pgbackweb) work because the application merely *connects* to an
+operator-supplied PostgreSQL, and multi-process supervision is not
+itself disqualifying (§1, `openregex`). Notesnook is different in kind,
+not just in process count: four cooperating server processes (sync,
+identity, SSE, monograph) plus a MongoDB *replica set* (which no
+operator-supplied single-node database satisfies) and an S3 bucket
+bootstrap are the product, wired together by Compose DNS names and
+discovery constants — none of which a single relocation-aware launcher
+reproduces without re-implementing the Compose stack (§"Bundling
+MongoDB + S3 + the three .NET servers"). A keg that ships
 `Notesnook.API` alone would install, link, and pass a shallow artifact
 test, then fail on first login — the fake-daemon outcome the
 ever-gauzy/ralph/tor/gns3 assessments rejected.
@@ -256,20 +284,24 @@ would bottle either a target-framework mismatch or a second keg-only
 SDK; the produced binaries are self-contained single files whose
 linkage story under the tap's RPATH/standalone contract
 (`$ORIGIN/../lib`, no Homebrew-prefix references) is untested upstream.
-That is a maintenance burden on top of the multi-process problem, not
-the blocker itself — the blocker is §§1–6.
+That is a maintenance burden on top of the Compose-stack reimplementation
+(§"Bundling MongoDB + S3 + the three .NET servers"), not the blocker
+itself — the blockers are §§1–6 as qualified in §1.
 
 ## Loopback paths considered and rejected
 
 - **Sync-API-only service (`NOTESNOOK_SERVER_PORT=<180xx>` + external
-  MongoDB/S3 in caveats):** the process binds `ListenAnyIP` with no
-  host knob, so it cannot honour the tap's loopback contract without
-  patching upstream; it needs a MongoDB replica set and an S3 store
-  provisioned outside the keg; and the client cannot log in without
-  the identity, SSE and monograph servers. The result is a keg that
-  passes `brew test` on an artifact while being unable to serve a
-  single client — precisely the fake-daemon pattern rejected for
-  Ever Gauzy (§2) and Ralph (§2).
+  MongoDB/S3 in caveats):** the `ListenAnyIP` bind with no host knob
+  is not itself disqualifying — under the `CONTRIBUTING.md:31`
+  exception a formula could keep the documented command, record the
+  limitation in the registry notes, and front the port with a TLS
+  reverse proxy (`bluesky-pds`/`gamevault` precedent, §1). What
+  rejects this path is functional: it needs a MongoDB replica set and
+  an S3 store provisioned outside the keg, and the client cannot log
+  in without the identity, SSE and monograph servers. The result is
+  a keg that passes `brew test` on an artifact while being unable to
+  serve a single client — precisely the fake-daemon pattern rejected
+  for Ever Gauzy (§2) and Ralph (§2).
 - **Inbox API only:** `notesnook-inbox` (Bun/Express, `PORT` env,
   default 5181) is a genuinely single-process, port-configurable
   server, and upstream *does* document it as independently
@@ -284,8 +316,10 @@ the blocker itself — the blocker is §§1–6.
   and bottling it as `notesnook-inbox` would be a different,
   unrequested product; (b) loopback: `app.listen(PORT)` takes no host
   argument (`src/index.ts:220-222`), so Express binds all interfaces
-  with no `HOST` knob (unlike monograph/cors-proxy) — no honest
-  loopback bind without patching upstream; (c) toolchain: its build
+  with no `HOST` knob (unlike monograph/cors-proxy). That alone would
+  only invoke the `CONTRIBUTING.md:31` exception (documented command,
+  limitation in the registry notes, TLS proxy in front, §1) — it is
+  not the rejection reason; (c) toolchain: its build
   is `bun build --target bun` and it needs a Bun ≥1.3 runtime, with
   no Bun dependency or bottle precedent in this tap.
 - **Monograph only (`HOST=127.0.0.1 PORT=<180xx>`):** the one
@@ -296,10 +330,12 @@ the blocker itself — the blocker is §§1–6.
   (workspace `file:` packages, native canvas dependency, prebuilt
   `output/` image shape) is not a keg-shaped single binary.
 - **Bundling MongoDB + S3 + the three .NET servers as one
-  `service do`:** this tap has no multi-process supervisor precedent
-  for bundling a database replica set, an S3 store, a bucket-bootstrap
-  job, three servers, a published-notes server and an autoheal watcher
-  into one Ruby service block; one registry port per service
+  `service do`:** supervising several processes from one launcher is
+  precedented (`openregex`, §1); what has no precedent — and no
+  keg-local form — is bundling a database replica set, an S3 store, a
+  bucket-bootstrap job, three servers, a published-notes server and
+  an autoheal watcher into one Ruby service block. One registry port
+  per service
   (`scripts/port_registry.json`, `tests/test_repo_consistency.py`)
   also cannot describe five always-on published ports
   (5264/6264/7264/8264/9000) plus the derived WAMP listeners
@@ -312,17 +348,18 @@ the blocker itself — the blocker is §§1–6.
 
 ## Port check (no port reserved)
 
-Live registry on `origin/main` (`scripts/port_registry.json`):
-18001 gufo, 18003 gufo-ds41, 18005 project-maya, 18010 kyojin,
-18011 hipfire, 18015 pgbackweb, 18016 whishper, 18017 bluesky-pds,
-18018 mcaptcha, 18019 crawlab, 18020 cal-com, 18021 openregex,
-18022 (openregex internal backend), 18023 peergos, 18024 gamevault,
-18026 fider, 18027 stump, 18036 lemmy, 18044 kanidm, 18053 hickory-dns.
+Live registry on `origin/main` (`scripts/port_registry.json`,
+post-rebase `f1bc935`): 18001 gufo, 18003 gufo-ds41, 18005 project-maya,
+18010 kyojin, 18011 hipfire, 18015 pgbackweb, 18016 whishper,
+18017 bluesky-pds, 18018 mcaptcha, 18019 crawlab, 18020 cal-com,
+18021 openregex, 18022 (openregex internal backend), 18023 peergos,
+18024 gamevault, 18026 fider, 18027 stump, 18036 lemmy, 18044 kanidm,
+18053 hickory-dns, 18054 photoview (merged #187, now on `main`).
 Open PR heads (re-checked 2026-12-15): 18025 yac-reader-library
 (#181), 18028 photo-gallery (#184) **and** rybbit (#199, whose
 internal backends also sit on 18029/18030), 18029 mermaid-live-editor
 (#185), 18030 dasharr (#191; 18031 is its internal backend) **and**
-icecast (#197), 18032 phanpy (#198), 18054 photoview (#187). Two
+icecast (#197), 18032 phanpy (#198). Two
 claims are therefore contested (18028, 18030) and renumbering is in
 flight on those branches (nutify has no open PR at audit time), so
 this assessment deliberately names no "next free" port: a future
@@ -347,7 +384,14 @@ LXC installer following upstream's own guide
    `v1.0-beta.54`), keeping the image tags explicit rather than
    `latest` where upstream allows.
 3. **Configure `.env`:** set `INSTANCE_NAME`; generate
-   `NOTESNOOK_API_SECRET` (`openssl rand -hex 32`); choose
+   `NOTESNOOK_API_SECRET` (`openssl rand -hex 32`); set unique
+   generated values for **both** `MINIO_ROOT_USER` and
+   `MINIO_ROOT_PASSWORD` — do not leave them empty: the pinned `.env`
+   ships them blank and the Compose file then falls back to the
+   well-known `minioadmin`/`minioadmin` pair both in the `setup-s3`
+   bucket bootstrap and in the sync server's S3 credentials
+   (`${MINIO_ROOT_USER:-minioadmin}`), so an empty value would start
+   the attachments store with known root credentials; choose
    `DISABLE_SIGNUPS`; set the five public URLs
    (`NOTESNOOK_APP_PUBLIC_URL`, `MONOGRAPH_PUBLIC_URL`,
    `AUTH_SERVER_PUBLIC_URL`, `ATTACHMENTS_SERVER_PUBLIC_URL`,
@@ -355,22 +399,40 @@ LXC installer following upstream's own guide
    Configure `SMTP_*` if email-based 2FA / password reset are wanted;
    otherwise instruct users to switch 2FA to an authenticator app
    after signup (upstream's warning).
-4. **Start:** `docker compose up -d`; wait for healthchecks (the
-   `validate` service gates boot, MongoDB initiates replica set
-   `rs0`, `setup-s3` creates the `attachments` bucket). Optional
-   extras: `docker compose --profile extras up` (themes, cors-proxy,
-   inbox-api).
+4. **Restrict the published ports, then start:** as pinned, the
+   Compose file publishes `9000`, `8264`, `5264`, `7264` and `6264`
+   on all host interfaces. Before the first `docker compose up -d`
+   (step 5), remove those host mappings or rebind them to loopback
+   via a Compose override, e.g. `docker-compose.override.yml`
+   rebinding each service's port to `127.0.0.1:<port>:<port>`
+   (`127.0.0.1:6264:3000` for `monograph-server`); a same-host proxy
+   still reaches the services over loopback. As an alternative, add
+   `DOCKER-USER` iptables rules restricting those ports to the proxy
+   host — a `ufw` rule alone does not block Docker-published ports on
+   Ubuntu. Until this is done the identity server (`8264`), which
+   handles login credentials, and the sync, SSE and monograph
+   endpoints are reachable over plain HTTP from the network.
+   Then start: `docker compose up -d` (with the override);
+   wait for healthchecks (the `validate` service gates boot, MongoDB
+   initiates replica set `rs0`, `setup-s3` creates the `attachments`
+   bucket). Optional extras: `docker compose --profile extras up`
+   (themes, cors-proxy, inbox-api).
 5. **Exposure:** front all five endpoints with the existing HTTPS
    reverse proxy (Caddy) or a Cloudflare Tunnel — HTTPS is required
    by the browser/mobile apps. Keep MongoDB (`notesnook-db`), Silo
    internals and the discovery wiring on the Compose network; publish
-   only through the proxy.
+   only through the proxy (step 4's override or firewall rules — the
+   proxy alone does not close the direct host ports).
 6. **Client setup (per user):** back up existing notes, log out,
    Settings → Customization → Servers, enter all four URLs (sync,
    auth, SSE, monograph), Test connection, Save; sign up on the new
-   instance (`DISABLE_SIGNUPS=true` after the first account) and
-   restore the backup. Document that accounts do not migrate between
-   backends.
+   instance and restore the backup. Document that accounts do not
+   migrate between backends. After the first account, set
+   `DISABLE_SIGNUPS=true` in `.env` **and recreate the identity
+   service** (`docker compose up -d --force-recreate identity-server`):
+   the Compose file passes `DISABLE_SIGNUPS` through the service's
+   `env_file`, so editing `.env` alone does not change the running
+   container's environment and registration stays enabled.
 7. **Upgrades/backups:** pull new images and recreate; back up the
    `dbdata` and `s3data` volumes (and `.env`).
 
