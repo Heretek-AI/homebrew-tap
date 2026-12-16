@@ -13321,10 +13321,7 @@ class TestMusicbrainzServerStandalone(unittest.TestCase):
 
         # script-only in BOTH lists (shared composite condition + workflow case).
         composite = self.COMPOSITE.read_text(encoding="utf-8")
-        script_only = re.search(
-            r"(?m)^[^\n]*claper\"[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "claper" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertIn("musicbrainz-server", script_only.group(0))
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -13334,7 +13331,7 @@ class TestMusicbrainzServerStandalone(unittest.TestCase):
         )
         self.assertIsNotNone(case_match)
         self.assertIn("musicbrainz-server", case_match.group(1))
-        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|whishper(?:\|[A-Za-z0-9_.-]+)*\|bluesky\-pds(?:\|[A-Za-z0-9_.-]+)*\|cal\-com(?:\|[A-Za-z0-9_.-]+)*\|openregex(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|gamevault(?:\|[A-Za-z0-9_.-]+)*\|nutify(?:\|[A-Za-z0-9_.-]+)*\|phanpy(?:\|[A-Za-z0-9_.-]+)*\|mermaid\-live\-editor(?:\|[A-Za-z0-9_.-]+)*\|inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|musicbrainz\-server(?:\|[A-Za-z0-9_.-]+)*\)")
+        self.assertRegex(workflow, 'kyojin(?:\\|[A-Za-z0-9_.-]+)*\\|whishper(?:\\|[A-Za-z0-9_.-]+)*\\|bluesky\\-pds(?:\\|[A-Za-z0-9_.-]+)*\\|cal\\-com(?:\\|[A-Za-z0-9_.-]+)*\\|openregex(?:\\|[A-Za-z0-9_.-]+)*\\|peergos(?:\\|[A-Za-z0-9_.-]+)*\\|gamevault(?:\\|[A-Za-z0-9_.-]+)*\\|nutify(?:\\|[A-Za-z0-9_.-]+)*\\|phanpy(?:\\|[A-Za-z0-9_.-]+)*\\|mermaid\\-live\\-editor(?:\\|[A-Za-z0-9_.-]+)*\\|inbox\\-zero(?:\\|[A-Za-z0-9_.-]+)*\\|claper(?:\\|[A-Za-z0-9_.-]+)*\\|musicbrainz\\-server[^\\n)]*\\)')
 
         # Manual README section + generated catalog entries are present.
         readme = self.README.read_text(encoding="utf-8")
