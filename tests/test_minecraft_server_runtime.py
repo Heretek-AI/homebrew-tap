@@ -24,6 +24,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -202,9 +203,7 @@ class TestMinecraftServerLauncher(unittest.TestCase):
             encoding="utf-8",
         )
         bad_java.chmod(0o755)
-        result = self.run_launcher(
-            env={"MINECRAFT_SERVER_JAVA": str(bad_java)}
-        )
+        result = self.run_launcher(env={"MINECRAFT_SERVER_JAVA": str(bad_java)})
         self.assertEqual(result.returncode, 1)
         self.assertIn("requires Java 25", result.stderr)
         self.assertIn("found none", result.stderr)
@@ -270,6 +269,56 @@ class TestMinecraftServerLauncher(unittest.TestCase):
         )
         self.assertEqual((data / "eula.txt").read_text(encoding="utf-8"), "eula=true\n")
 
+    def test_concurrent_initializer_files_are_not_overwritten(self) -> None:
+        # CodeRabbit PR #268 (Formula/minecraft-server.rb:193): both
+        # runtime files must be published atomically only if still absent.
+        # Simulate a concurrent start publishing (and the operator
+        # editing) each destination after the absence check but before
+        # publication: the second initializer must preserve that file.
+        wrapper_dir = self.work / "bin"
+        wrapper_dir.mkdir()
+        real_ln = shutil.which("ln")
+        self.assertIsNotNone(real_ln)
+        ln_wrapper = wrapper_dir / "ln"
+        ln_wrapper.write_text(
+            f"""#!/usr/bin/env bash
+set -euo pipefail
+destination="${{@: -1}}"
+case "$destination" in
+  */server.properties)
+    printf '# operator edit from concurrent start\\nserver-port=25565\\n' >"$destination"
+    ;;
+  */eula.txt)
+    printf 'eula=true\\n' >"$destination"
+    ;;
+esac
+exec {shlex.quote(real_ln)} "$@"
+""",
+            encoding="utf-8",
+        )
+        ln_wrapper.chmod(0o755)
+        result = self.run_launcher(
+            env={"PATH": f"{wrapper_dir}:{self.base_env['PATH']}"}
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        props = (self.var_default / "server.properties").read_text(encoding="utf-8")
+        self.assertIn("server-port=25565", props)
+        self.assertIn("operator edit from concurrent start", props)
+        self.assertNotIn("server-port=18138", props)
+        self.assertEqual(
+            (self.var_default / "eula.txt").read_text(encoding="utf-8"),
+            "eula=true\n",
+        )
+        self.assertEqual(
+            [
+                path.name
+                for path in self.var_default.iterdir()
+                if path.name.startswith(".")
+            ],
+            [],
+        )
+        self.assertTrue(self.marker.exists())
+
     def test_relative_or_root_var_rejected(self) -> None:
         root_symlink = self.work / "root-symlink"
         root_symlink.symlink_to("/")
@@ -300,6 +349,21 @@ class TestMinecraftServerLauncher(unittest.TestCase):
         self.assertIn("server-ip=127.0.0.1", self.sample_properties)
         self.assertIn("eula=false", self.sample_eula)
         self.assertEqual(stat.S_IMODE(self.jar.stat().st_mode) & 0o111, 0)
+
+    def test_build_manifest_checksum_is_derived_from_packaged_jar(self) -> None:
+        # CodeRabbit PR #268 (Formula/minecraft-server.rb:235): the
+        # manifest checksum must not be a stale literal; derive it from
+        # the packaged server.jar and assert it in the formula test.
+        self.assertIn(
+            'jar_sha256 = Digest::SHA256.file(pkgshare/"server.jar").hexdigest',
+            self.source,
+        )
+        self.assertIn("jar_sha256:    jar_sha256,", self.source)
+        self.assertIn(
+            'assert_equal Digest::SHA256.file(pkgshare/"server.jar").hexdigest,',
+            self.source,
+        )
+        self.assertIn('manifest["jar_sha256"]', self.source)
 
     def test_relocation_nondefault_prefix(self) -> None:
         if not ZSTD:

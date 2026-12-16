@@ -521,15 +521,20 @@ class TestPackagesJson(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("license :cannot_represent", formula)
-        self.assertIn(
-            'url "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar"',
+        # Compare with the current formula/registry/pin state rather than
+        # hardcoding the initial release, so a valid automated Mojang bump
+        # updates both files without breaking this registration test.
+        version_match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(version_match)
+        formula_version = version_match.group(1)
+        url_match = re.search(
+            r'(?m)^\s*url\s+"https://piston-data\.mojang\.com/v1/objects/'
+            r'([0-9a-f]{40})/server\.jar"',
             formula,
         )
-        self.assertIn('version "26.4"', formula)
-        self.assertIn(
-            'sha256 "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d"',
-            formula,
-        )
+        self.assertIsNotNone(url_match)
+        sha_match = re.search(r'(?m)^\s*sha256\s+"([0-9a-f]{64})"', formula)
+        self.assertIsNotNone(sha_match)
         self.assertIn('depends_on "openjdk@25"', formula)
         self.assertIn("Minecraft EULA", formula)
         self.assertIn("server-port=18138", formula)
@@ -539,7 +544,7 @@ class TestPackagesJson(unittest.TestCase):
         entry = data["packages"]["minecraft-server"]
         self.assertEqual(entry["formula"], "minecraft-server")
         self.assertEqual(entry["repo"], "Mojang/minecraft-server")
-        self.assertEqual(entry["version"], "26.4")
+        self.assertEqual(entry["version"], formula_version)
         self.assertEqual(entry["binaries"], ["bin/minecraft-server"])
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
@@ -551,7 +556,11 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(entry["repo"], pin["repo"])
         self.assertEqual(entry["formula"], pin["formula"])
         self.assertEqual(pin["track"], "bundle_release")
-        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "26.4")
+        # Historical build stamp: may lag the formula until the publish
+        # workflow records a successful build; keep it separate from the
+        # current source pin compared above.
+        self.assertIsInstance(pin["variants"]["cpu"]["last_built_commit"], str)
+        self.assertTrue(pin["variants"]["cpu"]["last_built_commit"])
         self.assertNotEqual(pin["formula_sha256"], "0" * 64)
         ports = json.loads(
             (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
@@ -584,7 +593,9 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "minecraft-server" ]', action)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(workflow, r"(?m)^\s+- minecraft-server\s*$")
-        self.assertRegex(workflow, r"minecraft\-server(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow, r"minecraft\-server(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
+        )
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -2283,6 +2294,7 @@ class TestPackagesJson(unittest.TestCase):
         host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
         for soname in bundled_sonames:
             self.assertNotIn(soname, host_clause)
+
     def test_mantisbt_php_db_and_port(self):
         # MantisBT is a PHP web app (no binary, no bundled DB): the
         # keg stages the source tree under libexec/app (minus the
@@ -2469,6 +2481,7 @@ class TestPackagesJson(unittest.TestCase):
             )
             + "\n"
         )
+
         # Match the formula renderer's escaping for baked path values
         # so temporary paths containing $, quotes, backticks or
         # backslashes stay literal under `set -u` in generated shell.
@@ -2480,6 +2493,7 @@ class TestPackagesJson(unittest.TestCase):
                 .replace("$", "\\$")
                 .replace("`", "\\`")
             )
+
         libexec = stage / "libexec"
         (libexec / "app" / "config").mkdir(parents=True)
         (libexec / "app" / "config" / "config_inc.php.sample").write_text(
@@ -3089,7 +3103,9 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("jellyfin-vue", workflow)
         self.assertRegex(workflow, r"(?m)^\s*- jellyfin-vue$")
-        self.assertRegex(workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
+        )
         action = (
             REPO_ROOT
             / ".github"
@@ -3217,7 +3233,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "linuxgsm" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- linuxgsm", workflow)
-        self.assertRegex(workflow, r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow,
+            r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
+        )
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_linuxgsm\s*$")
         func = re.search(r"(?ms)^relocate_linuxgsm\(\) \{.*?^\}", builder)
@@ -3378,9 +3397,6 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("jaedync/crucible-strix-halo", section)
         self.assertIn("18159", section)
         self.assertIn("CRUCIBLE_PLE_HOST", section)
-
-
-
 
 
 class TestGenerateManifest(unittest.TestCase):
@@ -7643,7 +7659,10 @@ class TestGrimmoryRegistration(unittest.TestCase):
             r"case \"\$\{PACKAGE\}\" in\n(.*?)\n\s+esac", workflow, re.S
         )
         self.assertNotIn(case_match.group(1), ("", None))
-        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(
+            workflow,
+            r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
+        )
         action = self.ACTION.read_text(encoding="utf-8")
         self.assertIn(
             '[ "${PACKAGE}" = "grimmory" ]',

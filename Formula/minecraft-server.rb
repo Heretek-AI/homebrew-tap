@@ -185,21 +185,34 @@ class MinecraftServer < Formula
       fi
       chmod 700 -- "$MINECRAFT_SERVER_VAR_REAL"
       MINECRAFT_SERVER_PROPERTIES="$MINECRAFT_SERVER_VAR/server.properties"
-      if [[ ! -f "$MINECRAFT_SERVER_PROPERTIES" ]]; then
+      if [[ ! -f "$MINECRAFT_SERVER_PROPERTIES" && ! -L "$MINECRAFT_SERVER_PROPERTIES" ]]; then
         if [[ ! -f "$MINECRAFT_SERVER_SAMPLE" ]]; then
           printf 'minecraft-server: error: packaged sample %s is missing\n' "$MINECRAFT_SERVER_SAMPLE" >&2
           exit 1
         fi
-        cp -p -- "$MINECRAFT_SERVER_SAMPLE" "$MINECRAFT_SERVER_PROPERTIES"
+        MINECRAFT_SERVER_TMP="$(mktemp "$MINECRAFT_SERVER_VAR/.server.properties.XXXXXX")"
+        if ! cp -p -- "$MINECRAFT_SERVER_SAMPLE" "$MINECRAFT_SERVER_TMP"; then
+          rm -f -- "$MINECRAFT_SERVER_TMP"
+          exit 1
+        fi
+        chmod 600 -- "$MINECRAFT_SERVER_TMP"
+        # Atomic create-if-absent: never replace a file published by a
+        # concurrent first start after the absence check above.
+        ln -- "$MINECRAFT_SERVER_TMP" "$MINECRAFT_SERVER_PROPERTIES" 2>/dev/null || true
+        rm -f -- "$MINECRAFT_SERVER_TMP"
       fi
       chmod 600 -- "$MINECRAFT_SERVER_PROPERTIES"
       MINECRAFT_SERVER_EULA="$MINECRAFT_SERVER_VAR/eula.txt"
-      if [[ ! -f "$MINECRAFT_SERVER_EULA" ]]; then
-        cat >"$MINECRAFT_SERVER_EULA" <<'EULA'
+      if [[ ! -f "$MINECRAFT_SERVER_EULA" && ! -L "$MINECRAFT_SERVER_EULA" ]]; then
+        MINECRAFT_SERVER_TMP="$(mktemp "$MINECRAFT_SERVER_VAR/.eula.txt.XXXXXX")"
+        cat >"$MINECRAFT_SERVER_TMP" <<'EULA'
       # By changing the setting below to TRUE you are indicating your agreement
       # to the Minecraft EULA (https://aka.ms/MinecraftEULA).
       eula=false
       EULA
+        chmod 600 -- "$MINECRAFT_SERVER_TMP"
+        ln -- "$MINECRAFT_SERVER_TMP" "$MINECRAFT_SERVER_EULA" 2>/dev/null || true
+        rm -f -- "$MINECRAFT_SERVER_TMP"
       fi
       chmod 600 -- "$MINECRAFT_SERVER_EULA"
       if ! grep -Eiq '^[[:space:]]*eula[[:space:]]*=[[:space:]]*true[[:space:]]*$' "$MINECRAFT_SERVER_EULA"; then
@@ -225,6 +238,7 @@ class MinecraftServer < Formula
     end
     bin.install_symlink libexec/"minecraft-server"
 
+    jar_sha256 = Digest::SHA256.file(pkgshare/"server.jar").hexdigest
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
       variant:       "cpu",
       version:       version.to_s,
@@ -232,7 +246,7 @@ class MinecraftServer < Formula
       runtime:       "java",
       runtime_major: 25,
       jar:           "server.jar",
-      jar_sha256:    "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d",
+      jar_sha256:    jar_sha256,
       config:        "var/minecraft-server/server.properties (loopback 127.0.0.1:18138)",
     )
   end
@@ -380,5 +394,7 @@ class MinecraftServer < Formula
     assert_equal "cpu", manifest["variant"]
     assert_equal "java", manifest["runtime"]
     assert_equal 25, manifest["runtime_major"]
+    assert_equal Digest::SHA256.file(pkgshare/"server.jar").hexdigest,
+                 manifest["jar_sha256"]
   end
 end

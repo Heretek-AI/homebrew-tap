@@ -372,12 +372,18 @@ def fetch_json(url: str, token: str = None) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def download_and_compute_sha256(url: str, token: str = None) -> str:
+def download_and_compute_sha256(
+    url: str,
+    token: str = None,
+    expected_sha1: str = None,
+    expected_size: int = None,
+) -> str:
     req = urllib.request.Request(url)
     req.add_header("User-Agent", "Homebrew-Tap-Updater")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     hasher = hashlib.sha256()
+    sha1_hasher = hashlib.sha1()
     received = 0
     expected = None
     with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
@@ -389,11 +395,24 @@ def download_and_compute_sha256(url: str, token: str = None) -> str:
                 expected = None
         while chunk := resp.read(65536):
             hasher.update(chunk)
+            sha1_hasher.update(chunk)
             received += len(chunk)
     if expected is not None and received < expected:
         raise ValueError(
             f"Incomplete download from {url}: received {received} of {expected} bytes"
         )
+    if expected_size is not None and received != expected_size:
+        raise ValueError(
+            f"Download size mismatch from {url}: "
+            f"expected {expected_size} bytes, received {received}"
+        )
+    if expected_sha1 is not None:
+        actual_sha1 = sha1_hasher.hexdigest()
+        if actual_sha1 != expected_sha1.lower():
+            raise ValueError(
+                f"SHA-1 mismatch from {url}: "
+                f"expected {expected_sha1}, got {actual_sha1}"
+            )
     return hasher.hexdigest()
 
 
@@ -1392,7 +1411,9 @@ def _fetch_mojang_manifest(content: str, formula_path: str):
         print(f"[-] Failed to fetch Mojang version manifest for {formula_path}: {ex}")
         return None
     if not isinstance(manifest, dict):
-        print(f"[-] Invalid Mojang version manifest for {formula_path}; leaving unchanged")
+        print(
+            f"[-] Invalid Mojang version manifest for {formula_path}; leaving unchanged"
+        )
         return None
     return manifest
 
@@ -1441,26 +1462,29 @@ def _resolve_mojang_server_artifact(manifest, version: str, formula_path: str):
     try:
         metadata = fetch_json(metadata_url)
     except Exception as ex:
-        print(f"[-] Failed to fetch Mojang metadata for {version} in {formula_path}: {ex}")
+        print(
+            f"[-] Failed to fetch Mojang metadata for {version} in {formula_path}: {ex}"
+        )
         return None
     downloads = metadata.get("downloads") if isinstance(metadata, dict) else None
     server = downloads.get("server") if isinstance(downloads, dict) else None
     if not isinstance(server, dict):
-        print(f"[-] Mojang metadata for {version} has no server download in {formula_path}")
+        print(
+            f"[-] Mojang metadata for {version} has no server download in {formula_path}"
+        )
         return None
     artifact_url = _validated_mojang_url(
         server.get("url"), _MOJANG_DATA_HOST, _MOJANG_SERVER_PATH_RE
     )
     expected_sha1 = server.get("sha1")
+    expected_size = server.get("size")
     if artifact_url is None:
         print(
             f"[-] Refusing unsafe Mojang server artifact URL for {version} "
             f"in {formula_path}"
         )
         return None
-    path_match = _MOJANG_SERVER_PATH_RE.match(
-        urllib.parse.urlparse(artifact_url).path
-    )
+    path_match = _MOJANG_SERVER_PATH_RE.match(urllib.parse.urlparse(artifact_url).path)
     if (
         path_match is None
         or not isinstance(expected_sha1, str)
@@ -1471,7 +1495,17 @@ def _resolve_mojang_server_artifact(manifest, version: str, formula_path: str):
             f"in {formula_path}"
         )
         return None
-    return artifact_url
+    if (
+        not isinstance(expected_size, int)
+        or isinstance(expected_size, bool)
+        or expected_size <= 0
+    ):
+        print(
+            f"[-] Refusing invalid Mojang server artifact size for {version} "
+            f"in {formula_path}"
+        )
+        return None
+    return artifact_url, expected_sha1, expected_size
 
 
 def _rewrite_mojang_bundle_pair(content, new_url, latest_version, sha256_digest):
@@ -1514,15 +1548,14 @@ def _update_mojang_bundle_formula(
             f"does not advance pinned version {current_version}"
         )
         return False
-    artifact_url = _resolve_mojang_server_artifact(
+    resolved_artifact = _resolve_mojang_server_artifact(
         manifest, latest_version, formula_path
     )
-    if artifact_url is None:
+    if resolved_artifact is None:
         return False
+    artifact_url, expected_sha1, expected_size = resolved_artifact
     if (
-        _rewrite_mojang_bundle_pair(
-            content, artifact_url, latest_version, "0" * 64
-        )
+        _rewrite_mojang_bundle_pair(content, artifact_url, latest_version, "0" * 64)
         is None
     ):
         print(
@@ -1535,7 +1568,11 @@ def _update_mojang_bundle_formula(
         f"({artifact_url})..."
     )
     try:
-        sha256_digest = download_and_compute_sha256(artifact_url)
+        sha256_digest = download_and_compute_sha256(
+            artifact_url,
+            expected_sha1=expected_sha1,
+            expected_size=expected_size,
+        )
     except Exception as ex:
         print(f"[-] Error downloading {artifact_url}: {ex}")
         return False
