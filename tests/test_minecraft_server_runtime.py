@@ -24,6 +24,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -117,6 +118,9 @@ class TestMinecraftServerLauncher(unittest.TestCase):
         (self.keg / "share" / "minecraft-server" / "server.properties").write_text(
             self.sample_properties, encoding="utf-8"
         )
+        (self.keg / "share" / "minecraft-server" / "eula.txt").write_text(
+            self.sample_eula, encoding="utf-8"
+        )
         self.fake_java = self.work / "fake-java"
         self.fake_java.write_text(FAKE_JAVA, encoding="utf-8")
         self.fake_java.chmod(0o755)
@@ -202,9 +206,7 @@ class TestMinecraftServerLauncher(unittest.TestCase):
             encoding="utf-8",
         )
         bad_java.chmod(0o755)
-        result = self.run_launcher(
-            env={"MINECRAFT_SERVER_JAVA": str(bad_java)}
-        )
+        result = self.run_launcher(env={"MINECRAFT_SERVER_JAVA": str(bad_java)})
         self.assertEqual(result.returncode, 1)
         self.assertIn("requires Java 25", result.stderr)
         self.assertIn("found none", result.stderr)
@@ -269,6 +271,61 @@ class TestMinecraftServerLauncher(unittest.TestCase):
             stat.S_IMODE((data / "server.properties").stat().st_mode), 0o600
         )
         self.assertEqual((data / "eula.txt").read_text(encoding="utf-8"), "eula=true\n")
+
+    def test_concurrent_initializer_files_are_not_overwritten(self) -> None:
+        # CodeRabbit PR #268: a concurrent first start can create the
+        # runtime files after the missing-file checks. Seed via a temp
+        # file + hard link (atomic EEXIST) so the launcher never
+        # overwrites a file created in that race window.
+        data = self.work / "race"
+        real_cp = shutil.which("cp")
+        self.assertIsNotNone(real_cp)
+        shim_dir = self.work / "shim-bin"
+        shim_dir.mkdir()
+        shim = shim_dir / "cp"
+        shim.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f"real_cp={shlex.quote(real_cp)}\n"
+            'dest="${@: -1}"\n'
+            'if [[ "$dest" == "${MINECRAFT_SERVER_VAR}/"* ]]; then\n'
+            '  if [[ ! -e "$MINECRAFT_SERVER_VAR/server.properties" && '
+            '! -L "$MINECRAFT_SERVER_VAR/server.properties" ]]; then\n'
+            '    printf "server-port=25565\\n" >"$MINECRAFT_SERVER_VAR/server.properties"\n'
+            '    chmod 600 -- "$MINECRAFT_SERVER_VAR/server.properties"\n'
+            "  fi\n"
+            '  if [[ ! -e "$MINECRAFT_SERVER_VAR/eula.txt" && '
+            '! -L "$MINECRAFT_SERVER_VAR/eula.txt" ]]; then\n'
+            '    printf "eula=true\\n" >"$MINECRAFT_SERVER_VAR/eula.txt"\n'
+            '    chmod 600 -- "$MINECRAFT_SERVER_VAR/eula.txt"\n'
+            "  fi\n"
+            "fi\n"
+            'exec "$real_cp" "$@"\n',
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+        result = self.run_launcher(
+            env={
+                "MINECRAFT_SERVER_VAR": str(data),
+                "PATH": f"{shim_dir}:{os.environ['PATH']}",
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            (data / "server.properties").read_text(encoding="utf-8"),
+            "server-port=25565\n",
+        )
+        self.assertEqual((data / "eula.txt").read_text(encoding="utf-8"), "eula=true\n")
+
+    def test_manifest_checksum_follows_source_checksum(self) -> None:
+        # CodeRabbit PR #268: the bundle updater rewrites url/version/
+        # sha256 together, so build-manifest's jar_sha256 must derive from
+        # the active source checksum instead of a stale literal.
+        self.assertNotRegex(self.source, r'jar_sha256:\s*"[0-9a-f]{64}"')
+        self.assertRegex(
+            self.source,
+            r"jar_sha256:\s+active_spec\.checksum\.hexdigest,",
+        )
 
     def test_relative_or_root_var_rejected(self) -> None:
         root_symlink = self.work / "root-symlink"
@@ -357,6 +414,135 @@ class TestMinecraftServerLauncher(unittest.TestCase):
             extracted,
         )
         self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocation_readonly_symlinked_libexec(self) -> None:
+        # CodeRabbit PR #268: materializing a 0555 symlinked libexec via
+        # cp -a after the stage-wide writable pass must restore owner-write
+        # non-following on the staged copy before sed -i; the source
+        # launcher and its read-only parent stay untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        prefix = self.work / "prefix-ro"
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "share" / "minecraft-server").mkdir(parents=True)
+        (prefix / "share" / "minecraft-server" / "server.jar").write_bytes(
+            b"not-a-real-jar\n"
+        )
+        (prefix / "share" / "minecraft-server" / "server.properties").write_text(
+            self.sample_properties, encoding="utf-8"
+        )
+        (prefix / "share" / "minecraft-server" / "eula.txt").write_text(
+            self.sample_eula, encoding="utf-8"
+        )
+        real_libexec = self.work / "real-libexec-ro"
+        real_libexec.mkdir()
+        original = (
+            "#!/usr/bin/env bash\n"
+            'MINECRAFT_SERVER_VERSION="26.4"\n'
+            'MINECRAFT_SERVER_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+            'MINECRAFT_SERVER_VAR_DEFAULT="/opt/brew/var/minecraft-server"\n'
+        )
+        launcher = real_libexec / "minecraft-server"
+        launcher.write_text(original, encoding="utf-8")
+        launcher.chmod(0o555)
+        real_libexec.chmod(0o555)
+        (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+        (prefix / "bin" / "minecraft-server").symlink_to("../libexec/minecraft-server")
+        out = self.work / "out-ro"
+        try:
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "minecraft-server",
+                    "--version",
+                    "26.4",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "minecraft-server").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'MINECRAFT_SERVER_JAVA="${MINECRAFT_SERVER_JAVA:-java}"', extracted
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+            self.assertEqual(real_libexec.stat().st_mode & 0o777, 0o555)
+        finally:
+            real_libexec.chmod(0o755)
+            launcher.chmod(0o755)
+
+    def test_relocation_relative_launcher_link(self) -> None:
+        # CodeRabbit PR #268: with libexec -> share/libexec and a relative
+        # launcher link ../real-launcher, copy the target cached before
+        # materializing libexec so it does not resolve to a missing
+        # top-level path.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        prefix = self.work / "prefix-rel"
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "share" / "libexec").mkdir(parents=True)
+        (prefix / "share" / "minecraft-server").mkdir(parents=True)
+        (prefix / "share" / "minecraft-server" / "server.jar").write_bytes(
+            b"not-a-real-jar\n"
+        )
+        (prefix / "share" / "minecraft-server" / "server.properties").write_text(
+            self.sample_properties, encoding="utf-8"
+        )
+        original = (
+            "#!/usr/bin/env bash\n"
+            'MINECRAFT_SERVER_VERSION="26.4"\n'
+            'MINECRAFT_SERVER_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+            'MINECRAFT_SERVER_VAR_DEFAULT="/opt/brew/var/minecraft-server"\n'
+        )
+        real_launcher = prefix / "share" / "real-launcher"
+        real_launcher.write_text(original, encoding="utf-8")
+        source_link = prefix / "share" / "libexec" / "minecraft-server"
+        source_link.symlink_to("../real-launcher")
+        (prefix / "libexec").symlink_to("share/libexec", target_is_directory=True)
+        (prefix / "bin" / "minecraft-server").symlink_to("../libexec/minecraft-server")
+        out = self.work / "out-rel"
+        result = subprocess.run(
+            [
+                "bash",
+                str(BUILD),
+                "--package",
+                "minecraft-server",
+                "--version",
+                "26.4",
+                "--input-dir",
+                str(prefix),
+                "--out-dir",
+                str(out),
+                "--script-only",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        extracted = (out / "extracted" / "libexec" / "minecraft-server").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'MINECRAFT_SERVER_JAVA="${MINECRAFT_SERVER_JAVA:-java}"', extracted
+        )
+        self.assertNotIn("/opt/brew", extracted)
+        self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+        self.assertTrue(source_link.is_symlink())
+        self.assertEqual(os.readlink(source_link), "../real-launcher")
 
 
 class TestMinecraftServerMojangLivecheck(unittest.TestCase):

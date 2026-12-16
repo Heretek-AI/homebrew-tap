@@ -1688,6 +1688,13 @@ relocate_minecraft_server() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/minecraft-server"
   [[ -f "$launcher" ]] || return 0
+  # Cache the resolved launcher target before replacing a symlinked
+  # libexec: a relative launcher link (e.g. ../real-launcher inside
+  # libexec -> share/libexec) resolves against its original directory and
+  # would point at a missing path after materializing libexec at the top
+  # level. Copy the cached target into the staged launcher instead.
+  local launcher_source
+  launcher_source="$(readlink -f -- "$launcher")"
   # Normalize symlinked parents before editing: `cp -a` staging preserves
   # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
   # through it would rewrite the caller's original launcher instead of
@@ -1698,12 +1705,17 @@ relocate_minecraft_server() {
     rm -f -- "$keg/libexec"
     mkdir -p "$keg/libexec"
     cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # cp -a preserves the source directory/file modes on the staged copy;
+    # a 0555 source libexec would leave the private copy read-only and
+    # make the sed -i rewrite below fail with Permission denied. Restore
+    # owner-write non-following on the staged copy only so the caller's
+    # source tree (and any external link target) is untouched.
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} +
   fi
   if [[ -L "$launcher" ]]; then
-    local resolved_launcher
-    resolved_launcher="$(readlink -f -- "$launcher")"
     rm -f -- "$launcher"
-    cp -a -- "$resolved_launcher" "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+    chmod u+w -- "$launcher"
   fi
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \

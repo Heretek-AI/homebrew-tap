@@ -935,13 +935,9 @@ end
         # not embed the release version, so the bundle updater must
         # resolve latest.release -> version metadata -> downloads.server
         # .url and rewrite url/version/sha256 together.
-        manifest_url = (
-            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-        )
+        manifest_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
         new_sha1 = "a" * 40
-        new_url = (
-            f"https://piston-data.mojang.com/v1/objects/{new_sha1}/server.jar"
-        )
+        new_url = f"https://piston-data.mojang.com/v1/objects/{new_sha1}/server.jar"
         metadata_url = (
             f"https://piston-meta.mojang.com/v1/packages/{'b' * 40}/26.5.json"
         )
@@ -957,9 +953,7 @@ end
             ],
         }
         metadata = {
-            "downloads": {
-                "server": {"url": new_url, "sha1": new_sha1, "size": 12345}
-            }
+            "downloads": {"server": {"url": new_url, "sha1": new_sha1, "size": 12345}}
         }
         new_digest = "d" * 64
 
@@ -998,12 +992,186 @@ end
                 [call.args for call in fetch.call_args_list],
                 [(manifest_url,), (metadata_url,)],
             )
-            download.assert_called_once_with(new_url)
+            download.assert_called_once_with(new_url, expected_sha1=new_sha1)
+
+    def test_update_bundle_release_formula_mojang_rejects_response_sha1_mismatch(self):
+        # CodeRabbit PR #268/#269: the resolver checks URL-vs-metadata
+        # SHA-1 but the response body must also hash to that SHA-1 before
+        # the formula is rewritten; a mismatch leaves the formula
+        # unchanged so a later retry can recover.
+        import urllib.request
+
+        manifest_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+        expected_sha1 = "a" * 40
+        artifact_url = (
+            f"https://piston-data.mojang.com/v1/objects/{expected_sha1}/server.jar"
+        )
+        metadata_url = (
+            f"https://piston-meta.mojang.com/v1/packages/{'b' * 40}/26.5.json"
+        )
+        manifest = {
+            "latest": {"release": "26.5"},
+            "versions": [{"id": "26.5", "url": metadata_url}],
+        }
+        metadata = {
+            "downloads": {"server": {"url": artifact_url, "sha1": expected_sha1}}
+        }
+        body = b"corrupted-or-unrelated-bytes"
+
+        class _Resp:
+            def __init__(self):
+                self._sent = False
+
+            def getheader(self, name, default=None):
+                if name == "Content-Length":
+                    return str(len(body))
+                return default
+
+            def read(self, _n=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_fetch(url, token=None):
+            if url == manifest_url:
+                return manifest
+            if url == metadata_url:
+                return metadata
+            raise AssertionError(f"unexpected fetch: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json", side_effect=fake_fetch),
+                patch.object(urllib.request, "urlopen", return_value=_Resp()),
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertFalse(changed)
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_MOJANG_FORMULA
+            )
+
+    def test_update_bundle_release_formula_mojang_verifies_response_sha1(self):
+        # The successful download path computes SHA-1 and SHA-256 from the
+        # same streamed response, checks the Mojang SHA-1, and writes the
+        # formula only after it matches.
+        import urllib.request
+
+        manifest_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+        body = b"matching-server-jar-bytes"
+        expected_sha1 = hashlib.sha1(body).hexdigest()
+        artifact_url = (
+            f"https://piston-data.mojang.com/v1/objects/{expected_sha1}/server.jar"
+        )
+        metadata_url = (
+            f"https://piston-meta.mojang.com/v1/packages/{'b' * 40}/26.5.json"
+        )
+        manifest = {
+            "latest": {"release": "26.5"},
+            "versions": [{"id": "26.5", "url": metadata_url}],
+        }
+        metadata = {
+            "downloads": {"server": {"url": artifact_url, "sha1": expected_sha1}}
+        }
+
+        class _Resp:
+            def __init__(self):
+                self._sent = False
+
+            def getheader(self, name, default=None):
+                if name == "Content-Length":
+                    return str(len(body))
+                return default
+
+            def read(self, _n=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_fetch(url, token=None):
+            if url == manifest_url:
+                return manifest
+            if url == metadata_url:
+                return metadata
+            raise AssertionError(f"unexpected fetch: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json", side_effect=fake_fetch),
+                patch.object(urllib.request, "urlopen", return_value=_Resp()),
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False, base_dir=tmpdir
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn('version "26.5"', updated)
+            self.assertIn(f'url "{artifact_url}"', updated)
+            self.assertIn(f'sha256 "{hashlib.sha256(body).hexdigest()}"', updated)
+
+    def test_download_and_compute_sha256_verifies_expected_sha1(self):
+        import urllib.request
+
+        body = b"payload"
+        expected_sha1 = hashlib.sha1(body).hexdigest()
+
+        class _Resp:
+            def __init__(self):
+                self._sent = False
+
+            def getheader(self, name, default=None):
+                return None
+
+            def read(self, _n=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with patch.object(
+            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp()
+        ):
+            digest = update_formulae.download_and_compute_sha256(
+                "https://example.com/x", expected_sha1=expected_sha1
+            )
+        self.assertEqual(digest, hashlib.sha256(body).hexdigest())
+        with patch.object(
+            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp()
+        ):
+            with self.assertRaises(ValueError):
+                update_formulae.download_and_compute_sha256(
+                    "https://example.com/x", expected_sha1="f" * 40
+                )
 
     def test_update_bundle_release_formula_mojang_no_advance_unchanged(self):
-        manifest_url = (
-            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-        )
+        manifest_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
         manifest = {
             "latest": {"release": "26.4"},
             "versions": [
@@ -1035,9 +1203,7 @@ end
             )
 
     def test_update_bundle_release_formula_mojang_refuses_unsafe_artifact(self):
-        manifest_url = (
-            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-        )
+        manifest_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
         new_sha1 = "a" * 40
         metadata_url = (
             f"https://piston-meta.mojang.com/v1/packages/{'b' * 40}/26.5.json"
@@ -1053,9 +1219,7 @@ end
         for unsafe_url in unsafe_urls:
             with self.subTest(unsafe_url=unsafe_url):
                 metadata = {
-                    "downloads": {
-                        "server": {"url": unsafe_url, "sha1": new_sha1}
-                    }
+                    "downloads": {"server": {"url": unsafe_url, "sha1": new_sha1}}
                 }
 
                 def fake_fetch(url, token=None):
@@ -1086,9 +1250,7 @@ end
                     )
 
     def test_update_bundle_release_formula_mojang_refuses_sha1_mismatch(self):
-        manifest_url = (
-            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-        )
+        manifest_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
         new_sha1 = "a" * 40
         artifact_url = (
             f"https://piston-data.mojang.com/v1/objects/{new_sha1}/server.jar"
@@ -1100,11 +1262,7 @@ end
             "latest": {"release": "26.5"},
             "versions": [{"id": "26.5", "url": metadata_url}],
         }
-        metadata = {
-            "downloads": {
-                "server": {"url": artifact_url, "sha1": "f" * 40}
-            }
-        }
+        metadata = {"downloads": {"server": {"url": artifact_url, "sha1": "f" * 40}}}
 
         def fake_fetch(url, token=None):
             if url == manifest_url:
@@ -1415,6 +1573,7 @@ end
             output = captured.getvalue()
             self.assertIn("the formula URL was not checked", output)
             self.assertNotIn("already at", output)
+
     def test_config_excludes_autoupdate_false_packages(self):
         # CodeRabbit PR #254: tryton tracks the develop branch for
         # check_upstreams change detection but must not be scheduled
@@ -1472,6 +1631,7 @@ end
                 )
             self.assertFalse(changed)
             self.assertEqual(formula_file.read_text(encoding="utf-8"), pypi_formula)
+
     def test_update_upstream_release_formula_mantisbt_release_tag(self):
         # MantisBT tags are release-<version> (no GitHub Release
         # objects) and brew derives the version from the tag URL (an

@@ -2309,7 +2309,7 @@
       "branch": "main",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "a0b440c1718b21bc039788e53d2cdf90c26d65d452b464cd59b47294e4bbae7b",
+      "formula_sha256": "ce416bda271f4fa2dd4a1df29b1f1c119ce0cf1d37729b2f1e292f20a31ad0e3",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -2348,7 +2348,7 @@
       "repo": "Mojang/minecraft-server",
       "track": "bundle_release",
       "timeout_minutes": 60,
-      "formula_sha256": "75bfb33c683fea20ae540251a45731a71593c16346a5f1415fb22d8596e121be",
+      "formula_sha256": "355a1a732f704a8e193ced43eab09463045243db40ddc32749ccf7628b38c0e8",
       "variants": {
         "cpu": {
           "status": "enabled",

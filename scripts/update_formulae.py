@@ -372,12 +372,19 @@ def fetch_json(url: str, token: str = None) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def download_and_compute_sha256(url: str, token: str = None) -> str:
+def download_and_compute_sha256(
+    url: str, token: str = None, expected_sha1: str = None
+) -> str:
+    if expected_sha1 is not None and not re.fullmatch(
+        r"[0-9a-fA-F]{40}", expected_sha1
+    ):
+        raise ValueError(f"Invalid expected SHA-1 for {url}: {expected_sha1!r}")
     req = urllib.request.Request(url)
     req.add_header("User-Agent", "Homebrew-Tap-Updater")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    hasher = hashlib.sha256()
+    sha256_hasher = hashlib.sha256()
+    sha1_hasher = hashlib.sha1() if expected_sha1 is not None else None
     received = 0
     expected = None
     with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
@@ -388,13 +395,22 @@ def download_and_compute_sha256(url: str, token: str = None) -> str:
             except ValueError:
                 expected = None
         while chunk := resp.read(65536):
-            hasher.update(chunk)
+            sha256_hasher.update(chunk)
+            if sha1_hasher is not None:
+                sha1_hasher.update(chunk)
             received += len(chunk)
     if expected is not None and received < expected:
         raise ValueError(
             f"Incomplete download from {url}: received {received} of {expected} bytes"
         )
-    return hasher.hexdigest()
+    if sha1_hasher is not None:
+        actual_sha1 = sha1_hasher.hexdigest()
+        if actual_sha1 != expected_sha1.lower():
+            raise ValueError(
+                f"SHA-1 mismatch for {url}: expected {expected_sha1.lower()}, "
+                f"got {actual_sha1}"
+            )
+    return sha256_hasher.hexdigest()
 
 
 def get_latest_release(repo: str, token: str = None, tag: str = None) -> dict:
@@ -1418,7 +1434,9 @@ def _fetch_mojang_manifest(content: str, formula_path: str):
         print(f"[-] Failed to fetch Mojang version manifest for {formula_path}: {ex}")
         return None
     if not isinstance(manifest, dict):
-        print(f"[-] Invalid Mojang version manifest for {formula_path}; leaving unchanged")
+        print(
+            f"[-] Invalid Mojang version manifest for {formula_path}; leaving unchanged"
+        )
         return None
     return manifest
 
@@ -1467,12 +1485,16 @@ def _resolve_mojang_server_artifact(manifest, version: str, formula_path: str):
     try:
         metadata = fetch_json(metadata_url)
     except Exception as ex:
-        print(f"[-] Failed to fetch Mojang metadata for {version} in {formula_path}: {ex}")
+        print(
+            f"[-] Failed to fetch Mojang metadata for {version} in {formula_path}: {ex}"
+        )
         return None
     downloads = metadata.get("downloads") if isinstance(metadata, dict) else None
     server = downloads.get("server") if isinstance(downloads, dict) else None
     if not isinstance(server, dict):
-        print(f"[-] Mojang metadata for {version} has no server download in {formula_path}")
+        print(
+            f"[-] Mojang metadata for {version} has no server download in {formula_path}"
+        )
         return None
     artifact_url = _validated_mojang_url(
         server.get("url"), _MOJANG_DATA_HOST, _MOJANG_SERVER_PATH_RE
@@ -1484,9 +1506,7 @@ def _resolve_mojang_server_artifact(manifest, version: str, formula_path: str):
             f"in {formula_path}"
         )
         return None
-    path_match = _MOJANG_SERVER_PATH_RE.match(
-        urllib.parse.urlparse(artifact_url).path
-    )
+    path_match = _MOJANG_SERVER_PATH_RE.match(urllib.parse.urlparse(artifact_url).path)
     if (
         path_match is None
         or not isinstance(expected_sha1, str)
@@ -1497,7 +1517,7 @@ def _resolve_mojang_server_artifact(manifest, version: str, formula_path: str):
             f"in {formula_path}"
         )
         return None
-    return artifact_url
+    return artifact_url, expected_sha1
 
 
 def _rewrite_mojang_bundle_pair(content, new_url, latest_version, sha256_digest):
@@ -1540,15 +1560,14 @@ def _update_mojang_bundle_formula(
             f"does not advance pinned version {current_version}"
         )
         return False
-    artifact_url = _resolve_mojang_server_artifact(
+    resolved_artifact = _resolve_mojang_server_artifact(
         manifest, latest_version, formula_path
     )
-    if artifact_url is None:
+    if resolved_artifact is None:
         return False
+    artifact_url, expected_sha1 = resolved_artifact
     if (
-        _rewrite_mojang_bundle_pair(
-            content, artifact_url, latest_version, "0" * 64
-        )
+        _rewrite_mojang_bundle_pair(content, artifact_url, latest_version, "0" * 64)
         is None
     ):
         print(
@@ -1561,7 +1580,9 @@ def _update_mojang_bundle_formula(
         f"({artifact_url})..."
     )
     try:
-        sha256_digest = download_and_compute_sha256(artifact_url)
+        sha256_digest = download_and_compute_sha256(
+            artifact_url, expected_sha1=expected_sha1
+        )
     except Exception as ex:
         print(f"[-] Error downloading {artifact_url}: {ex}")
         return False

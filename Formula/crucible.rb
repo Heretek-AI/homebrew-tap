@@ -41,6 +41,12 @@ class Crucible < Formula
   end
 
   def install
+    # Derive the upstream commit identity from the selected commit-archive
+    # URL so update_upstream_commit_formula's URL/version bump keeps the
+    # build manifest synchronized without a stale literal.
+    upstream_commit = active_spec.url.to_s[%r{/archive/([0-9a-f]{40})\.tar\.gz\z}, 1]
+    odie "cannot derive upstream_commit from source URL: #{active_spec.url}" if upstream_commit.nil?
+
     rocm = rocm_root
     hipcc = "#{rocm}/bin/hipcc"
     odie("hipcc not found at #{hipcc}") unless File.executable?(hipcc)
@@ -138,7 +144,7 @@ class Crucible < Formula
       version:         version.to_s,
       arch:            Hardware::CPU.arch.to_s,
       gpu_arch:        "gfx1151",
-      upstream_commit: "9dfc8dc7debf950ebaa06aa4653cc9f94b174d65",
+      upstream_commit: upstream_commit,
       rocm_root:       rocm,
       hipcc:           hipcc,
       plugins:         plugin_families.map { |family| "lib/libcrucible_#{family}.so" },
@@ -226,6 +232,8 @@ class Crucible < Formula
     assert_equal version.to_s, manifest["version"]
     assert_equal "rocm", manifest["variant"]
     assert_equal "gfx1151", manifest["gpu_arch"]
+    assert_equal active_spec.url.to_s[%r{/archive/([0-9a-f]{40})\.tar\.gz\z}, 1],
+                 manifest["upstream_commit"]
     assert_equal plugin_families.map { |family| "lib/libcrucible_#{family}.so" },
                  manifest["plugins"]
   end

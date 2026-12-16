@@ -521,19 +521,22 @@ class TestPackagesJson(unittest.TestCase):
         # text keg: pinned server.jar + self-locating launcher, no ELF,
         # loopback 127.0.0.1:18138 (wave54c assigned port), Java 25, and a
         # proprietary Minecraft EULA posture.
-        formula = (REPO_ROOT / "Formula" / "minecraft-server.rb").read_text(
-            encoding="utf-8"
-        )
+        formula_bytes = (REPO_ROOT / "Formula" / "minecraft-server.rb").read_bytes()
+        formula = formula_bytes.decode("utf-8")
         self.assertIn("license :cannot_represent", formula)
-        self.assertIn(
-            'url "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar"',
+        # CodeRabbit PR #268: derive the selected release and artifact
+        # from the live formula instead of freezing 26.4 and its SHA-256;
+        # the Mojang updater rewrites url/version/sha256 together.
+        version_match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(version_match)
+        formula_version = version_match.group(1)
+        url_match = re.search(
+            r'(?m)^\s*url\s+"https://piston-data\.mojang\.com/v1/objects/'
+            r'([0-9a-f]{40})/server\.jar"$',
             formula,
         )
-        self.assertIn('version "26.4"', formula)
-        self.assertIn(
-            'sha256 "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d"',
-            formula,
-        )
+        self.assertIsNotNone(url_match)
+        self.assertRegex(formula, r'(?m)^\s*sha256\s+"[0-9a-f]{64}"$')
         self.assertIn('depends_on "openjdk@25"', formula)
         self.assertIn("Minecraft EULA", formula)
         self.assertIn("server-port=18138", formula)
@@ -543,7 +546,7 @@ class TestPackagesJson(unittest.TestCase):
         entry = data["packages"]["minecraft-server"]
         self.assertEqual(entry["formula"], "minecraft-server")
         self.assertEqual(entry["repo"], "Mojang/minecraft-server")
-        self.assertEqual(entry["version"], "26.4")
+        self.assertEqual(entry["version"], formula_version)
         self.assertEqual(entry["binaries"], ["bin/minecraft-server"])
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
@@ -555,8 +558,12 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(entry["repo"], pin["repo"])
         self.assertEqual(entry["formula"], pin["formula"])
         self.assertEqual(pin["track"], "bundle_release")
-        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "26.4")
-        self.assertNotEqual(pin["formula_sha256"], "0" * 64)
+        self.assertEqual(
+            pin["formula_sha256"], hashlib.sha256(formula_bytes).hexdigest()
+        )
+        # Historical bottle build state, not source-selection metadata.
+        self.assertIsInstance(pin["variants"]["cpu"]["last_built_commit"], str)
+        self.assertTrue(pin["variants"]["cpu"]["last_built_commit"])
         ports = json.loads(
             (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
         )
@@ -3847,7 +3854,7 @@ class TestPackagesJson(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             anchored = index.read_text(encoding="utf-8")
             self.assertIn('<head>\n    <base href="/">', anchored)
-            self.assertIn('./assets/index-test.js', anchored)
+            self.assertIn("./assets/index-test.js", anchored)
             # Re-running on the same tree must not duplicate <base>.
             again = run(["ruby", "-e", ruby, str(site)])
             self.assertEqual(again.returncode, 0, again.stderr)
@@ -3936,9 +3943,7 @@ class TestPackagesJson(unittest.TestCase):
                 with urllib.request.urlopen(url, timeout=5) as response:
                     return response.status, response.read().decode("utf-8")
 
-            def start(
-                port: int, var: Path, **extra: str
-            ) -> subprocess.Popen[str]:
+            def start(port: int, var: Path, **extra: str) -> subprocess.Popen[str]:
                 env = dict(os.environ)
                 env.pop("HISTORY_ROUTER_MODE", None)
                 env.pop("JELLYFIN_VUE_CONFIG_FILE", None)
@@ -6387,7 +6392,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # still win, and CRLF lines are tolerated.
             secret = tmp / "home" / ".homebrew" / "services" / "grimmory.secrets"
             secret.parent.mkdir(parents=True)
-            secret.write_text("DATABASE_PASSWORD=from-secrets-file\r\n", encoding="utf-8")
+            secret.write_text(
+                "DATABASE_PASSWORD=from-secrets-file\r\n", encoding="utf-8"
+            )
             secret.chmod(0o600)
             loaded = run([str(launcher)], env=env)
             self.assertEqual(loaded.returncode, 0, loaded.stderr)
@@ -6398,7 +6405,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(shell_wins.returncode, 0, shell_wins.stderr)
             self.assertIn("DATABASE_PASSWORD=from-shell\n", shell_wins.stdout)
             custom_secret = tmp / "custom.secrets"
-            custom_secret.write_text("DATABASE_PASSWORD=from-custom-file\n", encoding="utf-8")
+            custom_secret.write_text(
+                "DATABASE_PASSWORD=from-custom-file\n", encoding="utf-8"
+            )
             custom_env = dict(env)
             custom_env["GRIMMORY_SECRETS_FILE"] = str(custom_secret)
             custom = run([str(launcher)], env=custom_env)
