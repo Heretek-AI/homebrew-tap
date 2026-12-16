@@ -3404,6 +3404,44 @@
           "reason": "PHP/Drupal web application; no Vulkan backend upstream"
         }
       }
+    },
+    "gerbera": {
+      "formula": "gerbera",
+      "remote": "https://github.com/gerbera/gerbera.git",
+      "repo": "gerbera/gerbera",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "add72d5a073e4b9c436cdeb979f9d5b1479da6107128e335834757f1305d75cd",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v3.3.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C++ UPnP media server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "CPU-only C++ UPnP media server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "CPU-only C++ UPnP media server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

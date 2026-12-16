@@ -896,6 +896,36 @@
       ],
       "libraries": [],
       "note": "Drupal 10.6 farm record keeping web application installed from upstream's prebuilt farmOS-3.5.13.tar.gz release asset (web/ with Drupal core 10.6.23, the farm profile and contrib modules/themes, plus the Composer vendor/ tree and Drush 12.5.3, staged under libexec/farmos-app). Text launcher (bin/farmos -> libexec/farmos, no ELF anywhere in the keg so the publish job builds it --script-only) supervises nginx + php-fpm and provides a drush subcommand; it copies the codebase into the writable state tree FARMOS_VAR/app and keeps web/sites at FARMOS_VAR/sites via a relative symlink so settings.php, public files and private files survive updates. Standalone relocation (relocate_farmos in pkg/build-standalone.sh) rewrites the baked php/php-fpm/nginx paths to php, php-fpm and nginx from PATH and defaults state to <package>/var/farmos. The host must provide PHP 8.1+ (8.3 recommended, matching the upstream Docker image) with pdo_pgsql/pdo_mysql/pdo_sqlite, gd, xml, curl, mbstring, zip, bcmath, exif and intl, php-fpm and nginx; the optional GEOS PHP extension is not bundled. A database is external and not bundled (PostgreSQL >= 12 with pg_trgm recommended, MariaDB/MySQL or SQLite supported): create the database/user, write sites/default/settings.php (mode 0600) and run `farmos drush site:install farm` once (or use the web installer). Defaults to 127.0.0.1:18130 (FARMOS_HOST/FARMOS_PORT; upstream Docker default port 80); plain HTTP only, front with a TLS reverse proxy. Schedule `farmos drush cron` yourself and run `farmos drush updatedb -y` after upgrades."
+    },
+    "gerbera": {
+      "formula": "gerbera",
+      "repo": "gerbera/gerbera",
+      "version": "3.3.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/gerbera",
+        "libexec/gerbera.real"
+      ],
+      "libraries": [
+        "lib/libupnp.so.22",
+        "lib/libixml.so.22",
+        "lib/libspdlog.so.1.17",
+        "lib/libfmt.so.12",
+        "lib/libjsoncpp.so.27",
+        "lib/libpugixml.so.1",
+        "lib/libduktape.so.207",
+        "lib/libtag.so.2",
+        "lib/libmagic.so.1",
+        "lib/libexif.so.12",
+        "lib/libebml.so.5",
+        "lib/libmatroska.so.7",
+        "lib/libicui18n.so.79",
+        "lib/libicuio.so.79",
+        "lib/libicuuc.so.79",
+        "lib/libicudata.so.79"
+      ],
+      "note": "C++ UPnP/DLNA media server built from the pinned v3.3.0 source tarball with CMake (upstream publishes no Linux/macOS binary release assets; Docker images are upstream's binary distribution). Built with pupnp/libupnp, SQLite storage, TagLib, libexif, libmagic, libmatroska/libebml, duktape scripting, curl and ICU; MySQL/PostgreSQL storage, libexiv2, ffmpeg/libavcodec, wavpack, ffmpegthumbnailer, LastFM, libzippp/ZIP package download, libsystemd and npupnp are not compiled. The self-locating launcher seeds the editable config on first run at <package>/var/gerbera/config.xml (mode 600, loopback 127.0.0.1:18107, accounts enabled with a generated 64-hex admin password; the pkgshare copy is the pristine sample carrying the generate marker and grb_udn_auto UDN) and exports GERBERA_DATADIR=<package>/share/gerbera for the bundled sqlite3.sql/JS data. Standalone relocation (relocate_gerbera in pkg/build-standalone.sh) rewrites the launcher's baked keg libexec/sample/var paths and the sample's opt/keg roots to package-relative tokens/paths and bundles the Homebrew-linked library closure listed in libraries from the dep kegs. The host must provide libcurl.so.4, libsqlite3.so.0, libuuid.so.1, zlib, glibc and libstdc++ on the loader path (Debian libcurl4/libsqlite3-0/libuuid1/zlib1g or equivalent). SSDP discovery uses UDP 1900 and a loopback bind is local-only; for LAN UPnP clients set <ip> to a specific LAN interface address (Gerbera cannot bind 0.0.0.0) and front public UI access with your own TLS reverse proxy. SQLite database gerbera.db and a generated UDN live under <package>/var/gerbera. CPU only; no ROCm/GPU libraries."
     }
   }
 }

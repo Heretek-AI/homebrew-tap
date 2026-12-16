@@ -3431,6 +3431,152 @@ relocate_farmos() {
 }
 relocate_farmos
 
+# Gerbera standalone relocation. The Homebrew keg is a cmake-built C++
+# server moved to libexec/gerbera.real with a self-locating shell launcher
+# at libexec/gerbera (bin/gerbera symlink), plus share/gerbera (web, js,
+# sqlite3.sql and the pristine config.xml sample) and var/gerbera. The
+# launcher bakes the keg's libexec/opt_pkgshare/var paths; the sample bakes
+# the opt_pkgshare and var roots. Rewrite:
+#   * GERBERA_REAL_BIN/GERBERA_SAMPLE/GERBERA_VAR_DEFAULT become
+#     package-relative paths derived from the launcher's own real path.
+#   * The sample's baked opt share root becomes __GERBERA_PKG_ROOT__/share/gerbera
+#     and its baked var root becomes __GERBERA_VAR_DIR__; the launcher
+#     substitutes both tokens at seed time on the consuming host (keg
+#     samples have no tokens, so keg seeding is a no-op).
+#   * var/gerbera (seed target/data dir) ships pre-created because no
+#     post_install runs on a standalone host.
+#   * The Homebrew-linked shared-library closure is copied from the dep
+#     kegs into lib/ (the deep RPATH rewrite below points bin/ and
+#     libexec/ ELFs at $ORIGIN/../lib and lib/* at $ORIGIN). Bundled:
+#     libupnp + libixml, spdlog, fmt, jsoncpp, pugixml, duktape, taglib,
+#     libmagic, libexif, libebml, libmatroska and ICU 79 (i18n/io/uc/data).
+#     libcurl.so.4, libsqlite3.so.0, libuuid.so.1, zlib, glibc and
+#     libstdc++ stay host-loader dependencies (documented in
+#     pkg/packages.json and the formula caveats).
+relocate_gerbera() {
+  [[ "$PACKAGE" == "gerbera" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/gerbera"
+  [[ -e "$launcher" ]] || return 0
+  # Normalize symlinked parents before edits (cp -a preserves absolute
+  # links verbatim; sed/cp through them would touch the caller's tree).
+  local gerbera_dir
+  for gerbera_dir in libexec share share/gerbera var lib; do
+    if [[ -L "$keg/$gerbera_dir" ]]; then
+      local resolved_dir
+      resolved_dir="$(readlink -f -- "$keg/$gerbera_dir")"
+      rm -f -- "$keg/$gerbera_dir"
+      mkdir -p "$keg/$gerbera_dir"
+      if [[ -d "$resolved_dir" ]]; then
+        cp -a "$resolved_dir"/. "$keg/$gerbera_dir"/
+        find -P "$keg/$gerbera_dir" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+      fi
+    elif [[ -d "$keg/$gerbera_dir" ]]; then
+      chmod u+w -- "$keg/$gerbera_dir" 2>/dev/null || true
+    fi
+  done
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  chmod u+w -- "$launcher" 2>/dev/null || true
+  local sample="$keg/share/gerbera/config.xml"
+  if [[ -L "$sample" ]]; then
+    local resolved_sample
+    resolved_sample="$(readlink -f -- "$sample")"
+    rm -f -- "$sample"
+    cp -a -- "$resolved_sample" "$sample"
+  fi
+  [[ -f "$sample" ]] && chmod u+w -- "$sample" 2>/dev/null || true
+
+  local baked_sample baked_var baked_share baked_var_root brew_prefix
+  baked_sample="$(sed -n 's|^GERBERA_SAMPLE="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  baked_var="$(sed -n 's|^GERBERA_VAR_DEFAULT="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  baked_share="$(dirname -- "$baked_sample")"
+  # GERBERA_VAR_DEFAULT is <brew_prefix>/var/gerbera; <brew_prefix>/opt
+  # holds the dep kegs the binary linked against.
+  baked_var_root="$(dirname -- "$baked_var")"
+  brew_prefix="$(dirname -- "$baked_var_root")"
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^GERBERA_REAL_BIN=.*|GERBERA_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/gerbera.real"|' \
+    -e 's|^GERBERA_SAMPLE=.*|GERBERA_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/gerbera/config.xml"|' \
+    -e 's|^GERBERA_VAR_DEFAULT=.*|GERBERA_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gerbera"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone libexec/sample/var paths)\n' "$launcher"
+
+  if [[ -f "$sample" && -n "$baked_share" && -n "$baked_var" ]]; then
+    local esc_share esc_var
+    esc_share="$(printf '%s' "$baked_share" | sed 's/[&|\\]/\\&/g')"
+    esc_var="$(printf '%s' "$baked_var" | sed 's/[&|\\]/\\&/g')"
+    sed -i \
+      -e "s|$esc_share|__GERBERA_PKG_ROOT__/share/gerbera|g" \
+      -e "s|$esc_var|__GERBERA_VAR_DIR__|g" \
+      "$sample"
+    printf 'relocated: %s (standalone sample paths)\n' "$sample"
+  fi
+
+  mkdir -p "$keg/var/gerbera"
+  chmod u+w -- "$keg/var" "$keg/var/gerbera" 2>/dev/null || true
+  printf 'relocated: %s (standalone var/gerbera)\n' "$keg/var"
+
+  if [[ -n "$baked_var_root" ]]; then
+    mkdir -p "$keg/lib"
+    chmod u+w -- "$keg/lib" 2>/dev/null || true
+    local dep_lib dep_name dep_src candidate input_root
+    input_root="$(cd "$INPUT_DIR" && pwd -P)"
+    for dep_lib in \
+      libupnp.so.22 libixml.so.22 \
+      libspdlog.so.1.17 libfmt.so.12 \
+      libjsoncpp.so.27 libpugixml.so.1 \
+      libduktape.so.207 libtag.so.2 \
+      libmagic.so.1 libexif.so.12 \
+      libebml.so.5 libmatroska.so.7 \
+      libicui18n.so.79 libicuio.so.79 libicuuc.so.79 libicudata.so.79; do
+      case "$dep_lib" in
+      libupnp.so.22 | libixml.so.22) dep_name="libupnp" ;;
+      libspdlog.so.1.17) dep_name="spdlog" ;;
+      libfmt.so.12) dep_name="fmt" ;;
+      libjsoncpp.so.27) dep_name="jsoncpp" ;;
+      libpugixml.so.1) dep_name="pugixml" ;;
+      libduktape.so.207) dep_name="duktape" ;;
+      libtag.so.2) dep_name="taglib" ;;
+      libmagic.so.1) dep_name="libmagic" ;;
+      libexif.so.12) dep_name="libexif" ;;
+      libebml.so.5) dep_name="libebml" ;;
+      libmatroska.so.7) dep_name="libmatroska" ;;
+      libicui18n.so.79 | libicuio.so.79 | libicuuc.so.79 | libicudata.so.79) dep_name="icu4c@79" ;;
+      *)
+        die "relocate_gerbera: unsupported bundled library $dep_lib"
+        ;;
+      esac
+      dep_src=""
+      for candidate in \
+        "$brew_prefix/opt/$dep_name/lib/$dep_lib" \
+        "$(dirname -- "$(dirname -- "$(dirname -- "$(readlink -f -- "$INPUT_DIR")")")")/opt/$dep_name/lib/$dep_lib" \
+        "$input_root/opt/$dep_name/lib/$dep_lib"; do
+        if [[ -f "$candidate" ]]; then
+          dep_src="$candidate"
+          break
+        fi
+      done
+      if [[ -n "$dep_src" ]]; then
+        if [[ -L "$keg/lib/$dep_lib" ]]; then
+          rm -f -- "$keg/lib/$dep_lib"
+        fi
+        cp -L -- "$dep_src" "$keg/lib/$dep_lib"
+        chmod u+w -- "$keg/lib/$dep_lib"
+        printf 'bundled: %s -> %s/lib/%s\n' "$dep_src" "$keg" "$dep_lib"
+      else
+        die "relocate_gerbera: bundled library source not found for $dep_lib (tried $brew_prefix/opt/$dep_name/lib/)"
+      fi
+    done
+  fi
+}
+relocate_gerbera
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

@@ -6206,6 +6206,104 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("API_HOST", section)
         self.assertIn("JWT_SECRET", section)
 
+    def test_gerbera_standalone_registration_and_port(self):
+        # Gerbera is a C++ CMake UPnP/DLNA media server built from the
+        # pinned v3.3.0 source tarball (upstream publishes no Linux/macOS
+        # release assets, only Docker images). It is not script-only: the
+        # launcher is a shell script, but libexec/gerbera.real is the ELF
+        # the validator checks and the builder bundles the Homebrew-linked
+        # shared-library closure under lib/. Port 18107 is the assigned
+        # wave54c port (ProxmoxVE issue #553), outside the former
+        # 18000-18099 range, so the reserved range expands to 18199.
+        formula = (REPO_ROOT / "Formula" / "gerbera.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-2.0-only"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn(
+            'url "https://github.com/gerbera/gerbera/archive/refs/tags/v3.3.0.tar.gz"',
+            formula,
+        )
+        self.assertIn(
+            'sha256 "79db1b4d9fcfafe5cb6a30eb29174f912f1b2c04a644bd5fe5075bccad10eb97"',
+            formula,
+        )
+        self.assertIn("WITH_SYSTEMD=OFF", formula)
+        self.assertIn("WITH_ZIP=OFF", formula)
+        self.assertIn("WITH_EXIV2=OFF", formula)
+        self.assertIn("127.0.0.1:18107", formula)
+        self.assertIn("<port>18107</port>", formula)
+        self.assertIn("<ip>127.0.0.1</ip>", formula)
+        self.assertIn("__GERBERA_GENERATE_admin__", formula)
+        self.assertIn("grb_udn_auto", formula)
+        self.assertIn("TLS reverse proxy", formula)
+        self.assertIn("SQLite only", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("gerbera", data["packages"])
+        entry = data["packages"]["gerbera"]
+        self.assertEqual(entry["formula"], "gerbera")
+        self.assertEqual(entry["repo"], "gerbera/gerbera")
+        self.assertEqual(entry["version"], "3.3.0")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/gerbera", "libexec/gerbera.real"])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("lib/libupnp.so.22", entry["libraries"])
+        self.assertIn("lib/libicuuc.so.79", entry["libraries"])
+        self.assertIn("127.0.0.1:18107", entry["note"])
+        self.assertIn("relocate_gerbera", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["gerbera"]
+        self.assertEqual(pin["formula"], "gerbera")
+        self.assertEqual(pin["repo"], "gerbera/gerbera")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v3.3.0")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertIn("gerbera", specs["formulas"])
+        self.assertEqual(
+            specs["formulas"]["gerbera"]["binaries"],
+            ["bin/gerbera", "libexec/gerbera.real"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertGreaterEqual(ports["reserved_range"][1], 18107)
+        self.assertEqual(int(ports["services"]["gerbera"]["port"]), 18107)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18107
+        }
+        self.assertEqual(claimed, {"gerbera": 18107})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("          - gerbera\n", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_gerbera()", builder)
+        self.assertIn("GERBERA_REAL_BIN=", builder)
+        self.assertIn("lib/libupnp.so.22", entry["libraries"])
+        # Non-script-only: gerbera must not be added to the script-only
+        # lists (its libexec/gerbera.real is a real ELF that the
+        # validator must inspect with full RPATH/DT_NEEDED checks).
+        self.assertNotRegex(workflow, r"\|gerbera(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertNotIn('PACKAGE}" = "gerbera"', workflow)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`gerbera`](#gerbera) |", readme)
+        gamevault = readme.index("\n### gamevault\n")
+        gufo = readme.index("\n### gufo\n")
+        gerbera = readme.index("\n### gerbera\n")
+        self.assertLess(gamevault, gerbera)
+        self.assertLess(gerbera, gufo)
+        section = readme[gerbera:gufo]
+        self.assertIn("[gerbera/gerbera](https://github.com/gerbera/gerbera)", section)
+        self.assertIn("127.0.0.1:18107", section)
+
+
 
 
 
@@ -9663,6 +9761,109 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             result = run_icecast_build(prefix, out, timeout=120)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("cyclic sample", result.stdout + result.stderr)
+
+    def test_relocate_gerbera_nondefault_prefix(self):
+        # A /opt/brew-built Gerbera keg relocates: the launcher's baked
+        # libexec/opt_pkgshare/var assignments become package-relative,
+        # the sample's opt share and var roots become seed-time tokens,
+        # var/gerbera ships pre-created, and the bundled shared-library
+        # closure is copied from the dep kegs under the baked prefix.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        gerbera_libs = (
+            ("libupnp", "libupnp.so.22"),
+            ("libupnp", "libixml.so.22"),
+            ("spdlog", "libspdlog.so.1.17"),
+            ("fmt", "libfmt.so.12"),
+            ("jsoncpp", "libjsoncpp.so.27"),
+            ("pugixml", "libpugixml.so.1"),
+            ("duktape", "libduktape.so.207"),
+            ("taglib", "libtag.so.2"),
+            ("libmagic", "libmagic.so.1"),
+            ("libexif", "libexif.so.12"),
+            ("libebml", "libebml.so.5"),
+            ("libmatroska", "libmatroska.so.7"),
+            ("icu4c@79", "libicui18n.so.79"),
+            ("icu4c@79", "libicuio.so.79"),
+            ("icu4c@79", "libicuuc.so.79"),
+            ("icu4c@79", "libicudata.so.79"),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            (prefix / "share" / "gerbera").mkdir(parents=True)
+            launcher = prefix / "libexec" / "gerbera"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'GERBERA_VERSION="3.3.0"\n'
+                'GERBERA_REAL_BIN="/opt/brew/opt/gerbera/libexec/gerbera.real"\n'
+                'GERBERA_SAMPLE="/opt/brew/opt/gerbera/share/gerbera/config.xml"\n'
+                'GERBERA_VAR_DEFAULT="/opt/brew/var/gerbera"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "gerbera").symlink_to(launcher)
+            real = prefix / "libexec" / "gerbera.real"
+            real.write_text("#!/bin/sh\necho gerbera\n", encoding="utf-8")
+            real.chmod(0o755)
+            (prefix / "share" / "gerbera" / "config.xml").write_text(
+                "<config>\n"
+                '<home override="no">/opt/brew/var/gerbera</home>\n'
+                "<webroot>/opt/brew/opt/gerbera/share/gerbera/web</webroot>\n"
+                "<common>/opt/brew/opt/gerbera/share/gerbera/js</common>\n"
+                "</config>\n",
+                encoding="utf-8",
+            )
+            for dep, lib in gerbera_libs:
+                d = prefix / "opt" / dep / "lib"
+                d.mkdir(parents=True, exist_ok=True)
+                (d / lib).write_bytes(b"stub")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "gerbera",
+                    "--version",
+                    "3.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "gerbera").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'GERBERA_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/gerbera.real"',
+                extracted,
+            )
+            self.assertIn(
+                'GERBERA_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/gerbera/config.xml"',
+                extracted,
+            )
+            self.assertIn(
+                'GERBERA_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gerbera"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            sample = (out / "extracted" / "share" / "gerbera" / "config.xml").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('<home override="no">__GERBERA_VAR_DIR__</home>', sample)
+            self.assertIn(
+                "<webroot>__GERBERA_PKG_ROOT__/share/gerbera/web</webroot>", sample
+            )
+            self.assertNotIn("/opt/brew", sample)
+            self.assertTrue((out / "extracted" / "var" / "gerbera").is_dir())
+            for _, lib in gerbera_libs:
+                self.assertTrue((out / "extracted" / "lib" / lib).is_file(), lib)
 
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default

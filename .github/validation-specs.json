@@ -1439,6 +1439,23 @@
           "--help"
         ]
       }
+    },
+    "gerbera": {
+      "binaries": [
+        "bin/gerbera",
+        "libexec/gerbera.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/gerbera",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/gerbera",
+          "--help"
+        ]
+      }
     }
   }
 }

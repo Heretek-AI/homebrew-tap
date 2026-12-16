@@ -505,6 +505,12 @@
       "executable": "farmos",
       "configurable": true,
       "notes": "Set with FARMOS_HOST=127.0.0.1 FARMOS_PORT=18130 in the service environment (launcher defaults; the embedded nginx frontend proxies PHP to a php-fpm Unix socket under var/farmos/run, so no extra TCP port is opened). Upstream farmos/farmos Docker image serves Apache on port 80. Requires an external PostgreSQL/MariaDB/SQLite database (not bundled) and operator-provisioned web/sites state (settings.php, files). Port 18130 assigned by wave54c (reserved range extended to 18000-18199)."
+    },
+    "gerbera": {
+      "port": 18107,
+      "executable": "gerbera",
+      "configurable": true,
+      "notes": "Set in the editable var/gerbera/config.xml (`<ip>127.0.0.1</ip>`, `<port>18107</port>`; the pkgshare copy is the pristine packaged sample, and the launcher seeds the editable copy on first run with a generated admin password, mode 600); the brew service runs the launcher which passes -c var/gerbera/config.xml. Upstream Gerbera documents ports >=49152 and defaults to an auto-selected port on a network interface, but libupnp 22.4.1 removed the >=49152 restriction and this pinned 3.3.0 build binds 127.0.0.1:18107 (verified). UI accounts are enabled (admin + generated password). SSDP discovery uses UDP 1900 and a loopback bind does not advertise on the LAN; set <ip> to a specific LAN interface address (Gerbera cannot bind 0.0.0.0). 18107 is the second-wave tap assignment for ProxmoxVE issue #553 (wave54c, 18000-18199 reserved range)."
     }
   }
 }
