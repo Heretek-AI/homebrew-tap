@@ -2154,6 +2154,68 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (prefix / "libexec" / "mermaid-live-editor").symlink_to(real_launcher)
             self._assert_mermaid_relocated(tmp, real_launcher)
 
+    def test_relocate_mermaid_relative_launcher_through_symlinked_libexec(self):
+        # CodeRabbit #185: libexec -> share/libexec with the launcher
+        # itself a relative link (../real-launcher). The resolved
+        # launcher must be cached before libexec is materialized;
+        # re-resolving afterwards selects <stage>/real-launcher (here
+        # a decoy) instead of <stage>/share/real-launcher.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            real_launcher = prefix / "share" / "real-launcher"
+            real_launcher.write_text(MERMAID_ORIGINAL, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            decoy = prefix / "real-launcher"
+            decoy.write_text(
+                "#!/usr/bin/env bash\n# DECOY-MARKER\n" + MERMAID_ORIGINAL.split("\n", 1)[1],
+                encoding="utf-8",
+            )
+            (prefix / "share" / "libexec" / "mermaid-live-editor").symlink_to(
+                "../real-launcher"
+            )
+            (prefix / "libexec").symlink_to(
+                prefix / "share" / "libexec", target_is_directory=True
+            )
+            tool = prefix / "bin" / "mermaid-live-editor"
+            tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
+            tool.chmod(0o755)
+            self._assert_mermaid_relocated(tmp, real_launcher)
+            extracted = (
+                tmp / "out" / "extracted" / "libexec" / "mermaid-live-editor"
+            ).read_text(encoding="utf-8")
+            self.assertNotIn("DECOY-MARKER", extracted)
+            self.assertIn("DECOY-MARKER", decoy.read_text(encoding="utf-8"))
+
+    def test_relocate_mermaid_command_alias_retargeted(self):
+        # CodeRabbit #185: bin/mermaid-live-editor -> the resolved
+        # share/libexec launcher. Materializing libexec must retarget
+        # the command alias to the relocated copy, or the exported
+        # command keeps reaching the unrelocated original.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            real_launcher = prefix / "share" / "libexec" / "mermaid-live-editor"
+            real_launcher.write_text(MERMAID_ORIGINAL, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "libexec").symlink_to(
+                prefix / "share" / "libexec", target_is_directory=True
+            )
+            (prefix / "bin" / "mermaid-live-editor").symlink_to(real_launcher)
+            self._assert_mermaid_relocated(tmp, real_launcher)
+            bin_target = (
+                tmp / "out" / "extracted" / "bin" / "mermaid-live-editor"
+            ).read_text(encoding="utf-8")
+            self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', bin_target)
+            self.assertNotIn("/opt/brew", bin_target)
     def test_relocate_nutify_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
         # python3.13 and the nut tools resolve from PATH, the paths
@@ -2275,6 +2337,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "nutify").read_text(encoding="utf-8"), original
             )
+
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
         # prefix either; a /opt/brew-built keg still relocates.
