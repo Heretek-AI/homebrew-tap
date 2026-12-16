@@ -286,21 +286,52 @@ script / LXC-or-VM installer in the ProxmoxVE repository,
 following upstream's own supported path:
 
 1. **Full server (upstream-supported):** create a Debian
-   12/13 or Ubuntu 22.04 VM (or a privileged LXC with systemd)
-   on the LAN/VLAN where clients PXE-boot, with a static IP,
-   a dedicated disk for the image store, and disk/network
-   sizing for captured images. Unpack the pinned FOG release
-   (or `git clone` the `stable` branch), then run
-   `sudo -i`, `cd bin`, `./installfog.sh` as root and answer
-   the prompts (or preset answers with the documented flags,
-   e.g. `--install-mode`, `--dhcp-engine`, storage/static-IP
-   options; choices persist in `/opt/fog/.fogsettings`).
+   12/13 or Ubuntu 22.04 VM (preferred) on the LAN/VLAN where
+   clients PXE-boot, with a static IP, a dedicated disk for the
+   image store, and disk/network sizing for captured images.
+   A privileged LXC with systemd is not drop-in equivalent
+   to a VM for this server: FOG's image serving depends on the
+   kernel NFS server (`nfs-kernel-server`, section 3), and
+   Proxmox's default container AppArmor profile can deny
+   mounting `/proc/fs/nfsd`, leaving `nfs-kernel-server` to
+   fail on a dependency error. The reported host-side fix is
+   `lxc.apparmor.profile: unconfined` in
+   `/etc/pve/lxc/<CTID>.conf`
+   (<https://github.com/turnkeylinux/tracker/issues/1750>, fix
+   confirmed there), but that disables AppArmor
+   confinement for the whole container — state that security
+   cost if the LXC route is kept, so the VM route above is
+   the safer default. Prefer a `git clone` of the `stable`
+   branch for the initial install (see the upgrade path
+   below), or unpack the pinned FOG release; then enter the
+   root shell and the source directory in that order — run
+   `sudo -i`, then `cd <unpacked-source-directory>` (`sudo -i`
+   changes to the target user's home directory, so a relative
+   `cd bin` from wherever the source was unpacked outside
+   root's home will not reach the installer), then `cd bin`,
+   `./installfog.sh` as root and answer the prompts (or preset
+   answers with the documented flags, e.g. `--install-mode`,
+   `--dhcp-engine`, storage/static-IP options; choices persist
+   in `/opt/fog/.fogsettings`).
    Open the section-2 port list to the client VLAN, let FOG
    run DHCP (ISC/Kea/`fog-dnsmasq`) or hand out DHCP options
    66/67 from the existing server, and manage hosts from the
    web GUI at `http(s)://<server>/fog/`. Plan for upstream's
-   upgrade path (`bin/updatefog.sh`), which re-runs the same
-   root installer against a fresh checkout.
+   upgrade path (`bin/updatefog.sh`): it first fetches and
+   checks out a Git working copy (`gitUpdateToBranch()`,
+   `lib/common/update.sh:43,51`) and only then re-runs the
+   root installer; if the fetch fails it stops with "Git
+   update failed -- nothing was installed."
+   (`bin/updatefog.sh:359`). An archive/tarball install has
+   no Git checkout — and records no update channel, which
+   `lib/common/config.sh:214-217` leaves unset for a tarball
+   install — so that upgrade path cannot work from the
+   archive tree alone. Prefer the initial `git clone` above;
+   for an existing archive install, clone the repository to
+   a persistent checkout and run the updater with
+   `--git-path <checkout>` (and `--channel stable` if no
+   channel is recorded; `bin/updatefog.sh:72,239,259`), which
+   fetches in that checkout and runs its installer.
 2. **Storage node only:** the same installer in storage-node
    mode (`FOG_install_type` node flow in `bin/installfog.sh`)
    adds image/NFS/FTP capacity to an existing master server;
