@@ -2,34 +2,30 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
-import time
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from formula_runtime_helpers import (  # noqa: E402
+    assert_check_waits_for_exclusive_lock,
+    assert_cuda_main_rejected_and_readonly_paths_usable,
+    bash_n,
+    heredoc,
+    write_runtime_state,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FORMULA = REPO_ROOT / "Formula" / "whishper.rb"
 FORMULA_VERSION = "4.4.0"
 RUNTIME_ID = "runtime-test"
-
-
-def heredoc(marker: str) -> str:
-    source = FORMULA.read_text(encoding="utf-8")
-    match = re.search(rf"<<~'?{marker}'?\n(.*?)\n\s*{marker}\n", source, re.DOTALL)
-    assert match, f"missing {marker} heredoc"
-    return textwrap.dedent(match.group(1)) + "\n"
-
-
-def bash_n(path: Path) -> None:
-    res = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True)
-    assert res.returncode == 0, f"bash -n failed for {path}:\n{res.stderr}"
 
 
 class TestWhishperRuntime(unittest.TestCase):
@@ -48,13 +44,13 @@ class TestWhishperRuntime(unittest.TestCase):
         }
         cls.paths: dict[str, Path] = {}
         for marker, filename in scripts.items():
-            body = heredoc(marker).replace("__LIBEXEC__", str(cls.libexec))
+            body = heredoc(FORMULA, marker).replace("__LIBEXEC__", str(cls.libexec))
             path = cls.libexec / filename
             path.write_text(body, encoding="utf-8")
             path.chmod(0o755)
             cls.paths[filename] = path
         (cls.libexec / "whishper-state-current.py").write_text(
-            heredoc("WSTATE"), encoding="utf-8"
+            heredoc(FORMULA, "WSTATE"), encoding="utf-8"
         )
 
         version_match = re.search(
@@ -121,19 +117,9 @@ class TestWhishperRuntime(unittest.TestCase):
         adapters = venv_bin / "anysub-adapters"
         adapters.write_text(adapters_body or "#!/bin/sh\nexit 0\n", encoding="utf-8")
         adapters.chmod(0o755)
-        (state / "state.json").write_text(
-            json.dumps(
-                {
-                    "schema": 1,
-                    "formula_version": FORMULA_VERSION,
-                    "runtime_id": RUNTIME_ID,
-                    "status": "ready",
-                    "step": "",
-                }
-            ),
-            encoding="utf-8",
+        write_runtime_state(
+            state, runtime_id=RUNTIME_ID, formula_version=FORMULA_VERSION
         )
-        (state / ".ready").write_text(RUNTIME_ID, encoding="utf-8")
         return state
 
     def _write_lock_probe_node(self) -> None:
@@ -163,30 +149,13 @@ class TestWhishperRuntime(unittest.TestCase):
             self.skipTest("bootstrap refuses root without WHISHPER_ALLOW_ROOT")
         marker = Path(self.temp.name) / "adapter-ran"
         self._make_ready_runtime(adapters_body=f"#!/bin/sh\nprintf ran > {marker}\n")
-        lock_handle = open(self.var_root / ".cpu.lock", "a+")
-        fcntl.flock(lock_handle, fcntl.LOCK_EX)
-        proc = subprocess.Popen(
-            ["bash", str(self.paths["whishper-setup"]), "--check"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+        assert_check_waits_for_exclusive_lock(
+            self,
+            setup_path=self.paths["whishper-setup"],
             env=self.env,
+            var_root=self.var_root,
+            marker=marker,
         )
-        try:
-            time.sleep(1.5)
-            completed_early = proc.poll()
-            marker_early = marker.exists()
-        finally:
-            fcntl.flock(lock_handle, fcntl.LOCK_UN)
-            lock_handle.close()
-        _, err = proc.communicate(timeout=15)
-        self.assertIsNone(
-            completed_early,
-            "--check ran while the exclusive repair lock was held",
-        )
-        self.assertFalse(marker_early)
-        self.assertEqual(proc.returncode, 0, err)
-        self.assertTrue(marker.exists())
 
     def test_cold_serve_does_not_block_setup(self) -> None:
         # EUEN0: a cold (runtime-absent) whishper-serve must not hold the
@@ -227,21 +196,14 @@ class TestWhishperRuntime(unittest.TestCase):
             self.assertEqual(res.returncode, 3, f"{args}: {res.stdout} {res.stderr}")
             self.assertIn("CUDA transcription is not packaged", res.stderr)
             self.assertFalse((self.var_root / "cpu").exists())
-        res = subprocess.run(
-            ["bash", str(self.paths["whishper"]), "setup"],
-            capture_output=True,
-            text=True,
-            env={**self.env, **cuda},
+        assert_cuda_main_rejected_and_readonly_paths_usable(
+            self,
+            run_setup=self.run_script,
+            main_argv=[str(self.paths["whishper"]), "setup"],
+            env=self.env,
+            cuda_env=cuda,
+            cpu_state=self.var_root / "cpu",
         )
-        self.assertEqual(res.returncode, 3, f"{res.stdout} {res.stderr}")
-        self.assertFalse((self.var_root / "cpu").exists())
-
-        res = self.run_script("--status", "--json", env_extra=cuda)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertFalse(json.loads(res.stdout)["ready"])
-        res = self.run_script("--help", env_extra=cuda)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertFalse((self.var_root / "cpu").exists())
 
     def test_generated_scripts_parse(self) -> None:
         for path in self.paths.values():
@@ -280,19 +242,12 @@ class TestWhishperRuntime(unittest.TestCase):
 
     def test_managed_reset_removes_runtime(self) -> None:
         state = self.var_root / "cpu"
-        state.mkdir(parents=True, exist_ok=True)
-        (state / ".managed").touch()
-        (state / "state.json").write_text(
-            json.dumps(
-                {
-                    "schema": 1,
-                    "formula_version": FORMULA_VERSION,
-                    "runtime_id": RUNTIME_ID,
-                    "status": "ready",
-                    "step": "",
-                }
-            ),
-            encoding="utf-8",
+        write_runtime_state(
+            state,
+            runtime_id=RUNTIME_ID,
+            formula_version=FORMULA_VERSION,
+            managed=True,
+            ready=False,
         )
         res = self.run_script("--reset", "--yes")
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -314,19 +269,9 @@ class TestWhishperRuntime(unittest.TestCase):
 
         state = self.var_root / "cpu"
         state.mkdir(parents=True, exist_ok=True)
-        (state / "state.json").write_text(
-            json.dumps(
-                {
-                    "schema": 1,
-                    "formula_version": FORMULA_VERSION,
-                    "runtime_id": "other-runtime",
-                    "status": "ready",
-                    "step": "",
-                }
-            ),
-            encoding="utf-8",
+        write_runtime_state(
+            state, runtime_id="other-runtime", formula_version=FORMULA_VERSION
         )
-        (state / ".ready").write_text("other-runtime", encoding="utf-8")
         # Even with matching state/.ready AND an executable worker venv
         # inside the versioned source copy (uv sync creates src-*/.venv),
         # readiness must fail on the runtime_id mismatch alone.

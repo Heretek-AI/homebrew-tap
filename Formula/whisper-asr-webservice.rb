@@ -1,0 +1,958 @@
+class WhisperAsrWebservice < Formula
+  desc "OpenAI-compatible speech recognition API based on Whisper"
+  homepage "https://github.com/ahmetoner/whisper-asr-webservice"
+  url "https://github.com/ahmetoner/whisper-asr-webservice/archive/refs/tags/v2.0.1.tar.gz"
+  sha256 "0444d6a65d917fcd3368a99326d784ac808afa51efe2982c00e24d897231c4df"
+  license "MIT"
+
+  livecheck do
+    url :stable
+    strategy :github_latest
+  end
+
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+  end
+
+  # The keg is text only: the upstream app sources, pyproject.toml and the
+  # locked uv.lock under libexec/src. The Python runtime (PyTorch CPU
+  # wheels plus faster-whisper/openai-whisper/whisperx and their
+  # dependencies, several GiB of ELF wheels) is created on first use under
+  # var/whisper-asr-webservice so torch never enters the keg (and never
+  # fails `brew linkage`), mirroring the whishper text-keg boundary.
+  # CUDA transcription is not packaged: upstream ships it only as a
+  # separate `-gpu` Docker image (Dockerfile.gpu, the uv `cuda` group with
+  # cu128 torch wheels), so this CPU build rejects ASR_DEVICE=cuda.
+  # AMD ROCm has no upstream backend at all (CTranslate2 and the PyTorch
+  # CPU wheels have no ROCm build), so no ROCm variant exists to exclude.
+  # Audio is decoded in-process by PyAV (the `av` wheels bundle FFmpeg
+  # libraries), so no ffmpeg binary is needed at runtime.
+  depends_on arch: :x86_64
+  depends_on :linux
+  depends_on "python@3.12"
+  depends_on "uv"
+
+  # Shared keg paths: the launcher file name doubles as the service
+  # binary name, and the setup wrapper is referenced again below. The
+  # port is the tap-registry default (scripts/port_registry.json).
+  SERVICE_NAME = "whisper-asr-webservice".freeze
+  SETUP_NAME = "whisper-asr-webservice-setup".freeze
+  SERVICE_PORT = "18046".freeze
+
+  def variant_key
+    "cpu"
+  end
+
+  def python_bin
+    formula_opt_bin("python@3.12")/"python3.12"
+  end
+
+  def uv_bin
+    formula_opt_bin("uv")/"uv"
+  end
+
+  def install
+    var_root = var/SERVICE_NAME
+    # The baked ID covers the build-time inputs. The effective venv path
+    # joins the readiness identity at publish/check time (state.json
+    # `venv_path`, compared against the resolved $STATE/src-$VERSION/.venv
+    # by the generated scripts): the standalone relocation rewrites the
+    # var default after install, so a moved package would otherwise keep
+    # matching its own stale ID while its console scripts point at the
+    # old absolute venv path.
+    runtime_id = Digest::SHA256.hexdigest(
+      [version.to_s, variant_key, python_bin.to_s, uv_bin.to_s,
+       var_root.to_s].join("\0"),
+    )
+
+    # Upstream sources staged into the keg (text only); the locked uv
+    # venv is created from them on first use under var. Only the runtime
+    # inputs are staged: app/, pyproject.toml, uv.lock, README.md and
+    # LICENCE (the Dockerfile copies the same set, plus the Swagger UI
+    # assets from a separate image, which are not bundled here).
+    src = libexec/"src"
+    src.mkpath
+    cp_r buildpath/"app", src/"app"
+    %w[pyproject.toml uv.lock README.md LICENCE].each do |file|
+      cp buildpath/file, src/file
+    end
+
+    (libexec/"whisper-asr-version").write <<~EOS
+      WHISPER_ASR_VERSION=#{Shellwords.escape(version)}
+      WHISPER_ASR_RUNTIME_ID=#{Shellwords.escape(runtime_id)}
+      WHISPER_ASR_VARIANT_DEFAULT=#{Shellwords.escape(variant_key)}
+      WHISPER_ASR_PYTHON=#{Shellwords.escape(python_bin.to_s)}
+      WHISPER_ASR_UV=#{Shellwords.escape(uv_bin.to_s)}
+      WHISPER_ASR_SRC_DIR=#{Shellwords.escape(src.to_s)}
+      WHISPER_ASR_VAR_ROOT=${WHISPER_ASR_VAR:-#{Shellwords.escape(var_root.to_s)}}
+      if [[ "$WHISPER_ASR_VAR_ROOT" == /* ]]; then
+        WHISPER_ASR_VAR_ROOT="$(realpath -m -- "$WHISPER_ASR_VAR_ROOT")"
+      fi
+      WHISPER_ASR_PORT="${WHISPER_ASR_PORT:-18046}"
+      WHISPER_ASR_HOST="${WHISPER_ASR_HOST:-127.0.0.1}"
+    EOS
+
+    (libexec/"whisper-asr-state-current.py").write <<~WASTATE
+      import json
+      import sys
+
+      # The readiness identity binds the runtime to the venv it was
+      # initialized for: console-script shebangs carry the absolute venv
+      # interpreter path, so a moved tree (same runtime_id, entry still
+      # executable) must not report ready. States written before the
+      # venv_path key existed never match and rebuild once.
+      path, runtime_id, venv_path = sys.argv[1:]
+      try:
+          data = json.load(open(path))
+      except (OSError, ValueError):
+          sys.exit(1)
+      ok = (
+          isinstance(data, dict)
+          and data.get("schema") == 1
+          and data.get("status") == "ready"
+          and data.get("runtime_id") == runtime_id
+          and data.get("venv_path") == venv_path
+      )
+      sys.exit(0 if ok else 1)
+    WASTATE
+
+    (libexec/"whisper-asr-common.sh").write <<~'WACOMMON'
+      #!/usr/bin/env bash
+      # Generated by the whisper-asr-webservice Homebrew formula. Do not edit.
+      set -euo pipefail
+
+      # shellcheck disable=SC1091
+      source "__LIBEXEC__/whisper-asr-version"
+
+      WHISPER_ASR_STATE="$WHISPER_ASR_VAR_ROOT/$WHISPER_ASR_VARIANT_DEFAULT"
+      WHISPER_ASR_SRC="$WHISPER_ASR_STATE/src-$WHISPER_ASR_VERSION"
+      WHISPER_ASR_VENV="$WHISPER_ASR_SRC/.venv"
+      WHISPER_ASR_READY="$WHISPER_ASR_STATE/.ready"
+
+      whisper_asr_usage() {
+        cat <<'USAGE'
+      Usage: whisper-asr-webservice [command]
+             whisper-asr-webservice-setup [--status|--check|--repair|--reset --yes|--log]
+
+        (no command)   run the ASR webservice (127.0.0.1:18046 by default)
+        setup          create or manage the first-run Python runtime
+
+      The first runtime-creating invocation creates a Python 3.12 venv under
+      var/whisper-asr-webservice (several GiB of PyTorch CPU wheels; network
+      access and a few minutes; at least 8 GiB free). `whisper-asr-webservice
+      --version`, `--help`, and `whisper-asr-webservice-setup --status` skip
+      setup. The transcription model (ASR_MODEL, upstream default `base`)
+      downloads on first start to var/whisper-asr-webservice/cache; nothing
+      is bundled. CPU transcription only: upstream ships NVIDIA CUDA as a
+      separate Docker image, so ASR_DEVICE=cuda is rejected by this build.
+
+      Bind overrides: WHISPER_ASR_HOST / WHISPER_ASR_PORT. Upstream
+      configuration (ASR_ENGINE, ASR_MODEL, ASR_QUANTIZATION, API_KEY,
+      HF_TOKEN, ...) passes through the environment unchanged.
+      USAGE
+      }
+
+      whisper_asr_state_is_current() {
+        "$WHISPER_ASR_PYTHON" "__LIBEXEC__/whisper-asr-state-current.py" \
+          "$WHISPER_ASR_STATE/state.json" "$WHISPER_ASR_RUNTIME_ID" \
+          "$WHISPER_ASR_VENV"
+      }
+
+      whisper_asr_is_ready() {
+        [[ -f "$WHISPER_ASR_STATE/state.json" && -f "$WHISPER_ASR_READY" ]] || return 1
+        whisper_asr_state_is_current || return 1
+        [[ -x "$WHISPER_ASR_VENV/bin/whisper-asr-webservice" ]] || return 1
+        [[ -x "$WHISPER_ASR_VENV/bin/python" ]] || return 1
+        [[ "$(cat "$WHISPER_ASR_READY" 2>/dev/null || true)" == "$WHISPER_ASR_RUNTIME_ID" ]]
+      }
+
+      whisper_asr_validate_device() {
+        if [[ "${ASR_DEVICE:-cpu}" == "cuda" ]]; then
+          printf 'whisper-asr-webservice: CUDA transcription is not packaged in this tap build; use the upstream -gpu Docker image (onerahmet/openai-whisper-asr-webservice:latest-gpu)\n' >&2
+          return 3
+        fi
+      }
+
+      whisper_asr_lock_shared() {
+        mkdir -p "$WHISPER_ASR_VAR_ROOT" || return $?
+        exec 9>"$WHISPER_ASR_VAR_ROOT/.$WHISPER_ASR_VARIANT_DEFAULT.lock" || return $?
+        flock -s 9 || return $?
+      }
+
+      # Same runtime-root validation as whisper-asr-bootstrap (the setup
+      # command): the launcher must reject a relative or unsafe root before
+      # its first readiness check, so it cannot serve from a runtime the
+      # setup command would refuse to manage.
+      whisper_asr_validate_runtime_root() {
+        if [[ "$WHISPER_ASR_VAR_ROOT" != /* ]]; then
+          printf 'whisper-asr-webservice: refusing non-absolute runtime root: %s\n' "$WHISPER_ASR_VAR_ROOT" >&2
+          return 1
+        fi
+        case "$WHISPER_ASR_VAR_ROOT" in
+          /|"$HOME"|/home|/root|/usr|/etc|/var|/tmp)
+            printf 'whisper-asr-webservice: refusing unsafe runtime root: %s\n' "$WHISPER_ASR_VAR_ROOT" >&2
+            return 1 ;;
+        esac
+      }
+
+      whisper_asr_ensure_runtime_and_lock() {
+        whisper_asr_validate_runtime_root || return $?
+        whisper_asr_validate_device || return $?
+        local attempt=0
+        for _ in 1 2 3; do
+          attempt=$((attempt + 1))
+          whisper_asr_ensure_runtime || return $?
+          whisper_asr_lock_shared || return $?
+          if whisper_asr_is_ready; then
+            return 0
+          fi
+          exec 9>&-
+          printf 'whisper-asr-webservice: runtime changed while waiting for its lock; retrying setup\n' >&2
+          if [[ "${WHISPER_ASR_NO_BOOTSTRAP:-0}" == "1" ]]; then
+            printf 'whisper-asr-webservice: runtime not initialized. Run: whisper-asr-webservice-setup\n' >&2
+            return 2
+          fi
+        done
+        printf 'whisper-asr-webservice: runtime did not stabilize after setup retries\n' >&2
+        return 2
+      }
+
+      whisper_asr_ensure_runtime() {
+        if whisper_asr_is_ready; then
+          return 0
+        fi
+        if [[ "${WHISPER_ASR_NO_BOOTSTRAP:-0}" == "1" ]]; then
+          printf 'whisper-asr-webservice: runtime not initialized. Run: whisper-asr-webservice-setup\n' >&2
+          return 2
+        fi
+        local rc log="$WHISPER_ASR_STATE/setup.log"
+        set +e
+        "__LIBEXEC__/whisper-asr-bootstrap"
+        rc=$?
+        set -e
+        if (( rc != 0 )); then
+          printf 'whisper-asr-webservice: first-run setup failed (exit %d); log: %s\n' "$rc" "$log" >&2
+          if [[ -f "$log" ]]; then
+            tail -n 40 "$log" >&2 || true
+          fi
+          return "$rc"
+        fi
+      }
+
+      whisper_asr_export_env() {
+        # CPU wheels only (see whisper_asr_validate_device). Upstream
+        # resolves its model cache as $XDG_CACHE_HOME/whisper (config.py)
+        # and Hugging Face / torch caches under the same root, so pinning
+        # XDG_CACHE_HOME under var keeps every download (models, WhisperX
+        # alignment/NLTK data) inside the managed runtime tree instead of
+        # the invoking user's ~/.cache. An operator-set XDG_CACHE_HOME
+        # still wins.
+        export ASR_DEVICE="${ASR_DEVICE:-cpu}"
+        export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$WHISPER_ASR_VAR_ROOT/cache}"
+        export PYTHONUNBUFFERED=1
+        mkdir -p "$XDG_CACHE_HOME"
+      }
+
+      whisper_asr_load_api_key() {
+        # Optional upstream API_KEY: when it is not already set in the
+        # environment, read it at launch from the mode-600 file under the
+        # managed runtime root (outside the cpu state directory, so reset
+        # does not delete it; a legacy cpu/api_key still loads). Supplying
+        # it through the brew services env file would serialize the value
+        # into the generated systemd unit's Environment= (mode 0644),
+        # readable by other local users.
+        [[ -z "${API_KEY+x}" ]] || return 0
+        local key_file="$WHISPER_ASR_VAR_ROOT/api_key"
+        if [[ ! -f "$key_file" && -f "$WHISPER_ASR_STATE/api_key" ]]; then
+          key_file="$WHISPER_ASR_STATE/api_key"
+        fi
+        [[ -f "$key_file" ]] || return 0
+        if [[ ! -r "$key_file" ]]; then
+          printf 'whisper-asr-webservice: cannot read API key file: %s\n' "$key_file" >&2
+          return 1
+        fi
+        local value=""
+        IFS= read -r value < "$key_file" || true
+        if [[ -z "${value//[[:space:]]/}" ]]; then
+          printf 'whisper-asr-webservice: API key file is empty: %s\n' "$key_file" >&2
+          return 1
+        fi
+        export API_KEY="$value"
+      }
+    WACOMMON
+
+    (libexec/"whisper-asr-bootstrap").write <<~'WABOOT'
+      #!/usr/bin/env bash
+      # Generated by the whisper-asr-webservice Homebrew formula. Do not edit.
+      set -Eeuo pipefail
+
+      # shellcheck disable=SC1091
+      source "__LIBEXEC__/whisper-asr-version"
+
+      STATUS=0 JSON=0 CHECK=0 REPAIR=0 RESET=0 YES=0 LOGONLY=0 QUIET=0
+
+      usage() {
+        cat <<'USAGE'
+      Usage: whisper-asr-webservice-setup [options]
+
+        (no options)   create or update the first-run runtime
+        --status       print runtime status (read-only)
+        --json         machine-readable output for --status
+        --check        verify the ASR engines import (needs the runtime)
+        --repair       force a full runtime repair (reinstall dependencies)
+        --reset --yes  delete the managed runtime directory
+        --log          print the setup log
+      USAGE
+      }
+
+      while (($#)); do
+        case "$1" in
+          --status) STATUS=1; shift ;;
+          --json) JSON=1; shift ;;
+          --check) CHECK=1; shift ;;
+          --repair) REPAIR=1; shift ;;
+          --reset) RESET=1; shift ;;
+          --yes|-y) YES=1; shift ;;
+          --log) LOGONLY=1; shift ;;
+          --quiet) QUIET=1; shift ;;
+          -h|--help) usage; exit 0 ;;
+          *) printf 'whisper-asr-webservice-setup: unknown option: %s\n' "$1" >&2; exit 2 ;;
+        esac
+      done
+
+      if [[ "$WHISPER_ASR_VAR_ROOT" != /* ]]; then
+        printf 'whisper-asr-webservice-setup: refusing non-absolute runtime root: %s\n' "$WHISPER_ASR_VAR_ROOT" >&2
+        exit 1
+      fi
+      case "$WHISPER_ASR_VAR_ROOT" in
+        /|"$HOME"|/home|/root|/usr|/etc|/var|/tmp)
+          printf 'whisper-asr-webservice-setup: refusing unsafe runtime root: %s\n' "$WHISPER_ASR_VAR_ROOT" >&2
+          exit 1 ;;
+      esac
+
+      STATE="$WHISPER_ASR_VAR_ROOT/$WHISPER_ASR_VARIANT_DEFAULT"
+      if [[ "$(dirname -- "$STATE")" != "$WHISPER_ASR_VAR_ROOT" ]]; then
+        printf 'whisper-asr-webservice-setup: refusing non-immediate runtime path: %s\n' "$STATE" >&2
+        exit 1
+      fi
+      SRC_LINK="$STATE/src"
+      READY_SRC="$STATE/src-$WHISPER_ASR_VERSION"
+      STATE_JSON="$STATE/state.json"
+      READY="$STATE/.ready"
+      MANAGED="$STATE/.managed"
+      LOG="$STATE/setup.log"
+      LOCK="$WHISPER_ASR_VAR_ROOT/.$WHISPER_ASR_VARIANT_DEFAULT.lock"
+
+      state_is_current() {
+        "$WHISPER_ASR_PYTHON" "__LIBEXEC__/whisper-asr-state-current.py" \
+          "$STATE_JSON" "$WHISPER_ASR_RUNTIME_ID" "$READY_SRC/.venv"
+      }
+
+      is_ready() {
+        [[ -f "$STATE_JSON" && -f "$READY" ]] || return 1
+        state_is_current || return 1
+        [[ -x "$READY_SRC/.venv/bin/whisper-asr-webservice" ]] || return 1
+        [[ -x "$READY_SRC/.venv/bin/python" ]] || return 1
+        [[ "$(cat "$READY" 2>/dev/null || true)" == "$WHISPER_ASR_RUNTIME_ID" ]]
+      }
+
+      state_venv_path() {
+        "$WHISPER_ASR_PYTHON" - "$STATE_JSON" <<'PY' 2>/dev/null || true
+      import json, sys
+      try:
+          data = json.load(open(sys.argv[1]))
+      except (OSError, ValueError):
+          sys.exit(0)
+      if isinstance(data, dict) and isinstance(data.get("venv_path"), str):
+          print(data["venv_path"])
+      PY
+      }
+
+      state_metadata_valid() {
+        "$WHISPER_ASR_PYTHON" - "$STATE_JSON" <<'PY'
+      import json, sys
+      try:
+          data = json.load(open(sys.argv[1]))
+      except (OSError, ValueError):
+          sys.exit(1)
+      valid = (
+          isinstance(data, dict)
+          and data.get("schema") == 1
+          and isinstance(data.get("formula_version"), str)
+          and bool(data["formula_version"])
+          and data.get("status") in {"ready", "failed"}
+      )
+      sys.exit(0 if valid else 1)
+      PY
+      }
+
+      emit_status() {
+        # Best-effort shared observation: open the existing lock
+        # read-only (fd 9 opened < on the existing file, never creating
+        # the runtime dir or the lock file) while reporting, so a setup
+        # publishing state.json + .ready mid-report cannot interleave
+        # between the reads below (state promotion holds the lock
+        # exclusively; the shared wait blocks only for an in-progress
+        # setup/repair, never for the running service). If the lock is
+        # absent (or cannot be taken), report from the same reads
+        # unlocked rather than failing a read-only status query.
+        if [[ -f "$LOCK" ]] \
+          && { exec 9<"$LOCK"; } 2>/dev/null \
+          && flock -s 9 2>/dev/null; then
+          : # shared observation held for the reads below
+        else
+          { exec 9>&-; } 2>/dev/null || true
+        fi
+        # Read state.json once and derive both fields from that snapshot.
+        local ready=false status="absent" snapshot="" have_snapshot=0
+        if [[ -f "$STATE_JSON" ]] && snapshot="$(cat "$STATE_JSON" 2>/dev/null)"; then
+          have_snapshot=1
+          status="$(printf '%s' "$snapshot" | "$WHISPER_ASR_PYTHON" -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))' 2>/dev/null || echo unknown)"
+        fi
+        if (( have_snapshot )) && [[ -f "$READY" ]] \
+          && [[ -x "$READY_SRC/.venv/bin/whisper-asr-webservice" ]] \
+          && [[ -x "$READY_SRC/.venv/bin/python" ]] \
+          && [[ "$(cat "$READY" 2>/dev/null || true)" == "$WHISPER_ASR_RUNTIME_ID" ]] \
+          && printf '%s' "$snapshot" | "$WHISPER_ASR_PYTHON" -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if isinstance(d,dict) and d.get("schema")==1 and d.get("status")=="ready" and d.get("runtime_id")==sys.argv[1] and d.get("venv_path")==sys.argv[2] else 1)' "$WHISPER_ASR_RUNTIME_ID" "$READY_SRC/.venv" 2>/dev/null; then
+          ready=true
+        fi
+        if (( JSON )); then
+          "$WHISPER_ASR_PYTHON" - "$WHISPER_ASR_VARIANT_DEFAULT" "$ready" "$status" "$STATE" "$WHISPER_ASR_VERSION" <<'PY'
+      import json, sys
+      variant, ready, status, state, version = sys.argv[1:]
+      print(json.dumps({
+          "variant": variant,
+          "ready": ready == "true",
+          "status": status,
+          "state": state,
+          "version": version,
+      }, separators=(",", ":")))
+      PY
+        else
+          printf 'variant:  %s\nstate:    %s\nstatus:   %s\nready:    %s\nversion:  %s\n' \
+            "$WHISPER_ASR_VARIANT_DEFAULT" "$STATE" "$status" "$ready" "$WHISPER_ASR_VERSION"
+        fi
+      }
+
+      write_state() {
+        local status="$1" step="${2:-}" rc=0
+        local venv_path="$READY_SRC/.venv"
+        if [[ "$status" != "ready" ]]; then
+          # A failure record must not claim the new effective venv path
+          # before setup has verified it: a preflight failure after
+          # relocation would otherwise erase the old identity and let the
+          # retry reuse the moved venv. Preserve the previous path; an
+          # absent/empty one mismatches and forces recreation.
+          venv_path="$(state_venv_path)"
+        fi
+        # One context manager: a buffered close failure must surface as a
+        # nonzero exit (CPython suppresses close errors at interpreter
+        # finalization), and the exit code is propagated before mv even
+        # when callers invoke write_state in an || list (fail()/trap),
+        # where set -e is suspended for the whole function body.
+        "$WHISPER_ASR_PYTHON" - "$STATE_JSON.tmp" "$WHISPER_ASR_VERSION" \
+          "$WHISPER_ASR_RUNTIME_ID" "$status" "$step" "$venv_path" <<'PY' || rc=$?
+      import json, sys
+      (path, version, runtime_id, status, step, venv_path) = sys.argv[1:]
+      with open(path, "w") as fh:
+          json.dump({
+              "schema": 1,
+              "formula_version": version,
+              "runtime_id": runtime_id,
+              "status": status,
+              "step": step,
+              "venv_path": venv_path,
+          }, fh, indent=2)
+          fh.write("\n")
+      PY
+        if (( rc != 0 )); then
+          rm -f -- "$STATE_JSON.tmp"
+          return "$rc"
+        fi
+        # -T replaces the state file at its exact path: without it, a
+        # state.json-as-directory would swallow the temp file (mv -f
+        # into the directory, exit 0), publishing .ready for a state
+        # the launcher then rejects as not-a-file.
+        mv -fT -- "$STATE_JSON.tmp" "$STATE_JSON" || {
+          rc=$?
+          rm -f -- "$STATE_JSON.tmp"
+          return "$rc"
+        }
+      }
+
+      stage() {
+        (( QUIET )) || printf '[whisper-asr-webservice %s/4] %s\n' "$1" "$2"
+      }
+
+      # Read-only commands must not create a single file.
+      if (( STATUS )); then
+        emit_status
+        exit 0
+      fi
+      if (( LOGONLY )); then
+        if [[ -f "$LOG" ]]; then
+          exec tail -n 200 "$LOG"
+        fi
+        printf 'whisper-asr-webservice-setup: no setup log yet: %s\n' "$LOG"
+        exit 0
+      fi
+      if (( RESET )); then
+        if (( ! YES )); then
+          printf 'whisper-asr-webservice-setup: --reset requires --yes\n' >&2
+          exit 2
+        fi
+        mkdir -p "$WHISPER_ASR_VAR_ROOT"
+        exec 9>"$LOCK"
+        flock 9
+        if [[ ! -f "$MANAGED" ]]; then
+          if [[ ! -f "$STATE_JSON" ]] || ! state_metadata_valid; then
+            printf 'whisper-asr-webservice-setup: no managed runtime at %s\n' "$STATE" >&2
+            exit 1
+          fi
+        fi
+        if [[ -f "$STATE_JSON" ]] && ! state_metadata_valid; then
+          printf 'whisper-asr-webservice-setup: refusing to reset unmanaged runtime at %s\n' "$STATE" >&2
+          exit 1
+        fi
+        # The API key lives under the runtime root outside the managed cpu
+        # directory so reset preserves it; migrate a legacy cpu/api_key
+        # before removing the state directory that holds it.
+        if [[ -f "$STATE/api_key" && ! -f "$WHISPER_ASR_VAR_ROOT/api_key" ]]; then
+          if ! mv -fT -- "$STATE/api_key" "$WHISPER_ASR_VAR_ROOT/api_key" \
+            || ! chmod 600 -- "$WHISPER_ASR_VAR_ROOT/api_key"; then
+            printf 'whisper-asr-webservice-setup: cannot migrate API key file: %s\n' "$STATE/api_key" >&2
+            exit 1
+          fi
+        fi
+        rm -rf -- "$STATE"
+        printf 'whisper-asr-webservice-setup: removed %s\n' "$STATE"
+        exit 0
+      fi
+
+      # Explicit setup/check/repair rejects CUDA before any bootstrap can
+      # download CPU dependencies, like the launch command. The read-only
+      # --status/--log/--help exits above and --reset cleanup stay usable.
+      if [[ "${ASR_DEVICE:-cpu}" == "cuda" ]]; then
+        printf 'whisper-asr-webservice-setup: CUDA transcription is not packaged in this tap build; use the upstream -gpu Docker image (onerahmet/openai-whisper-asr-webservice:latest-gpu)\n' >&2
+        exit 3
+      fi
+
+      if [[ $EUID -eq 0 && "${WHISPER_ASR_ALLOW_ROOT:-0}" != "1" ]]; then
+        printf 'whisper-asr-webservice-setup: do not run the bootstrap as root (Homebrew keg; the standalone package sets WHISPER_ASR_ALLOW_ROOT=1 for root/LXC consumers)\n' >&2
+        exit 1
+      fi
+
+      # Fast path: no network, no writes. --check still verifies the engines.
+      if (( ! REPAIR )) && is_ready; then
+        if (( CHECK )); then
+          # Hold the shared lock across readiness + engine imports so a
+          # concurrent --repair (exclusive; it removes .ready and reinstalls
+          # the venv) cannot replace packages underneath the check. The
+          # lock is released by process exit, or explicitly below before
+          # falling through to the exclusive path when the runtime changed
+          # while waiting for it.
+          mkdir -p "$WHISPER_ASR_VAR_ROOT"
+          exec 9>"$LOCK"
+          flock -s 9
+          if is_ready; then
+            "$READY_SRC/.venv/bin/python" -c 'import torch, whisper, faster_whisper, whisperx' >/dev/null
+            exit 0
+          fi
+          exec 9>&-
+        else
+          exit 0
+        fi
+      fi
+
+      # Recheck readiness under the shared lock before requesting the
+      # exclusive setup lock: a concurrent setup may have finished during
+      # startup and the service may already hold its lifetime shared lock,
+      # which an exclusive request would then wait on until the service
+      # stops. Shared access waits only for an in-progress exclusive
+      # setup/repair, never for the running service. Release it before
+      # requesting exclusive access for actual creation/repair below.
+      #
+      # The exclusive attempt is non-blocking for non-repair runs: if it
+      # fails, a cold launch may finish bootstrap during the wait and take
+      # the lifetime shared lock, so instead of blocking on flock 9 (which
+      # would wait for the running service to exit) release fd 9 and loop
+      # back to the shared readiness recheck; request exclusive access
+      # again only if setup is still needed. --repair keeps the blocking
+      # exclusive wait: it must wait for active commands to exit.
+      if (( ! QUIET )); then
+        printf 'whisper-asr-webservice-setup: first-run runtime under %s\n' "$STATE"
+      fi
+      WAIT_NOTED=0
+      while true; do
+        if (( ! REPAIR )); then
+          mkdir -p "$WHISPER_ASR_VAR_ROOT"
+          exec 9>"$LOCK"
+          flock -s 9
+          if is_ready; then
+            if (( CHECK )); then
+              "$READY_SRC/.venv/bin/python" -c 'import torch, whisper, faster_whisper, whisperx' >/dev/null
+            fi
+            exit 0
+          fi
+          exec 9>&-
+        fi
+
+        mkdir -p "$WHISPER_ASR_VAR_ROOT"
+        exec 9>"$LOCK"
+        if flock -n 9; then
+          break
+        fi
+        if (( ! WAIT_NOTED )); then
+          printf 'whisper-asr-webservice-setup: another setup is running; waiting...\n' >&2
+          WAIT_NOTED=1
+        fi
+        if (( REPAIR )); then
+          flock 9
+          break
+        fi
+        exec 9>&-
+        # The shared recheck above blocks while an exclusive setup runs;
+        # this sleep only paces the case where a shared holder keeps the
+        # runtime unready, so the loop cannot busy-spin.
+        sleep 1
+      done
+
+      # A concurrent cold launch may have completed while this one waited.
+      if (( ! REPAIR )) && is_ready; then
+        if (( CHECK )); then
+          "$READY_SRC/.venv/bin/python" -c 'import torch, whisper, faster_whisper, whisperx' >/dev/null
+        fi
+        exit 0
+      fi
+
+      PRESERVE_READY=0
+      if (( REPAIR )) && is_ready; then
+        PRESERVE_READY=1
+      fi
+
+      mkdir -p "$STATE/cache/uv" "$STATE/tmp"
+      # tee runs in a process substitution, so its exit status can never
+      # fail the setup: an unwritable setup.log would otherwise leave a
+      # stale log behind a run that still exits 0. Prove the log is
+      # appendable up front (a bare touch passes on mere ownership, but
+      # tee -a needs write access) and fail loudly instead.
+      if ! : >>"$LOG" 2>/dev/null; then
+        printf 'whisper-asr-webservice-setup: cannot write setup log: %s\n' "$LOG" >&2
+        exit 1
+      fi
+      # Keep the original stdout/stderr and the tee process id so the EXIT
+      # trap can close the logging pipe, reap tee, and surface a logger
+      # failure instead of reporting success over an incomplete setup.log.
+      exec 3>&1 4>&2
+      exec > >(tee -a "$LOG") 2>&1
+      LOG_PID=$!
+      close_setup_log() {
+        local log_rc=0
+        exec 1>&3 2>&4 3>&- 4>&-
+        if [[ -n "$LOG_PID" ]]; then
+          wait "$LOG_PID" || log_rc=$?
+        fi
+        return "$log_rc"
+      }
+      CURRENT_STEP=preflight
+      # Read by the EXIT trap; shellcheck cannot see through the single quotes.
+      # shellcheck disable=SC2034
+      STATE_WRITTEN=0
+      fail() {
+        printf '[whisper-asr-webservice] ERROR: %s\n' "$*" >&2
+        if (( PRESERVE_READY == 0 )); then
+          write_state failed "$CURRENT_STEP" 2>/dev/null || true
+          # shellcheck disable=SC2034
+          STATE_WRITTEN=1
+        fi
+        printf '[whisper-asr-webservice] log: %s\n' "$LOG" >&2
+        exit 1
+      }
+      # shellcheck disable=SC2154
+      trap 'rc=$?; if (( rc != 0 )); then printf "[whisper-asr-webservice] failed at %s (exit %d)\n" "${CURRENT_STEP:-unknown}" "$rc" >&2; if (( STATE_WRITTEN == 0 && PRESERVE_READY == 0 )); then write_state failed "${CURRENT_STEP:-unknown}" 2>/dev/null || true; fi; fi; log_rc=0; close_setup_log || log_rc=$?; if (( log_rc != 0 )); then printf "whisper-asr-webservice-setup: writing setup log failed (logger exit %d): %s\n" "$log_rc" "$LOG" >&2; if (( rc == 0 )); then exit "$log_rc"; fi; fi' EXIT
+      touch "$MANAGED"
+
+      # Standalone relocation sets these to bare command names (python3.12,
+      # uv), so [[ -x ]] (a literal path test) is wrong here: command -v
+      # honours both bare names and absolute paths.
+      if ! command -v "$WHISPER_ASR_PYTHON" >/dev/null 2>&1; then
+        fail "python3.12 not found at $WHISPER_ASR_PYTHON"
+      fi
+      if ! command -v "$WHISPER_ASR_UV" >/dev/null 2>&1; then
+        fail "uv not found at $WHISPER_ASR_UV"
+      fi
+      # Upstream's pyproject pins tool.uv.required-version >= 0.13.7; check
+      # before .ready is removed below so an incompatible uv cannot
+      # invalidate an existing runtime during --repair.
+      uv_version="$("$WHISPER_ASR_UV" --version 2>/dev/null | awk '{print $2}')"
+      IFS=. read -r uv_major uv_minor uv_patch <<< "${uv_version}"
+      uv_major="${uv_major%%[^0-9]*}"; uv_major="${uv_major:-0}"
+      uv_minor="${uv_minor%%[^0-9]*}"; uv_minor="${uv_minor:-0}"
+      uv_patch="${uv_patch%%[^0-9]*}"; uv_patch="${uv_patch:-0}"
+      if (( uv_major == 0 && (uv_minor < 13 || (uv_minor == 13 && uv_patch < 7)) )); then
+        fail "uv >= 0.13.7 required (upstream required-version); found ${uv_version:-unknown} at $WHISPER_ASR_UV"
+      fi
+      if [[ "${WHISPER_ASR_SKIP_DISK_CHECK:-0}" != "1" ]]; then
+        avail_kb="$(df -Pk "$WHISPER_ASR_VAR_ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
+        if [[ -n "$avail_kb" ]] && (( avail_kb < 8388608 )); then
+          fail "need at least 8 GiB free under $WHISPER_ASR_VAR_ROOT (have $((avail_kb / 1048576)) GiB); set WHISPER_ASR_SKIP_DISK_CHECK=1 to override"
+        fi
+      fi
+
+      PRESERVE_READY=0
+      rm -f -- "$READY"
+      export UV_CACHE_DIR="$STATE/cache/uv"
+      export UV_LINK_MODE=copy
+      export UV_PYTHON_DOWNLOADS=never
+      export UV_NO_PROGRESS=1
+      export TMPDIR="$STATE/tmp"
+
+      CURRENT_STEP=source
+      stage 1 "copying upstream sources"
+      NEW_SRC="$STATE/src-$WHISPER_ASR_VERSION"
+      # Repair must refresh the staged project inputs from the keg even
+      # when the directory already exists: a managed src tree that lost
+      # uv.lock (keg copy intact) would otherwise skip the copy above,
+      # and the locked sync below cannot recreate a missing lockfile.
+      # The ordinary ready path above is untouched (this only runs when
+      # a rebuild is actually needed).
+      if (( REPAIR )) && [[ -d "$NEW_SRC" ]]; then
+        cp -a -- "$WHISPER_ASR_SRC_DIR/." "$NEW_SRC/"
+      fi
+      if [[ ! -d "$NEW_SRC" ]]; then
+        tmp_src="$STATE/.src-new.$$"
+        rm -rf "$tmp_src"
+        mkdir -p "$tmp_src"
+        cp -a "$WHISPER_ASR_SRC_DIR/." "$tmp_src/"
+        mv "$tmp_src" "$NEW_SRC"
+      fi
+      ln -sfn "$NEW_SRC" "$SRC_LINK"
+
+      CURRENT_STEP=venv
+      stage 2 "creating venv and installing locked runtime (network)"
+      cd "$NEW_SRC"
+      VENV="$NEW_SRC/.venv"
+      # uv writes console-script shebangs with the absolute venv
+      # interpreter path, so a moved runtime (recorded venv_path differs
+      # from the effective path) cannot reuse its old venv: remove it and
+      # let the sync recreate it at the new location. An unchanged path
+      # (ordinary repair/retry) keeps its venv.
+      prior_venv_path="$(state_venv_path)"
+      if [[ -e "$VENV" ]] \
+        && { [[ "$prior_venv_path" != "$VENV" ]] \
+          || [[ ! -x "$VENV/bin/python" ]] \
+          || [[ ! -x "$VENV/bin/whisper-asr-webservice" ]]; }; then
+        if [[ "$prior_venv_path" != "$VENV" ]]; then
+          printf '[whisper-asr-webservice] venv moved (%s -> %s); recreating it\n' \
+            "${prior_venv_path:-unknown}" "$VENV"
+        else
+          printf '[whisper-asr-webservice] incomplete venv at %s; recreating it\n' "$VENV"
+        fi
+        rm -rf -- "$VENV"
+      fi
+      REINSTALL_ARGS=()
+      if (( REPAIR )); then
+        REINSTALL_ARGS+=(--reinstall)
+      fi
+      # Mirrors the upstream CPU Dockerfile's locked sync (the `cpu`
+      # dependency group pins the PyTorch CPU wheels; `dev` stays out).
+      # UV_PROJECT_ENVIRONMENT is pinned so an operator-exported value for
+      # another project cannot redirect the sync away from the managed
+      # venv verified below ($NEW_SRC/.venv).
+      UV_PROJECT_ENVIRONMENT="$VENV" \
+      "$WHISPER_ASR_UV" sync --locked --no-default-groups --group cpu \
+        "${REINSTALL_ARGS[@]}" \
+        --python "$WHISPER_ASR_PYTHON" --python-preference only-system
+
+      CURRENT_STEP=verify
+      stage 3 "verifying the runtime"
+      "$VENV/bin/python" -c 'import torch, whisper, faster_whisper, whisperx' >/dev/null 2>&1 \
+        || fail "import check failed (torch, whisper, faster_whisper or whisperx); see $LOG"
+      "$VENV/bin/whisper-asr-webservice" --help >/dev/null 2>&1 \
+        || fail "entry point check failed (whisper-asr-webservice --help); see $LOG"
+
+      if (( CHECK )); then
+        "$VENV/bin/python" -c 'import torch, whisper, faster_whisper, whisperx' >/dev/null
+      fi
+      # Mandatory tmp cleanup runs BEFORE either readiness write: a stale
+      # or obstructed $STATE/tmp must fail setup as its own step, not
+      # leave state.json + .ready published for a cleanup that then
+      # fails (the EXIT trap would mark the state failed but keep .ready).
+      CURRENT_STEP=cleanup
+      stage 4 "cleaning temporary files"
+      rm -rf "$STATE/tmp" || fail "cannot clean $STATE/tmp"
+      # The venv lives inside the versioned source copy (uv sync creates
+      # $NEW_SRC/.venv); readiness checks resolve it from READY_SRC.
+      write_state ready ""
+      printf '%s' "$WHISPER_ASR_RUNTIME_ID" > "$READY"
+      printf 'whisper-asr-webservice-setup: runtime ready at %s\n' "$STATE"
+    WABOOT
+
+    (libexec/SETUP_NAME).write <<~WASETUP
+      #!/usr/bin/env bash
+      set -euo pipefail
+      exec "__LIBEXEC__/whisper-asr-bootstrap" "$@"
+    WASETUP
+
+    (libexec/SERVICE_NAME).write <<~'WAMAIN'
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source "__LIBEXEC__/whisper-asr-common.sh"
+
+      case "${1:-}" in
+        -h|--help) whisper_asr_usage; exit 0 ;;
+        --version)
+          printf 'whisper-asr-webservice %s (upstream ahmetoner/whisper-asr-webservice %s, %s)\n' \
+            "$WHISPER_ASR_VERSION" "$WHISPER_ASR_VERSION" "$WHISPER_ASR_VARIANT_DEFAULT"
+          exit 0 ;;
+        setup) shift; exec "__LIBEXEC__/whisper-asr-webservice-setup" "$@" ;;
+        "") ;;
+        *) printf 'whisper-asr-webservice: unknown command: %s (bind via WHISPER_ASR_HOST/WHISPER_ASR_PORT)\n' "$1" >&2; exit 2 ;;
+      esac
+
+      # The shared lock is held through exec for the service lifetime, so
+      # a concurrent setup/repair/reset waits for running transcriptions.
+      whisper_asr_ensure_runtime_and_lock
+      whisper_asr_export_env
+      whisper_asr_load_api_key || exit 1
+      exec "$WHISPER_ASR_VENV/bin/whisper-asr-webservice" \
+        --host "$WHISPER_ASR_HOST" --port "$WHISPER_ASR_PORT"
+    WAMAIN
+
+    [
+      "whisper-asr-common.sh",
+      "whisper-asr-bootstrap",
+      SETUP_NAME,
+      SERVICE_NAME,
+    ].each do |script|
+      path = libexec/script
+      libexec_shell = libexec.to_s.gsub(/["\\$`]/) { |char| "\\#{char}" }
+      inreplace path, "__LIBEXEC__", libexec_shell
+      path.chmod 0755
+    end
+
+    [SERVICE_NAME, SETUP_NAME].each do |script|
+      bin.install_symlink libexec/script
+    end
+
+    (pkgshare/"build-manifest.json").write JSON.pretty_generate(
+      variant:          variant_key,
+      version:          version.to_s,
+      arch:             Hardware::CPU.arch.to_s,
+      runtime:          "python",
+      bootstrap_schema: 1,
+      src_dir:          src.to_s,
+      runtime_root:     (var/SERVICE_NAME).to_s,
+    )
+  end
+
+  def caveats
+    runtime_dir = Shellwords.escape((var/SERVICE_NAME).to_s)
+    <<~EOS
+      Whisper ASR Webservice (upstream ahmetoner/whisper-asr-webservice
+      #{version}) keeps its Python runtime outside the Homebrew keg, under:
+        #{var}/#{SERVICE_NAME}
+
+      The first runtime-creating command creates a Python 3.12 venv from
+      the locked upstream sources (uv sync --group cpu): PyTorch CPU
+      wheels plus faster-whisper, openai-whisper and whisperx, several
+      GiB, network access and a few minutes (at least 8 GiB free).
+      `whisper-asr-webservice --help`/`--version` and
+      `whisper-asr-webservice-setup --status` skip setup. Do it up front
+      with:
+        whisper-asr-webservice-setup
+
+      (requires uv >= 0.13.7, the upstream `required-version`.)
+
+      Status, engine check, full runtime repair and reset:
+        whisper-asr-webservice-setup --status
+        whisper-asr-webservice-setup --check
+        whisper-asr-webservice-setup --repair
+        whisper-asr-webservice-setup --reset --yes
+
+      `--repair` and `--reset` wait for the running service to stop (it
+      holds the shared runtime lock for its lifetime): stop it first with
+      `brew services stop whisper-asr-webservice`, then start it again
+      with `brew services start whisper-asr-webservice` (or run
+      `whisper-asr-webservice`). `--status` and a ready `--check` do not
+      need this step.
+
+      The brew service binds 127.0.0.1:18046 (WHISPER_ASR_HOST /
+      WHISPER_ASR_PORT override in the service environment). Upstream's
+      Docker default is port 9000. The model named by ASR_MODEL
+      (upstream default `base`; ASR_ENGINE defaults to faster_whisper)
+      downloads on first start from Hugging Face / the OpenAI CDN into
+      #{var}/#{SERVICE_NAME}/cache (XDG_CACHE_HOME is pinned
+      there by the launcher), so the first start needs outbound network
+      and /health answers 503 until the model is loaded; a failed
+      download exits the service. Nothing is bundled. Point ASR_MODEL
+      at another size (tiny..large-v3, turbo, distilled) or a Hugging
+      Face repo id to change it, and set HF_HUB_OFFLINE=1 once the
+      model is cached to run fully offline. WhisperX additionally
+      downloads its per-language alignment model and NLTK data on first
+      use, into the same cache tree.
+
+      CPU transcription only. Upstream ships NVIDIA CUDA as a separate
+      `-gpu` Docker image (torch cu128 wheels); this tap build rejects
+      ASR_DEVICE=cuda. AMD ROCm is unsupported upstream (CTranslate2
+      and the CPU torch wheels have no ROCm build). Audio/video is
+      decoded in-process by PyAV (bundled FFmpeg libraries); no ffmpeg
+      binary is required. The Swagger UI at /docs needs the UI assets
+      upstream's Docker image copies from the swagger-ui image; this
+      tap does not bundle them, so /docs loads them from a CDN in the
+      browser (the API itself works without them).
+
+      Optional upstream settings pass through the environment: API_KEY
+      (X-API-Key / Bearer auth) and HF_TOKEN (required for WhisperX
+      speaker diarization). When API_KEY is not already set in the
+      environment, the launcher reads it at launch from the mode-600
+      file #{var}/#{SERVICE_NAME}/api_key, so the value never enters the
+      generated service unit's Environment=. That file lives under the
+      runtime root outside the managed cpu directory, so `--reset` keeps
+      it (a legacy cpu/api_key is migrated before reset deletes the
+      directory). Create it atomically after setup, for example:
+        runtime_dir=#{runtime_dir}
+        (umask 077 && tmp="$(mktemp -- "$runtime_dir/api_key.XXXXXX")" && printf '%s\n' 'YOUR_API_KEY' > "$tmp" && mv -- "$tmp" "$runtime_dir/api_key")
+      A missing file means no key-file auth; an existing empty or
+      whitespace-only file is rejected at launch. To disable
+      authentication, remove the api_key file.
+
+      `brew uninstall whisper-asr-webservice` does not delete this
+      data. To reclaim it:
+        rm -rf "#{var}/#{SERVICE_NAME}"
+    EOS
+  end
+
+  service do
+    run [opt_bin/SERVICE_NAME]
+    keep_alive true
+    working_dir var
+    environment_variables WHISPER_ASR_HOST: "127.0.0.1", WHISPER_ASR_PORT: SERVICE_PORT
+    log_path var/"log/#{SERVICE_NAME}.log"
+    error_log_path var/"log/#{SERVICE_NAME}.log"
+  end
+
+  test do
+    env = "WHISPER_ASR_VAR=#{testpath}/var WHISPER_ASR_NO_BOOTSTRAP=1"
+
+    help = shell_output("#{env} #{bin}/whisper-asr-webservice --help")
+    assert_match "Usage: whisper-asr-webservice", help
+
+    version_output = shell_output("#{env} #{bin}/whisper-asr-webservice --version")
+    assert_match "whisper-asr-webservice #{version} (upstream ahmetoner/whisper-asr-webservice #{version}, cpu)", version_output
+
+    status = JSON.parse(shell_output("#{env} #{bin}/whisper-asr-webservice-setup --status --json"))
+    refute status["ready"]
+    assert_equal "cpu", status["variant"]
+    assert_equal (testpath/"var/cpu").to_s, status["state"]
+
+    # The keg is text only: upstream sources plus the generated wrappers,
+    # with no ELF payload (the venv lives under var on first use).
+    assert_path_exists libexec/"src/app/webservice.py"
+    assert_path_exists libexec/"src/uv.lock"
+    assert_path_exists libexec/"src/pyproject.toml"
+    assert_empty Dir[libexec/"**/*.so*"]
+
+    refute_path_exists testpath/"var/cpu"
+  end
+end
