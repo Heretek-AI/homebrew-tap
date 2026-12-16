@@ -152,6 +152,21 @@ class Pgbackweb < Formula
       127.0.0.1:18015; override PBW_LISTEN_HOST/PBW_LISTEN_PORT in the
       same service env file to change it.
 
+      Upgrading from v0.5.2: v0.6.2 rejects private webhook destinations
+      by default, so a webhook to e.g. 192.168.1.10 stops delivering once
+      the new service starts, and re-running migrations does not restore
+      it. To reach a service on your own network, add its IP or CIDR to
+      PBW_WEBHOOK_ALLOWED_CIDRS in the same service env file
+      (comma-separated IPs or CIDRs, e.g. 10.50.0.25,172.20.0.0/24;
+      allow only destinations you trust), then restart the service:
+        brew services restart pgbackweb
+      v0.6.2 also ignores forwarded client addresses by default, so
+      clients behind a reverse proxy share the proxy's login rate limit.
+      If a proxy forwards requests to the service, list it in
+      PBW_TRUSTED_PROXIES in the same service env file (comma-separated
+      IPs or CIDRs of proxies you control only), then restart the
+      service the same way.
+
       Local ("local") backup destinations write to the fixed /backups
       directory (upstream internal/integration/storage/local.go); there
       is no environment variable to relocate it. On Linux, create the
@@ -229,6 +244,10 @@ class Pgbackweb < Formula
     # after upgrading (the service never migrates on its own).
     assert_match "13-19", caveats
     assert_match "Re-run this command after every upgrade", caveats
+    # v0.6.2 rejects private webhook destinations and ignores forwarded
+    # client addresses by default: caveats must document both opt-ins.
+    assert_match "PBW_WEBHOOK_ALLOWED_CIDRS", caveats
+    assert_match "PBW_TRUSTED_PROXIES", caveats
     output = shell_output("#{bin}/pgbackweb 2>&1", 1)
     assert_match "PBW_ENCRYPTION_KEY", output
     assert_match "PBW_POSTGRES_CONN_STRING", output
