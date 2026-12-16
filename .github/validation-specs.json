@@ -564,6 +564,23 @@
           "--help"
         ]
       }
+    },
+    "error-pages": {
+      "binaries": [
+        "bin/error-pages",
+        "bin/error-pages-builder"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/error-pages",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/error-pages",
+          "--help"
+        ]
+      }
     }
   }
 }

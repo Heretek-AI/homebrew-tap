@@ -305,6 +305,19 @@
       ],
       "libraries": [],
       "note": "Python RAG server + WebUI (HKUDS/LightRAG 1.5.8), built from the pinned source tarball mirroring upstream Dockerfile.lite: the React WebUI is bun-built into lightrag/api/webui, and the uv.lock-pinned `api` extra closure is installed as cp312 wheels into libexec/site-packages with uv --only-binary :all: (plus ollama==0.6.3 pinned from the same uv.lock so the ollama bindings do not pipmaster-install at startup). Text launcher (bin/lightrag-server -> libexec/lightrag-server) with baked python/cairo/var paths; standalone relocation (relocate_lightrag in pkg/build-standalone.sh) rewrites the python path to python3.12 from PATH, empties the cairo lib path (host provides libcairo), and defaults the var tree to <package>/var/lightrag (LIGHTRAG_VAR still overrides). The host must provide CPython 3.12 and a system libcairo. Binds 127.0.0.1:18055 (upstream default 0.0.0.0:9621 with authentication off); an external LLM and embedding endpoint are required and configured by the operator in a mode-600 var/lightrag/.env (LLM_BINDING*/EMBEDDING_* incl. EMBEDDING_DIM) -- no provider, model, or key is bundled. Default local file storage only (JsonKV/NanoVectorDB/NetworkX under var/lightrag); external storage backends, bedrock/voyageai SDKs, and spaCy model wheels are not bundled (upstream pipmaster-installs them at runtime; use the full Docker image for those). The builder inventories and $ORIGIN-rewrites every ELF incl. the vendored wheel extensions and pillow.libs/numpy.libs payloads; the validator scans all extracted ELFs and resolves host-loader libraries (e.g. libz.so.1) from the host."
+    },
+    "error-pages": {
+      "formula": "error-pages",
+      "repo": "tarampampam/error-pages",
+      "version": "4.2.8",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/error-pages",
+        "bin/error-pages-builder"
+      ],
+      "libraries": [],
+      "note": "Tiny zero-dependency Go HTTP server serving themeable, localized HTTP error pages (templates embedded in the binary; HTML/JSON/XML/plain-text by path extension, Accept, or X-Code header) plus the upstream static-page generator, built from the pinned v4.2.8 source tarball mirroring upstream's Dockerfile (go generate -skip readme ./..., then both ./cmd/error-pages and ./cmd/builder with the version stamped via -X .../internal/appmeta.version). The builder is installed as error-pages-builder (upstream's bare `builder` name is too generic for a shared PATH); it renders every built-in template into an existing --out directory. No database, config file, or server-side state; host loader path must resolve the Go binary's system libraries. The brew service binds 127.0.0.1:18043 via HTTP_ADDR/HTTP_PORT (upstream default 0.0.0.0:8080; next free sequential tap-facing port after taggarr 18042 PR #208, before kanidm 18044 on main); upstream's default mode returns HTTP 200 with the rendered error body for proxy interception, and SEND_SAME_HTTP_CODE=true makes a direct backend return the rendered status code. For the standalone package run bin/error-pages with HTTP_ADDR/HTTP_PORT in the shell for a non-default bind; front public use with a TLS reverse proxy."
     }
   }
 }

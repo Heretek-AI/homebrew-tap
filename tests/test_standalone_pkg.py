@@ -721,6 +721,78 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
 
+    def test_error_pages_go_server_and_port(self):
+        # error-pages is a genuine zero-dependency Go HTTP server
+        # (plus the upstream static-page builder), not a static-only
+        # site: the formula mirrors upstream's Dockerfile compile
+        # stage (go generate, then both commands with the version
+        # stamped via ldflags) and needs no nginx runtime. The tap
+        # port must be the next free sequential tap-facing port
+        # (18043, after taggarr 18042 PR #208 and before kanidm
+        # 18044 on main) and must differ from every other
+        # registered tap-facing port.
+        formula = (REPO_ROOT / "Formula" / "error-pages.rb").read_text(encoding="utf-8")
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "go" => :build', formula)
+        self.assertNotIn('depends_on "nginx"', formula)
+        self.assertIn('"go", "generate", "-skip", "readme"', formula)
+        self.assertIn('"./cmd/error-pages"', formula)
+        self.assertIn('"./cmd/builder"', formula)
+        self.assertIn("internal/appmeta.version=v#{version}", formula)
+        # Upstream's builder binary is renamed (tap collision rule);
+        # its flags stay upstream's verbatim.
+        self.assertIn('bin/"error-pages-builder"', formula)
+        self.assertIn("SEND_SAME_HTTP_CODE=true", formula)
+        self.assertIn("127.0.0.1:18043", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["error-pages"]
+        self.assertIn(f"/tags/v{entry['version']}.tar.gz", formula)
+        self.assertEqual(
+            entry["binaries"], ["bin/error-pages", "bin/error-pages-builder"]
+        )
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["error-pages"]["repo"])
+        self.assertEqual(pins["packages"]["error-pages"]["track"], "release")
+        self.assertEqual(pins["packages"]["error-pages"]["branch"], "master")
+        # Port agreement: registry, formula service environment and
+        # caveats must all be 18043, distinct from every other
+        # registered tap-facing port (uniqueness itself is also
+        # checked in test_repo_consistency.py).
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        error_pages_port = int(ports["services"]["error-pages"]["port"])
+        self.assertEqual(error_pages_port, 18043)
+        service = re.search(r'HTTP_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), error_pages_port)
+        for name, cfg in ports["services"].items():
+            if name != "error-pages":
+                self.assertNotEqual(error_pages_port, int(cfg["port"]), name)
+        # Both listed binaries are native Go ELFs (no shell
+        # launcher, no baked prefix paths to relocate), so the
+        # publish job must NOT build this package --script-only.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- error-pages", workflow)
+        # NOT script-only: the --script-only condition itself must not
+        # list error-pages (it is a native Go ELF binary). Asserted on
+        # that condition specifically; it lives in the shared composite
+        # action since #212 extracted the publish build steps there,
+        # so search the composite, not the workflow.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        script_only = re.search(
+            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
+            r"[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertNotIn("error-pages", script_only.group(0))
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
