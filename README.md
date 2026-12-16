@@ -231,6 +231,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `crawlab` | `crawlab` (`crawlab server`) | None |
 | `dasharr` | `dasharr` (launcher; `dasharr backend`, `dasharr frontend`) | None |
 | `crucible` | `crucible` (`serve`, `setup`, `pull`, `fetch-mtp`, `version`, `help`); engine plugins under `lib/crucible` | None |
+| `distributed-llama` | `distributed-llama` (service launcher), `dllama`, `dllama-api` | None |
 | `fider` | `fider` (server; `fider migrate`, `fider ping`) | None |
 | `gamevault` | `gamevault` | None |
 | `gufo` | `gufo`, `gufo-server`; with `--with-tools`: `gufo-kernel-bench`, `gufo-tune-hipblaslt` | `--with-tools`, `--with-znver4`, `--with-npu` |
@@ -481,6 +482,36 @@ brew services start heretek-ai/tap/crucible
 ```
 
 Model weights are not bundled: download a checkpoint separately (for example `ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw` or the native FP8/EXL3 pack of choice) and point `serve` at it. The brew service binds `127.0.0.1:18159` (tap port registry; upstream default is `127.0.0.1:8790`) with `CRUCIBLE_PLE_HOST=1` and expects the checkpoint at `$(brew --prefix)/var/crucible/model` (symlink or download a pack there); logs go to `$(brew --prefix)/var/log/crucible.log`. The engine targets AMD Strix Halo (`gfx1151`, Ryzen AI Max+ 395) with 96 to 128 GB unified memory and needs the host `amdgpu.gttsize`/`ttm.pages_limit` kernel parameters from upstream's quickstart. Non-loopback binds require `--api-key-file` (upstream exits 2 without one). The standalone package (`crucible-<version>-linux-x86_64.tar.zst`) ships `bin/crucible` plus the five `lib/libcrucible_*.so` plugins with `$ORIGIN/../lib` / `$ORIGIN` RPATHs and the co-installed `rocm-runtime` libraries under `lib/` for root consumption inside LXCs; the ProxmoxVE `tap-pkg` contract installs it under `/opt/crucible/current`, where the same layout loads the plugins and the installer generates the API key and service wrapper.
+
+### distributed-llama
+
+**Upstream:** [b4rtaz/distributed-llama](https://github.com/b4rtaz/distributed-llama)
+**Purpose:** Tensor-parallel LLM inference across networked machines (dllama): a cluster root serves the OpenAI-compatible `dllama-api` HTTP API (`/v1/models`, `/v1/chat/completions`) while worker nodes process slices of the model over Ethernet; `dllama` provides the worker, CLI chat, inference benchmark and perplexity tools. Supports Qwen 3/3.5 MoE, Llama 2/3, DeepSeek R1 distills and similar Q40-quantized models.
+**Platforms/backends:** Linux x86_64, CPU only (AVX2/FMA/F16C required). Upstream is cross-platform C++11 but publishes no release binary assets for v0.17.1 (or recent releases), so the formula builds the `dllama` and `dllama-api` Makefile targets from the pinned `v0.17.1` source tarball. The formula patches upstream's `-march=native -mtune=native` to the explicit x86-64 AVX2 baseline (`-mavx2 -mfma -mf16c -mtune=generic`) so the bottle is portable across AVX2 hosts. Upstream's experimental Vulkan GPU build (`DLLAMA_VULKAN=1`) is not packaged.
+**Options:** None.
+**Commands:** `distributed-llama` (launcher/service entrypoint; `api` default, `worker`, `chat`, `inference`, `perplexity`, `--help`, `--version`), `dllama`, `dllama-api`.
+
+```bash
+# Model weights and tokenizer are NOT bundled (upstream publishes no checksums):
+mkdir -p "$(brew --prefix)/var/distributed-llama/models/qwen3_0.6b_q40"
+# Download a Q40 model and matching tokenizer (for example upstream's
+# `python3 launch.py qwen3_0.6b_q40` or the b4rtaz/Qwen3-0.6B-Q40-Distributed-Llama
+# Hugging Face repo) into that directory, then:
+brew services start heretek-ai/tap/distributed-llama
+curl http://127.0.0.1:18135/v1/models
+```
+
+The brew service runs `distributed-llama` in API mode and binds loopback `127.0.0.1:18135` by default (`DLLAMA_HOST`/`DLLAMA_PORT` in the service environment; upstream's `dllama-api` default is `0.0.0.0:9990`). The launcher maps env vars to upstream flags: `DLLAMA_HOST`, `DLLAMA_PORT`, `DLLAMA_MODE` (`api`/`worker`), `DLLAMA_NTHREADS` (default 4), `DLLAMA_MODEL`/`DLLAMA_TOKENIZER` (default under `var/distributed-llama/models/qwen3_0.6b_q40/`), `DLLAMA_BUFFER_FLOAT_TYPE` (default `q80`; upstream only supports Q40 weights with q80 sync or f32 with f32), `DLLAMA_MAX_SEQ_LEN` (default 4096), `DLLAMA_CHAT_TEMPLATE` (`llama2`, `llama3`, `deepSeek3`, `chatml`, `chatml_thinking`), `DLLAMA_WORKERS` (space-separated `host:port` list), `DLLAMA_EXTRA_ARGS` (whitespace-separated extra flags) and `DLLAMA_VAR`. The API has no authentication and no TLS listener: keep the loopback bind behind your own TLS reverse proxy before any LAN or public exposure, and do not expose the plain-HTTP bind raw. Logs are at `var/log/distributed-llama.log`.
+
+Multi-node clusters follow upstream's 1, 2, 4, 8... `2^n` node topology (at most the model's KV head count): the root node runs the API with `DLLAMA_WORKERS="10.0.0.2:18135 10.0.0.3:18135"`, and each worker machine runs `distributed-llama worker` (or sets `DLLAMA_MODE=worker`) with a deliberately reachable `DLLAMA_HOST`/`DLLAMA_PORT` on a trusted private network. Upstream's cluster sockets are neither encrypted nor authenticated; its documented worker/API defaults are 9999/9990, while this tap defaults both to 18135. A worker needs no model files. Upstream publishes no release assets or checksums for models: obtain them from the upstream `launch.py`/Hugging Face repositories and verify provenance yourself. The formula licence is upstream's MIT.
+
+The standalone package (`distributed-llama-0.17.1-linux-x86_64.tar.zst`) ships `bin/distributed-llama`, `bin/dllama` and `bin/dllama-api` from the same build with `$ORIGIN` RPATHs and no Homebrew prefix; `relocate_distributed_llama` in `pkg/build-standalone.sh` rewrites the launcher's var default to `<package>/var/distributed-llama` (`DLLAMA_VAR` still overrides). The host must provide the standard system C/C++ runtime (glibc/libstdc++/libgcc_s/libm) and an AVX2-capable CPU; models remain operator-supplied. For manual use:
+```bash
+export DLLAMA_MODEL=/path/to/dllama_model_qwen3_0.6b_q40.m
+export DLLAMA_TOKENIZER=/path/to/dllama_tokenizer_qwen3_0.6b_q40.t
+./bin/distributed-llama --help
+./bin/distributed-llama
+```
 ### error-pages
 
 **Upstream:** [tarampampam/error-pages](https://github.com/tarampampam/error-pages)
@@ -1639,6 +1670,7 @@ Service logs live under `$(brew --prefix)/var/log/`. Where a service block defin
 
 
 [`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18199` for its own services. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
+[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18199` for its own services (the original `18000-18099` block plus the wave54c `18100-18199` extension). A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
 The table between the generated markers is maintained from the registry.
 
 <!-- BEGIN GENERATED: port-registry -->

@@ -630,6 +630,20 @@
       ],
       "libraries": [],
       "note": "AirPlay bridge to UPnP/DLNA, Sonos/Heos and Chromecast players, installed from the pinned upstream 1.12.7 release zip (AirConnect-1.12.7.zip; sha256 verified in the formula). The Linux x86_64 dynamic airupnp/aircast ELFs are staged as libexec/*.real behind self-locating bin/ shell launchers; the launchers answer --version/--help and seed the editable XML config on first use from share/airconnect/, with standalone relocation (relocate_airconnect in pkg/build-standalone.sh) rewriting the baked config/var defaults to <package>/var/airconnect. No web UI or fixed management HTTP port, database, credentials or TLS listener (the daemon starts a per-stream audio HTTP server on a dynamic port alongside RTSP/HTTP/RTP): AirConnect is a LAN multicast daemon (mDNS UDP 5353, UPnP discovery socket at/above UDP 49152, dynamic RTSP/HTTP/RTP ports per player) and must sit on the same LAN segment as the players and AirPlay clients; tap port 18108 is reserved in scripts/port_registry.json only (configurable false) and nothing binds it. Run ./bin/airupnp or ./bin/aircast directly (-Z for non-interactive; airupnp uses the Sonos/Heos preset -l 1000:2000 in the service supervisor ./libexec/airconnect-service). The host loader path must resolve libpthread.so.0, libdl.so.2, libm.so.6 and libc.so.6. Licence MIT with bundled third-party components under their own upstream licences."
+    },
+    "distributed-llama": {
+      "formula": "distributed-llama",
+      "repo": "b4rtaz/distributed-llama",
+      "version": "0.17.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/distributed-llama",
+        "bin/dllama",
+        "bin/dllama-api"
+      ],
+      "libraries": [],
+      "note": "Distributed tensor-parallel LLM inference engine (C++11, MIT) built from the pinned v0.17.1 source tarball with upstream Makefile targets dllama and dllama-api (upstream publishes no release binary assets). The formula patches -march=native to the portable x86-64 AVX2 baseline (-mavx2 -mfma -mf16c -mtune=generic), so the host CPU must support AVX2/FMA/F16C. The native ELF binaries link only the host system glibc/libstdc++/libgcc_s/libm (no Homebrew, ROCm or CUDA libraries; no rocm_version). Text launcher bin/distributed-llama defaults to loopback 127.0.0.1:18135 (upstream API default 0.0.0.0:9990) and reads DLLAMA_HOST/PORT/MODE/MODEL/TOKENIZER/NTHREADS/BUFFER_FLOAT_TYPE/MAX_SEQ_LEN/CHAT_TEMPLATE/WORKERS/EXTRA_ARGS/VAR; standalone relocation (relocate_distributed_llama in pkg/build-standalone.sh) rewrites its baked default var root to <package>/var/distributed-llama (DLLAMA_VAR still overrides). Model weights and tokenizers are NOT bundled and upstream publishes no checksums for them: download a Q40 model and matching tokenizer (for example qwen3_0.6b_q40) into <package>/var/distributed-llama/models/<name>/ or set DLLAMA_MODEL/DLLAMA_TOKENIZER. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. The builder inventories and $ORIGIN-rewrites every ELF and the validator scans all extracted ELFs; upstream's experimental Vulkan GPU build (DLLAMA_VULKAN=1) is not packaged, and upstream supports only 1/2/4... 2^n nodes with Q40 weights + q80 sync."
     }
   }
 }

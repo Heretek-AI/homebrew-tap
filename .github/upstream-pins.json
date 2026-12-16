@@ -2606,6 +2606,44 @@
           "reason": "C audio bridge; no Vulkan backend upstream"
         }
       }
+    },
+    "distributed-llama": {
+      "formula": "distributed-llama",
+      "remote": "https://github.com/b4rtaz/distributed-llama.git",
+      "repo": "b4rtaz/distributed-llama",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "014d6ab9e5123286678a58be820aa74b1f95c0a504a83affb62486ecbb257eaa",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.17.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C++ CPU inference engine; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Formula targets Linux x86_64 only (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "C++ CPU inference engine; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Upstream has an experimental optional Vulkan build (DLLAMA_VULKAN=1 with glslc/libvulkan); this tap CPU formula does not package it"
+        }
+      }
     }
   }
 }

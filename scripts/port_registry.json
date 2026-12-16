@@ -379,6 +379,12 @@
       "executable": "airupnp / aircast",
       "configurable": false,
       "notes": "Reserved only: AirConnect is an AirPlay discovery/bridge daemon with no web UI or fixed management HTTP listener, so nothing binds 18108. It listens for mDNS on UDP 5353, opens the UPnP discovery socket at/above UDP 49152, and allocates dynamic RTSP/HTTP/RTP ports per bridged player; it must sit on the same LAN segment as the players and AirPlay clients (multicast/NAT requirements are documented in the formula caveats). AirConnect has no host/port knob for 18108; upstream -b selects the network interface/UPnP port. 18108 is registry bookkeeping only (assigned by the issue #552 wave), not a tap-facing bind."
+    },
+    "distributed-llama": {
+      "port": 18135,
+      "executable": "distributed-llama",
+      "configurable": true,
+      "notes": "Set with DLLAMA_HOST=127.0.0.1 DLLAMA_PORT=18135 in the service environment (launcher defaults; dllama-api also accepts --host/--port). Upstream dllama-api default is 0.0.0.0:9990. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. Model weights and tokenizers are not bundled (operator-supplied DLLAMA_MODEL/DLLAMA_TOKENIZER). Assigned 18135 for ProxmoxVE issue #416 in the wave54c extended reserve 18100-18199; the original 18000-18099 block is held by earlier waves."
     }
   }
 }

@@ -2420,6 +2420,38 @@ relocate_linuxgsm() {
 }
 relocate_linuxgsm
 
+# Distributed Llama standalone relocation. The Homebrew keg ships two
+# native ELF binaries (bin/dllama, bin/dllama-api) plus the self-locating
+# text launcher bin/distributed-llama; the launcher already resolves the
+# binary directory from its own real path, so only its baked default var
+# root needs rewriting:
+#   * DLLAMA_VAR_DEFAULT: the keg var path -> <package>/var/distributed-llama
+#     derived from the launcher's own real location (DLLAMA_VAR still
+#     overrides it).
+# The builder inventories and $ORIGIN-rewrites every ELF; the shared
+# pkgshare env sample carries no absolute paths and needs no rewrite.
+relocate_distributed_llama() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/distributed-llama"
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^DLLAMA_VAR_DEFAULT=.*|DLLAMA_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/distributed-llama"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone var default)\n' "$launcher"
+}
+relocate_distributed_llama
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

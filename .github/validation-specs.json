@@ -1090,6 +1090,24 @@
           "--help"
         ]
       }
+    },
+    "distributed-llama": {
+      "binaries": [
+        "bin/distributed-llama",
+        "bin/dllama",
+        "bin/dllama-api"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/distributed-llama",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/distributed-llama",
+          "--help"
+        ]
+      }
     }
   }
 }

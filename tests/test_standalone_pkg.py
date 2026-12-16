@@ -3249,6 +3249,130 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("relocate_airconnect()", builder)
         self.assertIn("AIRCONNECT_CONFIG_DEFAULT=", builder)
 
+    def test_distributed_llama_registration_and_pinned_source(self):
+        # distributed-llama builds the upstream C++11 Makefile targets from
+        # the pinned v0.17.1 source tarball (upstream publishes no release
+        # binary assets; -march=native patched to portable AVX2 baseline).
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("distributed-llama", data["packages"])
+        entry = data["packages"]["distributed-llama"]
+        formula = (REPO_ROOT / "Formula" / "distributed-llama.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "distributed-llama")
+        self.assertEqual(entry["repo"], "b4rtaz/distributed-llama")
+        self.assertEqual(entry["version"], "0.17.1")
+        self.assertEqual(
+            entry["binaries"],
+            ["bin/distributed-llama", "bin/dllama", "bin/dllama-api"],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_distributed_llama", entry["note"])
+        self.assertIn("AVX2", entry["note"])
+        self.assertIn("not bundled", entry["note"].lower())
+        self.assertIn("18135", entry["note"])
+        self.assertIn("Vulkan", entry["note"])
+        self.assertIn("no authentication", entry["note"].lower())
+        self.assertIn("archive/refs/tags/v0.17.1.tar.gz", formula)
+        self.assertIn(
+            "4f37f917e8525ccbe404010a29c4897db4a5a520d838b36c0ef16eb2963bb094",
+            formula,
+        )
+        self.assertIn('license "MIT"', formula)
+        self.assertIn("CXXFLAGS += -march=native -mtune=native", formula)
+        self.assertIn("CXXFLAGS += -mavx2 -mfma -mf16c -mtune=generic", formula)
+        self.assertIn('bin.install "dllama", "dllama-api"', formula)
+        self.assertIn('(bin/"distributed-llama")', formula)
+        self.assertIn('DLLAMA_HOST: "127.0.0.1"', formula)
+        self.assertIn('DLLAMA_PORT: "18135"', formula)
+        self.assertIn('pkgshare/"distributed-llama.env.example"', formula)
+        self.assertIn("TLS reverse proxy", formula)
+        self.assertIn("not bundled", formula)
+        self.assertIn("model", formula.lower())
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["distributed-llama"]
+        self.assertEqual(pin["repo"], "b4rtaz/distributed-llama")
+        self.assertEqual(pin["branch"], "main")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["timeout_minutes"], 60)
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v0.17.1")
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][variant]["status"], "excluded")
+
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["distributed-llama"]
+        self.assertEqual(
+            spec["binaries"],
+            ["bin/distributed-llama", "bin/dllama", "bin/dllama-api"],
+        )
+        self.assertEqual(spec["cpu"]["required_libs"], [])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/distributed-llama", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/distributed-llama", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        port_cfg = ports["services"]["distributed-llama"]
+        self.assertEqual(port_cfg["port"], 18135)
+        self.assertEqual(port_cfg["executable"], "distributed-llama")
+        self.assertTrue(port_cfg["configurable"])
+        for name, cfg in ports["services"].items():
+            if name != "distributed-llama":
+                self.assertNotEqual(18135, int(cfg["port"]), name)
+
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("          - distributed-llama\n", workflow)
+        self.assertIn("distributed-llama)", workflow.split("description:", 1)[1])
+        # Native ELF binaries are present, so the publish job must NOT
+        # force --script-only for this package.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        script_only = re.search(
+            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
+            r"[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertNotIn("distributed-llama", script_only.group(0))
+
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_distributed_llama()", builder)
+        self.assertIn("\nrelocate_distributed_llama\n", builder)
+        self.assertIn("DLLAMA_VAR_DEFAULT:", builder)
+
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`distributed-llama`](#distributed-llama) |", readme)
+        self.assertIn(
+            "| `distributed-llama` | `distributed-llama` (service launcher)", readme
+        )
+        crawlab = readme.index("\n### crawlab\n")
+        distributed_llama = readme.index("\n### distributed-llama\n")
+        error_pages = readme.index("\n### error-pages\n")
+        self.assertLess(crawlab, distributed_llama)
+        self.assertLess(distributed_llama, error_pages)
+        section = readme[distributed_llama:error_pages]
+        self.assertIn(
+            "[b4rtaz/distributed-llama](https://github.com/b4rtaz/distributed-llama)",
+            section,
+        )
+        self.assertIn("18135", section)
+        self.assertIn("distributed-llama-0.17.1-linux-x86_64.tar.zst", section)
+        self.assertIn("DLLAMA_WORKERS", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
