@@ -662,6 +662,29 @@ relocate_readur() {
 }
 relocate_readur
 
+# Huly standalone relocation. The Homebrew keg is a text-keg Docker Compose
+# wrapper: share/huly holds the pinned upstream compose.yml and .huly.nginx,
+# and libexec/huly is a self-locating launcher (bin/huly is a symlink). The
+# only baked absolute path is HULY_VAR_ROOT's default under the brew var
+# directory; rewrite it to <package>/var/huly so a standalone extraction keeps
+# its env file, rendered compose/nginx files and state beside the package
+# (HULY_VAR still overrides the state root, and HULY_ENV_FILE still overrides
+# the env file path). The launcher resolves share/huly from its own real path,
+# so no libexec/share rewrite is needed; the package ships no ELF and no
+# container images. The rewrite runs whenever the launcher exists, for kegs
+# built under any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_huly() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/huly"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^HULY_VAR_ROOT=.*|HULY_VAR_ROOT="${HULY_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/huly}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state path)\n' "$launcher"
+}
+relocate_huly
+
 relocate_openregex() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/openregex"

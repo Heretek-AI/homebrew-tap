@@ -9088,6 +9088,137 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 ),
             )
 
+    def test_huly_standalone_registration_and_relocation(self):
+        # Huly (hcengineering/huly-selfhost v0.7.242) is Docker Compose
+        # only: the tap ships an honest script-only text-keg wrapper over
+        # the pinned upstream compose.yml/.huly.nginx plus a launcher that
+        # seeds a mode-0600 env file and drives `docker compose`. Register
+        # the port, script-only lists, pins, specs and relocation together.
+        formula = (REPO_ROOT / "Formula" / "huly.rb").read_text(encoding="utf-8")
+        self.assertIn('license "EPL-2.0"', formula)
+        self.assertIn("v0.7.242.tar.gz", formula)
+        sha = re.search(r'(?m)^\s*sha256\s+"([0-9a-f]{64})"$', formula)
+        self.assertIsNotNone(sha)
+        self.assertIn("text-keg wrapper", formula)
+        self.assertIn("Docker Engine", formula)
+        self.assertIn("not bundled", formula)
+        self.assertIn("127.0.0.1:18119", formula)
+        self.assertIn('HULY_PORT:-18119', formula)
+        self.assertIn('"__VERSION__"', formula)
+        self.assertIn("=> version.to_s", formula)
+
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("huly", data["packages"])
+        entry = data["packages"]["huly"]
+        self.assertEqual(entry["formula"], "huly")
+        self.assertEqual(entry["repo"], "hcengineering/huly-selfhost")
+        self.assertEqual(entry["version"], "0.7.242")
+        self.assertEqual(entry["binaries"], ["bin/huly"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_huly", entry["note"])
+        self.assertIn("18119", entry["note"])
+        self.assertIn("Docker Engine", entry["note"])
+        self.assertIn("mode 0600", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["huly"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["huly"]["formula"])
+        self.assertEqual(pins["packages"]["huly"]["track"], "release")
+        self.assertGreater(pins["packages"]["huly"]["timeout_minutes"], 0)
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["huly"]["binaries"], ["bin/huly"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["huly"]["port"]), 18119)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18119
+        }
+        self.assertEqual(claimed, {"huly": 18119})
+
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- huly", workflow)
+        self.assertRegex(workflow, r"\|huly(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "huly" ]', composite)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_huly\(\) \{")
+        self.assertRegex(builder, r"(?m)^relocate_huly$")
+
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir(parents=True)
+            (prefix / "share" / "huly").mkdir(parents=True)
+            (prefix / "share" / "huly" / "compose.yml").write_text("name: huly\n")
+            (prefix / "share" / "huly" / ".huly.nginx").write_text("server {}\n")
+            launcher = prefix / "libexec" / "huly"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'HULY_VERSION="0.7.242"\n'
+                'HULY_IMAGE_TAG="v0.7.242"\n'
+                'HULY_PACKAGE_ROOT="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"\n'
+                'HULY_VAR_ROOT="${HULY_VAR:-/opt/brew/var/huly}"\n'
+                'printf "%s\\n" "$HULY_VAR_ROOT"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "huly").symlink_to("../libexec/huly")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "huly",
+                    "--version",
+                    "0.7.242",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted_root = out / "extracted"
+            extracted = (extracted_root / "libexec" / "huly").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertIn("HULY_VAR_ROOT=", extracted)
+            self.assertIn("$(readlink -f", extracted)
+            env = dict(os.environ)
+            env.pop("HULY_VAR", None)
+            probe = run(
+                [str(extracted_root / "bin" / "huly")],
+                env=env,
+            )
+            self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
+            self.assertEqual(
+                Path(probe.stdout.strip()).resolve(),
+                (extracted_root / "var" / "huly").resolve(),
+            )
+
     def test_traversal_binary_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

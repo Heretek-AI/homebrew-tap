@@ -2948,6 +2948,44 @@
           "reason": "No Vulkan backend upstream"
         }
       }
+    },
+    "huly": {
+      "formula": "huly",
+      "remote": "https://github.com/hcengineering/huly-selfhost.git",
+      "repo": "hcengineering/huly-selfhost",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 30,
+      "formula_sha256": "3e588f5f76f5af0c56485d57ff1aea0efbb7c4e69133b79741a5ad047d3d7533",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.7.242",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

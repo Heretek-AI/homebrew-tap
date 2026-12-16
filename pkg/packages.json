@@ -534,6 +534,18 @@
       "libraries": [],
       "note": "Django personal finance tracker built from the pinned 0.28.0 source tarball mirroring the upstream Dockerfile: the Vite frontend is npm-built (node build-only), the uv.lock-pinned runtime closure is exported with uv and installed as cp314 wheels into libexec/site-packages with uv pip install --only-binary :all:, and compilemessages/collectstatic populate translated messages and static files in the staged app tree. One build-time settings patch makes ATTACHMENT_MEDIA_ROOT honor WYGIWYH_ATTACHMENT_MEDIA_ROOT so uploads live under var/wygiwyh instead of the versioned keg (IMPORT_TEMP_ROOT and CACHE_ROOT already read env). Text launcher (bin/wygiwyh -> libexec/wygiwyh) runs upstream single-container startup steps on every start (migrate --noinput, setup_users, setup_oauth, defer check_for_updates) and supervises gunicorn WYGIWYH.wsgi:application plus manage.py procrastinate worker together; standalone relocation (relocate_wygiwyh in pkg/build-standalone.sh) rewrites WYGIWYH_PYTHON to python3.14 from PATH (the host must provide CPython 3.14) and the var default to <package>/var/wygiwyh. Requires operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD and an external PostgreSQL (not bundled); defaults to 127.0.0.1:18116 (WYGIWYH_HOST/WYGIWYH_PORT). The builder inventories and $ORIGIN-rewrites every ELF (cp314 extension wheels such as psycopg-binary, pydantic-core, cryptography, curl-cffi, numpy and pandas); host loader must resolve their system libraries."
     },
+    "cloudflare-mesh": {
+      "formula": "cloudflare-mesh",
+      "repo": "pkg.cloudflareclient.com",
+      "version": "2026.9.3927.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/cloudflare-mesh"
+      ],
+      "libraries": [],
+      "note": "Text-keg orchestration wrapper (shell launcher only; no ELF or Cloudflare binaries bundled) for Cloudflare Mesh nodes, which upstream distributes only as the proprietary `cloudflare-mesh` Debian/RPM package (Cloudflare One Client, the GUI-less `cloudflare-warp` variant) from pkg.cloudflareclient.com; there is no upstream source repository or GitHub release feed. The standalone tarball provides the wrapper; the ProxmoxVE LXC installer apt-installs cloudflare-mesh from Cloudflare's repository and passes TUN through (/dev/net/tun). Requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN, never seeded with a working credential) and a MASQUE Mesh-node device profile; `cloudflare-mesh start` registers via `warp-cli connector new` once then `warp-cli connect` and follows `warp-cli --listen`. No listening socket: tap port 18106 is reserved-only (configurable false). Do not co-locate with cloudflared (the Mesh node captures outbound traffic and breaks it). Upstream licence is proprietary/unknown; no Cloudflare binary is redistributed by this package."
+    },
     "artlite": {
       "formula": "artlite",
       "repo": "artlite-project/artlite",
@@ -669,18 +681,6 @@
       "libraries": [],
       "note": "Text keg mirroring upstream src/modules/adsb-feeder/filesystem/root/opt/adsb (the Flask setup/management UI and shell orchestration scripts/compose templates from the pinned v3.0.16 source tarball; the SBC/x86 SD-card image builder is not packaged). Python closure pinned as cp312 wheels under libexec/site-packages (Flask 3.1.3, requests 2.34.2, cryptography 51.0.1 with transitive pins; no ROCm/GPU libraries, so no rocm_version); the launcher needs CPython 3.12 on PATH as python3.12 after standalone relocation. The setup UI drives upstream Docker Compose feeder containers (ghcr.io images, not bundled): Docker Engine + Compose plugin, root privileges and USB/network SDR hardware passthrough are required for actual reception. Default loopback bind 127.0.0.1:18103 (ADSB_FEEDER_IMAGE_HOST/PORT; upstream app mode 0.0.0.0:1099); reads the editable runtime base from ADSB_FEEDER_IMAGE_BASE/ADSB_BASE_DIR (package var/adsb-feeder-image by default; the ProxmoxVE installer pins /opt/adsb because many upstream scripts hardcode that path) and seeds config/.env from share/adsb-feeder-image/env.sample only when absent, preserving operator config across upgrades."
     },
-    "cloudflare-mesh": {
-      "formula": "cloudflare-mesh",
-      "repo": "pkg.cloudflareclient.com",
-      "version": "2026.9.3927.0",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/cloudflare-mesh"
-      ],
-      "libraries": [],
-      "note": "Text-keg orchestration wrapper (shell launcher only; no ELF or Cloudflare binaries bundled) for Cloudflare Mesh nodes, which upstream distributes only as the proprietary `cloudflare-mesh` Debian/RPM package (Cloudflare One Client, the GUI-less `cloudflare-warp` variant) from pkg.cloudflareclient.com; there is no upstream source repository or GitHub release feed. The standalone tarball provides the wrapper; the ProxmoxVE LXC installer apt-installs cloudflare-mesh from Cloudflare's repository and passes TUN through (/dev/net/tun). Requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN, never seeded with a working credential) and a MASQUE Mesh-node device profile; `cloudflare-mesh start` registers via `warp-cli connector new` once then `warp-cli connect` and follows `warp-cli --listen`. No listening socket: tap port 18106 is reserved-only (configurable false). Do not co-locate with cloudflared (the Mesh node captures outbound traffic and breaks it). Upstream licence is proprietary/unknown; no Cloudflare binary is redistributed by this package."
-    },
     "vert": {
       "formula": "vert",
       "repo": "VERT-sh/VERT",
@@ -744,6 +744,18 @@
       ],
       "libraries": [],
       "note": "Python OCR model client + zero-extra-dependency web viewer (datalab-to/chandra v0.3.0; code Apache-2.0, model weights AI Pubs OpenRAIL-M and upstream states commercial self-hosting requires a licence). Built from the pinned source tarball: the uv.lock base dependency closure (no-dev, no hf extra) is installed as cp312 wheels into libexec/site-packages with uv --only-binary :all:, the upstream chandra/ package tree is staged under libexec/src/chandra, and three self-locating text launchers (bin/chandra CLI, bin/chandra_app viewer, bin/chandra_vllm container helper) carry baked python/var paths. Standalone relocation (relocate_chandra in pkg/build-standalone.sh) rewrites the python path to python3.12 from PATH and defaults the var tree to <package>/var/chandra-ocr (CHANDRA_VAR overrides); the host must provide CPython 3.12, a system libz.so.1 (Pillow/pypdfium2 NEEDs; the formula points them at brewed zlib-ng-compat for bottle linkage) and the glibc loader. The viewer binds 127.0.0.1:18147 by default (CHANDRA_HOST/CHANDRA_PORT; upstream default 127.0.0.1:8000) and has NO authentication: keep it loopback or front it with a TLS reverse proxy. OCR inference is external: the default vllm method requires a reachable OpenAI-compatible vLLM server configured via VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME in a mode-600 var/chandra-ocr/chandra-ocr.env sourced by the launchers; no model weights, no vLLM server, and no hf extra (torch/torchvision/transformers/accelerate) are packaged. chandra_vllm only launches the upstream Docker/Podman NVIDIA container and needs docker/podman plus an NVIDIA GPU on the host (not usable inside an unprivileged LXC). The viewer GET /info route answers for local health probes without a backend; OCR calls fail until a server is configured."
+    },
+    "huly": {
+      "formula": "huly",
+      "repo": "hcengineering/huly-selfhost",
+      "version": "0.7.242",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/huly"
+      ],
+      "libraries": [],
+      "note": "Text-keg Docker Compose wrapper over hcengineering/huly-selfhost v0.7.242 (EPL-2.0): upstream publishes only a 13-service Docker Compose stack (nginx, cockroach, redpanda, minio, elastic, rekoni, transactor, collaborator, account, workspace, front, fulltext, stats) and no native binaries/release assets. The keg stages the pinned upstream compose.yml, .huly.nginx and reference files under share/huly, and bin/huly -> libexec/huly is a script-only launcher (no ELF, no container images bundled). Requires Docker Engine with the Compose v2 plugin and registry network access on the host (Homebrew does not provision a Docker daemon; the ProxmoxVE LXC installer provisions Docker). Standalone relocation (relocate_huly in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/huly (HULY_VAR still overrides); the launcher self-locates share/huly and HULY_ENV_FILE overrides the env path. First init/up generates <state>/huly.env mode 0600 with SECRET, CR_USER_PASSWORD and REDPANDA_ADMIN_PWD preserved across upgrades, and materializes compose.yml + .huly.nginx; the launcher exports HULY_VERSION=v0.7.242 so images match the package version. Defaults to loopback 127.0.0.1:18119 plain HTTP (HTTP_BIND/HTTP_PORT; upstream sample binds all interfaces on 8080); put a TLS reverse proxy in front beyond loopback and set HOST_ADDRESS/SECURE for public use. Data lives in Docker named volumes (huly_v7_elastic/files/cr_data/cr_certs/redpanda) or operator VOLUME_*_PATH dirs; MinIO internal credentials are upstream-hardcoded minioadmin/minioadmin on the private network. Upstream warns its CockroachDB/Redpanda dev settings are not production-ready; v0.7.242 needs no config migration but direct v6->v7 upgrades require the documented backup/restore migration."
     }
   }
 }

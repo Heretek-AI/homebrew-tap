@@ -792,6 +792,25 @@ brew services start heretek-ai/tap/immich-power-tools
 
 The service binds `127.0.0.1:18058` (upstream Docker default `0.0.0.0:3000`) and logs to `$(brew --prefix)/var/log/immich-power-tools.log`. Front it with your own TLS reverse proxy; the pristine upstream variable sample ships at `$(brew --prefix)/share/immich-power-tools/.env.sample`.
 
+### huly
+
+**Upstream:** [hcengineering/huly-selfhost](https://github.com/hcengineering/huly-selfhost) (Huly all-in-one team workspace, `v0.7.242`, EPL-2.0)
+**Purpose:** Self-hosted Huly team workspace combining project management, chat, documents, and real-time collaboration in one platform. Upstream's supported self-host distribution is a 13-service Docker Compose stack (nginx, CockroachDB, Redpanda, MinIO, Elasticsearch, rekoni, transactor, collaborator, account, workspace, front, fulltext, stats) driven by pinned `hardcoreeng/*` images.
+**Platforms/backends:** Linux only, CPU only (Docker Engine with the Compose v2 plugin is an external runtime prerequisite; no native binary, source build, or container images are bundled). The formula is an honest text-keg wrapper (script-only, no ELF): it ships the pinned `v0.7.242` `compose.yml`, `.huly.nginx` and upstream reference files under `share/huly`, and installs `bin/huly` (symlink to `libexec/huly`) to drive `docker compose`.
+**Options:** None.
+**Commands:** `huly` (`up` default foreground stack; also `init`, `start`, `stop`, `restart`, `down`, `ps`, `logs`, `pull`, `config`, `compose`; `--help`/`--version` are read-only and need no Docker).
+
+```bash
+huly init
+$EDITOR "$(brew --prefix)/var/huly/huly.env"
+brew services start heretek-ai/tap/huly
+huly ps
+curl -I http://127.0.0.1:18119/
+```
+
+`huly init` (or the first `up`) creates the per-instance state directory (`var/huly` in the Homebrew keg; `HULY_VAR` overrides) with a mode-0600 `huly.env` and materializes `compose.yml` plus `.huly.nginx` from the keg. The env file is generated once and preserved across upgrades: it holds freshly generated `SECRET`, `CR_USER_PASSWORD` and `REDPANDA_ADMIN_PWD` values (never printed) plus `DOCKER_NAME=huly_v7`, `HOST_ADDRESS=localhost:18119`, `SECURE=`, `HTTP_BIND=127.0.0.1`, `HTTP_PORT=18119`, `TITLE`, `DEFAULT_LANGUAGE`, `LAST_NAME_FIRST`, CockroachDB/Redpanda settings, and empty `VOLUME_*_PATH` entries. Rotating these secrets breaks existing state, so back up `huly.env` together with the Docker volumes. The brew service binds loopback `127.0.0.1:18119` in plain HTTP (the compose nginx service publishes `${HTTP_BIND}:${HTTP_PORT}:80`; upstream's sample defaults to all interfaces on port 8080) and logs to `var/log/huly.log`. All other Huly services stay on the private Compose network and are not published on the host. For LAN or public use, front the bind with your own TLS reverse proxy, set `HOST_ADDRESS` (and `SECURE=true` for HTTPS URLs) to the public origin, and do not expose the plain-HTTP bind raw.
+
+The launcher exports `HULY_VERSION=v0.7.242` from the installed package version so Compose runs the matching `hardcoreeng/*` images; upgrading the formula moves the stack images together. Upstream `MIGRATION.md` records no configuration changes for `v0.7.242`, and warns against upgrading directly from v6 to v7 without the documented backup/restore migration. Upstream also warns that the shipped CockroachDB and Redpanda settings are not production-ready, and its compose services hardcode the internal MinIO credentials (`minioadmin`/`minioadmin`) on the private network. Optional upstream mail, LiveKit/Love calls, AI bot, calendar and OAuth integrations are not enabled in the shipped compose file; extend the stack with a `compose.override.yml` in the state directory if needed. Persistent data lives in Docker named volumes by default (`huly_v7_elastic`, `huly_v7_files`, `huly_v7_cr_data`, `huly_v7_cr_certs`, `huly_v7_redpanda`) or under operator-set absolute `VOLUME_*_PATH` host directories; `huly down` keeps them and `brew uninstall huly` leaves the state directory and volumes in place. Backup is operator-managed (upstream's main-branch backup scripts are not in the pinned tarball). The standalone package (`huly-0.7.242-linux-x86_64.tar.zst`) ships the same text keg with `relocate_huly` rewriting the default state path to `<package>/var/huly` (`HULY_VAR` still overrides); it still requires Docker Engine with Compose v2 on the host and network access to pull the pinned images, and is consumed by the ProxmoxVE LXC installer which provisions Docker and pins the package version. Licence: EPL-2.0; the pulled Huly service images are distributed under upstream's terms.
 ### icecast
 
 **Upstream:** [icecast.org](https://icecast.org/) (source: [xiph/icecast-server](https://gitlab.xiph.org/xiph/icecast-server))

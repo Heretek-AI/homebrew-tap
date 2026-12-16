@@ -56,6 +56,7 @@ def load_workflow(name: str) -> dict:
 # block, which earlier waves exhausted); only ports in that range count as tap-facing
 # The tap reserves 18000-18199 (scripts/port_registry.json
 # ``reserved_range``; extended from 18099 for wave54c's 181xx ports);
+# ``reserved_range``; 18000-18099 plus the wave54c extension 18100-18199);
 # only ports in that range count as tap-facing
 # declarations. That keeps external-service ports (PostgreSQL 5432,
 # The tap reserves 18000-18199 (scripts/port_registry.json

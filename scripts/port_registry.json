@@ -338,6 +338,12 @@
       "configurable": true,
       "notes": "Set with WYGIWYH_HOST=127.0.0.1 WYGIWYH_PORT=18116 in the service environment (launcher defaults; gunicorn binds that address, and the procrastinate worker shares the database rather than a socket). Upstream Docker default is 0.0.0.0:8000. Requires an external PostgreSQL and operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD via the service env file; the launcher runs migrate/setup_users/setup_oauth at start. Port 18116 is the wave54c tap assignment (reserved range extended to 18199 for the wave54c batch)."
     },
+    "cloudflare-mesh": {
+      "port": 18106,
+      "executable": "cloudflare-mesh start",
+      "configurable": false,
+      "notes": "Reserved only: the Cloudflare Mesh node connector opens no listening socket (outbound Cloudflare One Client connector; local warp-svc IPC is root-only), so nothing listens on 18106; the service runs `cloudflare-mesh start` to enroll/connect via warp-cli and follow `warp-cli --listen`. Upstream is the proprietary Cloudflare One Client `cloudflare-mesh` Debian package from pkg.cloudflareclient.com; this tap installs only a text-keg orchestration wrapper and requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN)."
+    },
     "mantisbt": {
       "port": 18059,
       "executable": "mantisbt",
@@ -398,12 +404,6 @@
       "configurable": true,
       "notes": "Set with ADSB_FEEDER_IMAGE_HOST=127.0.0.1 ADSB_FEEDER_IMAGE_PORT=18103 in the service environment (launcher defaults; the launcher seeds AF_WEBPORT=18103 into the runtime base config/.env on first run and passes ADSBIM_HOST/ADSBIM_PORT to the patched Flask setup app). Upstream app mode listens all interfaces on 1099 (80 on image builds); the loopback bind is the safe default. The Flask setup stack drives upstream Docker Compose feeder containers (not bundled; Docker Engine + Compose plugin and USB/network SDR hardware required). Many upstream scripts hardcode /opt/adsb, so the standalone LXC pins the runtime base there. 18103 is assigned to wave54c (ProxmoxVE issue #577) in the 18000-18199 reserved range."
     },
-    "cloudflare-mesh": {
-      "port": 18106,
-      "executable": "cloudflare-mesh start",
-      "configurable": false,
-      "notes": "Reserved only: the Cloudflare Mesh node connector opens no listening socket (outbound Cloudflare One Client connector; local warp-svc IPC is root-only), so nothing listens on 18106; the service runs `cloudflare-mesh start` to enroll/connect via warp-cli and follow `warp-cli --listen`. Upstream is the proprietary Cloudflare One Client `cloudflare-mesh` Debian package from pkg.cloudflareclient.com; this tap installs only a text-keg orchestration wrapper and requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN)."
-    },
     "vert": {
       "port": 18127,
       "executable": "vert",
@@ -433,6 +433,12 @@
       "executable": "chandra_app",
       "configurable": true,
       "notes": "Set with CHANDRA_HOST=127.0.0.1 CHANDRA_PORT=18147 in the operator env file var/chandra-ocr/chandra-ocr.env (sourced by the launchers; the formula service block also pins 127.0.0.1:18147). Upstream viewer default is 127.0.0.1:8000. The viewer has NO authentication and serves plain HTTP, so keep it loopback or front it with a TLS reverse proxy. 18147 is this wave's assigned tap port. OCR inference is external: the default vllm method needs a reachable OpenAI-compatible vLLM server (VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME) serving datalab-to/chandra-ocr-2; no vLLM server, model weights, or hf extra (torch/transformers, multi-GB) are bundled. GET /info is the local liveness probe and works without a backend."
+    },
+    "huly": {
+      "port": 18119,
+      "executable": "huly",
+      "configurable": true,
+      "notes": "Set with HTTP_BIND=127.0.0.1 HTTP_PORT=18119 in the editable per-instance env file (var/huly/huly.env for Homebrew; /opt/huly/huly.env in the LXC) consumed as Docker Compose variables; the compose nginx service publishes ${HTTP_BIND}:${HTTP_PORT}:80 and fronts the Huly UI on 127.0.0.1:18119. Upstream's sample defaults to all interfaces on port 8080. The service runs the multi-container Huly selfhost stack (13 services) via Docker Engine + Compose v2, which Homebrew does not bundle; only nginx is published, the other 12 services stay on the private Compose network. 18119 is the assigned wave54c parallel-leaf port in the extended 18100-18199 tap range."
     }
   }
 }
