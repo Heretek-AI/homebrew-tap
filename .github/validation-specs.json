@@ -484,6 +484,15 @@
         ]
       }
     },
+    "photo-gallery": {
+      "binaries": [
+        "bin/photo-gallery",
+        "libexec/photo-gallery-app/server/photo-gallery"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "mermaid-live-editor": {
       "binaries": [
         "bin/mermaid-live-editor"
