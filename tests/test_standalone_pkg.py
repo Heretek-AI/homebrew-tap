@@ -6855,10 +6855,7 @@ class TestPackagesJson(unittest.TestCase):
         # the baked node path.
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- hypermind", workflow)
-        self.assertRegex(
-            workflow,
-            r"kyojin\|whishper\|bluesky-pds\|.*\|inbox-zero\|claper\|hypermind\) script_only=1 ;;",
-        )
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])hypermind(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
         action = (
             REPO_ROOT
             / ".github"
