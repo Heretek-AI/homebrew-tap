@@ -178,6 +178,45 @@ fi
 # `mkdir -p` under it, not only symlinked ones.
 find -P "$STAGE_DIR" \( -type d -o -type f \) -exec chmod u+w {} +
 
+# Koha standalone relocation. The Homebrew keg is a text-only source
+# tree under libexec/koha-src plus a self-locating launcher at
+# libexec/koha (bin/koha -> libexec/koha) and pristine templates under
+# share/koha/templates; there is no ELF in the keg. Two baked absolute
+# paths in the launcher need rewriting for a standalone host:
+#   * KOHA_PERL: the keg's perl opt-bin path -> "perl" from PATH (the
+#     standalone host provides Perl 5 and the Koha module closure; the
+#     launcher uses it for init-db/create-admin and starman runs from
+#     PATH too). The rewrite runs whenever the launcher exists, for
+#     kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity).
+#   * KOHA_VAR_DEFAULT: the keg var path -> <package>/var/koha derived
+#     from the launcher's own real location (KOHA_VAR still overrides
+#     it, like WHISHPER_VAR / BLUESKY_PDS_VAR).
+# The launcher already derives libexec/koha-src and share/koha from
+# readlink -f of its own path, so no libexec rewrite is needed. The
+# rewrites run before the bin symlink inventory and after the chmod
+# u+w staging pass so sed -i can rewrite the staged launcher copy.
+relocate_koha() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/koha"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^KOHA_PERL=.*|KOHA_PERL="perl"|' \
+    -e 's|^KOHA_VAR_DEFAULT=.*|KOHA_VAR_DEFAULT="${KOHA_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/koha}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone perl/state paths)\n' "$launcher"
+}
+relocate_koha
+
 # Kyojin standalone relocation (Thread 7). The Homebrew keg is text-only and
 # embeds absolute libexec/var paths in kyojin-version and in the __LIBEXEC__
 # helper-source statements of the wrappers. On a standalone host those
@@ -349,6 +388,100 @@ relocate_whisper_asr_webservice
 # and $ORIGIN-rewrites every ELF incl. the better-sqlite3 addon. The
 # rewrites run whenever the launcher exists, for kegs built under any
 # HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+
+# Artlite standalone relocation. The Homebrew keg is a text artifact: locked
+# upstream source, shell wrappers and metadata. artlite-version embeds the
+# brew python@3.12/uv opt bins and absolute libexec/var paths; on a standalone
+# host those paths do not exist, so rewrite them like whishper/kyojin:
+#   * ARTLITE_PACKAGE_ROOT is derived from artlite-version's own location;
+#     the var root defaults to <package>/var/artlite (ARTLITE_VAR overrides).
+#   * ARTLITE_SOURCE_DIR points at the packaged libexec/artlite-src tree.
+#   * python3/uv resolve from PATH at runtime (the bootstrap accepts any
+#     Python 3.12-3.14 from PATH, with uv-managed 3.13 fallback when the
+#     system interpreter lacks Python.h, and needs cmake, a C++23 compiler,
+#     pkg-config and libdrm headers from the host).
+#   * The wrappers bake the keg libexec path (__LIBEXEC__); relativize every
+#     quoted helper invocation to the wrapper's own resolved directory.
+#   * The standalone tarball is consumed as root inside LXCs, so relocation
+#     sets ARTLITE_ALLOW_ROOT=1 in artlite-version: the bootstrap EUID guard
+#     then permits root only in the standalone build, while the Homebrew keg
+#     keeps the root refusal. The rewrites run whenever the version file
+#     exists, for kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity).
+relocate_artlite() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/artlite-version"
+  [[ -f "$version_file" ]] || return 0
+  # shellcheck disable=SC2016 # $(...)/${...} must reach the file literally
+  sed -i \
+    -e '1i ARTLITE_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+    -e 's|^ARTLITE_SOURCE_DIR=.*|ARTLITE_SOURCE_DIR="$ARTLITE_PACKAGE_ROOT/libexec/artlite-src"|' \
+    -e 's|^ARTLITE_VAR_ROOT=.*|ARTLITE_VAR_ROOT="${ARTLITE_VAR:-$ARTLITE_PACKAGE_ROOT/var/artlite}"|' \
+    -e 's|^ARTLITE_PYTHON=.*|ARTLITE_PYTHON="python3"|' \
+    -e 's|^ARTLITE_UV=.*|ARTLITE_UV="uv"|' \
+    -e 's|^ARTLITE_ALLOW_ROOT=.*|ARTLITE_ALLOW_ROOT=1|' \
+    "$version_file"
+  grep -q '^ARTLITE_ALLOW_ROOT=' "$version_file" || printf 'ARTLITE_ALLOW_ROOT=1\n' >>"$version_file"
+  printf 'relocated: %s (standalone Python/uv/source/state paths)\n' "$version_file"
+  local wrapper
+  for wrapper in artlite-common.sh artlite-bootstrap artlite-server artlite-cli artlite-bench artlite-probe; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
+      sed -i \
+        -e 's|"/[^"]*/libexec/|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: artlite wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_artlite
+
+# InvokeAI standalone relocation. The Homebrew keg is text plus
+# self-locating text launchers; invokeai-version bakes Homebrew opt-bin
+# paths (python3.12, uv) and the var root. On a standalone host:
+#   * INVOKEAI_PACKAGE_ROOT is derived from invokeai-version's own
+#     location and the var root defaults to <package>/var/invokeai
+#     (INVOKEAI_VAR still overrides it).
+#   * python3.12 and uv resolve from PATH at runtime (the standalone host
+#     must provide both; the Python/torch venv is still created under
+#     var/invokeai/<backend> on first use and is never baked in, and the
+#     bootstrap installs the pinned invokeai==7.0.0 PyPI distribution).
+#   * the wrappers bake the keg libexec path (__LIBEXEC__ inreplace) into
+#     source/exec/helper invocations; relativize them to the wrapper's
+#     own real path (bin/<cmd> are symlinks into libexec/, so resolve
+#     BASH_SOURCE through readlink -f).
+# The standalone tarball is consumed as root inside LXCs, so relocation
+# also sets INVOKEAI_ALLOW_ROOT=1: the bootstrap EUID guard then permits
+# root only in the standalone build, while the Homebrew keg keeps the root
+# refusal. The version-file rewrites run whenever the file exists, for
+# kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with
+# kyojin/whishper).
+relocate_invokeai() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/invokeai-version"
+  [[ -f "$version_file" ]] || return 0
+  # shellcheck disable=SC2016 # $(...) must reach the file literally
+  sed -i \
+    -e '1i INVOKEAI_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+    -e 's|^INVOKEAI_PYTHON=.*|INVOKEAI_PYTHON="python3.12"|' \
+    -e 's|^INVOKEAI_UV=.*|INVOKEAI_UV="uv"|' \
+    -e 's|^INVOKEAI_VAR_ROOT=.*|INVOKEAI_VAR_ROOT="${INVOKEAI_VAR:-$INVOKEAI_PACKAGE_ROOT/var/invokeai}"|' \
+    -e 's|^INVOKEAI_ALLOW_ROOT=.*|INVOKEAI_ALLOW_ROOT=1|' \
+    "$version_file"
+  grep -q '^INVOKEAI_ALLOW_ROOT=' "$version_file" || printf 'INVOKEAI_ALLOW_ROOT=1\n' >>"$version_file"
+  printf 'relocated: %s (standalone tool/state paths)\n' "$version_file"
+  local wrapper
+  for wrapper in invokeai-common.sh invokeai-bootstrap invokeai-setup invokeai-web invokeai; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
+      sed -i \
+        -e 's|"/[^"]*/libexec/|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: invokeai wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_invokeai
+
 relocate_bluesky_pds() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/bluesky-pds"
@@ -361,6 +494,42 @@ relocate_bluesky_pds() {
   printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
 }
 relocate_bluesky_pds
+
+# MusicBrainz Server standalone relocation. The Homebrew keg is a text-only
+# Docker Compose wrapper: upstream musicbrainz-docker deployment files under
+# share/musicbrainz-server/docker-stack plus a self-locating libexec launcher
+# (bin/musicbrainz-server symlinks into it). Two baked absolute paths need
+# rewriting for a standalone host:
+#   * MUSICBRAINZ_SERVER_STACK: the keg pkgshare docker-stack path ->
+#     <package>/share/musicbrainz-server/docker-stack derived from the
+#     launcher's own real location.
+#   * MUSICBRAINZ_SERVER_VAR: the keg var root -> <package>/var/
+#     musicbrainz-server (MUSICBRAINZ_SERVER_VAR / MUSICBRAINZ_SERVER_ENV_FILE
+#     still override it at runtime).
+# There is no ELF anywhere in the keg; Docker Engine + Compose v2 (plus bash
+# and openssl or od for secret generation, curl for the probe) are host
+# requirements. The rewrites run whenever the launcher exists, for kegs built
+# under any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_musicbrainz_server() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/musicbrainz-server"
+  [[ -f "$launcher" ]] || return 0
+  # Materialize a symlinked launcher before editing so only the staged copy
+  # is ever modified (whishper/openregex parity).
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^MUSICBRAINZ_SERVER_STACK=.*|MUSICBRAINZ_SERVER_STACK="${MUSICBRAINZ_SERVER_STACK:-$MUSICBRAINZ_SERVER_ROOT/share/musicbrainz-server/docker-stack}"|' \
+    -e 's|^MUSICBRAINZ_SERVER_VAR=.*|MUSICBRAINZ_SERVER_VAR="${MUSICBRAINZ_SERVER_VAR:-$MUSICBRAINZ_SERVER_ROOT/var/musicbrainz-server}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone stack/state paths)\n' "$launcher"
+}
+relocate_musicbrainz_server
 
 # Cal.com standalone relocation. The Homebrew keg is the Next.js
 # standalone tree under libexec/app plus a self-locating text launcher;
@@ -380,6 +549,74 @@ relocate_bluesky_pds
 # for kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with
 # kyojin/whishper/bluesky-pds), and after the chmod u+w staging pass
 # above so sed -i can rewrite the staged launcher copy.
+
+# MusicBrainz Server standalone relocation. The Homebrew keg is a text-only
+# Docker Compose wrapper: upstream musicbrainz-docker deployment files under
+# share/musicbrainz-server/docker-stack plus a self-locating libexec launcher
+# (bin/musicbrainz-server symlinks into it). Two baked absolute paths need
+# rewriting for a standalone host:
+#   * MUSICBRAINZ_SERVER_STACK: the keg pkgshare docker-stack path ->
+#     <package>/share/musicbrainz-server/docker-stack derived from the
+#     launcher's own real location.
+#   * MUSICBRAINZ_SERVER_VAR: the keg var root -> <package>/var/
+#     musicbrainz-server (MUSICBRAINZ_SERVER_VAR / MUSICBRAINZ_SERVER_ENV_FILE
+#     still override it at runtime).
+# There is no ELF anywhere in the keg; Docker Engine + Compose v2 (plus bash
+# and openssl or od for secret generation, curl for the probe) are host
+# requirements. The rewrites run whenever the launcher exists, for kegs built
+# under any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_musicbrainz_server() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/musicbrainz-server"
+  [[ -f "$launcher" ]] || return 0
+  # Materialize a symlinked launcher before editing so only the staged copy
+  # is ever modified (whishper/openregex parity).
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^MUSICBRAINZ_SERVER_STACK=.*|MUSICBRAINZ_SERVER_STACK="${MUSICBRAINZ_SERVER_STACK:-$MUSICBRAINZ_SERVER_ROOT/share/musicbrainz-server/docker-stack}"|' \
+    -e 's|^MUSICBRAINZ_SERVER_VAR=.*|MUSICBRAINZ_SERVER_VAR="${MUSICBRAINZ_SERVER_VAR:-$MUSICBRAINZ_SERVER_ROOT/var/musicbrainz-server}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone stack/state paths)\n' "$launcher"
+}
+relocate_musicbrainz_server
+
+# SillyTavern standalone relocation. The Homebrew keg is a pure-JS
+# Node app tree under libexec/sillytavern-app (no ELF payloads) plus a
+# self-locating text launcher; four baked absolute assignments are
+# rewritten for a standalone host:
+#   * SILLYTAVERN_NODE: the keg's node@24 opt-bin path -> "node" from
+#     PATH (the host must provide Node 24.x; the launcher enforces
+#     major 24).
+#   * SILLYTAVERN_APP / SILLYTAVERN_SAMPLE / SILLYTAVERN_VAR_DEFAULT:
+#     the baked keg/libexec/share/var paths -> locations derived from
+#     the launcher's own real path (libexec sibling app tree, ../share
+#     seed template, ../var/sillytavern state root). SILLYTAVERN_VAR,
+#     SILLYTAVERN_CONFIG and SILLYTAVERN_DATA environment overrides
+#     still win at runtime (PVE pins stable state outside the version).
+# The rewrite runs only for the sillytavern package and whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_sillytavern() {
+  [[ "$PACKAGE" == "sillytavern" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/sillytavern"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^SILLYTAVERN_NODE=.*|SILLYTAVERN_NODE="node"|' \
+    -e 's|^SILLYTAVERN_APP=.*|SILLYTAVERN_APP="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/sillytavern-app"|' \
+    -e 's|^SILLYTAVERN_SAMPLE=.*|SILLYTAVERN_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/sillytavern/config.yaml"|' \
+    -e 's|^SILLYTAVERN_VAR_DEFAULT=.*|SILLYTAVERN_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/sillytavern"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/app/sample/var paths)\n' "$launcher"
+}
+relocate_sillytavern
+
 relocate_cal_com() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/cal-com"
@@ -416,6 +653,74 @@ relocate_inbox_zero() {
   printf 'relocated: %s (standalone PATH node)\n' "$launcher"
 }
 relocate_inbox_zero
+# DeepDetect standalone relocation. The Homebrew keg is a text-only
+# Python-wheel wrapper (libexec/{deepdetect-version,deepdetect-common.sh,
+# deepdetect-bootstrap,deepdetect-setup,deepdetect,deepdetect-serve,
+# deepdetect-httpd.py}) whose first-run venv lives under var/deepdetect.
+# On a standalone host the baked keg paths do not exist, so:
+#   * deepdetect-version's PYTHON/UV paths become bare python3.12/uv from
+#     PATH and the var root defaults to <package>/var/deepdetect derived
+#     from the version file's own real location (DEEPDETECT_VAR still
+#     overrides it via the ${DEEPDETECT_VAR:-...} expansion on the same
+#     line). DEEPDETECT_PACKAGE_ROOT is prepended for that derivation.
+#   * every absolute "<keg>/libexec/<helper>" reference in the wrappers
+#     (source/exec/argv) becomes a path derived from the invoking
+#     script's own readlink -f location, so bin/ symlinks resolve to the
+#     package's libexec directory.
+# No runtime is baked into the package: the first-run uv bootstrap under
+# var/deepdetect still downloads the pinned wheel + PyTorch CPU wheels.
+# Rewrites run whenever deepdetect-version exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_deepdetect() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/deepdetect-version"
+  [[ -f "$version_file" ]] || return 0
+  # Normalize a symlinked libexec parent before editing: `cp -a` staging
+  # preserves an absolute libexec symlink verbatim, so `sed -i` through it
+  # would rewrite the caller's source files instead of the staged copy.
+  # Materialize a private copy, keep it writable (0555 targets copy their
+  # read-only mode after the stage-wide writable pass), and preserve the
+  # containment check (openregex/dasharr/bookshelf parity).
+  local input_root resolved_libexec
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  if [[ -L "$keg/libexec" ]]; then
+    resolved_libexec="$(readlink -f -- "$keg/libexec" 2>/dev/null || true)"
+    [[ -n "$resolved_libexec" && -e "$resolved_libexec" ]] ||
+      die "dangling symlink: $keg/libexec -> $(readlink -- "$keg/libexec")"
+    case "$resolved_libexec" in
+    "$keg" | "$keg"/* | "$input_root" | "$input_root"/*) ;;
+    *) die "symlink escapes staged package: $keg/libexec -> $(readlink -- "$keg/libexec")" ;;
+    esac
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $(...)/${...} must reach the file literally
+  sed -i \
+    -e '1i DEEPDETECT_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+    -e 's|^DEEPDETECT_PYTHON=.*|DEEPDETECT_PYTHON="python3.12"|' \
+    -e 's|^DEEPDETECT_UV=.*|DEEPDETECT_UV="uv"|' \
+    -e 's|^DEEPDETECT_VAR_ROOT=.*|DEEPDETECT_VAR_ROOT="${DEEPDETECT_VAR:-$DEEPDETECT_PACKAGE_ROOT/var/deepdetect}"|' \
+    "$version_file"
+  printf 'relocated: %s (standalone Python/uv/state paths)\n' "$version_file"
+  local wrapper
+  for wrapper in \
+    deepdetect-common.sh \
+    deepdetect-bootstrap \
+    deepdetect-setup \
+    deepdetect \
+    deepdetect-serve; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # literal sed replacement with nested quoting
+      sed -i -E \
+        -e 's|"[^"]*/libexec/([A-Za-z0-9._-]+)"|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/\1"|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: deepdetect wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_deepdetect
 # OpenRegex standalone relocation. The keg carries the staged backend/
 # worker-python/libs Python sources, the uv.lock-pinned wheels under
 # libexec/site-packages, the built frontend under libexec/frontend, and a
@@ -435,6 +740,256 @@ relocate_inbox_zero
 # $ORIGIN-rewrites every ELF incl. the site-packages extension wheels.
 # The rewrites run whenever the launcher exists, for kegs built under any
 # HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+
+# WYGIWYH standalone relocation. The keg carries the staged Django app
+# (libexec/app), built Vite frontend (libexec/frontend/build), collected
+# static files, compiled translations, pinned cp314 wheels
+# (libexec/site-packages) and a self-locating text launcher; only two
+# baked absolute paths need rewriting for a standalone host:
+#   * WYGIWYH_PYTHON: the keg's python@3.14 opt-bin path -> "python3.14"
+#     from PATH (the host must provide CPython 3.14; the launcher refuses
+#     other minors because the packaged wheels are cp314 builds).
+#   * WYGIWYH_VAR_DEFAULT: the keg var path -> <package>/var/wygiwyh
+#     derived from the launcher's own real location (WYGIWYH_VAR still
+#     overrides it).
+# The launcher already derives libexec/app from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF in the package. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds/cal-com/openregex).
+relocate_wygiwyh() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/wygiwyh"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy. Replace staged links with real copies so only the
+  # staged tree is ever modified.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^WYGIWYH_PYTHON=.*|WYGIWYH_PYTHON="python3.14"|' \
+    -e 's|^WYGIWYH_VAR_DEFAULT=.*|WYGIWYH_VAR_DEFAULT="${WYGIWYH_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/wygiwyh}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_wygiwyh
+
+# Readur standalone relocation. The keg carries the self-locating text
+# launcher (bin/readur -> libexec/readur), the Rust server binary
+# (libexec/readur-bin), the built frontend under libexec/frontend/dist,
+# and the pristine .env.example sample; only one baked absolute path
+# needs rewriting for a standalone host:
+#   * READUR_VAR_DEFAULT: the keg var path (var/readur) -> <package>/
+#     var/readur derived from the launcher's own real location (READUR_VAR
+#     still overrides it in the environment).
+# The launcher already derives libexec from readlink -f of its own path
+# (through the bin/readur symlink), so no libexec or interpreter rewrite
+# is needed; the builder inventories and $ORIGIN-rewrites the server ELF
+# (including the scratch cargo install metadata removed by the formula).
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/
+# bluesky-pds/cal-com/inbox-zero).
+relocate_readur() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/readur"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^READUR_VAR_DEFAULT=.*|READUR_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/readur"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone var default)\n' "$launcher"
+}
+relocate_readur
+
+# Huly standalone relocation. The Homebrew keg is a text-keg Docker Compose
+# wrapper: share/huly holds the pinned upstream compose.yml and .huly.nginx,
+# and libexec/huly is a self-locating launcher (bin/huly is a symlink). The
+# only baked absolute path is HULY_VAR_ROOT's default under the brew var
+# directory; rewrite it to <package>/var/huly so a standalone extraction keeps
+# its env file, rendered compose/nginx files and state beside the package
+# (HULY_VAR still overrides the state root, and HULY_ENV_FILE still overrides
+# the env file path). The launcher resolves share/huly from its own real path,
+# so no libexec/share rewrite is needed; the package ships no ELF and no
+# container images. The rewrite runs whenever the launcher exists, for kegs
+# built under any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_huly() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/huly"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^HULY_VAR_ROOT=.*|HULY_VAR_ROOT="${HULY_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/huly}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state path)\n' "$launcher"
+}
+relocate_huly
+
+# JellyPlex-Watched standalone relocation. The Homebrew keg is the Python
+# sources under libexec/app, the uv.lock-pinned cp313 wheels under
+# libexec/site-packages, and a self-locating text launcher; only two baked
+# absolute paths need rewriting for a standalone host:
+#   * JELLYPLEX_WATCHED_PYTHON: the keg's python@3.13 opt-bin path ->
+#     "python3.13" from PATH (the host must provide CPython 3.13: the
+#     packaged pydantic-core/PyYAML/charset-normalizer extension wheels are
+#     cp313 builds; no Homebrew prefix).
+#   * JELLYPLEX_WATCHED_VAR_DEFAULT: the keg var path ->
+#     <package>/var/jellyplex-watched derived from the launcher's own real
+#     location (JELLYPLEX_WATCHED_VAR still overrides it; YAML_FILE and the
+#     legacy dotenv/JPW_ environment still select the config).
+# The launcher already derives libexec/site-packages and libexec/app from
+# readlink -f of its own path, so no libexec rewrite is needed; the builder
+# inventories and $ORIGIN-rewrites every ELF incl. the site-packages
+# extension wheels. The rewrite runs whenever the launcher exists, for kegs
+# built under any HOMEBREW_PREFIX (kyojin/openregex parity).
+relocate_jellyplex_watched() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/jellyplex-watched"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute libexec (or launcher) symlink verbatim, and `sed -i` through
+  # it would rewrite the caller's original launcher instead of the staged
+  # copy (openregex pattern).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^JELLYPLEX_WATCHED_PYTHON=.*|JELLYPLEX_WATCHED_PYTHON="python3.13"|' \
+    -e 's|^JELLYPLEX_WATCHED_VAR_DEFAULT=.*|JELLYPLEX_WATCHED_VAR_DEFAULT="${JELLYPLEX_WATCHED_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/jellyplex-watched}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python3.13/state paths)\n' "$launcher"
+}
+relocate_jellyplex_watched
+
+# Glass Keep standalone relocation. The Homebrew keg is the built Vite
+# dist/ + Express/better-sqlite3 server tree under libexec (with pruned
+# production node_modules) and a self-locating text launcher; two baked
+# absolute paths need rewriting for a standalone host:
+#   * GLASS_KEEP_NODE: the keg's node@24 opt-bin path -> "node" from
+#     PATH (the standalone host must provide Node 24: the packaged
+#     better-sqlite3 prebuild is built for the Node 24 major, and the
+#     launcher refuses any other major before starting; no Homebrew
+#     prefix).
+#   * GLASS_KEEP_VAR_DEFAULT: the keg var path -> <package>/var/
+#     glass-keep derived from the launcher's own real location
+#     (GLASS_KEEP_VAR still overrides it, like BLUESKY_PDS_VAR).
+# The launcher already derives libexec/server and libexec/dist from
+# readlink -f of its own path, so no libexec rewrite is needed; the
+# builder inventories and $ORIGIN-rewrites every ELF incl. the
+# better-sqlite3 prebuild and the optional production .node addons. The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds/
+# cal-com/inbox-zero).
+relocate_glass_keep() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/glass-keep"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^GLASS_KEEP_NODE=.*|GLASS_KEEP_NODE="node"|' \
+    -e 's|^GLASS_KEEP_VAR_DEFAULT=.*|GLASS_KEEP_VAR_DEFAULT="${GLASS_KEEP_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/glass-keep}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_glass_keep
+
+# Hypermind standalone relocation. The Homebrew keg is the upstream
+# Node.js/Express app tree under libexec/app plus a self-locating text
+# launcher; only one baked absolute path needs rewriting for a
+# standalone host:
+#   * HYPERMIND_NODE: the keg's node opt-bin path
+#     (formula_opt_bin("node@24")/"node") -> "node" from PATH (the
+#     standalone host must provide Node 24.x: the packaged sodium-native
+#     and udx-native prebuilds are shipped for the build node, and the
+#     launcher refuses any other major before starting; no Homebrew
+#     prefix).
+# The launcher already derives libexec/app from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF in the package (including the prebuilt
+# node_modules/*/prebuilds/linux-x64/*.node addons). The rewrite runs
+# whenever the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds/cal-com).
+relocate_hypermind() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/hypermind"
+  [[ -f "$launcher" ]] || return 0
+  sed -i \
+    -e 's|^HYPERMIND_NODE=.*|HYPERMIND_NODE="node"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH node)\n' "$launcher"
+}
+relocate_hypermind
+
+# Alexandrie standalone relocation. The Homebrew keg carries the Go API
+# backend + emails + built Nuxt frontend tree under
+# libexec/alexandrie-app plus a self-locating launcher; only two baked
+# absolute paths need rewriting for a standalone host:
+#   * ALEXANDRIE_NODE: the keg's node opt-bin path -> "node" from PATH
+#     (the host must provide Node 26.x: the launcher refuses other
+#     majors, matching the upstream Dockerfile runtime pin).
+#   * ALEXANDRIE_VAR_DEFAULT: the keg var path ->
+#     <package>/var/alexandrie derived from the launcher's own real
+#     location (ALEXANDRIE_VAR still overrides it).
+# The launcher already derives libexec/alexandrie-app from readlink -f of
+# its own path, so no libexec rewrite is needed; the builder inventories
+# and $ORIGIN-rewrites the static CGO-disabled Go backend ELF under
+# libexec/alexandrie-app (no runtime shared libraries are shipped). The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_alexandrie() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/alexandrie"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (rybbit/lightrag parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*ALEXANDRIE_NODE=.*|ALEXANDRIE_NODE="node"|' \
+    -e 's|^[[:space:]]*ALEXANDRIE_VAR_DEFAULT=.*|ALEXANDRIE_VAR_DEFAULT="${ALEXANDRIE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/alexandrie}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_alexandrie
+
 relocate_openregex() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/openregex"
@@ -587,6 +1142,92 @@ relocate_grimmory
 # 7z resolves from PATH on the standalone host (host p7zip). The
 # rewrites run whenever the launcher exists, for kegs built under
 # any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+
+# XWiki standalone relocation. The Homebrew keg is the pre-extracted
+# XWiki WAR under libexec/xwiki/webapps/ROOT, the pinned Apache Tomcat
+# distribution under libexec/tomcat (no ELF anywhere) and a
+# self-locating bin/xwiki shell launcher; the launcher already derives
+# XWIKI_ROOT from its own real location, which is identical in the keg
+# and standalone layouts. Only two baked Homebrew paths need rewriting
+# for a standalone host:
+#   * XWIKI_JAVA: the keg-only openjdk@25 opt-bin path -> "java" from
+#     PATH (the host must provide Java 25, e.g. Debian
+#     openjdk-25-jre-headless; XWIKI_JAVA still overrides it at runtime).
+#   * XWIKI_VAR: the keg var path -> <package>/var/xwiki derived from
+#     XWIKI_ROOT (XWIKI_VAR still overrides it; the ProxmoxVE installer
+#     sets XWIKI_VAR outside the versioned keg).
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/peergos).
+relocate_xwiki() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/xwiki"
+  [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before editing (peergos parity): `cp -a`
+  # staging preserves an absolute bin link verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Ordinary kegs install a real bin/ dir.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  # Materialize a symlinked launcher before editing (openregex/peergos
+  # parity): only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^XWIKI_JAVA=.*|XWIKI_JAVA="${XWIKI_JAVA:-java}"|' \
+    -e 's|^XWIKI_VAR=.*|XWIKI_VAR="${XWIKI_VAR:-$XWIKI_ROOT/var/xwiki}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/state paths)\n' "$launcher"
+}
+relocate_xwiki
+
+# Janitorr standalone relocation. The Homebrew keg is the fat jar under
+# share/janitorr plus the self-locating bin/janitorr launcher; there is no
+# ELF anywhere in the keg (jar is a zip archive, launcher a shell script).
+# The launcher derives the jar and sample from its own real path, which is
+# identical in the keg and standalone layouts, so the two baked Homebrew
+# paths are:
+#   * JANITORR_JAVA: the keg-only openjdk@25 java -> "${JANITORR_JAVA:-java}"
+#     so the standalone host provides Java >= 25 on PATH (override with
+#     JANITORR_JAVA);
+#   * JANITORR_VAR_DEFAULT: the brew var/janitorr -> a self-contained
+#     package-relative expression derived from the launcher location at
+#     runtime (JANITORR_VAR still overrides it, and the LXC installer points
+#     it outside the versioned keg).
+# No Homebrew prefix reference ships in the package. The rewrite runs
+# whenever the launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_janitorr() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/janitorr"
+  [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before editing (peergos parity): `cp -a`
+  # staging preserves an absolute bin link verbatim, and `sed -i` through
+  # it would rewrite the caller's original launcher instead of the staged
+  # copy (relativize_links runs later).
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...}/$() must reach the launcher literally
+  sed -i \
+    -e 's|^JANITORR_JAVA=.*|JANITORR_JAVA="${JANITORR_JAVA:-java}"|' \
+    -e 's|^JANITORR_VAR_DEFAULT=.*|JANITORR_VAR_DEFAULT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." \&\& pwd -P)/var/janitorr"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/var defaults)\n' "$launcher"
+}
+relocate_janitorr
+
 relocate_gamevault() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/gamevault"
@@ -844,6 +1485,54 @@ relocate_jellyfin_vue() {
 }
 relocate_jellyfin_vue
 
+# OpenHands standalone relocation. The Homebrew keg is the built Agent
+# Canvas frontend tree under libexec/app plus a self-locating text
+# launcher; there is no ELF anywhere in the keg. Three baked absolute
+# paths in the launcher need rewriting for a standalone host:
+#   * OPENHANDS_NODE: the keg's node@24 opt-bin path -> "node" from PATH
+#     (the host must provide Node 24: the launcher refuses any other
+#     major before starting).
+#   * OPENHANDS_UVX: the keg's uv opt-bin path -> "uvx" from PATH (the
+#     host must provide uv/uvx; the pinned agent-server/automation
+#     packages are fetched from PyPI on first launch).
+#   * OPENHANDS_VAR_ROOT: the keg var path -> <package>/var/openhands
+#     derived from the launcher's own real location (OPENHANDS_VAR still
+#     overrides it, like WHISHPER_VAR / BLUESKY_PDS_VAR).
+# The launcher already derives libexec/app from its own path, so no
+# libexec rewrite is needed; no Python runtime or ELF is baked into the
+# package. The rewrites run whenever the launcher exists, for kegs built
+# under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_openhands() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/openhands"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (openregex parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^OPENHANDS_NODE=.*|OPENHANDS_NODE="node"|' \
+    -e 's|^OPENHANDS_UVX=.*|OPENHANDS_UVX="uvx"|' \
+    -e 's|^OPENHANDS_VAR_ROOT=.*|OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/openhands}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/uvx/state paths)\n' "$launcher"
+}
+relocate_openhands
+
 relocate_mermaid_live_editor() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/mermaid-live-editor"
@@ -1086,6 +1775,160 @@ relocate_lampa
 # settings seed (share/yac-reader-library/YACReaderLibrary.ini into
 # var/ under an operator-set XDG_DATA_HOME) stays an operator step
 # documented in pkg/packages.json; no brew post_install runs here.
+
+# VERT standalone relocation. The Homebrew keg is the built static
+# SvelteKit site under libexec/site plus a self-locating text launcher;
+# there is no ELF anywhere in the keg. Only two baked absolute paths
+# need rewriting for a standalone host:
+#   * VERT_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx for the serving stage; no Homebrew
+#     prefix).
+#   * VERT_VAR_DEFAULT: the keg var path -> <package>/var/vert derived
+#     from the launcher's own real location (VERT_VAR still overrides
+#     it, like BLUESKY_PDS_VAR).
+# The launcher already derives libexec/site from readlink -f of its
+# own path, so no libexec rewrite is needed. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds) and match
+# indented assignments too (phanpy pattern).
+relocate_vert() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/vert"
+  [[ -f "$launcher" ]] || return 0
+  # Cache the resolved launcher (and any bin/ command alias targeting
+  # it) BEFORE replacing a symlinked libexec. A relative launcher link
+  # such as `../real-launcher` inside a symlinked libexec
+  # (-> share/libexec) resolves against the link's own directory;
+  # re-resolving after the copy into <stage>/libexec would select
+  # <stage>/real-launcher instead of <stage>/share/real-launcher.
+  # Likewise a bin/ alias pointing at the resolved source must be
+  # retargeted to the materialized copy below, or it keeps reaching
+  # the unrelocated original under share/.
+  local launcher_source input_root launcher_rel=""
+  launcher_source="$(readlink -f -- "$launcher")"
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  case "$launcher_source" in
+  "$STAGE_DIR"/*) launcher_rel="${launcher_source#"$STAGE_DIR"/}" ;;
+  "$input_root"/*) launcher_rel="${launcher_source#"$input_root"/}" ;;
+  esac
+  local -a command_aliases=()
+  local cmd cmd_source cmd_rel
+  if [[ -d "$keg/bin" ]]; then
+    for cmd in "$keg"/bin/*; do
+      [[ -L "$cmd" ]] || continue
+      cmd_source="$(readlink -f -- "$cmd" 2>/dev/null || true)"
+      [[ -n "$cmd_source" ]] || continue
+      cmd_rel=""
+      case "$cmd_source" in
+      "$STAGE_DIR"/*) cmd_rel="${cmd_source#"$STAGE_DIR"/}" ;;
+      "$input_root"/*) cmd_rel="${cmd_source#"$input_root"/}" ;;
+      esac
+      if [[ "$cmd_source" == "$launcher_source" ]] || { [[ -n "$launcher_rel" && "$cmd_rel" == "$launcher_rel" ]]; }; then
+        command_aliases+=("$cmd")
+      fi
+    done
+  fi
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    rm -f -- "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+  fi
+  if ((${#command_aliases[@]} > 0)); then
+    local alias
+    for alias in "${command_aliases[@]}"; do
+      rm -f -- "$alias"
+      ln -s -- "$launcher" "$alias"
+    done
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*VERT_NGINX=.*|VERT_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*VERT_VAR_DEFAULT=.*|VERT_VAR_DEFAULT="${VERT_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/vert}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_vert
+
+# Ente.io standalone relocation. The Homebrew keg carries the static Go
+# museum binary (no Homebrew prefix) plus its runtime trees, the two
+# built Next.js static web exports and a self-locating text launcher;
+# only two baked absolute paths need rewriting for a standalone host:
+#   * ENTE_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx runtime).
+#   * ENTE_VAR_DEFAULT: the keg var path -> <package>/var/ente-io
+#     derived from the launcher's own real location (ENTE_VAR still
+#     overrides it, like PHANPY_VAR/BLUESKY_PDS_VAR).
+# The launcher already derives libexec from readlink -f of its own path,
+# so museum/ and web/ need no rewrite. Normalize symlinked parents before
+# editing (openregex/mermaid parity) so only the staged copy is touched,
+# and retarget bin aliases pointing at the launcher.
+relocate_ente_io() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/ente-io"
+  [[ -f "$launcher" || -L "$launcher" ]] || return 0
+  local launcher_source input_root launcher_rel=""
+  launcher_source="$(readlink -f -- "$launcher")"
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  case "$launcher_source" in
+  "$STAGE_DIR"/*) launcher_rel="${launcher_source#"$STAGE_DIR"/}" ;;
+  "$input_root"/*) launcher_rel="${launcher_source#"$input_root"/}" ;;
+  esac
+  local -a command_aliases=()
+  local cmd cmd_source cmd_rel
+  if [[ -d "$keg/bin" ]]; then
+    for cmd in "$keg"/bin/*; do
+      [[ -L "$cmd" ]] || continue
+      cmd_source="$(readlink -f -- "$cmd" 2>/dev/null || true)"
+      [[ -n "$cmd_source" ]] || continue
+      cmd_rel=""
+      case "$cmd_source" in
+      "$STAGE_DIR"/*) cmd_rel="${cmd_source#"$STAGE_DIR"/}" ;;
+      "$input_root"/*) cmd_rel="${cmd_source#"$input_root"/}" ;;
+      esac
+      if [[ "$cmd_source" == "$launcher_source" ]] || { [[ -n "$launcher_rel" && "$cmd_rel" == "$launcher_rel" ]]; }; then
+        command_aliases+=("$cmd")
+      fi
+    done
+  fi
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    rm -f -- "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+  fi
+  if ((${#command_aliases[@]} > 0)); then
+    local alias
+    for alias in "${command_aliases[@]}"; do
+      rm -f -- "$alias"
+      ln -s -- "$launcher" "$alias"
+    done
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^ENTE_NGINX=.*|ENTE_NGINX="nginx"|' \
+    -e 's|^ENTE_VAR_DEFAULT=.*|ENTE_VAR_DEFAULT="${ENTE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/ente-io}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_ente_io
+
 relocate_yac_reader_library() {
   local keg="$STAGE_DIR"
   local elf="$keg/bin/YACReaderLibraryServer"
@@ -1445,6 +2288,110 @@ relocate_get_iplayer() {
 }
 relocate_get_iplayer
 
+# Koito standalone relocation. The keg is the compiled Go server
+# (libexec/koito-server), the staged static client tree under
+# libexec/koito-app, and a self-locating text launcher; only one baked
+# absolute path needs rewriting for a standalone host:
+#   * KOITO_VAR_DEFAULT: the keg var path -> <package>/var/koito derived
+#     from the launcher's own real location (KOITO_VAR still overrides it,
+#     and KOITO_CONFIG_DIR selects the state directory directly).
+# The launcher already derives libexec from readlink -f of its own path, so
+# no libexec rewrite is needed; the builder inventories the ELF
+# (libexec/koito-server) and $ORIGIN-rewrites its RUNPATH to $ORIGIN/../lib,
+# dropping the baked brewed vips opt path (the host must provide
+# libvips.so.42 from its system loader path). The rewrite runs whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_koito() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/koito"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute libexec/launcher symlink verbatim, and sed -i through it
+  # would rewrite the caller's original launcher instead of the staged
+  # copy (relativize_links containment runs too late).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^KOITO_VAR_DEFAULT=.*|KOITO_VAR_DEFAULT="${KOITO_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/koito}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state paths)\n' "$launcher"
+}
+relocate_koito
+
+# OCS Inventory NG standalone relocation. The Homebrew keg carries the
+# Django backend tree and cp313 dependency closure under libexec/backend
+# and libexec/site-packages, the prebuilt Vue frontend under
+# libexec/frontend, and a self-locating launcher supervising gunicorn
+# (private unix socket) + nginx on the tap port; only four baked absolute
+# paths need rewriting for a standalone host:
+#   * OCS_INVENTORY_NG_PYTHON: the keg's python@3.13 opt-bin path ->
+#     "python3.13" from PATH (the host must provide CPython 3.13; the
+#     packaged extension modules -- python-ldap, psycopg2-binary, lxml,
+#     cryptography -- are cp313 builds and the launcher refuses other
+#     minors; no Homebrew prefix).
+#   * OCS_INVENTORY_NG_NGINX: the keg's nginx opt-bin path -> "nginx"
+#     from PATH (the host must provide nginx for the frontend server).
+#   * OCS_INVENTORY_NG_VAR_DEFAULT: the keg var path -> package-relative
+#     <package>/var/ocs-inventory-ng derived from the launcher's own real
+#     location (OCS_INVENTORY_NG_VAR still overrides it, the LXC installer
+#     pins a stable /opt path).
+#   * OCS_INVENTORY_NG_ENV_DEFAULT: the keg etc path -> package-relative
+#     <package>/var/ocs-inventory-ng/ocs-inventory-ng.env derived the same
+#     way (OCS_INVENTORY_NG_ENV_FILE still overrides it).
+# The launcher already derives backend/frontend/site-packages from
+# readlink -f of its own path, so no libexec rewrite is needed. The builder
+# inventories and $ORIGIN-rewrites every ELF under the keg (including the
+# site-packages Python extensions; the psycopg2 wheel's baked
+# $ORIGIN/../psycopg2_binary.libs RPATH is preserved) and folds the
+# brewed openldap/cyrus-sasl RPATH entries into the package lib/ entry;
+# the host supplies libldap.so.2/liblber.so.2/libsasl2.so.3 (distro
+# libldap2 + libsasl2-2). The rewrites run whenever the launcher exists,
+# for kegs built under any HOMEBREW_PREFIX (rybbit/openregex parity).
+relocate_ocs_inventory_ng() {
+  [[ "$PACKAGE" == "ocs-inventory-ng" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/ocs-inventory-ng"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^OCS_INVENTORY_NG_PYTHON=.*|OCS_INVENTORY_NG_PYTHON="python3.13"|' \
+    -e 's|^OCS_INVENTORY_NG_NGINX=.*|OCS_INVENTORY_NG_NGINX="nginx"|' \
+    -e 's|^OCS_INVENTORY_NG_VAR_DEFAULT=.*|OCS_INVENTORY_NG_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/ocs-inventory-ng"|' \
+    -e 's|^OCS_INVENTORY_NG_ENV_DEFAULT=.*|OCS_INVENTORY_NG_ENV_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/ocs-inventory-ng/ocs-inventory-ng.env"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/nginx/state paths)\n' "$launcher"
+}
+relocate_ocs_inventory_ng
+
 # LightRAG standalone relocation. The Homebrew keg is the staged
 # Python sources + built WebUI under libexec/lightrag, the vendored
 # cp312 wheels under libexec/site-packages, and a self-locating text
@@ -1500,6 +2447,63 @@ relocate_lightrag() {
 }
 relocate_lightrag
 
+# Thirteen Foot Ladder (13ft) standalone relocation. The Homebrew keg is
+# the staged Flask app (portable.py + locales + logo) under
+# libexec/app, the CPython 3.13 wheel closure under
+# libexec/site-packages, and a self-locating launcher at
+# libexec/thirteen-footladder (bin/thirteen-footladder symlink). Only two
+# baked absolute paths need rewriting for a standalone host:
+#   * THIRTEEN_FOOTLADDER_PYTHON: the keg's python@3.13 path ->
+#     "python3.13" from PATH (the host must provide CPython 3.13: the
+#     packaged charset_normalizer/markupsafe wheels are cp313 builds
+#     and the launcher refuses other minors; no Homebrew prefix).
+#   * THIRTEEN_FOOTLADDER_VAR_DEFAULT: the keg var path ->
+#     <package>/var/thirteen-footladder derived from the launcher's own
+#     real location (THIRTEEN_FOOTLADDER_VAR still overrides it).
+# The launcher already derives libexec from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheels
+# (charset_normalizer cd/md and markupsafe _speedups). The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/lightrag).
+relocate_thirteen_footladder() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/thirteen-footladder"
+  [[ -f "$launcher" ]] || return 0
+  # Cache the resolved launcher target before replacing a symlinked
+  # libexec: a relative launcher link (e.g. ../real-launcher inside
+  # libexec -> share/libexec) resolves against its original directory and
+  # would point at a missing path after materializing libexec at the top
+  # level. Copy the cached target into the staged launcher instead.
+  local launcher_source
+  launcher_source="$(readlink -f -- "$launcher")"
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # cp -a preserves the source directory/file modes on the staged copy;
+    # a 0555 source libexec would leave the private copy read-only and
+    # make the sed -i rewrite below fail with Permission denied. Restore
+    # owner-write non-following on the staged copy only so the caller's
+    # source tree (and any external link target) is untouched.
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} +
+  fi
+  if [[ -L "$launcher" ]]; then
+    rm -f -- "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+    chmod u+w -- "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^THIRTEEN_FOOTLADDER_PYTHON=.*|THIRTEEN_FOOTLADDER_PYTHON="python3.13"|' \
+    -e 's|^THIRTEEN_FOOTLADDER_VAR_DEFAULT=.*|THIRTEEN_FOOTLADDER_VAR_DEFAULT="${THIRTEEN_FOOTLADDER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/thirteen-footladder}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_thirteen_footladder
+
 # Claper standalone relocation. The Homebrew keg is the Elixir release
 # under libexec/release (bundled ERTS) plus a self-locating launcher;
 # only two baked absolute paths need rewriting for a standalone host:
@@ -1515,6 +2519,297 @@ relocate_lightrag
 # (erts-*/bin/ -> $ORIGIN, libexec/release/bin/ is a shell script).
 # The rewrites run whenever the launcher exists, for kegs built under
 # any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+
+# Artwork Uploader for Plex standalone relocation. The Homebrew keg is the
+# staged Flask sources under libexec, the pinned cp314 wheels under
+# libexec/site-packages, and a self-locating text launcher. Only two baked
+# absolute paths need rewriting for a standalone host:
+#   * ARTWORK_UPLOADER_PYTHON: the keg's python@3.14 path -> "python3.14"
+#     from PATH (the host must provide CPython 3.14: the packaged wheels
+#     are cp314 builds and the launcher refuses other minors; no Homebrew
+#     prefix).
+#   * ARTWORK_UPLOADER_VAR_DEFAULT: the keg var path ->
+#     <package>/var/artwork-uploader-for-plex derived from the launcher's
+#     own real location (ARTWORK_UPLOADER_VAR still overrides, like
+#     LIGHTRAG_VAR).
+# The launcher already derives libexec from readlink -f of its own real
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheels and
+# the pillow.libs payloads. The rewrites run whenever the launcher exists,
+# for kegs built under any HOMEBREW_PREFIX (kyojin/whishper/lightrag
+# parity).
+relocate_artwork_uploader_for_plex() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/artwork-uploader-for-plex"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing (lightrag/openregex
+  # parity): `cp -a` staging preserves an absolute libexec (or launcher)
+  # symlink verbatim, and `sed -i` through it would rewrite the caller's
+  # original launcher instead of the staged copy. Replace staged links
+  # with real copies so only the staged tree is ever modified.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^ARTWORK_UPLOADER_PYTHON=.*|ARTWORK_UPLOADER_PYTHON="python3.14"|' \
+    -e 's|^ARTWORK_UPLOADER_VAR_DEFAULT=.*|ARTWORK_UPLOADER_VAR_DEFAULT="${ARTWORK_UPLOADER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/artwork-uploader-for-plex}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_artwork_uploader_for_plex
+
+# Chandra OCR standalone relocation. The Homebrew keg is the staged
+# upstream package sources under libexec/chandra, the uv.lock-pinned
+# cp312 wheels under libexec/site-packages, and three self-locating text
+# launchers (libexec/{chandra,chandra_app,chandra_vllm}). Only two baked
+# absolute paths need rewriting for a standalone host:
+#   * CHANDRA_PYTHON: the keg's python@3.12 path -> "python3.12" from
+#     PATH (the host must provide CPython 3.12; the packaged wheels are
+#     cp312 builds).
+#   * CHANDRA_VAR_DEFAULT: the keg var path -> <package>/var/chandra-ocr
+#     derived from the launcher's own real location (CHANDRA_VAR still
+#     overrides it, like LIGHTRAG_VAR).
+# Each launcher already derives libexec from readlink -f of its own path,
+# so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheels
+# (Pillow/pydantic-core/jiter/pypdfium2). The rewrites run whenever any
+# launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with lightrag/kyojin/whishper).
+relocate_chandra() {
+  local keg="$STAGE_DIR"
+  [[ -d "$keg/libexec" ]] || return 0
+  local launcher
+  local found=0
+  for launcher in chandra chandra_app chandra_vllm; do
+    if [[ -f "$keg/libexec/$launcher" ]]; then
+      found=1
+    fi
+  done
+  ((found)) || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging
+  # preserves an absolute libexec (or launcher) symlink verbatim, and
+  # `sed -i` through it would rewrite the caller's original launcher
+  # instead of the staged copy (lightrag/nutify parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  for launcher in chandra chandra_app chandra_vllm; do
+    local path="$keg/libexec/$launcher"
+    [[ -f "$path" ]] || continue
+    if [[ -L "$path" ]]; then
+      local resolved_launcher
+      resolved_launcher="$(readlink -f -- "$path")"
+      rm -f -- "$path"
+      cp -a -- "$resolved_launcher" "$path"
+    fi
+    # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+    sed -i \
+      -e 's|^CHANDRA_PYTHON=.*|CHANDRA_PYTHON="python3.12"|' \
+      -e 's|^CHANDRA_VAR_DEFAULT=.*|CHANDRA_VAR_DEFAULT="${CHANDRA_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/chandra-ocr}"|' \
+      "$path"
+    printf 'relocated: %s (standalone python/state paths)\n' "$path"
+  done
+}
+relocate_chandra
+
+# Diskover CE standalone relocation. The Homebrew keg stages the
+# upstream Python indexer and PHP web UI under libexec/diskover and
+# libexec/diskover-web, the pinned wheels under libexec/site-packages,
+# and a self-locating text launcher; only three baked absolute paths
+# need rewriting for a standalone host:
+#   * DISKOVER_CE_PHP: the keg's php opt-bin path -> "php" from PATH
+#     (the host must provide PHP 8 CLI with the sqlite3 and curl
+#     extensions for the built-in web server).
+#   * DISKOVER_CE_PYTHON: the keg's python@3.12 opt-bin path ->
+#     "python3" from PATH (the host must provide Python >= 3.8 for the
+#     scan command; the only compiled wheel is PyYAML's optional cp312
+#     accelerator, which PyYAML skips in favor of its pure-Python
+#     loader when the host interpreter minor differs).
+#   * DISKOVER_CE_VAR_DEFAULT: the keg var path ->
+#     <package>/var/diskover-ce derived from the launcher's own real
+#     location (DISKOVER_CE_VAR still overrides it, like LIGHTRAG_VAR).
+# The launcher already derives libexec from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheel.
+# The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_diskover_ce() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/diskover-ce"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified (openregex/lightrag parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^DISKOVER_CE_PHP=.*|DISKOVER_CE_PHP="php"|' \
+    -e 's|^DISKOVER_CE_PYTHON=.*|DISKOVER_CE_PYTHON="python3"|' \
+    -e 's|^DISKOVER_CE_VAR_DEFAULT=.*|DISKOVER_CE_VAR_DEFAULT="${DISKOVER_CE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/diskover-ce}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone php/python/state paths)\n' "$launcher"
+}
+relocate_diskover_ce
+
+# Psono standalone relocation. The Homebrew keg is the staged Psono
+# sources under libexec/psono-app, the CPython 3.14 dependency closure
+# under libexec/site-packages, the pristine settings sample under
+# share/psono and a self-locating text launcher. Only two baked absolute
+# paths need rewriting for a standalone host:
+#   * PSONO_PYTHON: the keg's python@3.14 opt-bin path -> "python3.14"
+#     from PATH (the host must provide CPython 3.14; the packaged wheels
+#     and the compiled scrypt extension are cp314 builds and the launcher
+#     refuses other minors).
+#   * PSONO_HOME_DEFAULT: the keg var/psono path ->
+#     <package>/var/psono derived from the launcher's own real location
+#     (PSONO_HOME still overrides it).
+# The launcher already derives libexec/app/sample from readlink -f of
+# its own path, so no libexec rewrite is needed; the builder inventories
+# and $ORIGIN-rewrites every ELF incl. the site-packages extension wheels
+# and their vendored .libs closures. The rewrites run whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/lightrag).
+relocate_psono() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/psono"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging
+  # preserves an absolute `libexec` (or launcher) symlink verbatim, and
+  # `sed -i` through it would rewrite the caller's original launcher
+  # instead of the staged copy (the relativize_links containment check
+  # below runs too late, after the edit). Replace staged links with real
+  # copies so only the staged tree is ever modified (openregex/lightrag
+  # parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^PSONO_PYTHON=.*|PSONO_PYTHON="python3.14"|' \
+    -e 's|^PSONO_HOME_DEFAULT=.*|PSONO_HOME_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/psono"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_psono
+
+# OpenCTI standalone relocation. The Homebrew keg is the production
+# release tree under libexec/app, the bundled Python packages, the
+# python-bin wrappers (python3/python3-config), the worker sources and
+# two self-locating text launchers (opencti, opencti-worker). Baked
+# absolute paths needing a standalone host rewrite:
+#   * OPENCTI_NODE: the keg's node opt-bin path -> "node" from PATH.
+#   * OPENCTI_VAR_DEFAULT: the keg var/opencti path -> <package>/var/
+#     opencti derived from the launcher's own real location
+#     (OPENCTI_VAR still overrides it).
+#   * OPENCTI_WORKER_PYTHON: the worker launcher's python@3.13 path ->
+#     "python3.13" from PATH.
+#   * python-bin/python3 and python-bin/python3-config wrappers: their
+#     baked exec targets -> "python3.13" / "python3.13-config" from PATH
+#     (node-calls-python calls python3-config at startup and python-shell
+#     runs python3 for child scripts). The host must provide CPython
+#     3.13 and libpython3.13.so.1.0 (the rebuilt node-calls-python addon
+#     links it; the builder's $ORIGIN rewrite drops the brewed python
+#     RPATH and the validator resolves it via LD_LIBRARY_PATH on the
+#     publish runner / the system loader path on Debian 13 hosts).
+# The launchers already derive app/libexec paths from their own real
+# location, so no libexec path rewrite is needed; the builder
+# inventories and $ORIGIN-rewrites every ELF (incl. node-calls-python,
+# re2, @datadog/pprof prebuilds and the Python wheel extensions). The
+# rewrites run whenever the files exist, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with lightrag/openregex).
+relocate_opencti() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/opencti"
+  local worker="$keg/libexec/opencti-worker"
+  local file resolved pywrap wrap
+  # Leave other packages' kegs untouched (including fixtures with a
+  # symlinked libexec that other relocation functions must see first).
+  if [[ ! -e "$launcher" && ! -e "$worker" && ! -e "$keg/libexec/python-bin" ]]; then
+    return 0
+  fi
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  for file in "$launcher" "$worker" "$keg/libexec/python-bin/python3" "$keg/libexec/python-bin/python3-config"; do
+    if [[ -L "$file" ]]; then
+      resolved="$(readlink -f -- "$file")"
+      rm -f -- "$file"
+      cp -a -- "$resolved" "$file"
+    fi
+  done
+  if [[ -f "$launcher" ]]; then
+    # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+    sed -i \
+      -e 's|^OPENCTI_NODE=.*|OPENCTI_NODE="node"|' \
+      -e 's|^OPENCTI_VAR_DEFAULT=.*|OPENCTI_VAR_DEFAULT="${OPENCTI_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/opencti}"|' \
+      "$launcher"
+    printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+  fi
+  if [[ -f "$worker" ]]; then
+    sed -i \
+      -e 's|^OPENCTI_WORKER_PYTHON=.*|OPENCTI_WORKER_PYTHON="python3.13"|' \
+      "$worker"
+    printf 'relocated: %s (standalone python path)\n' "$worker"
+  fi
+  for pywrap in python3 python3-config; do
+    wrap="$keg/libexec/python-bin/$pywrap"
+    [[ -f "$wrap" ]] || continue
+    if [[ "$pywrap" == "python3" ]]; then
+      # shellcheck disable=SC2016 # literal "$@" must reach the wrapper
+      sed -i -e 's|^exec ".*" "\$@"$|exec "python3.13" "$@"|' "$wrap"
+    else
+      # shellcheck disable=SC2016 # literal "$@" must reach the wrapper
+      sed -i -e 's|^exec ".*" "\$@"$|exec "python3.13-config" "$@"|' "$wrap"
+    fi
+  done
+  printf 'relocated: %s (standalone python-bin wrappers)\n' "$keg/libexec/python-bin"
+}
+relocate_opencti
+
 relocate_claper() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/claper"
@@ -1631,10 +2926,319 @@ relocate_minecraft_server() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/minecraft-server"
   [[ -f "$launcher" ]] || return 0
+  # Cache the resolved launcher target before replacing a symlinked
+  # libexec: a relative launcher link (e.g. ../real-launcher inside
+  # libexec -> share/libexec) resolves against its original directory and
+  # would point at a missing path after materializing libexec at the top
+  # level. Copy the cached target into the staged launcher instead.
+  local launcher_source
+  launcher_source="$(readlink -f -- "$launcher")"
   # Normalize symlinked parents before editing: `cp -a` staging preserves
   # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
   # through it would rewrite the caller's original launcher instead of
   # the staged copy (openregex/cal-com parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # cp -a preserves the source directory/file modes on the staged copy;
+    # a 0555 source libexec would leave the private copy read-only and
+    # make the sed -i rewrite below fail with Permission denied. Restore
+    # owner-write non-following on the staged copy only so the caller's
+    # source tree (and any external link target) is untouched.
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} +
+  fi
+  if [[ -L "$launcher" ]]; then
+    rm -f -- "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+    chmod u+w -- "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^MINECRAFT_SERVER_JAVA=.*|MINECRAFT_SERVER_JAVA="${MINECRAFT_SERVER_JAVA:-java}"|' \
+    -e 's|^MINECRAFT_SERVER_VAR_DEFAULT=.*|MINECRAFT_SERVER_VAR_DEFAULT="${MINECRAFT_SERVER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/minecraft-server}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/state paths)\n' "$launcher"
+}
+relocate_minecraft_server
+
+# AirConnect standalone relocation. The Homebrew keg carries the upstream
+# airupnp/aircast ELFs as libexec/*.real behind self-locating shell
+# launchers (libexec/airupnp, libexec/aircast symlinked from bin/), plus
+# the pkgshare samples and an airconnect-service supervisor. Only the two
+# baked absolute config/state defaults in the launchers need rewriting:
+#   * AIRCONNECT_VAR_DEFAULT: the keg var/airconnect path ->
+#     <package>/var/airconnect derived from the launcher's own root.
+#   * AIRCONNECT_CONFIG_DEFAULT: the keg etc/airconnect/<bridge>.xml path
+#     -> <package>/var/airconnect/<bridge>.xml (the standalone analogue of
+#     the editable etc config; the launcher seeds it from share/airconnect
+#     on first use and never overwrites an existing file).
+# The launcher already resolves its real binary/sample from its own root,
+# and the supervisor self-locates its root, so no other baked path ships.
+# The builder inventories and $ORIGIN-rewrites both .real ELFs (their only
+# DT_NEEDEDs are the host glibc loader libraries).
+relocate_airconnect() {
+  [[ "$PACKAGE" == "airconnect" ]] || return 0
+  local keg="$STAGE_DIR"
+  local name launcher
+  # Normalize a symlinked libexec before editing (openregex/peergos
+  # parity): `cp -a` staging preserves an absolute link verbatim, and
+  # sed -i through it would rewrite the caller's original launcher
+  # instead of the staged copy.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  for name in airupnp aircast; do
+    launcher="$keg/libexec/$name"
+    [[ -f "$launcher" ]] || continue
+    if [[ -L "$launcher" ]]; then
+      local resolved_launcher
+      resolved_launcher="$(readlink -f -- "$launcher")"
+      rm -f -- "$launcher"
+      cp -a -- "$resolved_launcher" "$launcher"
+    fi
+    # shellcheck disable=SC2016 # ${...} must reach the file literally
+    sed -i \
+      -e "s|^AIRCONNECT_VAR_DEFAULT=.*|AIRCONNECT_VAR_DEFAULT=\"\${AIRCONNECT_ROOT}/var/airconnect\"|" \
+      -e "s|^AIRCONNECT_CONFIG_DEFAULT=.*|AIRCONNECT_CONFIG_DEFAULT=\"\${AIRCONNECT_ROOT}/var/airconnect/${name}.xml\"|" \
+      "$launcher"
+    printf 'relocated: %s (standalone config/state paths)\n' "$launcher"
+  done
+}
+relocate_airconnect
+
+# Cloudflare Mesh standalone relocation. The Homebrew keg is a pure
+# text-keg wrapper (libexec/cloudflare-mesh shell launcher + pkgshare
+# env sample); no Cloudflare binary ships in the package. Only one baked
+# absolute path needs rewriting for a standalone host:
+#   * CLOUDFLARE_MESH_VAR_DEFAULT: the keg var/cloudflare-mesh path ->
+#     <package>/var/cloudflare-mesh derived from the launcher's own real
+#     location (CLOUDFLARE_MESH_VAR still overrides it). The launcher's
+#     env-file default derives from that var root, and the LXC installer
+#     additionally sets CLOUDFLARE_MESH_ENV_FILE to its stable path.
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (kyojin/whishper/phanpy parity). The publish job
+# passes --script-only because the launcher is the only binary.
+relocate_cloudflare_mesh() {
+  [[ "$PACKAGE" == "cloudflare-mesh" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/cloudflare-mesh"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^CLOUDFLARE_MESH_VAR_DEFAULT=.*|CLOUDFLARE_MESH_VAR_DEFAULT="${CLOUDFLARE_MESH_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/cloudflare-mesh}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state path)\n' "$launcher"
+}
+relocate_cloudflare_mesh
+
+# MythTV standalone relocation. The keg installs self-locating shell
+# launchers in bin/ that exec the compiled ELFs under libexec/mythtv/bin
+# (the deep-ELF RPATH rewrite reaches the package lib/ from there) and
+# export MYTHTVDIR from their own path. Only the editable config/var
+# defaults baked into each wrapper point at the build machine's
+# Homebrew etc/var, so rewrite those two anchored assignments to
+# package-relative paths derived from the launcher's own real location.
+# The config sample and package data stay under share/mythtv/; create
+# the writable etc/mythtv and var/mythtv/var/log targets a standalone
+# host has no brew post_install to seed.
+relocate_mythtv() {
+  [[ "$PACKAGE" == "mythtv" ]] || return 0
+  local keg="$STAGE_DIR"
+  local bin_dir="$keg/bin"
+  [[ -d "$bin_dir" ]] || return 0
+  if [[ -L "$bin_dir" ]]; then
+    die "symlinked bin/ directory in staged package: $bin_dir"
+  fi
+  local input_root launcher found=0 target resolved staged_source
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  for launcher in "$bin_dir"/myth*; do
+    [[ -e "$launcher" || -L "$launcher" ]] || continue
+    if [[ -L "$launcher" ]]; then
+      target="$(readlink -- "$launcher")"
+      resolved="$(readlink -f -- "$launcher" || true)"
+      if [[ -z "$resolved" || ! -f "$resolved" ]]; then
+        die "relocate_mythtv: launcher symlink does not resolve to a regular file: $launcher -> $target"
+      fi
+      # Normalize legitimate input-prefix links to their staged copy
+      # before checking containment: an absolute keg link preserved by
+      # `cp -a` resolves under the caller's input prefix, not the stage.
+      case "$resolved" in
+      "$keg"/*) staged_source="$resolved" ;;
+      "$input_root"/*) staged_source="$keg/${resolved#"$input_root"/}" ;;
+      *) die "relocate_mythtv: launcher symlink escapes input prefix and stage: $launcher -> $target" ;;
+      esac
+      case "$staged_source" in
+      "$keg"/*) ;;
+      *) die "relocate_mythtv: launcher symlink escapes staged package: $launcher -> $target" ;;
+      esac
+      [[ -f "$staged_source" ]] || die "relocate_mythtv: launcher symlink target missing from stage: $launcher -> $target"
+      rm -f -- "$launcher"
+      cp -a -- "$staged_source" "$launcher"
+      chmod u+w -- "$launcher"
+    else
+      [[ -f "$launcher" ]] || continue
+    fi
+    if grep -q '^MYTHTV_CONFDIR_DEFAULT=' "$launcher"; then
+      # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+      sed -i \
+        -e 's|^MYTHTV_CONFDIR_DEFAULT=.*|MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"|' \
+        -e 's|^MYTHTV_VAR_DEFAULT=.*|MYTHTV_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mythtv"|' \
+        "$launcher"
+      found=1
+    fi
+  done
+  if ((found == 0)); then
+    die "relocate_mythtv: no mythtv launchers found in $bin_dir"
+  fi
+  # Reject escaping etc/var directory links before mkdir/chmod: `cp -a`
+  # preserves them, and both commands follow symlinks (including a linked
+  # leaf such as etc/mythtv, var/mythtv or var/log), creating or changing
+  # directories outside the private stage.
+  local rel dir_path dir_resolved
+  for rel in etc etc/mythtv var var/mythtv var/log; do
+    dir_path="$keg/$rel"
+    if [[ -L "$dir_path" ]]; then
+      dir_resolved="$(readlink -f -- "$dir_path" 2>/dev/null || true)"
+      case "$dir_resolved" in
+      "$keg" | "$keg"/*) ;;
+      *) die "relocate_mythtv: directory symlink escapes staged package: $dir_path -> $(readlink -- "$dir_path")" ;;
+      esac
+    fi
+  done
+  mkdir -p "$keg/etc/mythtv" "$keg/var/mythtv" "$keg/var/log"
+  chmod u+w -- "$keg/etc" "$keg/etc/mythtv" "$keg/var" "$keg/var/mythtv" "$keg/var/log" 2>/dev/null || true
+  printf 'relocated: mythtv launchers (standalone conf/var defaults under %s)\n' "$keg"
+}
+relocate_mythtv
+
+# WebODM standalone relocation. The Homebrew keg is the pinned WebODM
+# source tree with prebuilt browser/plugin assets and a self-locating
+# text launcher; no Python runtime or Node packages are baked in. Only
+# four baked absolute paths need rewriting for a standalone host:
+#   * WEBODM_PYTHON_DEFAULT: the keg's python@3.14 opt-bin path ->
+#     "python3.14" from PATH (WEBODM_PYTHON still overrides it; the
+#     host must provide CPython 3.14 because the first-run bootstrap
+#     builds the venv and compiles rasterio/pyproj/gdal).
+#   * WEBODM_NGINX_DEFAULT: the keg's nginx opt-bin path -> "nginx"
+#     from PATH (WEBODM_NGINX still overrides it).
+#   * WEBODM_PROJ_DATA_DEFAULT: the keg's brew proj data path -> "" so
+#     the launcher falls back to /usr/share/proj (or PROJ_DATA/PROJ_LIB).
+#   * WEBODM_VAR_DEFAULT: the keg var path -> <package>/var/
+#     webopendronemap derived from the launcher's own real location
+#     (WEBODM_VAR still overrides it).
+# The launcher already derives libexec/webodm-src from readlink -f of
+# its own path, so no libexec rewrite is needed. The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with openregex/rybbit/claper).
+relocate_web_opendronemap() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/web-opendronemap"
+  # Reject a symlinked bin/ before any early return (relocate_peergos
+  # parity): staging would preserve an absolute link and sed through
+  # the link could edit outside the private stage.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  [[ -f "$launcher" ]] || return 0
+  local input_root
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    case "$resolved_libexec" in
+    "$STAGE_DIR" | "$STAGE_DIR"/* | "$input_root" | "$input_root"/*) ;;
+    *) die "symlink escapes staged package: $keg/libexec -> $(readlink -- "$keg/libexec")" ;;
+    esac
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    case "$resolved_launcher" in
+    "$STAGE_DIR" | "$STAGE_DIR"/* | "$input_root" | "$input_root"/*) ;;
+    *) die "symlink escapes staged package: $launcher -> $(readlink -- "$launcher")" ;;
+    esac
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^WEBODM_PYTHON_DEFAULT=.*|WEBODM_PYTHON_DEFAULT="python3.14"|' \
+    -e 's|^WEBODM_NGINX_DEFAULT=.*|WEBODM_NGINX_DEFAULT="nginx"|' \
+    -e 's|^WEBODM_PROJ_DATA_DEFAULT=.*|WEBODM_PROJ_DATA_DEFAULT=""|' \
+    -e 's|^WEBODM_VAR_DEFAULT=.*|WEBODM_VAR_DEFAULT="${WEBODM_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/webopendronemap}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/nginx/proj/state paths)\n' "$launcher"
+}
+relocate_web_opendronemap
+
+# M3U Editor standalone relocation. The Homebrew keg is a text-only Docker
+# Compose wrapper (no ELF) with a self-locating launcher; its libexec/compose
+# assets and share env sample derive from the launcher's real location and
+# are already package-relative, so only the baked var default needs rewriting:
+#   * M3U_EDITOR_VAR_DEFAULT: the keg var/m3u-editor path -> the package's
+#     own var/m3u-editor derived from the launcher's real location
+#     (M3U_EDITOR_VAR still overrides it). The extraction lives under any
+#     prefix (Homebrew keg or root LXC /opt package) with no Homebrew prefix
+#     reference left at runtime.
+relocate_m3u_editor() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/m3u-editor"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^M3U_EDITOR_VAR_DEFAULT=.*|M3U_EDITOR_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/m3u-editor"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state/var path)\n' "$launcher"
+}
+relocate_m3u_editor
+
+# Plausible standalone relocation (mirrors claper): the Homebrew keg is
+# an Elixir release (bundled ERTS) plus a self-locating text launcher
+# carrying baked keg release-bin and var paths. Rewrite those two lines
+# to package-relative locations derived from the launcher's own real path,
+# and bundle the OpenSSL 4 closure (libcrypto.so.4/libssl.so.4) from the
+# brewed openssl@4 dependency into lib/ because the ERTS crypto NIF links
+# libcrypto.so.4 and most distributions ship only libcrypto.so.3. The
+# builder inventories and $ORIGIN-rewrites every ELF incl. the bundled
+# ERTS (bin/ -> $ORIGIN/../lib, erts-*/bin/ -> $ORIGIN, lib/*.so ->
+# $ORIGIN), so the bundled OpenSSL libraries resolve from the package lib/.
+relocate_plausible() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/plausible"
+  # Reject a symlinked bin/ before any early return (relocate_claper
+  # parity): cp -a staging preserves an absolute bin link verbatim, and
+  # later steps would operate through the link instead of the staged copy.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing so only the staged tree is
+  # touched (relocate_claper/openregex parity).
   if [[ -L "$keg/libexec" ]]; then
     local resolved_libexec
     resolved_libexec="$(readlink -f -- "$keg/libexec")"
@@ -1647,15 +3251,53 @@ relocate_minecraft_server() {
     resolved_launcher="$(readlink -f -- "$launcher")"
     rm -f -- "$launcher"
     cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
   fi
+  # Remember the baked keg var root before rewriting the assignments; it
+  # yields the build prefix that holds the openssl@4 dependency keg.
+  local baked_var
+  baked_var="$(sed -n 's|^PLAUSIBLE_VAR_DEFAULT="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \
-    -e 's|^MINECRAFT_SERVER_JAVA=.*|MINECRAFT_SERVER_JAVA="${MINECRAFT_SERVER_JAVA:-java}"|' \
-    -e 's|^MINECRAFT_SERVER_VAR_DEFAULT=.*|MINECRAFT_SERVER_VAR_DEFAULT="${MINECRAFT_SERVER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/minecraft-server}"|' \
+    -e 's|^PLAUSIBLE_RELEASE_BIN=.*|PLAUSIBLE_RELEASE_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/release/bin/plausible"|' \
+    -e 's|^PLAUSIBLE_VAR_DEFAULT=.*|PLAUSIBLE_VAR_DEFAULT="${PLAUSIBLE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/plausible}"|' \
     "$launcher"
-  printf 'relocated: %s (standalone java/state paths)\n' "$launcher"
+  printf 'relocated: %s (standalone release/state paths)\n' "$launcher"
+  # Bundle the OpenSSL 4 closure the bundled ERTS crypto NIF links
+  # (libcrypto.so.4, plus libssl.so.4 for completeness). Declared in
+  # pkg/packages.json "libraries" so the manifest lists them.
+  if [[ -n "$baked_var" ]]; then
+    local brew_prefix dep_lib dep_src candidate
+    brew_prefix="$(dirname -- "$(dirname -- "$baked_var")")"
+    mkdir -p "$keg/lib"
+    chmod u+w -- "$keg/lib" 2>/dev/null || true
+    for dep_lib in libcrypto.so.4 libssl.so.4; do
+      dep_src=""
+      for candidate in \
+        "$brew_prefix/opt/openssl@4/lib/$dep_lib" \
+        "$(dirname -- "$(dirname -- "$(dirname -- "$(readlink -f -- "$INPUT_DIR")")")")/opt/openssl@4/lib/$dep_lib" \
+        "$(cd "$INPUT_DIR" 2>/dev/null && pwd -P)/opt/openssl@4/lib/$dep_lib"; do
+        if [[ -f "$candidate" ]]; then
+          dep_src="$candidate"
+          break
+        fi
+      done
+      if [[ -n "$dep_src" ]]; then
+        if [[ -L "$keg/lib/$dep_lib" ]]; then
+          rm -f -- "$keg/lib/$dep_lib"
+        fi
+        cp -L -- "$dep_src" "$keg/lib/$dep_lib"
+        chmod u+w -- "$keg/lib/$dep_lib"
+        printf 'bundled: %s -> %s/lib/%s\n' "$dep_src" "$keg" "$dep_lib"
+      else
+        die "relocate_plausible: bundled library source not found for $dep_lib (tried $brew_prefix/opt/openssl@4/lib/)"
+      fi
+    done
+  fi
 }
-relocate_minecraft_server
+relocate_plausible
 
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
@@ -2164,6 +3806,730 @@ relocate_linuxgsm() {
 }
 relocate_linuxgsm
 
+# Distributed Llama standalone relocation. The Homebrew keg ships two
+# native ELF binaries (bin/dllama, bin/dllama-api) plus the self-locating
+# text launcher bin/distributed-llama; the launcher already resolves the
+# binary directory from its own real path, so only its baked default var
+# root needs rewriting:
+#   * DLLAMA_VAR_DEFAULT: the keg var path -> <package>/var/distributed-llama
+#     derived from the launcher's own real location (DLLAMA_VAR still
+#     overrides it).
+# The builder inventories and $ORIGIN-rewrites every ELF; the shared
+# pkgshare env sample carries no absolute paths and needs no rewrite.
+relocate_distributed_llama() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/distributed-llama"
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^DLLAMA_VAR_DEFAULT=.*|DLLAMA_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/distributed-llama"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone var default)\n' "$launcher"
+}
+relocate_distributed_llama
+
+# AdsB Feeder Image standalone relocation. The Homebrew keg is the
+# upstream opt/adsb app tree under libexec/adsb-root (Flask setup UI,
+# orchestration scripts, compose templates, pinned wheels under
+# libexec/site-packages) plus a self-locating text launcher. Two baked
+# absolute paths need rewriting for a standalone host:
+#   * ADSB_FEEDER_IMAGE_PYTHON: the keg's python@3.12 opt-bin path ->
+#     "python3.12" from PATH (the standalone host must provide CPython
+#     3.12, matching the cp312 wheel closure; the PVE installer
+#     provisions it via setup_uv and symlinks python3.12).
+#   * ADSB_FEEDER_IMAGE_VAR_DEFAULT: the keg var path -> <package>/var/
+#     adsb-feeder-image derived from the launcher's own real location
+#     (ADSB_FEEDER_IMAGE_VAR still overrides it). The ProxmoxVE LXC
+#     installer pins ADSB_FEEDER_IMAGE_BASE=/opt/adsb because upstream
+#     scripts hardcode that path.
+# The launcher already derives libexec/app-root/site-packages/share from
+# its own real path, so no libexec rewrite is needed; the builder
+# inventories and $ORIGIN-rewrites every ELF (the pinned wheel extension
+# modules under site-packages). The rewrite runs whenever the launcher
+# exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_adsb_feeder_image() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/adsb-feeder-image"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^ADSB_FEEDER_IMAGE_PYTHON=.*|ADSB_FEEDER_IMAGE_PYTHON="python3.12"|' \
+    -e 's|^ADSB_FEEDER_IMAGE_VAR_DEFAULT=.*|ADSB_FEEDER_IMAGE_VAR_DEFAULT="${ADSB_FEEDER_IMAGE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/adsb-feeder-image}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_adsb_feeder_image
+
+# Owntone standalone relocation: the keg is a shell launcher
+# (libexec/owntone -> bin/owntone) around the real ELF
+# (libexec/owntone.real), plus the pristine config sample
+# (share/owntone/owntone.conf), web UI tree (share/owntone/htdocs) and
+# sqlite extension (lib/owntone/owntone-sqlext.so). Rewrite the
+# launcher's baked keg assignments to package-relative paths derived
+# from the launcher's own real path, rewrite the sample's baked var
+# paths to __OWNTONE_VAR_TOKEN__ (the launcher substitutes OWNTONE_VAR
+# or the package-relative var root when seeding), and stage the
+# writable var/owntone/{music,cache} directories that the keg
+# post_install would otherwise create. No shared libraries are bundled
+# here: the host loader path must provide the DT_NEEDED closure (see
+# pkg/packages.json and the build-shape LD_LIBRARY_PATH export used only
+# for validation).
+relocate_owntone() {
+  [[ "$PACKAGE" == "owntone" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/owntone"
+  [[ -e "$launcher" ]] || return 0
+  # Materialize a symlinked libexec/ or launcher before editing so only
+  # the staged tree is ever modified (icecast/peergos precedent).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  else
+    chmod u+w -- "$keg/libexec" 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # Remember the baked var root before rewriting the assignment: the
+  # packaged sample embeds the same root, and deriving it from the
+  # launcher keeps relocation correct for kegs built under any prefix
+  # (test fixtures stage a fake prefix root).
+  local baked_var
+  baked_var="$(sed -n 's|^OWNTONE_VAR_DEFAULT="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^OWNTONE_REAL_BIN=.*|OWNTONE_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/owntone.real"|' \
+    -e 's|^OWNTONE_SAMPLE=.*|OWNTONE_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/owntone/owntone.conf"|' \
+    -e 's|^OWNTONE_PKG_SHARE=.*|OWNTONE_PKG_SHARE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/owntone"|' \
+    -e 's|^OWNTONE_VAR_DEFAULT=.*|OWNTONE_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/owntone"|' \
+    -e 's|^OWNTONE_SQLITE_EXT=.*|OWNTONE_SQLITE_EXT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/owntone/owntone-sqlext.so"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone bin/sample/var/lib paths)\n' "$launcher"
+  local sample="$keg/share/owntone/owntone.conf"
+  if [[ -L "$sample" ]]; then
+    local resolved_sample
+    resolved_sample="$(readlink -f -- "$sample")"
+    rm -f -- "$sample"
+    cp -a -- "$resolved_sample" "$sample"
+  fi
+  if [[ -f "$sample" && -n "$baked_var" ]]; then
+    chmod u+w -- "$sample" 2>/dev/null || true
+    local esc_var
+    esc_var="$(printf '%s' "$baked_var" | sed 's/[&|\\]/\\&/g')"
+    # The token is resolved by the launcher at seed time (OWNTONE_VAR or
+    # the package-relative default), never baked as the builder temp path.
+    sed -i -e "s|$esc_var|__OWNTONE_VAR_TOKEN__|g" "$sample"
+    printf 'relocated: %s (standalone sample paths)\n' "$sample"
+  fi
+  mkdir -p "$keg/var/owntone/music" "$keg/var/owntone/cache"
+  chmod u+w -- "$keg/var" "$keg/var/owntone" "$keg/var/owntone/music" "$keg/var/owntone/cache" 2>/dev/null || true
+  printf 'relocated: %s (standalone var/owntone)\n' "$keg/var"
+}
+relocate_owntone
+
+# tldraw standalone relocation. The Homebrew keg is the built Vite client
+# (libexec/app/dist), the bundled Fastify server (libexec/app/server.mjs)
+# plus pruned production node_modules (pure JS, no ELF), and a
+# self-locating text launcher. Only two baked absolute paths need
+# rewriting for a standalone host:
+#   * TLDRAW_NODE: the keg's node@24 opt-bin path -> "node" from PATH
+#     (the host must provide Node 24; rooms use the built-in node:sqlite,
+#     so there is no native-addon ABI pin beyond that).
+#   * TLDRAW_VAR_DEFAULT: the keg var path -> <package>/var/tldraw
+#     derived from the launcher's own real location (TLDRAW_VAR,
+#     TLDRAW_ROOMS_DIR and TLDRAW_ASSETS_DIR still override it, like
+#     BLUESKY_PDS_VAR).
+# The launcher already derives libexec/app from readlink -f of its own
+# path, so no libexec rewrite is needed. The rewrite runs whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_tldraw() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/tldraw"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    chmod u+w -- "$keg/libexec" "$keg/libexec/tldraw" 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*TLDRAW_NODE=.*|TLDRAW_NODE="node"|' \
+    -e 's|^[[:space:]]*TLDRAW_VAR_DEFAULT=.*|TLDRAW_VAR_DEFAULT="${TLDRAW_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/tldraw}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_tldraw
+
+# Pipped standalone relocation. The Homebrew keg is the Java backend
+# jar, the built Vue frontend, the Rust piped-proxy ELF, the Bun
+# bg-helper bundle (+ node_modules) and a self-locating text launcher
+# supervising all four behind a rendered nginx router. Five baked
+# absolute paths need rewriting for a standalone host:
+#   * PIPPED_JAVA / PIPPED_BUN / PIPPED_NGINX: the keg opt-bin paths
+#     -> the tool names on PATH (the host must provide OpenJDK 21+,
+#     Bun and nginx; no Homebrew prefix).
+#   * PIPPED_VAR_DEFAULT: the keg var path ->
+#     <package>/var/pipped derived from the launcher's own real
+#     location (PIPPED_VAR still overrides it, like BLUESKY_PDS_VAR).
+#   * PIPPED_CONFIG_DEFAULT: the keg etc path ->
+#     <package>/var/pipped/config.properties derived the same way
+#     (PIPPED_CONFIG still overrides it); standalone users copy
+#     share/pipped/config.properties there and edit it, since no
+#     post_install seeds an etc tree.
+# The launcher already derives libexec from readlink -f of its own
+# path, so no libexec rewrite is needed; the piped-proxy ELF is
+# handled by the generic deep $ORIGIN rpath pass. The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_pipped() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/pipped"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*PIPPED_JAVA=.*|PIPPED_JAVA="java"|' \
+    -e 's|^[[:space:]]*PIPPED_BUN=.*|PIPPED_BUN="bun"|' \
+    -e 's|^[[:space:]]*PIPPED_NGINX=.*|PIPPED_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*PIPPED_VAR_DEFAULT=.*|PIPPED_VAR_DEFAULT="${PIPPED_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/pipped}"|' \
+    -e 's|^[[:space:]]*PIPPED_CONFIG_DEFAULT=.*|PIPPED_CONFIG_DEFAULT="${PIPPED_CONFIG:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/pipped/config.properties}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/bun/nginx/state paths)\n' "$launcher"
+}
+relocate_pipped
+
+# Brave Sync Server standalone relocation. The Homebrew keg is the static
+# Go binary (libexec/brave-sync-server.real, CGO_ENABLED=0) plus a
+# self-locating text launcher and a password-free env sample. The launcher
+# already derives the package root, libexec/ and share/ from its own real
+# path, so only the baked var default carries a Homebrew prefix:
+#   * BRAVE_SYNC_SERVER_VAR_DEFAULT: <prefix>/var/brave-sync-server ->
+#     <package>/var/brave-sync-server derived from $APP_ROOT (the launcher
+#     expands the replacement at runtime); BRAVE_SYNC_SERVER_VAR still
+#     overrides it.
+# The staged var/brave-sync-server directory is created (and made
+# owner-writable) because no post_install runs on a standalone host. The
+# rewrite runs whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with the other packages).
+relocate_brave_sync_server() {
+  local keg="$STAGE_DIR"
+  [[ "$PACKAGE" == "brave-sync-server" ]] || return 0
+  local launcher="$keg/libexec/brave-sync-server"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $APP_ROOT must reach the file literally
+  sed -i \
+    -e 's|^BRAVE_SYNC_SERVER_VAR_DEFAULT=.*|BRAVE_SYNC_SERVER_VAR_DEFAULT="$APP_ROOT/var/brave-sync-server"|' \
+    "$launcher"
+  mkdir -p "$keg/var/brave-sync-server"
+  chmod u+w -- "$keg/var" "$keg/var/brave-sync-server" 2>/dev/null || true
+  printf 'relocated: %s (standalone var path)\n' "$launcher"
+}
+relocate_brave_sync_server
+
+# farmOS standalone relocation. The Homebrew keg is the prebuilt upstream
+# Drupal codebase (libexec/farmos-app) plus a self-locating text launcher
+# (libexec/farmos); no ELF is bundled (script-only). Only the launcher's
+# baked tool paths and state default carry the Homebrew prefix:
+#   * FARMOS_PHP / FARMOS_PHP_FPM / FARMOS_NGINX -> php / php-fpm / nginx
+#     from PATH (the standalone host must provide them; the launcher
+#     already derives libexec/farmos-app from its own real path).
+#   * FARMOS_VAR_DEFAULT -> <package>/var/farmos derived from the
+#     launcher's own real location (FARMOS_VAR still overrides it at
+#     runtime, including through FARMOS_ENV_FILE).
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/claper),
+# so no Homebrew prefix reference ships in the standalone tarball.
+relocate_farmos() {
+  [[ "$PACKAGE" == "farmos" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/farmos"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before sed -i so only the staged copy is
+  # ever modified (openregex/gamevault/claper parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^FARMOS_PHP=.*|FARMOS_PHP="php"|' \
+    -e 's|^FARMOS_PHP_FPM=.*|FARMOS_PHP_FPM="php-fpm"|' \
+    -e 's|^FARMOS_NGINX=.*|FARMOS_NGINX="nginx"|' \
+    -e 's|^FARMOS_VAR_DEFAULT=.*|FARMOS_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/farmos"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone php/php-fpm/nginx/state paths)\n' "$launcher"
+}
+relocate_farmos
+
+# Gerbera standalone relocation. The Homebrew keg is a cmake-built C++
+# server moved to libexec/gerbera.real with a self-locating shell launcher
+# at libexec/gerbera (bin/gerbera symlink), plus share/gerbera (web, js,
+# sqlite3.sql and the pristine config.xml sample) and var/gerbera. The
+# launcher bakes the keg's libexec/opt_pkgshare/var paths; the sample bakes
+# the opt_pkgshare and var roots. Rewrite:
+#   * GERBERA_REAL_BIN/GERBERA_SAMPLE/GERBERA_VAR_DEFAULT become
+#     package-relative paths derived from the launcher's own real path.
+#   * The sample's baked opt share root becomes __GERBERA_PKG_ROOT__/share/gerbera
+#     and its baked var root becomes __GERBERA_VAR_DIR__; the launcher
+#     substitutes both tokens at seed time on the consuming host (keg
+#     samples have no tokens, so keg seeding is a no-op).
+#   * var/gerbera (seed target/data dir) ships pre-created because no
+#     post_install runs on a standalone host.
+#   * The Homebrew-linked shared-library closure is copied from the dep
+#     kegs into lib/ (the deep RPATH rewrite below points bin/ and
+#     libexec/ ELFs at $ORIGIN/../lib and lib/* at $ORIGIN). Bundled:
+#     libupnp + libixml, spdlog, fmt, jsoncpp, pugixml, duktape, taglib,
+#     libmagic, libexif, libebml, libmatroska and ICU 79 (i18n/io/uc/data).
+#     libcurl.so.4, libsqlite3.so.0, libuuid.so.1, zlib, glibc and
+#     libstdc++ stay host-loader dependencies (documented in
+#     pkg/packages.json and the formula caveats).
+relocate_gerbera() {
+  [[ "$PACKAGE" == "gerbera" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/gerbera"
+  [[ -e "$launcher" ]] || return 0
+  # Normalize symlinked parents before edits (cp -a preserves absolute
+  # links verbatim; sed/cp through them would touch the caller's tree).
+  local gerbera_dir
+  for gerbera_dir in libexec share share/gerbera var lib; do
+    if [[ -L "$keg/$gerbera_dir" ]]; then
+      local resolved_dir
+      resolved_dir="$(readlink -f -- "$keg/$gerbera_dir")"
+      rm -f -- "$keg/$gerbera_dir"
+      mkdir -p "$keg/$gerbera_dir"
+      if [[ -d "$resolved_dir" ]]; then
+        cp -a "$resolved_dir"/. "$keg/$gerbera_dir"/
+        find -P "$keg/$gerbera_dir" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+      fi
+    elif [[ -d "$keg/$gerbera_dir" ]]; then
+      chmod u+w -- "$keg/$gerbera_dir" 2>/dev/null || true
+    fi
+  done
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  chmod u+w -- "$launcher" 2>/dev/null || true
+  local sample="$keg/share/gerbera/config.xml"
+  if [[ -L "$sample" ]]; then
+    local resolved_sample
+    resolved_sample="$(readlink -f -- "$sample")"
+    rm -f -- "$sample"
+    cp -a -- "$resolved_sample" "$sample"
+  fi
+  [[ -f "$sample" ]] && chmod u+w -- "$sample" 2>/dev/null || true
+
+  local baked_sample baked_var baked_share baked_var_root brew_prefix
+  baked_sample="$(sed -n 's|^GERBERA_SAMPLE="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  baked_var="$(sed -n 's|^GERBERA_VAR_DEFAULT="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  baked_share="$(dirname -- "$baked_sample")"
+  # GERBERA_VAR_DEFAULT is <brew_prefix>/var/gerbera; <brew_prefix>/opt
+  # holds the dep kegs the binary linked against.
+  baked_var_root="$(dirname -- "$baked_var")"
+  brew_prefix="$(dirname -- "$baked_var_root")"
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^GERBERA_REAL_BIN=.*|GERBERA_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/gerbera.real"|' \
+    -e 's|^GERBERA_SAMPLE=.*|GERBERA_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/gerbera/config.xml"|' \
+    -e 's|^GERBERA_VAR_DEFAULT=.*|GERBERA_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gerbera"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone libexec/sample/var paths)\n' "$launcher"
+
+  if [[ -f "$sample" && -n "$baked_share" && -n "$baked_var" ]]; then
+    local esc_share esc_var
+    esc_share="$(printf '%s' "$baked_share" | sed 's/[&|\\]/\\&/g')"
+    esc_var="$(printf '%s' "$baked_var" | sed 's/[&|\\]/\\&/g')"
+    sed -i \
+      -e "s|$esc_share|__GERBERA_PKG_ROOT__/share/gerbera|g" \
+      -e "s|$esc_var|__GERBERA_VAR_DIR__|g" \
+      "$sample"
+    printf 'relocated: %s (standalone sample paths)\n' "$sample"
+  fi
+
+  mkdir -p "$keg/var/gerbera"
+  chmod u+w -- "$keg/var" "$keg/var/gerbera" 2>/dev/null || true
+  printf 'relocated: %s (standalone var/gerbera)\n' "$keg/var"
+
+  if [[ -n "$baked_var_root" ]]; then
+    mkdir -p "$keg/lib"
+    chmod u+w -- "$keg/lib" 2>/dev/null || true
+    local dep_lib dep_name dep_src candidate input_root
+    input_root="$(cd "$INPUT_DIR" && pwd -P)"
+    for dep_lib in \
+      libupnp.so.22 libixml.so.22 \
+      libspdlog.so.1.17 libfmt.so.12 \
+      libjsoncpp.so.27 libpugixml.so.1 \
+      libduktape.so.207 libtag.so.2 \
+      libmagic.so.1 libexif.so.12 \
+      libebml.so.5 libmatroska.so.7 \
+      libicui18n.so.79 libicuio.so.79 libicuuc.so.79 libicudata.so.79; do
+      case "$dep_lib" in
+      libupnp.so.22 | libixml.so.22) dep_name="libupnp" ;;
+      libspdlog.so.1.17) dep_name="spdlog" ;;
+      libfmt.so.12) dep_name="fmt" ;;
+      libjsoncpp.so.27) dep_name="jsoncpp" ;;
+      libpugixml.so.1) dep_name="pugixml" ;;
+      libduktape.so.207) dep_name="duktape" ;;
+      libtag.so.2) dep_name="taglib" ;;
+      libmagic.so.1) dep_name="libmagic" ;;
+      libexif.so.12) dep_name="libexif" ;;
+      libebml.so.5) dep_name="libebml" ;;
+      libmatroska.so.7) dep_name="libmatroska" ;;
+      libicui18n.so.79 | libicuio.so.79 | libicuuc.so.79 | libicudata.so.79) dep_name="icu4c@79" ;;
+      *)
+        die "relocate_gerbera: unsupported bundled library $dep_lib"
+        ;;
+      esac
+      dep_src=""
+      for candidate in \
+        "$brew_prefix/opt/$dep_name/lib/$dep_lib" \
+        "$(dirname -- "$(dirname -- "$(dirname -- "$(readlink -f -- "$INPUT_DIR")")")")/opt/$dep_name/lib/$dep_lib" \
+        "$input_root/opt/$dep_name/lib/$dep_lib"; do
+        if [[ -f "$candidate" ]]; then
+          dep_src="$candidate"
+          break
+        fi
+      done
+      if [[ -n "$dep_src" ]]; then
+        if [[ -L "$keg/lib/$dep_lib" ]]; then
+          rm -f -- "$keg/lib/$dep_lib"
+        fi
+        cp -L -- "$dep_src" "$keg/lib/$dep_lib"
+        chmod u+w -- "$keg/lib/$dep_lib"
+        printf 'bundled: %s -> %s/lib/%s\n' "$dep_src" "$keg" "$dep_lib"
+      else
+        die "relocate_gerbera: bundled library source not found for $dep_lib (tried $brew_prefix/opt/$dep_name/lib/)"
+      fi
+    done
+  fi
+}
+relocate_gerbera
+
+# Moodle standalone relocation. The Homebrew keg carries the upstream
+# Moodle application tree under libexec/moodle-app (web root public/),
+# the PHP built-in server router libexec/moodle-router.php, the editable
+# config sample share/moodle/config.php.sample, and a self-locating text
+# launcher; there are no ELF payloads. Only two baked absolute paths in
+# the launcher need rewriting for a standalone host:
+#   * MOODLE_PHP: the keg-only php@8.4 opt-bin path -> php from PATH
+#     (the host must provide PHP >= 8.3 with the Moodle extensions;
+#     MOODLE_PHP still overrides it, and the ProxmoxVE installer provides
+#     PHP 8.4).
+#   * MOODLE_VAR_DEFAULT: the keg var/moodle path -> <package>/var/moodle
+#     derived from the launcher's own real location (MOODLE_VAR still
+#     overrides it, as the LXC installer points state at /opt/moodle).
+# The launcher resolves libexec/moodle-app, libexec/moodle-router.php and
+# ../share/moodle/config.php.sample relative to its own real path, so no
+# libexec rewrite is needed; the builder still inventories every file
+# and validates the extracted package under --script-only. The rewrite
+# runs whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX.
+relocate_moodle() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/moodle"
+  [[ -e "$launcher" || -L "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute libexec symlink verbatim, and `sed -i` through it would
+  # rewrite the caller's original launcher instead of the staged copy.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a -- "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^MOODLE_PHP=.*|MOODLE_PHP="${MOODLE_PHP:-php}"|' \
+    -e 's|^MOODLE_VAR_DEFAULT=.*|MOODLE_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/moodle"|' \
+    "$launcher"
+  # No post_install runs on a standalone host, so stage the state and
+  # dataroot directories; the launcher seeds config/moodledata on demand.
+  mkdir -p "$keg/var/moodle"
+  chmod u+w -- "$keg/var" "$keg/var/moodle" 2>/dev/null || true
+  printf 'relocated: %s (standalone PATH php/state paths)\n' "$launcher"
+}
+relocate_moodle
+
+# Apache Superset standalone relocation. The Homebrew keg is the Python
+# site-packages closure under libexec/site-packages, the superset-cli.py
+# shim and the self-locating libexec/apache-superset launcher. The
+# launcher derives libexec and the packaged share/ path from its own real
+# path, and its only baked keg paths are the python@3.12 interpreter and
+# the var/apache-superset default:
+#   * APACHE_SUPERSET_PYTHON: the keg's python@3.12 opt-bin path ->
+#     "python3.12" from PATH (the host must provide CPython 3.12: the
+#     packaged wheels are cp312 builds and the launcher refuses any
+#     other minor).
+#   * APACHE_SUPERSET_VAR_DEFAULT: the keg var path ->
+#     <package>/var/apache-superset derived from the launcher's own real
+#     location (SUPERSET_VAR still overrides, like LIGHTRAG_VAR).
+# No secret or config path is baked: SUPERSET_CONFIG_PATH defaults under
+# SUPERSET_VAR and the packaged sample stays in share/apache-superset.
+# The builder inventories and $ORIGIN-rewrites every ELF under
+# libexec/site-packages (the vendored wheel extensions), keeping their
+# existing $ORIGIN/../*.libs RPATH entries and appending the package
+# lib/ entry; the validator scans every extracted ELF. Rewrites run
+# whenever the launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_apache_superset() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/apache-superset"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging
+  # preserves an absolute `libexec` (or launcher) symlink verbatim,
+  # and `sed -i` through it would rewrite the caller's original
+  # launcher instead of the staged copy (the relativize_links
+  # containment check below runs too late, after the edit).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^APACHE_SUPERSET_PYTHON=.*|APACHE_SUPERSET_PYTHON="python3.12"|' \
+    -e 's|^APACHE_SUPERSET_VAR_DEFAULT=.*|APACHE_SUPERSET_VAR_DEFAULT="${SUPERSET_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/apache-superset}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_apache_superset
+
+# LibreBooking standalone relocation. The Homebrew keg is a pristine
+# PHP application tree under libexec/app plus a self-locating shell
+# launcher at libexec/librebooking (symlinked from bin/librebooking);
+# no ELF ships in the keg. Four baked absolute paths need rewriting
+# for a standalone host:
+#   * LIBREBOOKING_PHP: the keg's php@8.4 opt-bin path -> "php" from
+#     PATH (the host must provide PHP 8.4 or 8.5 with ctype, curl,
+#     fileinfo, intl, json, ldap, mbstring, mysqli, openssl, pdo,
+#     pdo_mysql, tokenizer and xml; the launcher enforces both).
+#   * LIBREBOOKING_PHP_FPM: the keg's php@8.4 sbin/php-fpm path ->
+#     "php-fpm" from PATH.
+#   * LIBREBOOKING_NGINX: the keg's nginx opt-bin path -> "nginx"
+#     from PATH.
+#   * LIBREBOOKING_VAR_DEFAULT: the keg var path -> <package>/var/
+#     librebooking derived from the launcher's own real location
+#     (LIBREBOOKING_VAR still overrides it, as in phanpy/openregex).
+# The launcher already derives libexec from readlink -f of its own
+# path, so the app tree under libexec/app needs no rewrite. The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with phanpy/openregex).
+relocate_librebooking() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/librebooking"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^LIBREBOOKING_PHP=.*|LIBREBOOKING_PHP="php"|' \
+    -e 's|^LIBREBOOKING_PHP_FPM=.*|LIBREBOOKING_PHP_FPM="php-fpm"|' \
+    -e 's|^LIBREBOOKING_NGINX=.*|LIBREBOOKING_NGINX="nginx"|' \
+    -e 's|^LIBREBOOKING_VAR_DEFAULT=.*|LIBREBOOKING_VAR_DEFAULT="${LIBREBOOKING_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/librebooking}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone php/php-fpm/nginx/state paths)\n' "$launcher"
+}
+relocate_librebooking
+
+# Surfsense standalone relocation. The Homebrew keg is the repacked official
+# Linux release (frozen Python backend, bundled models, CPU/Vulkan model
+# runtimes, built SPA) plus the upstream headless Node supervisor and a
+# self-locating text launcher (bin/surfsense -> libexec/surfsense). Only three
+# baked absolute assignments need rewriting for a standalone host:
+#   * SURFSENSE_NODE: the keg's node@24 opt-bin path -> "node" from PATH
+#     (the host must provide Node 24.x; the launcher refuses other majors).
+#   * SURFSENSE_CADDY: the keg's caddy opt-bin path -> "caddy" from PATH.
+#   * SURFSENSE_VAR_DEFAULT: the keg var path -> <package>/var/surfsense
+#     derived from the launcher's own real location (SURFSENSE_VAR still
+#     overrides it; LXCs should pin a stable path outside the versioned
+#     package).
+# The launcher already derives libexec/surfsense-src and
+# libexec/surfsense-resources from readlink -f of its own path, so no
+# resource path needs rewriting; the builder inventories and $ORIGIN-rewrites
+# every ELF in the package (including the frozen backend's _internal shared
+# libraries and the model runtimes) and the validator scans every extracted
+# ELF. The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with openregex/galaxy patterns).
+relocate_surfsense() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/surfsense"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves an
+  # absolute `libexec` (or launcher) symlink verbatim, and `sed -i` through it
+  # would rewrite the caller's original launcher instead of the staged copy.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p -- "$keg/libexec"
+    cp -a -- "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^SURFSENSE_NODE=.*|SURFSENSE_NODE="node"|' \
+    -e 's|^SURFSENSE_CADDY=.*|SURFSENSE_CADDY="caddy"|' \
+    -e 's|^SURFSENSE_VAR_DEFAULT=.*|SURFSENSE_VAR_DEFAULT="${SURFSENSE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/surfsense}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/caddy/state paths)\n' "$launcher"
+}
+relocate_surfsense
+
+# MISP standalone relocation. The keg is pure text/PHP: the launcher
+# libexec/misp, the deployed app tree under libexec/misp-src, the config
+# renderer/router helpers and vendored composer dependencies (no ELF
+# payloads). Two baked paths need rewriting for a standalone host:
+#   * MISP_PHP: the keg's php@8.3 opt-bin path -> "php" from PATH (the
+#     standalone host must provide PHP 8.3-8.5 CLI with the MISP
+#     extensions; the launcher enforces the version range before setup).
+#   * MISP_VAR_DEFAULT: the keg var/misp path -> <package>/var/misp
+#     derived from the launcher's own real location (MISP_VAR still
+#     overrides it, and MISP_HOME wins when exported). The launcher
+#     already derives libexec from readlink -f of its own path, so the
+#     staged app tree and helpers need no rewrite.
+# The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds/cal-com parity).
+relocate_misp() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/misp"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^MISP_PHP=.*|MISP_PHP="php"|' \
+    -e 's|^MISP_VAR_DEFAULT=.*|MISP_VAR_DEFAULT="${MISP_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/misp}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH php/state paths)\n' "$launcher"
+}
+relocate_misp
+
+# ProxMenux standalone relocation. The Homebrew keg is upstream's
+# toolkit scripts/menu/lang/json/oci plus the built Monitor Flask tree,
+# pinned CPython 3.13 wheels and a self-locating launcher; the launcher
+# derives libexec paths from its own real location. Only three baked
+# absolute assignments need rewriting for a standalone host:
+#   * PROXMENUX_PYTHON: the keg python@3.13 opt-bin path -> "python3.13"
+#     from PATH (the host must provide CPython 3.13: the wheel closure is
+#     cp313 and the launcher's sitecustomize injects PROXMENUX_BASE).
+#   * PROXMENUX_VAR_DEFAULT: the keg var/proxmenux path ->
+#     <package>/var/proxmenux derived from the launcher's own real
+#     location (PROXMENUX_HOME / PROXMENUX_VAR still override it).
+#   * PROXMENUX_EXTRA_PATH: the keg runtime-dependency bin paths ->
+#     "" (host tools borg/ipmitool/sensors/upsc resolve from PATH).
+# The builder inventories and $ORIGIN-rewrites every ELF under
+# libexec/monitor-site-packages (and the validator scans them); the
+# upstream path literals are already launcher/PROXMENUX_HOME-relative.
+# The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_proxmenux() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/proxmenux"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^PROXMENUX_PYTHON=.*|PROXMENUX_PYTHON="python3.13"|' \
+    -e 's|^PROXMENUX_VAR_DEFAULT=.*|PROXMENUX_VAR_DEFAULT="${PROXMENUX_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/proxmenux}"|' \
+    -e 's|^PROXMENUX_EXTRA_PATH=.*|PROXMENUX_EXTRA_PATH=""|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/tools/state paths)\n' "$launcher"
+}
+relocate_proxmenux
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0
@@ -2432,6 +4798,35 @@ if ((DRY_RUN)); then
   # shellcheck disable=SC2016
   rewrite_rpath "$STAGE_DIR/lib" '$ORIGIN'
 fi
+
+
+
+# BigBlueButton standalone relocation. The Homebrew keg is a text-only
+# Docker Compose wrapper: upstream docker-compose.tmpl.yml, sample.env,
+# conf/mod/repos assets, scripts/generate-compose and a self-locating text
+# launcher under libexec/bigbluebutton (bin/bigbluebutton is a symlink).
+# There is no ELF anywhere in the package. Only one baked absolute path
+# needs rewriting for a standalone host:
+#   * BIGBLUEBUTTON_VAR_DEFAULT: the keg var/bigbluebutton path ->
+#     <package>/var/bigbluebutton derived from the launcher's own real
+#     location (BIGBLUEBUTTON_VAR still overrides it, like BLUESKY_PDS_VAR).
+# The launcher derives its share/bigbluebutton/upstream tree from the same
+# launcher real path, so no further path rewrite is needed and no Homebrew
+# prefix remains at runtime. Docker Engine >= 23 with the Compose v2 plugin
+# must be supplied by the host; no repository images are staged here. The
+# rewrite runs whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (bluesky-pds/phanpy parity).
+relocate_bigbluebutton() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/bigbluebutton"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^BIGBLUEBUTTON_VAR_DEFAULT=.*|BIGBLUEBUTTON_VAR_DEFAULT="${BIGBLUEBUTTON_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bigbluebutton}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone Docker Compose wrapper var default)\n' "$launcher"
+}
+relocate_bigbluebutton
 
 TARBALL_NAME="${PACKAGE}-${VERSION}-${ARCH}.tar.zst"
 TARBALL_PATH="$OUT_DIR/$TARBALL_NAME"

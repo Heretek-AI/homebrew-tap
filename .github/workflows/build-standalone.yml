@@ -21,13 +21,14 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw, mythtv, plausible, xwiki, bigbluebutton, moodle, sillytavern, apache-superset, psono, invokeai, alexandrie, janitorr, web-opendronemap, jellyplex-watched, ory-dockertest, glass-keep, diskover-ce, farmos, hypermind, koito, ocs-inventory-ng, librebooking, surfsense, opencti, misp, proxmenux)
         type: choice
         options:
           - libosmos
           - gufo
           - kyojin
           - crucible
+          - artlite
           - rocm-runtime
           - hickory-dns
           - whishper
@@ -46,6 +47,7 @@ on:
           - nutify
           - phanpy
           - mermaid-live-editor
+          - vert
           - yac-reader-library
           - prefetcharr
           - notifuse
@@ -55,7 +57,10 @@ on:
           - mantisbt
           - rybbit
           - inbox-zero
+          - jellyplex-watched
           - claper
+          - openhands
+          - plausible
           - icecast
           - dasharr
           - keila
@@ -65,6 +70,50 @@ on:
           - jellyfin-vue
           - linuxgsm
           - minecraft-server
+          - thirteen-footladder
+          - deepdetect
+          - artwork-uploader-for-plex
+          - airconnect
+          - distributed-llama
+          - musicbrainz-server
+          - wygiwyh
+          - adsb-feeder-image
+          - owntone
+          - cloudflare-mesh
+          - readur
+          - pydio-cells-home
+          - ente-io
+          - chandra-ocr
+          - pipped
+          - brave-sync-server
+          - m3u-editor
+          - gerbera
+          - huly
+          - koha
+          - tldraw
+          - mythtv
+          - xwiki
+          - bigbluebutton
+          - moodle
+          - sillytavern
+          - apache-superset
+          - psono
+          - invokeai
+          - alexandrie
+          - janitorr
+          - web-opendronemap
+          - ory-dockertest
+          - glass-keep
+          - diskover-ce
+          - farmos
+          - hypermind
+          - koito
+          - ocs-inventory-ng
+          - librebooking
+          - surfsense
+          - opencti
+          - misp
+          - proxmenux
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -497,10 +546,22 @@ jobs:
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
           fi
+          # mythtv mirrors the composite build step: its ELFs link the
+          # Homebrew dep kegs (Qt6, libmariadb, codecs) with no bundled
+          # libraries, and this re-validation step has no dep LD path.
+          if [ "${PACKAGE}" = "mythtv" ]; then
+            mythtv_lib_dirs=""
+            for dep in qtbase qt-mariadb mariadb-connector-c exiv2 fontconfig freetype gnutls lame libass libbluray libsamplerate libxml2 libudfread libzip mesa openssl@4 sound-touch taglib vulkan-loader xz zlib-ng-compat aom bzip2 dav1d x264 x265; do
+              dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
+              [ -d "${dep_lib_dir}" ] || continue
+              mythtv_lib_dirs="${mythtv_lib_dirs:+${mythtv_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${mythtv_lib_dirs}"
+          fi
           # claper mirrors the composite build step: the bundled ERTS
           # links brewed openssl@4/ncurses/zlib-ng-compat and this
           # re-validation is a separate step without that export.
-          if [ "${PACKAGE}" = "claper" ]; then
+          if [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "plausible" ]; then
             claper_lib_dirs=""
             for dep in openssl@4 ncurses zlib-ng-compat; do
               dep_lib_dir="$(brew --prefix "${dep}")/lib"
@@ -508,9 +569,73 @@ jobs:
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
           fi
+          # opencti mirrors the composite build step: the rebuilt
+          # node-calls-python addon links brewed python@3.13's
+          # libpython3.13.so.1.0 and this re-validation is a separate
+          # step without that export.
+          if [ "${PACKAGE}" = "opencti" ]; then
+            opencti_lib_dirs="$(brew --prefix python@3.13)/lib"
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${opencti_lib_dirs}"
+          fi
+          # surfsense mirrors the composite build step: its repacked release
+          # libraries link brewed openssl@3 and vulkan-loader and this
+          # re-validation is a separate step without that export.
+          if [ "${PACKAGE}" = "surfsense" ]; then
+            surfsense_lib_dirs=""
+            for dep in openssl@3 vulkan-loader; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              surfsense_lib_dirs="${surfsense_lib_dirs:+${surfsense_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${surfsense_lib_dirs}"
+          fi
+          # ocs-inventory-ng mirrors the composite build step: python-ldap
+          # links brewed openldap/cyrus-sasl and this re-validation is a
+          # separate step without that export.
+          if [ "${PACKAGE}" = "ocs-inventory-ng" ]; then
+            ocs_lib_dirs=""
+            for dep in openldap cyrus-sasl; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              ocs_lib_dirs="${ocs_lib_dirs:+${ocs_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${ocs_lib_dirs}"
+          fi
+          # owntone mirrors the composite build step: the validator needs
+          # the brew dependency keg lib dirs for DT_NEEDED resolution and
+          # this re-validation is a separate step without that export.
+          if [ "${PACKAGE}" = "owntone" ]; then
+            owntone_lib_dirs=""
+            for dep in avahi confuse curl ffmpeg@7 json-c libevent libgcrypt libgpg-error libplist libsodium libunistring libwebsockets libxml2 protobuf-c sqlite zlib; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              owntone_lib_dirs="${owntone_lib_dirs:+${owntone_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${owntone_lib_dirs}"
+          fi
+          # koito mirrors the composite build step: the Go server links
+          # brewed libvips.so.42 plus glib/gio/gobject and this re-validation
+          # runs without that export (the deployed LXC host provides
+          # libvips42 and its Debian dependencies).
+          if [ "${PACKAGE}" = "koito" ]; then
+            koito_lib_dirs=""
+            for dep in vips glib; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              koito_lib_dirs="${koito_lib_dirs:+${koito_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${koito_lib_dirs}"
+          fi
+          # readur mirrors the composite build step: the server binary links
+          # brewed openssl@3/tesseract/leptonica and this re-validation is a
+          # separate step without that export.
+          if [ "${PACKAGE}" = "readur" ]; then
+            readur_lib_dirs=""
+            for dep in openssl@3 tesseract leptonica; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              readur_lib_dirs="${readur_lib_dirs:+${readur_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${readur_lib_dirs}"
+          fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server) script_only=1 ;;
+            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh|vert|ente-io|pipped|m3u-editor|huly|koha|tldraw|plausible|xwiki|bigbluebutton|moodle|sillytavern|apache-superset|psono|invokeai|alexandrie|janitorr|web-opendronemap|jellyplex-watched|ory-dockertest|glass-keep|diskover-ce|farmos|hypermind|koito|ocs-inventory-ng|librebooking|surfsense|opencti|misp|proxmenux) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \
@@ -542,6 +667,15 @@ jobs:
               case "${probe_output}" in
                 *"stump ${VERSION}"*) ;;
                 *) echo "::error::stump_server --version output '${probe_output}' does not name version ${VERSION}."; exit 1 ;;
+              esac
+              ;;
+            deepdetect)
+              probe_output="$(env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                DEEPDETECT_NO_BOOTSTRAP=1 "${smoke_dir}/bin/deepdetect" --version)"
+              printf '%s\n' "${probe_output}"
+              case "${probe_output}" in
+                *"deepdetect ${VERSION}"*) ;;
+                *) echo "::error::deepdetect --version output '${probe_output}' does not name version ${VERSION}."; exit 1 ;;
               esac
               ;;
             *)

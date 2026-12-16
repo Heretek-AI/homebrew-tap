@@ -268,6 +268,17 @@ class JellyfinVue < Formula
         "$run_dir/logs" "$run_dir/tmp" "$run_dir/tmp/client_body" \
         "$run_dir/tmp/proxy" "$run_dir/tmp/fastcgi" \
         "$run_dir/tmp/uwsgi" "$run_dir/tmp/scgi"
+      # In the standalone layout the default state tree is the sibling
+      # <package>/var/jellyfin-vue of libexec; mkdir -p above may have
+      # created the package-owned <package>/var under a restrictive umask
+      # (the ProxmoxVE systemd unit uses UMask=0077), leaving unprivileged
+      # nginx workers unable to traverse it. Widen only that package-owned
+      # ancestor, never an operator-selected var parent outside the package.
+      var_parent="$(dirname -- "$(cd "$JELLYFIN_VUE_VAR" && pwd -P)")"
+      package_var="$(cd "$JELLYFIN_VUE_LIBEXEC/.." && pwd -P)/var"
+      if [[ "$var_parent" == "$package_var" ]]; then
+        chmod 0755 "$package_var"
+      fi
       # Canonicalize run_dir before rendering nginx.conf and passing it
       # to nginx: nginx resolves a relative -c filename against the -p
       # prefix, so a relative JELLYFIN_VUE_VAR would look for

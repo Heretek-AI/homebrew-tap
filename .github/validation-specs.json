@@ -897,6 +897,302 @@
         "required_libs": []
       }
     },
+    "minecraft-server": {
+      "binaries": [
+        "bin/minecraft-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/minecraft-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/minecraft-server",
+          "--help"
+        ]
+      }
+    },
+    "deepdetect": {
+      "binaries": [
+        "bin/deepdetect",
+        "bin/deepdetect-serve",
+        "bin/deepdetect-setup"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/deepdetect",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/deepdetect",
+          "--help"
+        ]
+      }
+    },
+    "artwork-uploader-for-plex": {
+      "binaries": [
+        "bin/artwork-uploader-for-plex"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/artwork-uploader-for-plex",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/artwork-uploader-for-plex",
+          "--help"
+        ]
+      }
+    },
+    "openhands": {
+      "binaries": [
+        "bin/openhands"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/openhands",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/openhands",
+          "--help"
+        ]
+      }
+    },
+    "musicbrainz-server": {
+      "binaries": [
+        "bin/musicbrainz-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/musicbrainz-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/musicbrainz-server",
+          "--help"
+        ]
+      }
+    },
+    "wygiwyh": {
+      "binaries": [
+        "bin/wygiwyh"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/wygiwyh",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/wygiwyh",
+          "--help"
+        ]
+      }
+    },
+    "owntone": {
+      "binaries": [
+        "bin/owntone",
+        "libexec/owntone.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/owntone",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/owntone",
+          "--help"
+        ]
+      }
+    },
+    "cloudflare-mesh": {
+      "binaries": [
+        "bin/cloudflare-mesh"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/cloudflare-mesh",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/cloudflare-mesh",
+          "--help"
+        ]
+      }
+    },
+    "pipped": {
+      "binaries": [
+        "bin/pipped"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/pipped",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/pipped",
+          "--help"
+        ]
+      }
+    },
+    "brave-sync-server": {
+      "binaries": [
+        "bin/brave-sync-server",
+        "libexec/brave-sync-server.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/brave-sync-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/brave-sync-server",
+          "--help"
+        ]
+      }
+    },
+    "m3u-editor": {
+      "binaries": [
+        "bin/m3u-editor"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/m3u-editor",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/m3u-editor",
+          "--help"
+        ]
+      }
+    },
+    "gerbera": {
+      "binaries": [
+        "bin/gerbera",
+        "libexec/gerbera.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/gerbera",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/gerbera",
+          "--help"
+        ]
+      }
+    },
+    "huly": {
+      "binaries": [
+        "bin/huly"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/huly",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/huly",
+          "--help"
+        ]
+      }
+    },
+    "xwiki": {
+      "binaries": [
+        "bin/xwiki"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/xwiki",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/xwiki",
+          "--help"
+        ]
+      }
+    },
+    "bigbluebutton": {
+      "binaries": [
+        "bin/bigbluebutton"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/bigbluebutton",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/bigbluebutton",
+          "--help"
+        ]
+      }
+    },
+    "moodle": {
+      "binaries": [
+        "bin/moodle"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/moodle",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/moodle",
+          "--help"
+        ]
+      }
+    },
+    "sillytavern": {
+      "binaries": [
+        "bin/sillytavern"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/sillytavern",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/sillytavern",
+          "--help"
+        ]
+      }
+    },
+    "artlite": {
+      "binaries": [
+        "bin/artlite-server",
+        "bin/artlite-cli",
+        "bin/artlite-bench",
+        "bin/artlite-probe"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/artlite-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/artlite-server",
+          "--help"
+        ]
+      }
+    },
     "mantisbt": {
       "binaries": [
         "bin/mantisbt"
@@ -971,18 +1267,535 @@
         ]
       }
     },
-    "minecraft-server": {
+    "thirteen-footladder": {
       "binaries": [
-        "bin/minecraft-server"
+        "bin/thirteen-footladder"
       ],
       "cpu": {
         "required_libs": [],
         "version_cmd": [
-          "bin/minecraft-server",
+          "bin/thirteen-footladder",
           "--version"
         ],
         "help_cmd": [
-          "bin/minecraft-server",
+          "bin/thirteen-footladder",
+          "--help"
+        ]
+      }
+    },
+    "airconnect": {
+      "binaries": [
+        "bin/airupnp",
+        "bin/aircast",
+        "libexec/airupnp.real",
+        "libexec/aircast.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/airupnp",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/airupnp",
+          "--help"
+        ]
+      }
+    },
+    "distributed-llama": {
+      "binaries": [
+        "bin/distributed-llama",
+        "bin/dllama",
+        "bin/dllama-api"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/distributed-llama",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/distributed-llama",
+          "--help"
+        ]
+      }
+    },
+    "adsb-feeder-image": {
+      "binaries": [
+        "bin/adsb-feeder-image"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/adsb-feeder-image",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/adsb-feeder-image",
+          "--help"
+        ]
+      }
+    },
+    "vert": {
+      "binaries": [
+        "bin/vert"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/vert",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/vert",
+          "--help"
+        ]
+      }
+    },
+    "readur": {
+      "binaries": [
+        "bin/readur"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/readur",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/readur",
+          "--help"
+        ]
+      }
+    },
+    "pydio-cells-home": {
+      "binaries": [
+        "bin/cells",
+        "bin/cells-fuse"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/cells",
+          "version"
+        ],
+        "help_cmd": [
+          "bin/cells",
+          "--help"
+        ]
+      }
+    },
+    "ente-io": {
+      "binaries": [
+        "bin/ente-io"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/ente-io",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/ente-io",
+          "--help"
+        ]
+      }
+    },
+    "chandra-ocr": {
+      "binaries": [
+        "bin/chandra",
+        "bin/chandra_app",
+        "bin/chandra_vllm"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/chandra",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/chandra",
+          "--help"
+        ]
+      }
+    },
+    "koha": {
+      "binaries": [
+        "bin/koha"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/koha",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/koha",
+          "--help"
+        ]
+      }
+    },
+    "tldraw": {
+      "binaries": [
+        "bin/tldraw"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/tldraw",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/tldraw",
+          "--help"
+        ]
+      }
+    },
+    "mythtv": {
+      "binaries": [
+        "bin/mythbackend",
+        "bin/mythtv-setup",
+        "bin/mythfilldatabase",
+        "bin/mythmetadatalookup",
+        "bin/mythexternrecorder",
+        "bin/mythfilerecorder",
+        "bin/mythffmpeg",
+        "bin/mythffprobe"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/mythbackend",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/mythbackend",
+          "--help"
+        ]
+      }
+    },
+    "web-opendronemap": {
+      "binaries": [
+        "bin/web-opendronemap"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/web-opendronemap",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/web-opendronemap",
+          "--help"
+        ]
+      }
+    },
+    "jellyplex-watched": {
+      "binaries": [
+        "bin/jellyplex-watched"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/jellyplex-watched",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/jellyplex-watched",
+          "--help"
+        ]
+      }
+    },
+    "ory-dockertest": {
+      "binaries": [
+        "bin/ory-dockertest"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/ory-dockertest",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/ory-dockertest",
+          "--help"
+        ]
+      }
+    },
+    "glass-keep": {
+      "binaries": [
+        "bin/glass-keep"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/glass-keep",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/glass-keep",
+          "--help"
+        ]
+      }
+    },
+    "diskover-ce": {
+      "binaries": [
+        "bin/diskover-ce"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/diskover-ce",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/diskover-ce",
+          "--help"
+        ]
+      }
+    },
+    "farmos": {
+      "binaries": [
+        "bin/farmos"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/farmos",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/farmos",
+          "--help"
+        ]
+      }
+    },
+    "hypermind": {
+      "binaries": [
+        "bin/hypermind"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/hypermind",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/hypermind",
+          "--help"
+        ]
+      }
+    },
+    "apache-superset": {
+      "binaries": [
+        "bin/apache-superset"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/apache-superset",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/apache-superset",
+          "--help"
+        ]
+      }
+    },
+    "psono": {
+      "binaries": [
+        "bin/psono"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/psono",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/psono",
+          "--help"
+        ]
+      }
+    },
+    "invokeai": {
+      "binaries": [
+        "bin/invokeai",
+        "bin/invokeai-web",
+        "bin/invokeai-setup"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/invokeai",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/invokeai",
+          "--help"
+        ]
+      }
+    },
+    "alexandrie": {
+      "binaries": [
+        "bin/alexandrie"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/alexandrie",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/alexandrie",
+          "--help"
+        ]
+      }
+    },
+    "janitorr": {
+      "binaries": [
+        "bin/janitorr"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/janitorr",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/janitorr",
+          "--help"
+        ]
+      }
+    },
+    "koito": {
+      "binaries": [
+        "bin/koito",
+        "libexec/koito-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/koito",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/koito",
+          "--help"
+        ]
+      }
+    },
+    "ocs-inventory-ng": {
+      "binaries": [
+        "bin/ocs-inventory-ng"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/ocs-inventory-ng",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/ocs-inventory-ng",
+          "--help"
+        ]
+      }
+    },
+    "librebooking": {
+      "binaries": [
+        "bin/librebooking"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/librebooking",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/librebooking",
+          "--help"
+        ]
+      }
+    },
+    "surfsense": {
+      "binaries": [
+        "bin/surfsense"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/surfsense",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/surfsense",
+          "--help"
+        ]
+      }
+    },
+    "opencti": {
+      "binaries": [
+        "bin/opencti",
+        "bin/opencti-worker"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/opencti",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/opencti",
+          "--help"
+        ]
+      }
+    },
+    "plausible": {
+      "binaries": [
+        "bin/plausible",
+        "libexec/plausible",
+        "libexec/release/bin/plausible"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/plausible",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/plausible",
+          "--help"
+        ]
+      }
+    },
+    "misp": {
+      "binaries": [
+        "bin/misp"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/misp",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/misp",
+          "--help"
+        ]
+      }
+    },
+    "proxmenux": {
+      "binaries": [
+        "bin/proxmenux"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/proxmenux",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/proxmenux",
           "--help"
         ]
       }
