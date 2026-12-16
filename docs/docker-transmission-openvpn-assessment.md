@@ -361,9 +361,39 @@ already live in the ProxmoxVE `install/` layer (cf.
   each default from the matching `TRANSMISSION_*` environment
   variable with bool coercion) — so the deployed environment
   must also set
-  `TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true`, and the
-  installer must verify that unauthenticated RPC requests fail
-  before declaring success.
+  `TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true`. Upstream
+  v5.5.2 also mishandles RPC credentials containing shell
+  metacharacters: `openvpn/start.sh` line 235 runs
+  `persistEnvironment.py` on
+  `/etc/transmission/environment-variables.sh`, which writes
+  every `TRANSMISSION_*` (and `TR_*`/`WEBPROXY_*`) value
+  unescaped inside double quotes
+  (`export {env_var}="{env_var_value}"`, lines 46-52), and
+  `transmission/start.sh` line 6 sources that file (as do
+  `transmission/stop.sh`, `openvpn/tunnelUp.sh`,
+  `openvpn/tunnelDown.sh`, and `privoxy/scripts/start.sh`).
+  Sourcing expands `$` and backticks, consumes `\` before those
+  characters or `"`/newline, breaks quoting on `"`, and starts a
+  new command on a newline: e.g. a password `p$word` is written
+  as `export TRANSMISSION_RPC_PASSWORD="p$word"` and becomes `p`
+  when sourced with `word` unset, while a backtick expression
+  executes as command substitution (verified against the same
+  double-quoted `export` form under `bash`; `;`, `&`, `|`, `*`,
+  `(`, `)` stay literal inside double quotes). This applies
+  whether the secret came from env or from
+  `/run/secrets/rpc_creds`, since `start.sh` lines 224-231
+  export it before persisting. The installer must therefore
+  either deploy a patched image whose env-persistence script
+  shell-quotes values, or reject RPC usernames/passwords
+  containing `$`, backtick, `\`, `"`, CR, or newline before
+  starting the container. Finally, the installer must verify
+  the real auth state before declaring success: an
+  unauthenticated RPC request is rejected (HTTP 401) **and** an
+  RPC request authenticated with the supplied username/password
+  succeeds (HTTP 200 through the
+  `X-Transmission-Session-Id` handshake, not merely that the
+  anonymous one fails), which also catches credentials mangled
+  by upstream's persistence.
 - Configure the egress confinement named in §2 (tunnel default
   route via `tun0` with no effective untunnelled default route
   beyond the scoped VPN-endpoint/`LOCAL_NETWORK` exceptions, plus
@@ -385,7 +415,29 @@ already live in the ProxmoxVE `install/` layer (cf.
   extension (a staged `foo.ovpn` is selected as `foo` —
   upstream appends `.ovpn` itself and `foo.ovpn` would resolve
   to a nonexistent `foo.ovpn.ovpn`) — a single-file mount
-  fails) rather than widening `eth0` for the download;
+  fails) rather than widening `eth0` for the download. Two
+  upstream v5.5.2 selection traps require the installer to
+  control both files: `openvpn/start.sh` lines 83-86 set
+  `CHOSEN_OPENVPN_CONFIG=$VPN_PROVIDER_HOME/default.ovpn`
+  whenever the `custom` directory contains `default.ovpn`,
+  skipping the `OPENVPN_CONFIG` block entirely (lines 93 and
+  130-180), so a directory holding both `default.ovpn` and
+  `foo.ovpn` silently runs `default.ovpn` even with
+  `OPENVPN_CONFIG=foo`; and when an env selection is present
+  (as here), lines 132-136 read a saved
+  `/data/openvpn/OPENVPN_CONFIG` and overwrite `OPENVPN_CONFIG`
+  from it before resolving
+  `${VPN_PROVIDER_HOME}/${OPENVPN_CONFIG}.ovpn` (lines
+  165-175; the sequential multi-config path writes that file at
+  lines 158-161), so a stale saved selection can override the
+  env selection. The installer must therefore stage only the
+  named `.ovpn` file(s) and remove/omit `default.ovpn` when
+  selecting a named config, remove or write the intended
+  contents of `/data/openvpn/OPENVPN_CONFIG`, and verify the
+  staged `foo.ovpn` is actually selected as `foo` (upstream
+  logs `Starting OpenVPN using config foo.ovpn` at line 167 and
+  passes `--config /etc/openvpn/custom/foo.ovpn` to `openvpn` at
+  line 353; confirm that config, not `default.ovpn`, is active);
   `OPENVPN_CONFIG_URL` single-config fetches likewise require
   `eth0` HTTPS at provision time and must not become a standing
   exception: upstream `openvpn/start.sh` (which runs under `set
