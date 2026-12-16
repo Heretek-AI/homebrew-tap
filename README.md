@@ -480,12 +480,13 @@ The service listens on `127.0.0.1:18053` (an unprivileged port; upstream default
 **Upstream:** [immich-power-tools/immich-power-tools](https://github.com/immich-power-tools/immich-power-tools)
 **Purpose:** Unofficial Immich web client for bulk library organization: people management and merge suggestions, potential albums, missing-location fixes, library analytics, natural-language smart search, and bulk date offsets.
 **Platforms/backends:** Linux only; CPU. Upstream publishes tag releases with no binary assets (canonical distribution is its Docker image), so the formula mirrors upstream's Dockerfile from the pinned source tarball: `bun install --frozen-lockfile` (npm fails on upstream's postcss override with `EOVERRIDE`), `npm run build`, then stages the Next.js standalone output with `static/`, `public/`, the SQLite migrations, and the `@libsql`/`libsql` native modules, dropping the musl native variants. The staged Next tracing root is pinned to the build tree so a stray lockfile above the build cannot mirror host paths into the keg.
-**Options:** None. External and not bundled: your Immich server (`IMMICH_URL`, Immich 3.0+ required by upstream v0.22.0+) and direct access to its PostgreSQL (`DATABASE_URL`, or `DB_USERNAME`/`DB_PASSWORD`/`DB_HOST`/`DB_PORT`/`DB_DATABASE_NAME`). Power Tools' own SQLite state auto-migrates on boot under `var/immich-power-tools/app.db`; the Immich database is never migrated by this formula. No standalone `.tar.zst` package is registered.
+**Options:** None. External and not bundled: your Immich server (`IMMICH_URL`, Immich 3.0+ required by upstream v0.22.0+) and direct access to its PostgreSQL (`DATABASE_URL`, or `DB_USERNAME`/`DB_PASSWORD`/`DB_HOST`/`DB_PORT`/`DB_DATABASE_NAME`). Secrets (`JWT_SECRET`, `DATABASE_URL`/`DB_*`, optional `IMMICH_API_KEY`) live in the mode-600 `var/immich-power-tools/credentials.env` the launcher parses itself — never in the brew services env file, whose generated Linux systemd-unit copy is mode 0644; only the non-secret `IMMICH_URL` rides that env file. Power Tools' own SQLite state auto-migrates on boot under `var/immich-power-tools/app.db` in a mode-0700 directory; the Immich database is never migrated by this formula. No standalone `.tar.zst` package is registered.
 **Commands:** `immich-power-tools` (service launcher over the standalone server).
 
 ```bash
-# Supply IMMICH_URL, JWT_SECRET (openssl rand -base64 32) and DATABASE_URL
-# (or the DB_* set) through the mode-600 brew services env file; see formula caveats.
+# Supply IMMICH_URL through the mode-600 brew services env file and
+# JWT_SECRET (openssl rand -base64 32) / DATABASE_URL (or the DB_* set)
+# through var/immich-power-tools/credentials.env (mode 600); see formula caveats.
 brew services start heretek-ai/tap/immich-power-tools
 ```
 

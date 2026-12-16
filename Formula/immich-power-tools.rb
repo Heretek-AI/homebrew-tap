@@ -56,12 +56,18 @@ class ImmichPowerTools < Formula
   # src/db/index.ts runMigrations, idempotent). The launcher
   # points APP_DB_PATH at var/immich-power-tools/app.db so the
   # state survives keg upgrades; nothing here runs the migration
-  # by hand. The required IMMICH_URL / JWT_SECRET / database
-  # variables are supplied via the per-service `brew services`
-  # env file documented in caveats, never committed here and
-  # never seeded: JWT_SECRET in particular has an insecure
-  # upstream fallback ("jwt-secret", src/config/app.config.ts),
-  # so the launcher refuses to start without an operator value.
+  # by hand. The required variables split by secrecy (see
+  # caveats): the non-secret IMMICH_URL may ride the per-service
+  # `brew services` env file, but JWT_SECRET and the database
+  # credentials never do — on Linux brew copies that env file
+  # into the generated systemd unit as Environment= lines in a
+  # mode-0644 file (the source file's chmod 600 does not protect
+  # the copy), so secrets live in a mode-600 credentials file
+  # under var/immich-power-tools/ that the launcher parses
+  # itself without evaluating it. Nothing is committed here or
+  # seeded: JWT_SECRET in particular has an insecure upstream
+  # fallback ("jwt-secret", src/config/app.config.ts), so the
+  # launcher refuses to start without an operator value.
   def install
     ENV["NEXT_TELEMETRY_DISABLED"] = "1"
     ENV["BUN_INSTALL_CACHE_DIR"] = buildpath/".bun-cache"
@@ -119,8 +125,9 @@ class ImmichPowerTools < Formula
     odie "Next standalone server.js missing from staged app: #{server_js}" unless server_js.exist?
 
     # Pristine upstream env sample (operator reference for the
-    # full variable surface) ships in the keg; the working copy
-    # with real secrets lives in the `brew services` env file.
+    # full variable surface) ships in the keg; real secrets live
+    # only in the operator's mode-600 credentials file (see
+    # caveats), never in the `brew services` env file.
     pkgshare.mkpath
     cp buildpath/".env.sample", pkgshare/".env.sample"
 
@@ -141,8 +148,14 @@ class ImmichPowerTools < Formula
       immich-power-tools) from the Next.js standalone build staged
       in this keg. An external Immich server and direct access to
       its PostgreSQL database are required (see the formula
-      caveats; for the brew service the variables come from the
-      immich-power-tools.env service env file):
+      caveats). For the brew service, the non-secret IMMICH_URL
+      comes from the immich-power-tools.env service env file,
+      while the secrets (JWT_SECRET, DATABASE_URL or the DB_*
+      set, optional IMMICH_API_KEY) are parsed by this launcher
+      from the mode-600 credentials file (credentials.env under
+      the var directory; override with
+      IMMICH_POWER_TOOLS_CREDENTIALS). Variables already set in
+      the environment take precedence over that file:
         IMMICH_URL        base URL of your Immich instance
         JWT_SECRET        long random secret (openssl rand -base64 32)
         DATABASE_URL      postgresql://user:pass@host:5432/immich
@@ -165,6 +178,54 @@ class ImmichPowerTools < Formula
           exit 0
           ;;
       esac
+
+      # Self-locating so the var default survives bottle
+      # relocation to any HOMEBREW_PREFIX: this script lives at
+      # <prefix>/Cellar/immich-power-tools/<version>/libexec/, so
+      # four directories up is the prefix root. IMMICH_POWER_TOOLS_VAR
+      # overrides it (the formula test uses a throwaway var tree;
+      # the read-only keg must never be written to). Resolved
+      # before the credential load below because the default
+      # credentials file lives under this var directory; deriving
+      # the path creates nothing.
+      IMMICH_POWER_TOOLS_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+      IMMICH_POWER_TOOLS_APP="$IMMICH_POWER_TOOLS_LIBEXEC/app"
+      IMMICH_POWER_TOOLS_VAR="${IMMICH_POWER_TOOLS_VAR:-$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "$IMMICH_POWER_TOOLS_LIBEXEC")")")")/var/immich-power-tools}"
+
+      # Secrets (JWT_SECRET, DATABASE_URL / DB_*, IMMICH_API_KEY,
+      # AI_* provider keys) are loaded from a mode-600 credentials
+      # file this launcher parses itself — never from the brew
+      # services env file, whose Linux systemd-unit copy is mode
+      # 0644. Lines are read literally as KEY=value (no sourcing,
+      # no evaluation, no expansion); only the allowlisted keys
+      # are honored, and only to fill variables the environment
+      # does not already set. A group/world-accessible file is
+      # refused outright, mirroring brew services' own skip rule
+      # for its env file.
+      IMMICH_POWER_TOOLS_CREDENTIALS="${IMMICH_POWER_TOOLS_CREDENTIALS:-$IMMICH_POWER_TOOLS_VAR/credentials.env}"
+      if [[ -f "$IMMICH_POWER_TOOLS_CREDENTIALS" ]]; then
+        cred_mode="$(stat -c '%a' -- "$IMMICH_POWER_TOOLS_CREDENTIALS")"
+        if (( (8#$cred_mode & 077) != 0 )); then
+          printf 'immich-power-tools: credentials file %s has mode %s (group/world-accessible); run: chmod 600 %s\n' \
+            "$IMMICH_POWER_TOOLS_CREDENTIALS" "$cred_mode" "$IMMICH_POWER_TOOLS_CREDENTIALS" >&2
+          exit 1
+        fi
+        while IFS= read -r cred_line || [[ -n "$cred_line" ]]; do
+          cred_line="${cred_line%$'\r'}"
+          [[ -z "$cred_line" || "$cred_line" == \#* ]] && continue
+          [[ "$cred_line" == *=* ]] || continue
+          cred_key="${cred_line%%=*}"
+          cred_value="${cred_line#*=}"
+          case "$cred_key" in
+            JWT_SECRET|DATABASE_URL|DB_*|IMMICH_API_KEY|AI_*)
+              if [[ -z "${!cred_key:-}" ]]; then
+                export "${cred_key}=${cred_value}"
+              fi
+              ;;
+          esac
+        done < "$IMMICH_POWER_TOOLS_CREDENTIALS"
+        unset cred_line cred_key cred_value cred_mode
+      fi
 
       missing=0
       for var in IMMICH_URL JWT_SECRET; do
@@ -202,17 +263,15 @@ class ImmichPowerTools < Formula
       export NODE_ENV="${NODE_ENV:-production}"
       export VERSION="${VERSION:-$IMMICH_POWER_TOOLS_VERSION}"
 
-      # Self-locating so the var default survives bottle
-      # relocation to any HOMEBREW_PREFIX: this script lives at
-      # <prefix>/Cellar/immich-power-tools/<version>/libexec/, so
-      # four directories up is the prefix root. IMMICH_POWER_TOOLS_VAR
-      # overrides it (the formula test uses a throwaway var tree;
-      # the read-only keg must never be written to).
-      IMMICH_POWER_TOOLS_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
-      IMMICH_POWER_TOOLS_APP="$IMMICH_POWER_TOOLS_LIBEXEC/app"
-      IMMICH_POWER_TOOLS_VAR="${IMMICH_POWER_TOOLS_VAR:-$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "$IMMICH_POWER_TOOLS_LIBEXEC")")")")/var/immich-power-tools}"
+      # The app database stores saved Immich API keys unencrypted,
+      # so its directory must be owner-only regardless of umask:
+      # mkdir -p alone yields 0755 at umask 022 and never repairs
+      # a pre-existing permissive directory, hence the explicit
+      # chmod 700 on the APP_DB_PATH directory (default or
+      # operator-overridden) before the server creates the file.
       export APP_DB_PATH="${APP_DB_PATH:-$IMMICH_POWER_TOOLS_VAR/app.db}"
       mkdir -p -- "$(dirname -- "$APP_DB_PATH")"
+      chmod 700 -- "$(dirname -- "$APP_DB_PATH")"
 
       # The standalone server resolves its SQLite migrations as
       # <cwd>/src/db/migrations and serves static assets relative
@@ -270,10 +329,14 @@ class ImmichPowerTools < Formula
   # Power Tools' own SQLite state (APP_DB_PATH defaults to
   # var/immich-power-tools/app.db in the launcher) lives here so
   # it persists across keg upgrades. The directory is created on
-  # install; the database file itself is created and migrated by
-  # upstream on first boot.
+  # install with owner-only permissions (it also holds the
+  # mode-600 credentials file, and the database stores API keys
+  # unencrypted); the database file itself is created and
+  # migrated by upstream on first boot. The launcher re-applies
+  # 0700 on every start, covering APP_DB_PATH overrides.
   post_install_steps do
     mkdir_p "immich-power-tools", base: :var
+    set_permissions "immich-power-tools", "0700", recursive: false, base: :var
   end
 
   def caveats
@@ -295,18 +358,14 @@ class ImmichPowerTools < Formula
       permissions, as upstream's README requires.
 
       Three kinds of variables are required before the service
-      can start. Generate the JWT secret once and never reuse or
-      commit it:
-        IMMICH_URL       http://your-immich-host:2283
-        JWT_SECRET       openssl rand -base64 32
-        DATABASE_URL     postgresql://user:pass@host:5432/immich
-                         (or DB_USERNAME / DB_PASSWORD / DB_HOST /
-                          DB_PORT / DB_DATABASE_NAME instead)
+      can start. Generate the JWT secret once (openssl rand
+      -base64 32) and never reuse or commit it. They are split
+      by secrecy across two files:
 
-      For the brew-managed service, supply them through the
-      per-service environment file that `brew services` reads on
-      every (re)start (Homebrew 6.0.15+; it persists across
-      upgrades). Never commit them to this formula's
+      1. Non-secret settings only, in the per-service
+      environment file that `brew services` reads on every
+      (re)start (Homebrew 6.0.15+; it persists across upgrades).
+      Never commit them to this formula's
       `environment_variables`. Resolve the config home the way
       brew does (XDG vars win over ~/.homebrew):
         if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
@@ -320,18 +379,42 @@ class ImmichPowerTools < Formula
         mkdir -p "$(dirname -- "$env_file")"
         touch "$env_file" && chmod 600 "$env_file"
         $EDITOR "$env_file"
-      Add one KEY=value line per variable (no quotes):
+      Add one KEY=value line per non-secret variable (no
+      quotes); IMMICH_URL is the only required one:
         IMMICH_URL=http://your-immich-host:2283
-        JWT_SECRET=<base64 secret>
-        DATABASE_URL=postgresql://user:pass@host:5432/immich
-      Then restart the (non-sudo) user service:
-        brew services restart immich-power-tools
+      (POWER_TOOLS_ENDPOINT_URL and EXTERNAL_IMMICH_URL may
+      also live here.)
       Homebrew skips the file if it is group- or world-writable
       (hence 600 above) and ignores overrides for root/`sudo`
       services, so keep the default user service. On Homebrew
       < 6.0.15 the env file is ignored: upgrade Homebrew, or run
       `immich-power-tools` directly with the variables set in
       your shell instead of via the service.
+
+      2. Secrets — JWT_SECRET, DATABASE_URL (or the DB_*
+      quintuple), and optionally IMMICH_API_KEY — in a
+      separate mode-600 credentials file that the launcher
+      reads itself:
+        cred_file="#{var}/immich-power-tools/credentials.env"
+        mkdir -p "$(dirname -- "$cred_file")"
+        touch "$cred_file" && chmod 600 "$cred_file"
+        $EDITOR "$cred_file"
+      Add one KEY=value line per secret (no quotes, no
+      expansion; lines are parsed literally):
+        JWT_SECRET=<output of openssl rand -base64 32>
+        DATABASE_URL=postgresql://user:pass@host:5432/immich
+      Do NOT put secrets in the brew-services env file above:
+      on Linux, Homebrew copies that file into the generated
+      systemd user unit as Environment= lines and writes the
+      unit mode 0644, so the chmod 600 on the source file does
+      not protect the copy and other local users could read
+      JWT_SECRET and the database password. The launcher
+      refuses a group/world-accessible credentials file
+      outright (chmod 600 it), and variables already set in
+      the environment take precedence over the file, so direct
+      shell runs need no file at all. Then restart the
+      (non-sudo) user service:
+        brew services restart immich-power-tools
 
       The brew service binds 127.0.0.1:18058 (tap registry port;
       upstream's Docker default is 0.0.0.0:3000). Front the
@@ -342,13 +425,17 @@ class ImmichPowerTools < Formula
       variables (IMMICH_API_KEY for the default account,
       SECURE_COOKIE=true behind HTTPS, and the AI_* OpenAI-
       compatible settings for Smart Search) are documented in
-      the pristine upstream sample at #{pkgshare}/.env.sample.
+      the pristine upstream sample at #{pkgshare}/.env.sample;
+      of those, the secret ones (IMMICH_API_KEY, AI_* provider
+      keys) belong in the credentials file above, not in the
+      service env file.
 
       Power Tools' own state (login sessions, settings, saved
       API keys, workflows, import jobs) is a small SQLite database
       auto-migrated by upstream on every boot at
       #{var}/immich-power-tools/app.db (override with APP_DB_PATH
-      or IMMICH_POWER_TOOLS_VAR). Back up that file together with
+      or IMMICH_POWER_TOOLS_VAR; the directory is kept mode 0700
+      because it stores saved API keys). Back up that file together with
       your Immich database; no manual migration step exists or
       is needed for either database.
     EOS
@@ -361,6 +448,10 @@ class ImmichPowerTools < Formula
     # std_service_path_env = "#{HOMEBREW_PREFIX}/bin:#{HOMEBREW_PREFIX}/sbin:/usr/bin:/bin:/usr/sbin:/sbin".
     # Without it the generated systemd unit (Homebrew 6+ emits only the
     # specified env) has no PATH pointing at the prefix.
+    # Deliberately no secrets here (or in the brew-services env
+    # file): the generated systemd unit is mode 0644 on Linux, so
+    # JWT_SECRET / DATABASE_URL / DB_* load from the mode-600
+    # credentials file the launcher parses itself (see caveats).
     environment_variables PATH:                        std_service_path_env,
                           IMMICH_POWER_TOOLS_HOSTNAME: "127.0.0.1",
                           PORT:                        "18058"
@@ -421,22 +512,31 @@ class ImmichPowerTools < Formula
       end
     end
 
-    # 4. Service credentials are supplied via the `brew services`
-    #    env file documented in caveats, never via
-    #    environment_variables, and the loopback tap bind is the
+    # 4. Only non-secret settings ride the `brew services` env
+    #    file documented in caveats; secrets live in the mode-600
+    #    credentials file the launcher parses itself, never in
+    #    environment_variables (whose generated systemd unit copy
+    #    is mode 0644 on Linux), and the loopback tap bind is the
     #    registered port.
     assert_match "immich-power-tools.env", caveats
+    assert_match "credentials.env", caveats
+    assert_match "0644", caveats
     assert_match "chmod 600", caveats
     assert_match "18058", caveats
     assert_match "JWT_SECRET", caveats
     assert_match "openssl rand -base64 32", caveats
+    launcher = (libexec/"immich-power-tools").read
+    assert_match "chmod 700", launcher
+    assert_match "credentials.env", launcher
 
     if OS.linux?
       generated = service.to_systemd_unit
       assert_match "127.0.0.1", generated
       assert_match "18058", generated
-      refute_match(/JWT_SECRET=\S+/, generated)
-      refute_match(/DATABASE_URL=\S+/, generated)
+      refute_match(/JWT_SECRET=/, generated)
+      refute_match(/DATABASE_URL=/, generated)
+      refute_match(/DB_PASSWORD=/, generated)
+      refute_match(/IMMICH_API_KEY=/, generated)
     end
 
     # 5. Without the required variables the launcher exits 1
@@ -482,8 +582,13 @@ class ImmichPowerTools < Formula
     (stub_root/"libexec/app").mkpath
     cp libexec/"immich-power-tools", stub_root/"libexec/immich-power-tools"
     (stub_root/"libexec/immich-power-tools").chmod 0755
-    (stub_root/"libexec/app/server.js").write \
-      'console.log("stub-hostname=" + (process.env.HOSTNAME || ""));'
+    stub_js = [
+      'console.log("stub-hostname=" + (process.env.HOSTNAME || ""));',
+      'console.log("stub-jwt=" + (process.env.JWT_SECRET || ""));',
+      'console.log("stub-db=" + (process.env.DATABASE_URL || ""));',
+      'console.log("stub-immich=" + (process.env.IMMICH_URL || ""));',
+    ].join("\n")
+    (stub_root/"libexec/app/server.js").write stub_js
     stub_env = "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=stub-secret " \
                "DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/immich " \
                "IMMICH_POWER_TOOLS_VAR=#{testpath}/stub-var"
@@ -497,6 +602,94 @@ class ImmichPowerTools < Formula
       "#{stub_root}/libexec/immich-power-tools 2>&1",
     )
     assert_match "stub-hostname=0.0.0.0", output
+
+    # Regression (private state directory): under umask 022 the
+    # launcher must still leave the APP_DB_PATH directory mode
+    # 0700 — for the default var tree it creates itself and for a
+    # pre-existing permissive override directory alike (mkdir -p
+    # alone would leave both at 0755, readable/traversable by
+    # other local users while the SQLite file inside stores
+    # saved API keys unencrypted).
+    output = shell_output(
+      "umask 022; env -u HOSTNAME -u IMMICH_POWER_TOOLS_HOSTNAME " \
+      "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=stub-secret " \
+      "DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/immich " \
+      "IMMICH_POWER_TOOLS_VAR=#{testpath}/umask-var " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_match "stub-hostname=127.0.0.1", output
+    assert_equal 0700, (testpath/"umask-var").stat.mode & 0777
+
+    override_dir = testpath/"override-db/custom"
+    override_dir.mkpath
+    override_dir.chmod 0755
+    shell_output(
+      "umask 022; env -u HOSTNAME -u IMMICH_POWER_TOOLS_HOSTNAME " \
+      "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=stub-secret " \
+      "DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/immich " \
+      "IMMICH_POWER_TOOLS_VAR=#{testpath}/override-var " \
+      "APP_DB_PATH=#{override_dir}/app.db " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_equal 0700, override_dir.stat.mode & 0777
+
+    # Regression (credentials file): JWT_SECRET / DATABASE_URL
+    # load from the mode-600 credentials file the launcher parses
+    # literally (never evaluates), an already-set environment
+    # value wins over the file, a group/world-accessible file is
+    # refused, and the credential never reaches the generated
+    # systemd unit.
+    cred_var = testpath/"cred-var"
+    cred_var.mkpath
+    cred_file = cred_var/"credentials.env"
+    cred_file.write "JWT_SECRET=credfile-jwt-secret\n" \
+                    "DATABASE_URL=postgresql://user:credb8pass@127.0.0.1:5432/immich\n"
+    cred_file.chmod 0600
+    output = shell_output(
+      "env -u JWT_SECRET -u DATABASE_URL " \
+      "IMMICH_URL=http://127.0.0.1:2283 " \
+      "IMMICH_POWER_TOOLS_VAR=#{cred_var} " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_match "stub-jwt=credfile-jwt-secret", output
+    assert_match "stub-db=postgresql://user:credb8pass@127.0.0.1:5432/immich", output
+
+    if OS.linux?
+      generated = service.to_systemd_unit
+      refute_match "credfile-jwt-secret", generated
+      refute_match "credb8pass", generated
+    end
+
+    output = shell_output(
+      "env -u DATABASE_URL " \
+      "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=env-jwt-secret " \
+      "DATABASE_URL=postgresql://user:envpass@127.0.0.1:5432/immich " \
+      "IMMICH_POWER_TOOLS_VAR=#{cred_var} " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_match "stub-jwt=env-jwt-secret", output
+
+    cred_file.write "JWT_SECRET=prefix$(touch #{testpath}/pwned)\n" \
+                    "DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/immich\n"
+    cred_file.chmod 0600
+    output = shell_output(
+      "env -u JWT_SECRET -u DATABASE_URL " \
+      "IMMICH_URL=http://127.0.0.1:2283 " \
+      "IMMICH_POWER_TOOLS_VAR=#{cred_var} " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_match Regexp.escape("stub-jwt=prefix$(touch #{testpath}/pwned)"), output
+    refute_path_exists testpath/"pwned"
+
+    cred_file.chmod 0644
+    output = shell_output(
+      "env -u JWT_SECRET -u DATABASE_URL " \
+      "IMMICH_URL=http://127.0.0.1:2283 " \
+      "IMMICH_POWER_TOOLS_VAR=#{cred_var} " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+      1,
+    )
+    assert_match "chmod 600", output
 
     # 6. Cold start: boot the real standalone server against a
     #    throwaway var tree (real var/ is never touched) on an
@@ -543,6 +736,10 @@ class ImmichPowerTools < Formula
       Process.wait(pid)
     end
     assert_path_exists test_var/"app.db"
+    # The state directory the launcher created for the database
+    # must be owner-only after database creation, whatever the
+    # test process umask was.
+    assert_equal 0700, test_var.stat.mode & 0777
 
     # 7. Build metadata.
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
