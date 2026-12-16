@@ -242,11 +242,18 @@ class Mantisbt < Formula
       resolve_php_fpm() {
         local candidate found
         # When the launcher is configured with the generic "php-fpm" name,
-        # prefer versioned php-fpm8.x binaries (PATH first, then sbin
-        # dirs) before any bare php-fpm. The tap pins PHP 8.x; a host's bare
-        # php-fpm may be a different major and must not shadow the staged
-        # versioned interpreter. Explicit path overrides stay verbatim.
+        # prefer PATH-resident versioned php-fpm8.x binaries over host sbin
+        # installations before any bare php-fpm. The tap pins PHP 8.x; a
+        # host's bare or sbin php-fpm may be a different major and must not
+        # shadow the staged versioned interpreter. Explicit path overrides
+        # stay verbatim.
         if [[ "$MANTISBT_PHP_FPM" == "php-fpm" ]]; then
+          for candidate in php-fpm8.5 php-fpm8.4 php-fpm8.3 php-fpm8.2 php-fpm8.1; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+              command -v "$candidate"
+              return 0
+            fi
+          done
           for candidate in php-fpm8.5 php-fpm8.4 php-fpm8.3 php-fpm8.2 php-fpm8.1; do
             if found="$(resolve_executable "$candidate" 2>/dev/null)"; then
               printf '%s\n' "$found"
