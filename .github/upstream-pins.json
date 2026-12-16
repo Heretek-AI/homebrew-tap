@@ -144,7 +144,7 @@
       "repo": "gufo-org/gufo",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "c17722bf61b07415e772a516028e0fb6f6c19f07f347f8bd511223146fd32555",
+      "formula_sha256": "8386bee3f995d6f51d7f4616be3694db70b22bf41041ec490df1d8f188211ada",
       "variants": {
         "rocm": {
           "status": "enabled",

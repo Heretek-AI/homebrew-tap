@@ -42,7 +42,7 @@
     "gufo": {
       "formula": "gufo",
       "repo": "gufo-org/gufo",
-      "version": "0.28.1.20261130163734-git9ed257a",
+      "version": "0.28.1.20261216023954-git5b58d31",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
