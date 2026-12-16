@@ -65,6 +65,12 @@ class Mybibliotheca < Formula
   # instead of flagging an unwanted system library.
   depends_on "zlib"
 
+  # The macOS wheels vendor their libraries as relocatable dylibs
+  # loaded via @loader_path/@rpath (see the install-time ID rewrite
+  # below); keep brew's keg finish from rewriting those install
+  # names to long opt paths that do not fit the Mach-O headers.
+  preserve_rpath
+
   def install
     # App + config live under libexec; the venv sits beside them so
     # the launcher can exec libexec/venv/bin/python with cwd=libexec
@@ -162,6 +168,33 @@ class Mybibliotheca < Formula
         existing = `patchelf --print-rpath #{path}`.strip
         new_rpath = existing.empty? ? zlib_lib.to_s : "#{existing}:#{zlib_lib}"
         system "patchelf", "--force-rpath", "--set-rpath", new_rpath, path
+      end
+    end
+
+    # Vendored macOS wheel dylibs (psycopg_binary, Pillow, numpy,
+    # scrypt) carry delocate's placeholder install names
+    # (/DLC/<pkg>/.dylibs/<lib>.dylib) and are loaded by their
+    # consumers via @loader_path. Homebrew's keg finish rewrites
+    # every dylib ID to the long opt path, which does not fit these
+    # headers (MachO::HeaderPadError, "Failed to fix install
+    # linkage" during `brew install --build-bottle`). Rewrite the
+    # placeholder IDs to short relocatable @rpath names here (the
+    # new name is always shorter than the /DLC/ placeholder;
+    # change_dylib_id re-signs on arm64); the preserve_rpath
+    # declaration above then makes brew's finish leave the @rpath
+    # IDs untouched.
+    if OS.mac?
+      Dir["#{libexec}/venv/**/*.dylib"].each do |path|
+        next if File.symlink?(path) || !File.file?(path)
+
+        macho_path = MachOPathname.wrap(path)
+        current_id = macho_path.dylib_id
+        next unless current_id&.start_with?("/DLC/")
+
+        new_id = "@rpath/#{File.basename(path)}"
+        next if new_id.length > current_id.length
+
+        change_dylib_id macho_path, new_id
       end
     end
 
