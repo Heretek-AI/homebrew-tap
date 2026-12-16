@@ -180,6 +180,15 @@ class Bookshelf < Formula
     ["ServiceInstall", "ServiceUninstall", "Readarr.Windows"].each do |stem|
       Dir["#{pkg_bin}/#{stem}*"].each { |path| rm_r path, force: true }
     end
+    # libcoreclrtraceptprovider.so is the optional LTTng EventPipe trace
+    # provider and links liblttng-ust.so.0, which neither the package nor
+    # the standalone host contract provides (publish validator run
+    # 49921674854 failed on this missing soname). Normal Readarr
+    # execution never loads it; drop the provider from both publish
+    # trees so the .NET runtime stays self-contained without LTTng.
+    Dir["#{pkg_bin}/**/libcoreclrtraceptprovider.so"].each do |path|
+      rm_r path, force: true
+    end
     Dir["#{pkg_bin}/Readarr.Mono.*"].each do |path|
       cp_r path, update_dir/File.basename(path)
     end
