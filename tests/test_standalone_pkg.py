@@ -4148,7 +4148,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "farmos" ]', workflow)
         wf_text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("          - farmos\n", wf_text)
-        self.assertIn("inbox-zero|claper|farmos) script_only=1", wf_text)
+        self.assertRegex(wf_text, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])farmos(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
