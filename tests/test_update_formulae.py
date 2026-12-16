@@ -1453,6 +1453,11 @@ end
 class TestSyncPackagesEntry(unittest.TestCase):
     """pkg/packages.json version sync on formula bumps (CodeRabbit PR #170)."""
 
+    def _write_formula(self, tmpdir: str, name: str, content: str) -> Path:
+        formula_file = Path(tmpdir) / name
+        formula_file.write_text(content, encoding="utf-8")
+        return formula_file
+
     def _write(
         self, td: Path, formula_text: str, registry_version: str
     ) -> tuple[Path, Path]:
@@ -1662,6 +1667,229 @@ class TestSyncPackagesEntry(unittest.TestCase):
             before = packages.read_text(encoding="utf-8")
             update_formulae.sync_packages_entry(str(packages), str(formula))
             self.assertEqual(packages.read_text(encoding="utf-8"), before)
+
+    def test_gufo_and_gufo_ds41_are_wired_into_per_formula_autobump(self):
+        # Issue #132: gufo tracks release tags with pin/pkg sync and
+        # gufo-ds41 tracks the extension release tag plus its flake.lock
+        # Gufo commit through the per-formula updater (not brew bump, which
+        # does not refresh formula_sha256/pkg versions or the commit pin).
+        self.assertEqual(update_formulae.CONFIG["gufo"]["type"], "upstream_release")
+        self.assertTrue(update_formulae.CONFIG["gufo"].get("keep_in_all"))
+        self.assertEqual(update_formulae.CONFIG["gufo-ds41"]["type"], "release_lock")
+        self.assertTrue(update_formulae.CONFIG["gufo-ds41"].get("keep_in_all"))
+        targets = update_formulae.select_targets("all", skip_upstream_releases=True)
+        self.assertIn("gufo", targets)
+        self.assertIn("gufo-ds41", targets)
+
+    def test_update_upstream_release_formula_rewrites_gufo_tag_pin(self):
+        # Issue #132: gufo's url, version and sha256 are adjacent in that
+        # order; the release updater must refresh all three from the tag.
+        repo_root = Path(__file__).resolve().parent.parent
+        content = (repo_root / "Formula" / "gufo.rb").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "gufo.rb", content)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v99.0.0", "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value="f" * 64,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "gufo-org/gufo", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                "https://github.com/gufo-org/gufo/archive/refs/tags/v99.0.0.tar.gz",
+                updated,
+            )
+            self.assertNotIn("v0.40.0.tar.gz", updated)
+            self.assertIn(f'sha256 "{"f" * 64}"', updated)
+
+    def test_parse_flake_lock_gufo_revision(self):
+        rev = "f816a9bfb13f959ef7a533f5d0dcf1b67ca36f21"
+        text = json.dumps(
+            {
+                "nodes": {
+                    "gufo": {
+                        "locked": {
+                            "owner": "gufo-org",
+                            "repo": "gufo",
+                            "rev": rev,
+                        }
+                    }
+                }
+            }
+        )
+        self.assertEqual(update_formulae.parse_flake_lock_gufo_revision(text), rev)
+        bad_cases = [
+            "not json",
+            json.dumps({"nodes": {}}),
+            json.dumps(
+                {
+                    "nodes": {
+                        "gufo": {
+                            "locked": {
+                                "owner": "evil",
+                                "repo": "gufo",
+                                "rev": rev,
+                            }
+                        }
+                    }
+                }
+            ),
+            json.dumps(
+                {
+                    "nodes": {
+                        "gufo": {
+                            "locked": {
+                                "owner": "gufo-org",
+                                "repo": "gufo",
+                                "rev": "short",
+                            }
+                        }
+                    }
+                }
+            ),
+        ]
+        for bad in bad_cases:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                update_formulae.parse_flake_lock_gufo_revision(bad)
+
+    def test_update_release_lock_formula_moves_tag_and_gufo_commit(self):
+        old_rev = "60c48924a040edc0f025e8d27e6236fcaecc22fd"
+        new_rev = "f816a9bfb13f959ef7a533f5d0dcf1b67ca36f21"
+        formula = f'''class GufoDs41 < Formula
+  url "https://github.com/gufo-org/gufo/archive/{old_rev}.tar.gz"
+  version "0.5.1-gufo60c4892"
+  sha256 "{"a" * 64}"
+
+  resource "ds41-gufo-extension" do
+    url "https://github.com/franzmoca/ds41-gufo-extension/archive/refs/tags/v0.5.1.tar.gz"
+    sha256 "{"b" * 64}"
+  end
+end
+'''
+        flake = json.dumps(
+            {
+                "nodes": {
+                    "gufo": {
+                        "locked": {
+                            "owner": "gufo-org",
+                            "repo": "gufo",
+                            "rev": new_rev,
+                        }
+                    }
+                }
+            }
+        )
+        gufo_sha = "c" * 64
+        ext_sha = "d" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "gufo-ds41.rb", formula)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v0.7.0", "assets": []},
+                ),
+                patch("update_formulae.fetch_raw_text", return_value=flake) as fetch,
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    side_effect=[gufo_sha, ext_sha],
+                ),
+            ):
+                changed = update_formulae.update_release_lock_formula(
+                    str(formula_file),
+                    "franzmoca/ds41-gufo-extension",
+                    dry_run=False,
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                f"https://github.com/gufo-org/gufo/archive/{new_rev}.tar.gz", updated
+            )
+            self.assertIn('version "0.7.0-gufof816a9b"', updated)
+            self.assertIn(
+                "https://github.com/franzmoca/ds41-gufo-extension/archive/refs/tags/v0.7.0.tar.gz",
+                updated,
+            )
+            self.assertIn(f'sha256 "{gufo_sha}"', updated)
+            self.assertIn(f'sha256 "{ext_sha}"', updated)
+            self.assertNotIn(old_rev, updated)
+            self.assertNotIn("v0.5.1", updated)
+            fetch.assert_called_once_with(
+                "https://raw.githubusercontent.com/franzmoca/ds41-gufo-extension/v0.7.0/flake.lock",
+                None,
+            )
+
+    def test_update_release_lock_formula_skips_unchanged(self):
+        rev = "f816a9bfb13f959ef7a533f5d0dcf1b67ca36f21"
+        formula = f'''class GufoDs41 < Formula
+  url "https://github.com/gufo-org/gufo/archive/{rev}.tar.gz"
+  version "0.7.0-gufof816a9b"
+  sha256 "{"a" * 64}"
+
+  resource "ds41-gufo-extension" do
+    url "https://github.com/franzmoca/ds41-gufo-extension/archive/refs/tags/v0.7.0.tar.gz"
+    sha256 "{"b" * 64}"
+  end
+end
+'''
+        flake = json.dumps(
+            {
+                "nodes": {
+                    "gufo": {
+                        "locked": {
+                            "owner": "gufo-org",
+                            "repo": "gufo",
+                            "rev": rev,
+                        }
+                    }
+                }
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "gufo-ds41.rb", formula)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v0.7.0", "assets": []},
+                ),
+                patch("update_formulae.fetch_raw_text", return_value=flake),
+                patch("update_formulae.download_and_compute_sha256") as download,
+            ):
+                changed = update_formulae.update_release_lock_formula(
+                    str(formula_file),
+                    "franzmoca/ds41-gufo-extension",
+                    dry_run=False,
+                )
+            self.assertFalse(changed)
+            download.assert_not_called()
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), formula)
+
+    def test_update_release_lock_formula_fails_closed_on_missing_anchor(self):
+        formula = 'class GufoDs41 < Formula\n  url "https://github.com/gufo-org/gufo/archive/abc.tar.gz"\nend\n'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "gufo-ds41.rb", formula)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v0.7.0", "assets": []},
+                ),
+                patch("update_formulae.fetch_raw_text") as fetch,
+            ):
+                changed = update_formulae.update_release_lock_formula(
+                    str(formula_file),
+                    "franzmoca/ds41-gufo-extension",
+                    dry_run=False,
+                )
+            self.assertFalse(changed)
+            fetch.assert_not_called()
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), formula)
 
 
 if __name__ == "__main__":

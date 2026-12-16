@@ -1,24 +1,18 @@
 class Gufo < Formula
   desc "Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo (gfx1151)"
   homepage "https://github.com/gufo-org/gufo"
-  url "https://github.com/gufo-org/gufo/archive/5b58d311ac1c3271141e2989ea91e15b53aae679.tar.gz"
-  version "0.28.1.20261216023954-git5b58d31"
-  sha256 "8d880a6df016788b37fd6cd3f94262120e9e4056abe37c500e2fdb96af48e058"
+  url "https://github.com/gufo-org/gufo/archive/refs/tags/v0.40.0.tar.gz"
+  sha256 "dbc70f3cdfc6fbfe1122db3cb3a7fa8a81be89cf7f28dc71217bf278907ef560"
   license "MIT"
   head "https://github.com/gufo-org/gufo.git", branch: "main"
 
   livecheck do
-    skip "Tracks upstream commit"
+    url :stable
+    strategy :github_latest
   end
 
-  bottle do
-    root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "b2147487c3b83b780d7b53a35f75a70547e83b07cfe945b17ba61f7ce461846e"
-    sha256 x86_64_linux: "b18989592824ddd8294e2e18eba21612bb3e78ca88d4138e8e42d9b7fa263e71"
-  end
-
-  option "with-tools", "Build and install developer tools (simple_chat, bench_q8_1, tune_hipblaslt, verify_*)"
-  option "with-znver4", "Compile host code with -march=znver4 + AVX-512 instead of -march=znver5"
+  option "with-tools", "Build and install developer tools (gufo-tune-hipblaslt, gufo-kernel-bench)"
+  option "with-znver4", "Compile host code with -march=znver4 + AVX-512 on upstream trees that pin znver5"
   option "with-npu", "Require the XRT-based NPU backend (fails if Xilinx XRT is not installed)"
 
   depends_on "cmake" => :build
@@ -62,29 +56,29 @@ class Gufo < Formula
         point XILINX_XRT at the XRT prefix, then retry.
       EOS
     end
+
+    # Upstream has no GUFO_ENABLE_NPU switch (verified through v0.40.0 and the
+    # ds41 flake-pinned Gufo revision): its top-level CMake REQUIRES Xilinx XRT
+    # and unconditionally builds the XRT NPU module. Replace only the anchored
+    # XRT configuration region and wrap the NPU module target in a
+    # target-existence guard, failing closed if either anchor disappears
+    # instead of matching whole multi-line upstream blocks verbatim.
     unless xrt_path
       top_level = "CMakeLists.txt"
-      upstream_xrt = <<~CMAKE
-        find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
-          HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include REQUIRED)
-        if(WIN32)
-          find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil
-            HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64 REQUIRED)
-          add_library(XRT::xrt_coreutil UNKNOWN IMPORTED)
-        else()
-          # Production XRT is dynamically linked; do not fall back to a static archive.
-          set(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES "${CMAKE_FIND_LIBRARY_SUFFIXES}")
-          set(CMAKE_FIND_LIBRARY_SUFFIXES .so)
-          find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil
-            HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES lib lib64 REQUIRED)
-          set(CMAKE_FIND_LIBRARY_SUFFIXES "${_GUFO_SAVED_FIND_LIBRARY_SUFFIXES}")
-          unset(_GUFO_SAVED_FIND_LIBRARY_SUFFIXES)
-          add_library(XRT::xrt_coreutil SHARED IMPORTED)
-        endif()
-        set_target_properties(XRT::xrt_coreutil PROPERTIES
-          IMPORTED_LOCATION "${GUFO_XRT_COREUTIL_LIBRARY}"
-          INTERFACE_INCLUDE_DIRECTORIES "${GUFO_XRT_INCLUDE_DIR}")
-      CMAKE
+      top_content = File.read(top_level)
+      xrt_start = top_content.index("find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h")
+      xrt_end_marker = "unset(_GUFO_XRT_CONFIG_PREFIX)\n"
+      xrt_end = xrt_start && top_content.index(xrt_end_marker, xrt_start)
+      if xrt_start.nil? || xrt_end.nil?
+        raise "gufo: unexpected upstream XRT CMake in #{top_level}; refusing to disable the NPU backend"
+      end
+
+      xrt_region = top_content[xrt_start...xrt_end]
+      if xrt_region.exclude?("find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h") ||
+         xrt_region.exclude?("find_library(GUFO_XRT_COREUTIL_LIBRARY NAMES xrt_coreutil")
+        raise "gufo: unexpected upstream XRT CMake in #{top_level}; refusing to disable the NPU backend"
+      end
+
       optional_xrt = <<~CMAKE
         find_path(GUFO_XRT_INCLUDE_DIR NAMES xrt/xrt_bo.h
           HINTS ${_GUFO_XRT_PREFIXES} PATH_SUFFIXES include)
@@ -115,80 +109,36 @@ class Gufo < Formula
             endif()
           endif()
         endif()
+        unset(_GUFO_XRT_PREFIXES)
+        unset(_GUFO_XRT_CONFIG_PREFIX)
       CMAKE
-      # Newer upstream also publishes libuuid's header/library directories on
-      # XRT::xrt_coreutil (XRT's public headers include <uuid/uuid.h>). With no
-      # XRT installed that block is dead too, so the optional replacement must
-      # swallow it along with the REQUIRED lookups above.
-      upstream_uuid = <<~CMAKE
-        if(NOT WIN32)
-          # XRT's public headers include <uuid/uuid.h>. Publish libuuid's header and
-          # library directories with the target so compilers that do not inherit the
-          # Nix wrapper's include and library flags (hipcc as CMAKE_CXX_COMPILER) find
-          # them too. CMake drops either directory where the compiler already
-          # searches it implicitly.
-          find_path(GUFO_UUID_INCLUDE_DIR NAMES uuid/uuid.h REQUIRED)
-          find_library(GUFO_UUID_LIBRARY NAMES uuid REQUIRED)
-          get_filename_component(_GUFO_UUID_LIBRARY_DIR "${GUFO_UUID_LIBRARY}"
-            DIRECTORY)
-          set_property(TARGET XRT::xrt_coreutil APPEND PROPERTY
-            INTERFACE_INCLUDE_DIRECTORIES "${GUFO_UUID_INCLUDE_DIR}")
-          set_property(TARGET XRT::xrt_coreutil PROPERTY
-            INTERFACE_LINK_DIRECTORIES "${_GUFO_UUID_LIBRARY_DIR}")
-          set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)
-          unset(_GUFO_UUID_LIBRARY_DIR)
-        endif()
-      CMAKE
-      upstream_uuid_minimal = <<~CMAKE
-        if(NOT WIN32)
-          set_property(TARGET XRT::xrt_coreutil PROPERTY INTERFACE_LINK_LIBRARIES uuid)
-        endif()
-      CMAKE
-
-      upstream_module = <<~CMAKE
-        if(WIN32)
-          # Use the xrt_coreutil.dll the NPU driver installs in System32; a copy
-      CMAKE
-      guarded_module = <<~CMAKE
-        if(GUFO_XRT_INCLUDE_DIR AND GUFO_XRT_COREUTIL_LIBRARY)
-        if(WIN32)
-          # Use the xrt_coreutil.dll the NPU driver installs in System32; a copy
-      CMAKE
-      upstream_end = <<~CMAKE
-        endif()
-        # Host operators: AVX2 + FMA (every Strix Halo and development x86 CPU).
-      CMAKE
-      guarded_end = <<~CMAKE
-        endif()
-        endif()
-        # Host operators: AVX2 + FMA (every Strix Halo and development x86 CPU).
-      CMAKE
-
-      top_content = File.read(top_level)
-      xrt_before, xrt_after = if top_content.include?("#{upstream_xrt}#{upstream_uuid}")
-        ["#{upstream_xrt}#{upstream_uuid}", optional_xrt]
-      elsif top_content.include?("#{upstream_xrt}#{upstream_uuid_minimal}")
-        ["#{upstream_xrt}#{upstream_uuid_minimal}", optional_xrt]
-      else
-        raise "gufo: unexpected upstream CMake in #{top_level}; refusing to disable the XRT backend"
-      end
-      inreplace top_level, xrt_before, xrt_after
+      top_new = top_content[0...xrt_start] + optional_xrt +
+                top_content[(xrt_end + xrt_end_marker.length)..]
+      File.write(top_level, top_new)
 
       # Newer upstream moved the NPU backend from src/core/npu to
       # src/platform/npu; accept either known location, fail closed otherwise.
       npu_level = %w[src/platform/npu/CMakeLists.txt src/core/npu/CMakeLists.txt]
                   .find { |path| File.exist?(path) }
-      unless npu_level
-        raise "gufo: unexpected upstream CMake; refusing to disable the XRT backend"
+      if npu_level.nil?
+        raise "gufo: unexpected upstream CMake; refusing to disable the NPU backend"
       end
 
-      [[upstream_module, guarded_module], [upstream_end, guarded_end]].each do |before, after|
-        unless File.read(npu_level).include?(before)
-          raise "gufo: unexpected upstream CMake in #{npu_level}; refusing to disable the XRT backend"
-        end
-
-        inreplace npu_level, before, after
+      npu_content = File.read(npu_level)
+      add_anchor = "  add_library(gufo_npu_xrt MODULE xrt_backend.cpp)\n"
+      end_anchor = [
+        "  target_compile_definitions(gufo_npu PRIVATE\n",
+        "    \"GUFO_NPU_XRT_BUILD_MODULE=\\\"$<TARGET_FILE:gufo_npu_xrt>\\\"\")\n",
+      ].join
+      if npu_content.exclude?(add_anchor) || npu_content.exclude?(end_anchor)
+        raise "gufo: unexpected upstream NPU CMake in #{npu_level}; refusing to disable the NPU backend"
       end
+
+      npu_content = npu_content.sub(add_anchor) do |anchor|
+        "  if(GUFO_XRT_INCLUDE_DIR AND GUFO_XRT_COREUTIL_LIBRARY)\n#{anchor}"
+      end
+      npu_content = npu_content.sub(end_anchor) { |anchor| "#{anchor}  endif()\n" }
+      File.write(npu_level, npu_content)
     end
     ENV["XILINX_XRT"] = xrt_path if xrt_path
 
@@ -224,7 +174,8 @@ class Gufo < Formula
       end
     end
 
-    # 2. Prevent embedding temporary buildpath in tune_hipblaslt if --with-tools is active
+    # 2. Prevent embedding temporary buildpath in tune_hipblaslt on older
+    # upstream trees that still baked GUFO_SOURCE_DIR into the tool.
     if File.exist?("tools/tune_hipblaslt.cpp") &&
        File.read("tools/tune_hipblaslt.cpp").include?('GUFO_SOURCE_DIR "/share/gufo/hipblaslt_tuning.txt"')
       inreplace "tools/tune_hipblaslt.cpp",
@@ -232,7 +183,9 @@ class Gufo < Formula
                 "\"#{pkgshare}/hipblaslt_tuning.txt\""
     end
 
-    # 3. Allow building on Zen 4 CI runners while preserving required AVX-512 intrinsics
+    # 3. Honest note: upstream v0.40.0 dropped the hard-coded GUFO_MARCH_FLAG
+    # znver5 default (no match below), so --with-znver4 is a no-op there; keep
+    # the guarded patch for older upstream revisions that still set it.
     if (build.bottle? || build.with?("znver4")) &&
        File.read("CMakeLists.txt").include?('set(GUFO_MARCH_FLAG "-march=znver5")')
       inreplace "CMakeLists.txt",
@@ -243,6 +196,7 @@ class Gufo < Formula
     ENV.prepend_path "PKG_CONFIG_PATH", formula_opt_lib("icu4c@79")/"pkgconfig"
     ENV.prepend_path "PKG_CONFIG_PATH", formula_opt_lib("openssl@4")/"pkgconfig"
 
+    revision = "v#{version}"
     enable_tools = build.with?("tools")
     tools_flag = enable_tools ? "ON" : "OFF"
     args = %W[
@@ -253,11 +207,11 @@ class Gufo < Formula
       -DHIP_ROOT_DIR=#{rocm_path}
       -DHIP_PATH=#{rocm_path}
       -DGUFO_FFMPEG_LIBDIR=#{formula_opt_lib("ffmpeg")}
-      -DGUFO_BUILD_TESTS=OFF
-      -DGUFO_BUILD_EVAL=OFF
-      -DGUFO_WERROR=OFF
+      -DBUILD_TESTING=OFF
       -DGUFO_ENABLE_SANITIZERS=OFF
-      -DGUFO_ENABLE_TOOLS=#{tools_flag}
+      -DGUFO_BUILD_TOOLS=#{tools_flag}
+      -DGUFO_RELEASE_VERSION=#{version}
+      -DGUFO_REVISION=#{revision}
       -DCMAKE_INSTALL_RPATH=#{formula_opt_lib("rocm-runtime")};#{HOMEBREW_PREFIX}/lib
       -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
     ]
@@ -300,15 +254,12 @@ class Gufo < Formula
       File.write(file, normalized)
     end
 
-    # CMake installs `tune_hipblaslt` directly into `bin`; expose it only as
-    # the namespaced `gufo-tune-hipblaslt` installed by the tools block below.
-    rm bin/"tune_hipblaslt" if (bin/"tune_hipblaslt").exist?
-
+    # CMake installs `tune_hipblaslt` directly into `bin` when tools are
+    # enabled; expose it under the tap namespace and drop it otherwise.
     if enable_tools
-      %w[bench_q8_1 tune_hipblaslt verify_gemma4 verify_vae].each do |tool|
-        bin.install "build/tools/#{tool}" => "gufo-#{tool.tr("_", "-")}" if File.exist?("build/tools/#{tool}")
-      end
-      bin.install "build/examples/simple_chat" => "gufo-simple-chat" if File.exist?("build/examples/simple_chat")
+      mv bin/"tune_hipblaslt", bin/"gufo-tune-hipblaslt" if (bin/"tune_hipblaslt").exist?
+    elsif (bin/"tune_hipblaslt").exist?
+      rm bin/"tune_hipblaslt"
     end
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(
@@ -327,12 +278,21 @@ class Gufo < Formula
         ~/.cache/gufo/models (override via GUFO_MODELS_DIR or --model-dir)
 
       Start the OpenAI/Anthropic/Ollama-compatible server on port 18001:
-        gufo serve --host 127.0.0.1 --port 18001
+        gufo serve llm --model /path/to/model.gguf --host 127.0.0.1 --port 18001
+
+      The brew service runs `gufo serve llm` on port 18001 with the model at:
+        #{var}/gufo/model.gguf
+      Place or symlink a GGUF there before `brew services start gufo`.
     EOS
   end
 
   service do
-    run [opt_bin/"gufo", "serve", "--host", "127.0.0.1", "--port", "18001"]
+    run [
+      opt_bin/"gufo", "serve", "llm",
+      "--model", var/"gufo/model.gguf",
+      "--host", "127.0.0.1",
+      "--port", "18001"
+    ]
     keep_alive true
     working_dir var
     log_path var/"log/gufo.log"
@@ -346,7 +306,8 @@ class Gufo < Formula
     assert_match(/libamdhip64\.so/, out)
 
     # 2. CLI Introspection
-    assert_match "gufo version", shell_output("#{bin}/gufo --version")
+    version_out = shell_output("#{bin}/gufo --version")
+    assert_match(/gufo version #{Regexp.escape(version.to_s)} /, version_out)
     assert_match(/Usage: .*gufo/, shell_output("#{bin}/gufo --help"))
 
     # 3. Device Discovery Smoke Test

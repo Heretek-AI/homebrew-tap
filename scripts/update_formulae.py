@@ -41,7 +41,10 @@ def load_config_from_ledger():
                 if pdata.get("autoupdate") is False:
                     continue
                 track = pdata.get("track", "commit")
-                if track == "commit":
+                autobump = pdata.get("autobump")
+                if autobump == "release_lock":
+                    ttype = "release_lock"
+                elif track == "commit":
                     ttype = "upstream_commit"
                 elif track == "release":
                     ttype = "upstream_release"
@@ -63,6 +66,7 @@ def load_config_from_ledger():
                     "repo": pdata.get("repo", name),
                     "branch": pdata.get("branch", "main"),
                     "formulae": [f"{pdata.get('formula', name)}.rb"],
+                    "keep_in_all": autobump in ("release", "release_lock"),
                 }
                 cfg[name] = entry
             return cfg
@@ -81,15 +85,17 @@ def load_config_from_ledger():
             "formulae": ["stable-diffusion-cpp.rb"],
         },
         "gufo": {
-            "type": "upstream_commit",
+            "type": "upstream_release",
             "repo": "gufo-org/gufo",
             "branch": "main",
             "formulae": ["gufo.rb"],
+            "keep_in_all": True,
         },
         "gufo-ds41": {
-            "type": "upstream_release",
+            "type": "release_lock",
             "repo": "franzmoca/ds41-gufo-extension",
             "formulae": ["gufo-ds41.rb"],
+            "keep_in_all": True,
         },
         "rulith-inference": {
             "type": "upstream_commit",
@@ -153,7 +159,10 @@ def select_targets(
         targets = [target for target in targets if CONFIG[target]["type"] == "builder"]
     if skip_upstream_releases:
         targets = [
-            target for target in targets if CONFIG[target]["type"] != "upstream_release"
+            target
+            for target in targets
+            if CONFIG[target]["type"] != "upstream_release"
+            or CONFIG[target].get("keep_in_all")
         ]
     return targets
 
@@ -894,6 +903,167 @@ def update_upstream_release_formula(
     else:
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
         return False
+
+
+def fetch_raw_text(url: str, token: str = None) -> str:
+    """Fetch a small plain-text file (e.g. flake.lock) with a bounded timeout."""
+    req = urllib.request.Request(url)
+    req.add_header("User-Agent", "Homebrew-Tap-Updater")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
+        return resp.read().decode("utf-8")
+
+
+def parse_flake_lock_gufo_revision(lock_text: str) -> str:
+    """Return the 40-hex gufo-org/gufo revision pinned by a flake.lock."""
+    try:
+        data = json.loads(lock_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid flake.lock JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("flake.lock root must be a JSON object")
+    nodes = data.get("nodes", {})
+    node = nodes.get("gufo", {}) if isinstance(nodes, dict) else {}
+    locked = node.get("locked", {}) if isinstance(node, dict) else {}
+    if not isinstance(locked, dict):
+        raise ValueError("flake.lock gufo node has no locked object")
+    if locked.get("owner") != "gufo-org" or locked.get("repo") != "gufo":
+        raise ValueError("flake.lock gufo node is not gufo-org/gufo")
+    rev = locked.get("rev", "")
+    if not isinstance(rev, str) or not re.fullmatch(r"[0-9a-f]{40}", rev):
+        raise ValueError("flake.lock gufo revision is not a 40-character commit SHA")
+    return rev
+
+
+_RELEASE_LOCK_TAG_RE = re.compile(r"\A[A-Za-z0-9._-]+\Z")
+
+
+def _release_lock_patterns(repo: str):
+    resource_re = re.compile(
+        r'(resource "ds41-gufo-extension" do\s*\n\s*url "https://github\.com/'
+        + re.escape(repo)
+        + r'/archive/refs/tags/)([^"]+)\.tar\.gz("\s*\n\s*sha256 ")'
+        r'[0-9a-fA-F]{64}(")'
+    )
+    main_re = re.compile(
+        r'(url "https://github\.com/gufo-org/gufo/archive/)([0-9a-f]{40})'
+        r'(\.tar\.gz"\s*\n\s*version ")([^"]+)("\s*\n\s*sha256 ")'
+        r'[0-9a-fA-F]{64}(")'
+    )
+    return resource_re, main_re
+
+
+def update_release_lock_formula(
+    formula_path: str,
+    repo: str,
+    token: str = None,
+    tag: str = "latest",
+    dry_run: bool = False,
+) -> bool:
+    """Bump a source-extension formula and its flake.lock-pinned Gufo commit.
+
+    Used by gufo-ds41: the formula main archive is gufo-org/gufo at the
+    revision pinned in the extension release's flake.lock node ``gufo``,
+    while the ``ds41-gufo-extension`` resource is the release tag archive.
+    Both URLs/SHA256s and the formula version must move together; the
+    upstream_release updater only knows the resource tag archive and cannot
+    refresh the Gufo commit pin.
+    """
+    if not os.path.exists(formula_path):
+        print(f"[-] Formula not found: {formula_path}")
+        return False
+    rel = get_latest_release(repo, token, tag)
+    tag_name = rel.get("tag_name", "")
+    if not tag_name:
+        print(f"[-] No release tag found for {repo}")
+        return False
+    if not _RELEASE_LOCK_TAG_RE.match(tag_name):
+        print(f"[-] Refusing unsafe release tag {tag_name!r} for {repo}")
+        return False
+
+    with open(formula_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    resource_re, main_re = _release_lock_patterns(repo)
+    resource_match = resource_re.search(content)
+    main_match = main_re.search(content)
+    if resource_match is None or main_match is None:
+        print(
+            f"[-] Failed to update {formula_path}: expected release-lock "
+            "resource and gufo commit archive anchors were not found"
+        )
+        return False
+
+    current_tag = resource_match.group(2)
+    current_rev = main_match.group(2)
+    new_version = _release_version(tag_name)
+    current_tuple = _dotted_version_tuple(_release_version(current_tag))
+    new_tuple = _dotted_version_tuple(new_version)
+    if (
+        current_tuple is not None
+        and new_tuple is not None
+        and new_tuple < current_tuple
+    ):
+        print(
+            f"[*] Skipping {formula_path}: release {tag_name} does not advance "
+            f"pinned extension tag {current_tag}"
+        )
+        return False
+
+    flake_url = f"https://raw.githubusercontent.com/{repo}/{tag_name}/flake.lock"
+    try:
+        flake_text = fetch_raw_text(flake_url, token)
+    except Exception as e:
+        print(f"[-] Failed to fetch {flake_url}: {e}")
+        return False
+    try:
+        new_rev = parse_flake_lock_gufo_revision(flake_text)
+    except ValueError as e:
+        print(f"[-] Failed to parse flake.lock from {repo}@{tag_name}: {e}")
+        return False
+
+    if tag_name == current_tag and new_rev == current_rev:
+        print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
+        return False
+
+    gufo_url = f"https://github.com/gufo-org/gufo/archive/{new_rev}.tar.gz"
+    ext_url = f"https://github.com/{repo}/archive/refs/tags/{tag_name}.tar.gz"
+    try:
+        print(f"[*] Computing SHA256 for {gufo_url}...")
+        gufo_sha = download_and_compute_sha256(gufo_url, token)
+        print(f"[*] Computing SHA256 for {ext_url}...")
+        ext_sha = download_and_compute_sha256(ext_url, token)
+    except Exception as e:
+        print(f"[-] Failed to download release-lock archives: {e}")
+        return False
+
+    formula_version = f"{new_version}-gufo{new_rev[:7]}"
+    updated = main_re.sub(
+        lambda m: (
+            f"{m.group(1)}{new_rev}{m.group(3)}{formula_version}"
+            f"{m.group(5)}{gufo_sha}{m.group(6)}"
+        ),
+        content,
+        count=1,
+    )
+    updated = resource_re.sub(
+        lambda m: f"{m.group(1)}{tag_name}.tar.gz{m.group(3)}{ext_sha}{m.group(4)}",
+        updated,
+        count=1,
+    )
+    if updated == content:
+        print(f"[*] No changes needed for {formula_path}")
+        return False
+    if dry_run:
+        print(
+            f"[DRY-RUN] Release-lock formula {formula_path} -> tag: {tag_name}, "
+            f"gufo: {new_rev[:7]}, sha256: {gufo_sha} / {ext_sha}"
+        )
+    else:
+        with open(formula_path, "w", encoding="utf-8") as f:
+            f.write(updated)
+        print(f"[OK] Updated {formula_path} to {tag_name} (gufo {new_rev[:7]})")
+    return True
 
 
 BUNDLE_LIVECHECK_HOSTS = {"hub.docker.com"}
@@ -1649,6 +1819,16 @@ def main():
                 except Exception as e:
                     print(
                         f"[-] Failed to update upstream release formula {formula_file}: {e}"
+                    )
+
+            elif target_type == "release_lock":
+                try:
+                    changed = update_release_lock_formula(
+                        formula_path, repo_name, args.token, args.tag, args.dry_run
+                    )
+                except Exception as e:
+                    print(
+                        f"[-] Failed to update release-lock formula {formula_file}: {e}"
                     )
 
             elif target_type == "bundle_release":
