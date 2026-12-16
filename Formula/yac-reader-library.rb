@@ -81,7 +81,11 @@ class YacReaderLibrary < Formula
   # that fallback out: startup now returns before the HTTP listener is
   # created, the standalone main sees isRunning() == false and exits
   # 1, and the configured port stays in the INI so the next start
-  # retries it. A free configured port is unaffected.
+  # retries it. A free configured port is unaffected. The probe tests
+  # the configured [listener] host (empty meaning any-address, exactly
+  # as HttpListener binds), not the wildcard: an occupier on another
+  # loopback address (e.g. 127.0.0.2) must not fail a free 127.0.0.1
+  # bind.
 
   def install
     # Patch out upstream's random-port fallback (see the runtime
@@ -96,7 +100,9 @@ class YacReaderLibrary < Formula
       "        }",
     ].join("\n")
     port_conflict_fix = [
-      '        if (!testServer.listen(QHostAddress::Any, listenerSettings->value("port").toInt())) {',
+      '        QString host = listenerSettings->value("host").toString();',
+      "        if (!testServer.listen(host.isEmpty() ? QHostAddress::Any : QHostAddress(host),",
+      '                              listenerSettings->value("port").toInt())) {',
       '            qDebug("Port is busy.");',
       "            return;",
       "        }",
@@ -261,30 +267,36 @@ class YacReaderLibrary < Formula
     )
     assert_match "TestLib", list_out
 
-    # 6. Port-conflict regression: with 18025 already occupied, `start`
-    #    must fail (exit 1, via the standalone main's isRunning check)
-    #    without rewriting the configured [listener] port to upstream's
-    #    random fallback port; once the port is free, the next start
-    #    still binds the configured 18025.
+    # 6. Port-conflict regression: with the configured port already
+    #    occupied, `start` must fail (exit 1, via the standalone main's
+    #    isRunning check) without rewriting the configured [listener]
+    #    port to upstream's random fallback port; once the port is
+    #    free, the next start still binds the configured port. The
+    #    port is allocated ephemerally (port 0) and that allocating
+    #    socket kept as the occupier, so the test cannot collide with
+    #    an installed service already listening on the packaged
+    #    sample's 18025 (asserted separately in step 3 above); the
+    #    isolated XDG_DATA_HOME alone would not isolate TCP ports.
     require "socket"
 
     conflict_xdg = testpath/"xdg-conflict"
     conflict_ini_dir = conflict_xdg/"YACReader/YACReaderLibrary"
     conflict_ini_dir.mkpath
     conflict_ini = conflict_ini_dir/"YACReaderLibrary.ini"
+    occupier = TCPServer.new("127.0.0.1", 0)
+    conflict_port = occupier.addr[1]
     conflict_ini.write <<~INI
       [listener]
       host=127.0.0.1
-      port=18025
+      port=#{conflict_port}
     INI
-    occupier = TCPServer.new("127.0.0.1", 18025)
     begin
       conflict_out = shell_output(
         "XDG_DATA_HOME=#{conflict_xdg} #{bin}/YACReaderLibraryServer start 2>&1",
         1,
       )
       assert_match "Unable to start HTTP server", conflict_out
-      assert_includes conflict_ini.read, "port=18025"
+      assert_includes conflict_ini.read, "port=#{conflict_port}"
     ensure
       occupier.close
     end
@@ -298,15 +310,15 @@ class YacReaderLibrary < Formula
     begin
       listening = false
       50.times do
-        TCPSocket.new("127.0.0.1", 18025).close
+        TCPSocket.new("127.0.0.1", conflict_port).close
         listening = true
         break
       rescue Errno::ECONNREFUSED
         sleep 0.2
       end
       assert listening,
-             "server did not listen on the configured 18025 after the conflict cleared"
-      assert_includes conflict_ini.read, "port=18025"
+             "server did not listen on the configured #{conflict_port} after the conflict cleared"
+      assert_includes conflict_ini.read, "port=#{conflict_port}"
     ensure
       begin
         Process.kill("TERM", pid)
