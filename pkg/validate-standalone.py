@@ -616,6 +616,7 @@ def scan_all_elfs(
             continue
         rel = str(target.relative_to(base))
         check_elf_rpath(target, rel, errors)
+        check_elf_interp(target, rel, errors)
         check_needed(target, rel, extract_dir, errors, host_dirs)
         checked += 1
     return checked

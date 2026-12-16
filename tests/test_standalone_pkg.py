@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -207,6 +208,54 @@ def compile_static_prefix(tmp: Path) -> Path | None:
     if run([str(tool)]).returncode != 0:
         return None
     return prefix
+
+def write_minimal_static_elf(path: Path, interp: str | None) -> None:
+    """Write a minimal EXEC with no .dynamic section and optional PT_INTERP.
+
+    Models a statically linked EXEC that still carries a PT_INTERP header,
+    which check_elf_rpath's static exemption must not let bypass the
+    interpreter allowlist.
+    """
+    phnum = 2 if interp else 1
+    phoff = 64
+    phentsize = 56
+    data_off = phoff + phentsize * phnum
+    interp_bytes = interp.encode("utf-8") + b"\x00" if interp else b""
+    e_ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + b"\x00" * 8
+    ehdr = e_ident + struct.pack(
+        "<HHIQQQIHHHHHH",
+        2,
+        62,
+        1,
+        0x400000,
+        phoff,
+        0,
+        0,
+        64,
+        phentsize,
+        phnum,
+        0,
+        0,
+        0,
+    )
+    load = struct.pack(
+        "<IIQQQQQQ", 1, 5, 0, 0x400000, 0x400000, data_off, data_off, 0x1000
+    )
+    headers = ehdr + load
+    if interp:
+        headers += struct.pack(
+            "<IIQQQQQQ",
+            3,
+            4,
+            data_off,
+            0x400000 + data_off,
+            0x400000 + data_off,
+            len(interp_bytes),
+            len(interp_bytes),
+            1,
+        )
+    path.write_bytes(headers + interp_bytes)
+
 
 def pack(prefix: Path, dest: Path) -> Path:
     # Pack via a file (not stdout text) so binary tar bytes survive intact.
@@ -2137,6 +2186,52 @@ class TestValidateStandalone(unittest.TestCase):
             )
             result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unlisted_elf_bad_interp_rejected_and_no_interp_accepted(self):
+        # CodeRabbit PR #255: a no-dynamic-section EXEC can still carry
+        # PT_INTERP. scan_all_elfs must run check_elf_interp on unlisted
+        # ELFs instead of relying on check_elf_rpath to reject them; files
+        # without PT_INTERP must remain accepted.
+        for interp, expect_ok in (
+            ("/nonexistent/ld-linux-x86-64.so.2", False),
+            (None, True),
+        ):
+            with self.subTest(interp=interp), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                tool = prefix / "bin" / "tool"
+                tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+                tool.chmod(0o755)
+                hidden = prefix / "libexec" / "hidden-static"
+                hidden.parent.mkdir(parents=True)
+                write_minimal_static_elf(hidden, interp)
+                release = tmp / "release"
+                release.mkdir()
+                raw = tmp / "full.tar"
+                packed = run([TAR, "-C", str(prefix), "-cf", str(raw), "."])
+                self.assertEqual(packed.returncode, 0, packed.stderr)
+                tarball = release / "tool-pkg-1.0.0-linux-x86_64.tar.zst"
+                comp = run(
+                    [ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)]
+                )
+                self.assertEqual(comp.returncode, 0, comp.stderr)
+                generate(tarball, release, binaries="bin/tool", package="tool-pkg")
+                result = run(
+                    [
+                        sys.executable,
+                        str(VALIDATE),
+                        "--dir",
+                        str(release),
+                        "--allow-no-elf",
+                    ]
+                )
+                if expect_ok:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("PT_INTERP", result.stderr)
+                    self.assertIn(interp, result.stderr)
 
 
 @unittest.skipUnless(
