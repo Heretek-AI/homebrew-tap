@@ -1129,6 +1129,16 @@ rewrite_rpath() {
       continue
       ;;
     esac
+    # Static EXEC/DYN objects (e.g. Go-built helpers such as esbuild
+    # vendored inside node_modules) have ELF magic and EXEC/DYN type
+    # but no dynamic section for patchelf to rewrite -- and need none,
+    # since a static link carries no DT_NEEDED. Skip them loudly; the
+    # validator accepts static executables the same way it accepts a
+    # missing PT_INTERP, so no genuine dynamic payload ships unchecked.
+    if readelf -d -- "$target" 2>&1 | grep -qi 'no dynamic section'; then
+      printf 'warning: skipping %s (statically linked; no dynamic section, no RPATH needed)\n' "$f" >&2
+      continue
+    fi
     seen[$target]=1
     if [[ "$mode" == "deep" ]]; then
       # shellcheck disable=SC2016 # literal $ORIGIN for patchelf

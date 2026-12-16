@@ -161,6 +161,41 @@ def readelf_needed(path: Path) -> list[str]:
     return needed
 
 
+def readelf_type(path: Path) -> str | None:
+    """Return the ELF type (EXEC/DYN/REL/...) from readelf -h, or None."""
+    result = subprocess.run(
+        ["readelf", "-h", "--", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        match = re.search(r"^\s*Type:\s*([A-Za-z]+)", line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def is_static_executable(path: Path) -> bool:
+    """True for statically linked EXEC/DYN objects needing no RPATH.
+
+    Go-built helpers vendored inside dependency trees (e.g. esbuild in
+    node_modules) have ELF magic and EXEC type but no dynamic section:
+    patchelf cannot rewrite them and there is no DT_NEEDED to resolve,
+    so demanding RUNPATH would fail packages that ship them. ET_REL
+    objects also lack a dynamic section but must still be rejected --
+    only EXEC/DYN count as static here.
+    """
+    if readelf_type(path) not in ("EXEC", "DYN"):
+        return False
+    output = readelf_output(path)
+    if output is None:
+        return False
+    return "no dynamic section" in output.lower()
+
+
 def select_entry(
     manifest: dict, version_req: str | None, arch_req: str | None, errors: list[str]
 ) -> dict | None:
@@ -493,6 +528,9 @@ def check_elf_interp(path: Path, rel: str, errors: list[str]) -> None:
 
 
 def check_elf_rpath(path: Path, rel: str, errors: list[str]) -> None:
+    if is_static_executable(path):
+        # Static EXEC (e.g. Go-built helpers): no DT_NEEDED, no RPATH needed.
+        return
     rpath = readelf_rpath(path)
     if rpath is None:
         errors.append(f"{rel}: ELF has no RUNPATH/RPATH (expected $ORIGIN...)")

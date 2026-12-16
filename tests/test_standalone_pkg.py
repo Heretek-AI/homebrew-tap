@@ -1279,6 +1279,63 @@ class TestBuildStandalone(unittest.TestCase):
             self.assertIn("stray.o", combined)
             self.assertIn("ELF has no RUNPATH/RPATH", combined)
 
+    def test_static_executable_skipped_by_builder_accepted_by_validator(self):
+        # Regression (rybbit standalone shadow, run 49741646911): Go-built
+        # helpers vendored inside dependency trees (e.g. esbuild in
+        # node_modules) are EXEC objects with no dynamic section, so
+        # patchelf dies with "cannot find section '.dynamic' ... most
+        # likely statically linked" and -- pre-fix -- the validator also
+        # demanded a RUNPATH it can never carry. The builder must skip
+        # such objects with a warning (not abort), and the validator
+        # must accept them (no DT_NEEDED to resolve, no PT_INTERP).
+        # ET_REL objects must still be rejected (covered above), so this
+        # test uses a real static EXEC built with -nostdlib -static.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_fixture(tmp, rpath=FAKE_RPATH)
+            helper_c = tmp / "helper.c"
+            helper_c.write_text(
+                "void _start(void){__asm__ volatile("
+                '"mov $60, %%rax; xor %%rdi, %%rdi; syscall" ::: "rax","rdi");}\n',
+                encoding="utf-8",
+            )
+            helper_dir = prefix / "libexec" / "node_modules" / "esbuild" / "bin"
+            helper_dir.mkdir(parents=True, exist_ok=True)
+            helper = helper_dir / "esbuild"
+            built = run([CC, "-nostdlib", "-static", "-o", str(helper), str(helper_c)])
+            if built.returncode != 0:
+                self.skipTest(f"toolchain cannot build static EXEC: {built.stderr}")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                ]
+            )
+            combined = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, combined)
+            self.assertIn("statically linked", combined)
+            self.assertIn("esbuild", combined)
+            extracted = out / "extracted"
+            shipped = (
+                extracted / "libexec" / "node_modules" / "esbuild" / "bin" / "esbuild"
+            )
+            self.assertTrue(shipped.is_file())
+            inspected = run([READELF, "-d", "--", str(shipped)])
+            self.assertIn("no dynamic section", inspected.stdout.lower())
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            binaries = manifest["releases"]["1.0.0"]["linux-x86_64"]["binaries"]
+            self.assertIn("libexec/node_modules/esbuild/bin/esbuild", binaries)
+            ran = run([str(extracted / "bin" / "heretek-demo")])
+            self.assertEqual(ran.returncode, 0, ran.stderr)
     def test_existing_origin_rpath_entries_are_preserved(self):
         # Regression (nutify standalone publish, run 49701145806, second
         # failure behind the archive abort): numpy wheels locate their
