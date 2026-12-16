@@ -963,6 +963,22 @@
         ]
       }
     },
+    "musicbrainz-server": {
+      "binaries": [
+        "bin/musicbrainz-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/musicbrainz-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/musicbrainz-server",
+          "--help"
+        ]
+      }
+    },
     "wygiwyh": {
       "binaries": [
         "bin/wygiwyh"
@@ -1636,18 +1652,19 @@
         ]
       }
     },
-    "musicbrainz-server": {
+    "owntone": {
       "binaries": [
-        "bin/musicbrainz-server"
+        "bin/owntone",
+        "libexec/owntone.real"
       ],
       "cpu": {
         "required_libs": [],
         "version_cmd": [
-          "bin/musicbrainz-server",
+          "bin/owntone",
           "--version"
         ],
         "help_cmd": [
-          "bin/musicbrainz-server",
+          "bin/owntone",
           "--help"
         ]
       }

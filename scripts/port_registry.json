@@ -332,17 +332,23 @@
       "configurable": true,
       "notes": "Set with PORT=18148 OH_BIND_HOST=127.0.0.1 in the service environment (launcher defaults; upstream's Docker/ingress default is 8000). The keg is the built Agent Canvas static frontend plus launcher; the agent-server (1.69.0) and automation (1.40.0) services are fetched from PyPI by uvx on first launch. Internal loopback ports are 18149 (agent-server), 18150 (automation), 18152 (static frontend, distinct from artwork-uploader-for-plex's tap port 18151) and 19149 (bundled editor, reached under /vscode on the same origin); none is tap-facing. 18148 is the wave54c assigned port outside the former 18000-18099 sub-range (reserved_range extended to 18199 for the parallel wave allocation)."
     },
-    "janitorr": {
-      "port": 18139,
-      "executable": "janitorr",
-      "configurable": false,
-      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
+    "musicbrainz-server": {
+      "port": 18125,
+      "executable": "musicbrainz-server",
+      "configurable": true,
+      "notes": "Set with MUSICBRAINZ_BIND_HOST=127.0.0.1 MUSICBRAINZ_PORT=18125 MUSICBRAINZ_PUBLIC_HOST=127.0.0.1 in the mode-0600 var/musicbrainz-server/musicbrainz-server.env (the launcher exports upstream MUSICBRAINZ_DOCKER_HOST_IPADDRCOL=127.0.0.1:, MUSICBRAINZ_WEB_SERVER_HOST and MUSICBRAINZ_WEB_SERVER_PORT for the Compose port mapping 127.0.0.1:18125->container 5000; upstream default publishes port 5000 on all interfaces). Text-keg Docker Compose wrapper over upstream metabrainz/musicbrainz-docker v-2026-12-03.0 (web/API, PostgreSQL 18, Valkey 9, mb-solr 4.1.0, indexer); requires Docker Engine with Compose v2 on the host (not bundled). The standalone package is consumed by install/musicbrainz-server-install.sh at this port. 18125 is the wave54c assigned port; the registry range was extended to 18000-18199 for wave54c."
     },
     "wygiwyh": {
       "port": 18116,
       "executable": "wygiwyh",
       "configurable": true,
       "notes": "Set with WYGIWYH_HOST=127.0.0.1 WYGIWYH_PORT=18116 in the service environment (launcher defaults; gunicorn binds that address, and the procrastinate worker shares the database rather than a socket). Upstream Docker default is 0.0.0.0:8000. Requires an external PostgreSQL and operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD via the service env file; the launcher runs migrate/setup_users/setup_oauth at start. Port 18116 is the wave54c tap assignment (reserved range extended to 18199 for the wave54c batch)."
+    },
+    "janitorr": {
+      "port": 18139,
+      "executable": "janitorr",
+      "configurable": false,
+      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
     },
     "cloudflare-mesh": {
       "port": 18106,
@@ -578,11 +584,11 @@
       "configurable": true,
       "notes": "Set with KOITO_BIND_ADDR=127.0.0.1 KOITO_LISTEN_PORT=18117 in the service environment (launcher defaults; upstream defaults to 0.0.0.0:4110). Upstream has no host knob name but honors KOITO_BIND_ADDR/KOITO_LISTEN_PORT; the launcher validates both and exports them. Assigned tap port 18117 for this wave; no external database is needed (SQLite under KOITO_CONFIG_DIR, default var/koito/config) and the host must provide libvips.so.42 for the Go server. The service env file must supply KOITO_DEFAULT_PASSWORD (>=8 chars); plain HTTP only, front with a TLS reverse proxy."
     },
-    "musicbrainz-server": {
-      "port": 18125,
-      "executable": "musicbrainz-server",
+    "owntone": {
+      "port": 18104,
+      "executable": "owntone",
       "configurable": true,
-      "notes": "Set with MUSICBRAINZ_BIND_HOST=127.0.0.1 MUSICBRAINZ_PORT=18125 MUSICBRAINZ_PUBLIC_HOST=127.0.0.1 in the mode-0600 var/musicbrainz-server/musicbrainz-server.env (the launcher exports upstream MUSICBRAINZ_DOCKER_HOST_IPADDRCOL=127.0.0.1:, MUSICBRAINZ_WEB_SERVER_HOST and MUSICBRAINZ_WEB_SERVER_PORT for the Compose port mapping 127.0.0.1:18125->container 5000; upstream default publishes port 5000 on all interfaces). Text-keg Docker Compose wrapper over upstream metabrainz/musicbrainz-docker v-2026-12-03.0 (web/API, PostgreSQL 18, Valkey 9, mb-solr 4.1.0, indexer); requires Docker Engine with Compose v2 on the host (not bundled). The standalone package is consumed by install/musicbrainz-server-install.sh at this port. 18125 is the wave54c assigned port; the registry range was extended to 18000-18199 for wave54c."
+      "notes": "Set in the editable var/owntone/owntone.conf seeded on first run from the pristine pkgshare sample (`general { bind_address = \"127.0.0.1\" }` and `library { port = 18104 }`); the service block passes OWNTONE_VAR=var/owntone and OWNTONE_CONFIG=var/owntone/owntone.conf and runs owntone -f. Upstream defaults to all interfaces on port 3689. The sample also enables the upstream-default loopback websocket (3688) and MPD (6600) listeners; neither is tap-facing and both can be disabled by setting their port to 0 in the config. 18104 is assigned to this wave54c leaf (issue #573) and is unique in this registry."
     }
   }
 }

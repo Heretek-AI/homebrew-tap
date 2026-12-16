@@ -7582,6 +7582,176 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18139", section)
         self.assertIn("application-template.yml", section)
 
+    def test_owntone_standalone_registration_and_port(self):
+        # OwnTone 29.4 is a C media server built from the upstream source
+        # release tarball against Homebrew ffmpeg@7; the standalone entry
+        # ships the shell launcher plus the real ELF, is not --script-only,
+        # and binds loopback 18104 by default.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("owntone", data["packages"])
+        entry = data["packages"]["owntone"]
+        formula = (REPO_ROOT / "Formula" / "owntone.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "owntone")
+        self.assertEqual(entry["repo"], "owntone/owntone-server")
+        self.assertEqual(entry["version"], "29.4")
+        self.assertEqual(entry["binaries"], ["bin/owntone", "libexec/owntone.real"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("owntone-29.4.tar.xz", formula)
+        self.assertIn(
+            'sha256 "124f22ede1ab6c5ee256feb4b3a75443e1c15e447829632befe309db2a3bed8c"',
+            formula,
+        )
+        self.assertIn('license "GPL-2.0-or-later"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "ffmpeg@7"', formula)
+        self.assertIn("18104", formula)
+        self.assertIn("OWNTONE_CONFIG", formula)
+        self.assertIn("__OWNTONE_VAR_TOKEN__", formula)
+        self.assertIn("relocate_owntone", BUILD.read_text(encoding="utf-8"))
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["owntone"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["owntone"]["formula"])
+        self.assertEqual(pins["packages"]["owntone"]["branch"], "master")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["owntone"]["binaries"],
+            ["bin/owntone", "libexec/owntone.real"],
+        )
+        self.assertEqual(
+            specs["formulas"]["owntone"]["cpu"]["version_cmd"],
+            ["bin/owntone", "--version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["owntone"]["port"], 18104)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18104
+        }
+        self.assertEqual(claimed, {"owntone": 18104})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- owntone", workflow)
+        self.assertIn('[ "${PACKAGE}" = "owntone" ]', workflow)
+        self.assertIn("for dep in avahi confuse curl ffmpeg@7", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "owntone" ]', composite)
+        self.assertIn("for dep in avahi confuse curl ffmpeg@7", composite)
+        # owntone has a real ELF (libexec/owntone.real) so it must NOT be
+        # in the --script-only condition.
+        script_only = re.search(
+            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
+            r"[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertNotIn("owntone", script_only.group(0))
+        # Manual README section must sit between overtalkerr and peergos.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`owntone`](#owntone) |", readme)
+        overtalkerr = readme.index("\n### overtalkerr\n")
+        owntone = readme.index("\n### owntone\n")
+        peergos = readme.index("\n### peergos\n")
+        self.assertLess(overtalkerr, owntone)
+        self.assertLess(owntone, peergos)
+        section = readme[owntone:peergos]
+        self.assertIn(
+            "[owntone/owntone-server](https://github.com/owntone/owntone-server)",
+            section,
+        )
+        self.assertIn("18104", section)
+
+    def test_relocate_owntone_rewrites_launcher_and_sample(self):
+        # Behavioral: run the extracted relocate_owntone on a fixture keg
+        # built under a non-default prefix (the layout the formula emits),
+        # verifying launcher assignments become self-locating, the sample's
+        # baked var paths become the seed token, and staged var dirs exist.
+        builder = BUILD.read_text(encoding="utf-8")
+        func = re.search(r"(?ms)^relocate_owntone\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        launcher_template = (
+            "#!/usr/bin/env bash\n"
+            'OWNTONE_REAL_BIN="{prefix}/opt/owntone/libexec/owntone.real"\n'
+            'OWNTONE_SAMPLE="{prefix}/opt/owntone/share/owntone/owntone.conf"\n'
+            'OWNTONE_PKG_SHARE="{prefix}/opt/owntone/share/owntone"\n'
+            'OWNTONE_VAR_DEFAULT="{prefix}/var/owntone"\n'
+            'OWNTONE_SQLITE_EXT="{prefix}/opt/owntone/lib/owntone/owntone-sqlext.so"\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td) / "stage"
+            (stage / "libexec").mkdir(parents=True)
+            (stage / "share" / "owntone").mkdir(parents=True)
+            (stage / "lib" / "owntone").mkdir(parents=True)
+            launcher = stage / "libexec" / "owntone"
+            launcher.write_text(
+                launcher_template.format(prefix="/opt/brew"), encoding="utf-8"
+            )
+            launcher.chmod(0o755)
+            sample = stage / "share" / "owntone" / "owntone.conf"
+            sample.write_text(
+                'general {\n  uid = "nobody"\n'
+                '  db_path = "/opt/brew/var/owntone/songs3.db"\n'
+                '  bind_address = "127.0.0.1"\n}\n'
+                "library {\n  port = 18104\n"
+                '  directories = { "/opt/brew/var/owntone/music" }\n}\n',
+                encoding="utf-8",
+            )
+            script = Path(td) / "run.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n'
+                'PACKAGE="owntone"\n' + func.group(0) + "\nrelocate_owntone\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertNotIn("/opt/brew", relocated)
+            self.assertIn(
+                'OWNTONE_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/owntone.real"',
+                relocated,
+            )
+            self.assertIn(
+                'OWNTONE_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/owntone"',
+                relocated,
+            )
+            self.assertIn(
+                'OWNTONE_SQLITE_EXT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/owntone/owntone-sqlext.so"',
+                relocated,
+            )
+            relocated_sample = sample.read_text(encoding="utf-8")
+            self.assertNotIn("/opt/brew", relocated_sample)
+            self.assertIn("__OWNTONE_VAR_TOKEN__/songs3.db", relocated_sample)
+            self.assertIn("__OWNTONE_VAR_TOKEN__/music", relocated_sample)
+            self.assertTrue((stage / "var" / "owntone" / "music").is_dir())
+            self.assertTrue((stage / "var" / "owntone" / "cache").is_dir())
+            # Foreign package gate: another package name is a no-op.
+            other_launcher = stage / "libexec" / "owntone"
+            other_launcher.write_text(
+                launcher_template.format(prefix="/opt/brew"), encoding="utf-8"
+            )
+            other_script = Path(td) / "run-other.sh"
+            other_script.write_text(
+                f'STAGE_DIR="{stage}"\n'
+                'PACKAGE="not-owntone"\n' + func.group(0) + "\nrelocate_owntone\n",
+                encoding="utf-8",
+            )
+            other = run(["bash", str(other_script)])
+            self.assertEqual(other.returncode, 0, other.stderr)
+            self.assertIn("/opt/brew", other_launcher.read_text(encoding="utf-8"))
+
+
 
 
 

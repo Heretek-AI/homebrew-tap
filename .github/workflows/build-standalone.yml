@@ -547,6 +547,17 @@ jobs:
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
           fi
+          # owntone mirrors the composite build step: the validator needs
+          # the brew dependency keg lib dirs for DT_NEEDED resolution and
+          # this re-validation is a separate step without that export.
+          if [ "${PACKAGE}" = "owntone" ]; then
+            owntone_lib_dirs=""
+            for dep in avahi confuse curl ffmpeg@7 json-c libevent libgcrypt libgpg-error libplist libsodium libunistring libwebsockets libxml2 protobuf-c sqlite zlib; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              owntone_lib_dirs="${owntone_lib_dirs:+${owntone_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${owntone_lib_dirs}"
+          fi
           # koito mirrors the composite build step: the Go server links
           # brewed libvips.so.42 plus glib/gio/gobject and this re-validation
           # runs without that export (the deployed LXC host provides

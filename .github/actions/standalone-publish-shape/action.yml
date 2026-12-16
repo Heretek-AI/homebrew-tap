@@ -268,6 +268,22 @@ runs:
         if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "artlite" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ] || [ "${PACKAGE}" = "keila" ] || [ "${PACKAGE}" = "lampa" ] || [ "${PACKAGE}" = "get-iplayer" ] || [ "${PACKAGE}" = "whisper-asr-webservice" ] || [ "${PACKAGE}" = "mantisbt" ] || [ "${PACKAGE}" = "grimmory" ] || [ "${PACKAGE}" = "jellyfin-vue" ] || [ "${PACKAGE}" = "linuxgsm" ] || [ "${PACKAGE}" = "minecraft-server" ] || [ "${PACKAGE}" = "deepdetect" ] || [ "${PACKAGE}" = "artwork-uploader-for-plex" ] || [ "${PACKAGE}" = "openhands" ] || [ "${PACKAGE}" = "thirteen-footladder" ] || [ "${PACKAGE}" = "musicbrainz-server" ] || [ "${PACKAGE}" = "wygiwyh" ] || [ "${PACKAGE}" = "adsb-feeder-image" ] || [ "${PACKAGE}" = "cloudflare-mesh" ] || [ "${PACKAGE}" = "vert" ] || [ "${PACKAGE}" = "ente-io" ] || [ "${PACKAGE}" = "pipped" ] || [ "${PACKAGE}" = "m3u-editor" ] || [ "${PACKAGE}" = "huly" ] || [ "${PACKAGE}" = "koha" ] || [ "${PACKAGE}" = "tldraw" ] || [ "${PACKAGE}" = "plausible" ] || [ "${PACKAGE}" = "xwiki" ] || [ "${PACKAGE}" = "bigbluebutton" ] || [ "${PACKAGE}" = "moodle" ] || [ "${PACKAGE}" = "sillytavern" ] || [ "${PACKAGE}" = "apache-superset" ] || [ "${PACKAGE}" = "psono" ] || [ "${PACKAGE}" = "invokeai" ] || [ "${PACKAGE}" = "alexandrie" ] || [ "${PACKAGE}" = "janitorr" ] || [ "${PACKAGE}" = "web-opendronemap" ] || [ "${PACKAGE}" = "jellyplex-watched" ] || [ "${PACKAGE}" = "ory-dockertest" ] || [ "${PACKAGE}" = "glass-keep" ] || [ "${PACKAGE}" = "diskover-ce" ] || [ "${PACKAGE}" = "farmos" ] || [ "${PACKAGE}" = "hypermind" ] || [ "${PACKAGE}" = "koito" ]; then
           extra_args+=(--script-only)
         fi
+        # owntone links the brewed dependency closure (ffmpeg@7, Avahi,
+        # confuse, curl, json-c, libevent, libgcrypt, libplist, libsodium,
+        # libunistring, libwebsockets, libxml2, protobuf-c, sqlite, zlib).
+        # The builder's internal validator resolves DT_NEEDED only from the
+        # package lib/, LD_LIBRARY_PATH, or fixed system dirs, so export the
+        # brew dependency keg lib dirs for this builder invocation only
+        # (yac/claper precedent). The published standalone host must
+        # provide matching runtime libraries on its loader path.
+        if [ "${PACKAGE}" = "owntone" ]; then
+          owntone_lib_dirs=""
+          for dep in avahi confuse curl ffmpeg@7 json-c libevent libgcrypt libgpg-error libplist libsodium libunistring libwebsockets libxml2 protobuf-c sqlite zlib; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            owntone_lib_dirs="${owntone_lib_dirs:+${owntone_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${owntone_lib_dirs}"
+        fi
         # koito's Go server links brewed libvips.so.42 plus glib/gio/gobject
         # from the vips Requires closure (CGO/bimg), and the Ubuntu runner
         # ships neither, so the builder's validator needs those keg lib dirs
