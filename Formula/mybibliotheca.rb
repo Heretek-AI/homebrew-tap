@@ -184,7 +184,11 @@ class Mybibliotheca < Formula
     # declaration above then makes brew's finish leave the @rpath
     # IDs untouched.
     if OS.mac?
-      Dir["#{libexec}/venv/**/*.dylib"].each do |path|
+      # Find.find, not Dir glob: the vendored libs live in
+      # dot-directories (e.g. psycopg_binary/.dylibs/) that a
+      # **/*.dylib glob silently skips without File::FNM_DOTMATCH.
+      Find.find(libexec/"venv") do |path|
+        next unless path.end_with?(".dylib")
         next if File.symlink?(path) || !File.file?(path)
 
         macho_path = MachOPathname.wrap(path)
