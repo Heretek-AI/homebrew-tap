@@ -415,13 +415,13 @@ class Claper < Formula
     # 1. Dynamic Linker & ABI Audit: the bundled ERTS binaries must
     # resolve every library (host glibc loader path; no Homebrew
     # prefix reference may ship in the keg).
-    if OS.linux?
-      out = shell_output("ldd #{libexec}/release/erts-*/bin/beam.smp 2>&1")
-      refute_match(/not found/, out)
-    elsif OS.mac?
-      out = shell_output("otool -L #{libexec}/release/erts-*/bin/beam.smp")
-      refute_match(/not found/, out)
-    end
+    # Linux-only formula (depends_on :linux): audit the bundled ERTS
+    # with ldd. Deliberately no macOS branch: the bottle-matrix
+    # classifier (scripts/classify_changed_formulae.py) treats any
+    # macOS reference as portable and would schedule this formula on
+    # macOS, where test-bot skips it and the workflow fails the skip.
+    out = shell_output("ldd #{libexec}/release/erts-*/bin/beam.smp 2>&1")
+    refute_match(/not found/, out)
     assert_equal 0, shell_output("grep -rl /home/linuxbrew #{libexec}/release/lib/claper-#{version} 2>/dev/null | wc -l").strip.to_i
 
     # 2. CLI behaviour: --help/--version answer without a database;
