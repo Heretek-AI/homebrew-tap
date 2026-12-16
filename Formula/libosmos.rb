@@ -1,8 +1,8 @@
 class Libosmos < Formula
   desc "HIP inference engine and OpenAI-compatible server for AMD Strix Halo"
   homepage "https://github.com/mrsirg97-rgb/libosmos"
-  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.21.1/osmos-0.21.1.tar.gz"
-  sha256 "701259f37bb706c6cf1ae160a5a800956d85d80a856fab9a0b511a93996cfdac"
+  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.30.0/osmos-0.30.0.tar.gz"
+  sha256 "3ef0f7b6af9655d33c061524d274e2d00c8ed0bcc46f2e4e2c228eb761423156"
   license "MIT"
 
   livecheck do
@@ -111,6 +111,6 @@ class Libosmos < Formula
 
     # 2. CLI Introspection
     assert_match(/osmos/i, pipe_output("#{bin}/osmos-api --version 2>&1"))
-    assert_match(/usage: osmos-api/i, pipe_output("#{bin}/osmos-api --help 2>&1"))
+    assert_match(/usage:\s+osmos-api/i, pipe_output("#{bin}/osmos-api --help 2>&1"))
   end
 end

@@ -973,6 +973,39 @@ class TestPackagesJson(unittest.TestCase):
             ["bin/osmos-api", "bin/osmos-serve"],
         )
 
+    def test_libosmos_registry_version_matches_formula(self):
+        # Regression (PR #164): pkg/packages.json pinned 0.21.1 while the
+        # formula installed 0.30.0, so build-standalone.yml's default path
+        # failed its "built prefix version != requested version" check.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
+        url_version = re.search(r"releases/download/v([^/]+)/", formula)
+        self.assertIsNotNone(url_version, "formula url must carry a v<version> tag")
+        self.assertEqual(data["packages"]["libosmos"]["version"], url_version.group(1))
+
+    def test_libosmos_help_assertion_matches_new_help_format(self):
+        # Regression (PR #164): upstream 0.30.0 prints "usage:" followed by
+        # a newline ("usage:\n  osmos-api ..."), so the old
+        # /usage: osmos-api/ assertion failed `brew test` on the ROCm bottle.
+        # The formula's assertion must accept the newline-separated format.
+        formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
+        match = re.search(
+            r'assert_match\(/(.+?)/i,\s*pipe_output\("#\{bin\}/osmos-api --help',
+            formula,
+        )
+        self.assertIsNotNone(match, "formula must assert on osmos-api --help output")
+        assertion = re.compile(match.group(1), re.IGNORECASE)
+        help_030 = (
+            "usage:\n"
+            "  osmos-api --config <pack-dir|osmos.json> [--port N] [--port-file <path>] [--host A]\n"
+            "  osmos-api --tokenize --model <first shard>\n"
+            "  osmos-api --version | --help | -h\n"
+        )
+        # The pre-0.30.0 single-line shape must no longer be required:
+        # "usage: osmos-api" on one line is absent from the 0.30.0 output.
+        self.assertNotIn("usage: osmos-api", help_030.lower())
+        self.assertRegex(help_030, assertion)
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:
