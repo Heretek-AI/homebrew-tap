@@ -35,8 +35,8 @@ class Lampa < Formula
   # does not make content offline, does not add a personal media
   # library, and does not stop the browser from contacting those
   # external sources; settings, profile, and bookmarks live in the
-  # browser (localStorage) on each device, and nothing is stored on
-  # this host.
+  # browser (localStorage) on each device; nginx access/error
+  # logs render under var/lampa/run/nginx/logs on this host.
   #
   # yumata/lampa is upstream's published static site (the output of
   # lampa-source's `gulp pack_github` pipeline; the source repo's
@@ -59,7 +59,7 @@ class Lampa < Formula
   # claimed by error-pages (PR #222, earliest pushed, keeps the
   # port; whisper-asr-webservice PR #223 and soularr PR #224 also
   # initially claimed it before renumbering to 18046/18047), and
-  # then 18064 when lightrag PR #241 merged to main owning 18064.
+  # then 18064 when lightrag PR #241 merged to main owning 18055.
   # The live chain at renumber time (16 Dec 2026, verified against
   # main and every open PR branch registry) is 18043 error-pages
   # (main), 18044 kanidm (main), 18045 prefetcharr (main,
@@ -67,7 +67,7 @@ class Lampa < Formula
   # soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049
   # stremio-service (PR #229), 18050 itop (PR #228), 18051
   # get-iplayer (PR #227), 18052 redmine (PR #230), 18053
-  # hickory-dns and 18054 photoview (main), 18064 lightrag (main),
+  # hickory-dns and 18054 photoview (main), 18055 lightrag (main),
   # 18056 overtalkerr (main), 18057 inbox-zero (PR #251), 18058
   # immich-power-tools (PR #252), 18059 mantisbt (PR #250), 18060
   # timetracker (PR #253), 18061 notifuse (PR #255), 18062 tryton
@@ -207,6 +207,20 @@ class Lampa < Formula
         printf 'lampa: error: invalid LAMPA_HOST/LAMPA_PORT\n' >&2
         exit 1
       fi
+      # nginx compiles `$` in `root` (and other quoted path tokens)
+      # as a variable reference even inside double quotes, and `\$`
+      # does not escape it (verified against nginx 1.31: `root
+      # "/pkg/lampa$/site"` fails with `invalid variable name`), so
+      # a package path containing `$` cannot be served. Fail before
+      # writing the config rather than producing an nginx.conf that
+      # `nginx -t` rejects at startup. Space/quote/backslash in the
+      # path stay supported via the quoting below.
+      case "$LAMPA_LIBEXEC:$run_dir" in
+      *\$*)
+        printf 'lampa: error: package path must not contain a literal dollar sign ($)\n' >&2
+        exit 1
+        ;;
+      esac
 
       run_dir="$LAMPA_VAR/run/nginx"
       mkdir -p "$run_dir/logs" "$run_dir/tmp/client_body" \
@@ -315,14 +329,17 @@ class Lampa < Formula
       sources; streaming quality and availability depend on them
       and on the viewer's connection. Settings, profile, and
       bookmarks live in the browser (localStorage) on each device;
-      nothing is stored on this host, and there are no accounts
+      only the nginx access/error logs render on this host (under
+      var/lampa/run/nginx/logs), and there are no accounts
       to create here.
 
       The MSX entry (#{libexec}/site/msx/start.json) is baked for
       the loopback bind (http://127.0.0.1:18064/), mirroring
       upstream's Docker build-arg substitution. Behind a reverse
-      proxy, edit that file in the keg to your public origin if
-      you use the MSX client.
+      proxy -- or whenever LAMPA_HOST/LAMPA_PORT change the bind --
+      edit that file in the keg to the reachable origin if
+      you use the MSX client (this applies to the standalone
+      package's staged site copy too).
 
       Non-secret bind overrides (host/port) go through the
       per-service environment file that `brew services` reads on
@@ -405,6 +422,21 @@ class Lampa < Formula
       "LAMPA_PORT=abc #{bin}/lampa 2>&1", 1
     )
     assert_match "invalid LAMPA_HOST", output
+
+    # A package path containing a literal `$` cannot be served:
+    # nginx compiles `$` in `root` as a variable reference even
+    # inside double quotes (verified: `root "/pkg/lampa$/site"`
+    # fails `nginx -t` with `invalid variable name`, and `\$`
+    # does not escape it), so the launcher rejects it before
+    # writing nginx.conf. The stub launcher derives libexec from
+    # its own path (no `$` there), so drive the guard through a
+    # dollar-bearing LAMPA_VAR. Space/quote/backslash paths stay
+    # valid (covered by the quoted-path case below).
+    dollar_output = shell_output(
+      "cd #{testpath} && LAMPA_VAR='./stub-var$dollar' " \
+      "#{stub_launcher} 2>&1", 1
+    )
+    assert_match(/literal dollar sign/, dollar_output)
 
     # 2. Keg layout: the pinned upstream static site, with the
     # Docker-only files dropped and the MSX entry baked for the

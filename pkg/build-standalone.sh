@@ -734,6 +734,16 @@ relocate_lampa() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/lampa"
   [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before collecting or rewriting aliases
+  # (peergos parity): `cp -a` staging preserves a bin symlink, and
+  # the alias scan below would then walk the caller's directory
+  # through it -- `rm -f`/`ln -s` would replace the caller's own
+  # alias with a link into the deleted stage (relativize_links
+  # below aborts only after the damage). Ordinary kegs install a
+  # real bin/ directory.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
   # Cache the resolved launcher (and any bin/ command alias targeting
   # it) BEFORE replacing a symlinked libexec. A relative launcher link
   # such as `../real-launcher` inside a symlinked libexec
@@ -799,7 +809,6 @@ relocate_lampa() {
   printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
 }
 relocate_lampa
-
 
 # YACReaderLibrary standalone relocation. The keg is a Qt6 C++ ELF
 # (bin/YACReaderLibraryServer) plus the web-UI payload under

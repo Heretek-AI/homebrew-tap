@@ -892,7 +892,6 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('license "GPL-2.0-only"', formula)
         self.assertIn('depends_on "nginx"', formula)
         self.assertIn('libexec/"site"', formula)
-        self.assertIn("a299315ae0c738e86c22c4b394dbddd7418cc699", formula)
         self.assertIn("cub.best", formula)
         self.assertIn("Lampac", formula)
         self.assertIn("127.0.0.1:18064", formula)
@@ -918,6 +917,21 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(entry["binaries"], ["bin/lampa"])
         self.assertNotIn("rocm_version", entry)
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        # The URL commit must track the pinned upstream commit: extract
+        # it from the formula URL (autobump rewrites the full SHA on
+        # every upstream-commit bump) and require it to equal the
+        # cpu variant's last_built_commit, so a later commit retaining
+        # app version 3.5.3 does not fail the assertion while the
+        # URL/pin consistency check still holds.
+        url_match = re.search(
+            r"https://github\.com/yumata/lampa/archive/([a-f0-9]{40})\.tar\.gz",
+            formula,
+        )
+        self.assertIsNotNone(url_match)
+        self.assertEqual(
+            url_match.group(1),
+            pins["packages"]["lampa"]["variants"]["cpu"]["last_built_commit"],
+        )
         self.assertEqual(entry["repo"], pins["packages"]["lampa"]["repo"])
         self.assertEqual(pins["packages"]["lampa"]["track"], "commit")
         # Port agreement: registry, formula service and launcher
@@ -925,7 +939,9 @@ class TestPackagesJson(unittest.TestCase):
         # registered tap-facing port (18037/18038 are rybbit's
         # internal backend ports, not tap-facing ports; 18055 is
         # lightrag's on main, so lampa was renumbered).
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
         lampa_port = int(ports["services"]["lampa"]["port"])
         self.assertEqual(lampa_port, 18064)
         service = re.search(r'LAMPA_PORT:\s*"([0-9]+)"', formula)
@@ -945,8 +961,10 @@ class TestPackagesJson(unittest.TestCase):
         # launcher carrying the formula's own generated assignments
         # must rewrite both of them -- including when indented.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('|lampa) script_only=1', workflow)
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        self.assertIn("|lampa) script_only=1", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
         self.assertRegex(builder, r"(?m)^relocate_lampa\s*$")
         func = re.search(r"(?ms)^relocate_lampa\(\) \{.*?^\}", builder)
         self.assertIsNotNone(func)
@@ -960,9 +978,17 @@ class TestPackagesJson(unittest.TestCase):
                 stage = Path(td)
                 launcher = stage / "libexec" / "lampa"
                 launcher.parent.mkdir(parents=True)
-                launcher.write_text("\n".join(indent + line for line in assignments) + "\n", encoding="utf-8")
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
                 script = stage / "run-relocate.sh"
-                script.write_text(f'STAGE_DIR="{stage}"\nINPUT_DIR="{stage}"\n' + func.group(0) + "\nrelocate_lampa\n", encoding="utf-8")
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\nINPUT_DIR="{stage}"\n'
+                    + func.group(0)
+                    + "\nrelocate_lampa\n",
+                    encoding="utf-8",
+                )
                 result = run(["bash", str(script)])
                 self.assertEqual(result.returncode, 0, result.stderr)
                 relocated = launcher.read_text(encoding="utf-8")
@@ -971,6 +997,55 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertIn('/var/lampa}"', relocated)
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
+
+    def test_relocate_lampa_symlinked_bin_rejected(self):
+        # CodeRabbit PR #244: if <prefix>/bin is a symlink, `cp -a`
+        # staging preserves it and the alias scan in relocate_lampa
+        # walks the caller's directory through it -- `rm -f`/`ln -s`
+        # would replace the caller's own alias with a link into the
+        # deleted stage (relativize_links below aborts only after the
+        # retarget). The build must fail before the retarget and
+        # leave the caller's alias unchanged (peergos parity).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_commands = tmp / "real-commands"
+            real_commands.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'LAMPA_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'LAMPA_VAR_DEFAULT="/opt/brew/var/lampa"\n'
+            )
+            (prefix / "libexec").mkdir()
+            (prefix / "libexec" / "lampa").write_text(original, encoding="utf-8")
+            (real_commands / "lampa").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_commands, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "lampa",
+                    "--version",
+                    "3.5.3.20261213070401-gita299315",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            # The caller's original alias must be untouched.
+            self.assertEqual(
+                (real_commands / "lampa").read_text(encoding="utf-8"), original
+            )
 
     def test_error_pages_go_server_and_port(self):
         # error-pages is a genuine zero-dependency Go HTTP server
