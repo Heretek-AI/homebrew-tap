@@ -76,6 +76,7 @@ class TestOvertalkerrLauncher(unittest.TestCase):
         cls.launcher_source = launcher.read_text(encoding="utf-8")
 
         stub = root / "stub"
+        cls.stub = stub
         (stub / "gunicorn" / "app").mkdir(parents=True)
         (stub / "dotenv.py").write_text(
             textwrap.dedent("""\
@@ -88,6 +89,16 @@ class TestOvertalkerrLauncher(unittest.TestCase):
                     payload = {"kind": "dotenv", "path": str(dotenv_path), "override": override}
                     with open(record, "a", encoding="utf-8") as fh:
                         fh.write(json.dumps(payload) + chr(10))
+                if dotenv_path and os.path.isfile(dotenv_path):
+                    with open(dotenv_path, encoding="utf-8") as fh:
+                        for line in fh:
+                            line = line.strip()
+                            if not line or line.startswith("#") or "=" not in line:
+                                continue
+                            key, _, value = line.partition("=")
+                            key = key.strip()
+                            if override or key not in os.environ:
+                                os.environ[key] = value.strip()
                 return False
             """)
         )
@@ -133,6 +144,25 @@ class TestOvertalkerrLauncher(unittest.TestCase):
             for line in cls.record.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        # Extract the two `python -c` bodies from the launcher source
+        # so ordering (dotenv load before DATABASE_URL setdefault) can
+        # be asserted directly.
+        cls.py_calls: list = []
+        for line in launcher.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if '"${venv_python}" -c ' in line:
+                start = stripped.find("'", stripped.find("-c")) + 1
+                body = stripped[start:].rstrip(" \\").rstrip("'")
+                cls.py_calls.append(
+                    {
+                        "kind": "python-c",
+                        "dotenv_pos": body.find("load_dotenv"),
+                        "setdefault_pos": body.find('setdefault("DATABASE_URL"'),
+                    }
+                )
+        # Record file for the .env-only DATABASE_URL case below.
+        cls.record_envonly = root / "record-envonly.jsonl"
+        cls.record_envonly.write_text("", encoding="utf-8")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -152,12 +182,80 @@ class TestOvertalkerrLauncher(unittest.TestCase):
         # preflight passed. Both the preflight and the process that
         # starts gunicorn must load the state .env explicitly with
         # override=False (process environment keeps precedence).
+        #
+        # Companion ordering regression: the DATABASE_URL default must
+        # be applied with setdefault only AFTER that load, so a
+        # .env-supplied value wins. The old launcher exported a shell
+        # default first, which load_dotenv(override=False) then kept
+        # over .env, silently using the default database.
         dotenv_calls = [r for r in self.records if r["kind"] == "dotenv"]
         self.assertEqual(len(dotenv_calls), 2)
         expected = str(self.prefix / "var" / "overtalkerr" / ".env")
         for call in dotenv_calls:
             self.assertEqual(call["path"], expected)
             self.assertIs(call["override"], False)
+        # Both extracted python -c bodies must setdefault DATABASE_URL
+        # after the dotenv load.
+        bodies = [c for c in self.py_calls if c["kind"] == "python-c"]
+        self.assertEqual(len(bodies), 2)
+        for body in bodies:
+            self.assertLess(
+                body["dotenv_pos"],
+                body["setdefault_pos"],
+                "DATABASE_URL default must apply after the .env load",
+            )
+        self.assertNotIn(
+            "export DATABASE_URL=",
+            self.launcher_source,
+            "launcher must not export a DATABASE_URL shell default; "
+            "the default is applied in-process after the .env load",
+        )
+
+    def test_dotenv_only_database_url_is_honoured(self) -> None:
+        # A custom DATABASE_URL supplied only through var/.env must
+        # reach db.py: replicate the launcher's in-process ordering
+        # against a stub app that records the effective DATABASE_URL
+        # the way db.py reads it at import (os.getenv with the
+        # cwd-relative default).
+        custom = "sqlite:///" + str(self.prefix / "var" / "custom.db")
+        var_dir = self.prefix / "var" / "envonly"
+        var_dir.mkdir(parents=True, exist_ok=True)
+        (var_dir / ".env").write_text("DATABASE_URL=" + custom + "\n")
+        (var_dir / "app.py").write_text(
+            "import json, os\n"
+            "url = os.getenv('DATABASE_URL', 'sqlite:///./overtalkerr.db')\n"
+            "rec = os.environ.get('OT_STUB_RECORD')\n"
+            "assert rec, 'missing OT_STUB_RECORD'\n"
+            "open(rec, 'a').write(json.dumps({'database_url': url}) + chr(10))\n"
+        )
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(self.stub)
+        env["OT_STUB_RECORD"] = str(self.record_envonly)
+        for key in ("DATABASE_URL", "SECRET_KEY"):
+            env.pop(key, None)
+        script = (
+            "import os; from dotenv import load_dotenv; "
+            "load_dotenv(dotenv_path=os.path.join(os.getcwd(), '.env'), override=False); "
+            "os.environ.setdefault('DATABASE_URL', 'sqlite:///' + os.path.join(os.getcwd(), 'overtalkerr.db')); "
+            "import app"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            env=env,
+            cwd=str(var_dir),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, "stub import failed: " + result.stderr)
+        db_records = [
+            json.loads(line)
+            for line in self.record_envonly.read_text(encoding="utf-8").splitlines()
+            if line.strip() and "database_url" in line
+        ]
+        self.assertEqual(len(db_records), 1)
+        self.assertEqual(db_records[0]["database_url"], custom)
 
     def test_gunicorn_started_with_upstream_argv(self) -> None:
         gunicorn_calls = [r for r in self.records if r["kind"] == "gunicorn"]
@@ -191,6 +289,13 @@ class TestOvertalkerrDocs(unittest.TestCase):
         self.assertIn("/alexa", flat)
         self.assertIn("/api/config", flat)
         self.assertIn("never be publicly", flat)
+        # Upstream voice-route auth gap (CodeRabbit PR #248): neither
+        # /voice (no caller auth) nor /alexa (no signature check) is
+        # protected by TLS alone.
+        self.assertIn("does not authenticate", flat)
+        self.assertIn("/voice", flat)
+        self.assertIn("Alexa signatures", flat)
+        self.assertIn("TLS alone does not protect", flat)
 
     def test_readme_env_path_and_allowlist_match_caveat(self) -> None:
         readme = README.read_text(encoding="utf-8")

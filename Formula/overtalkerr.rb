@@ -217,12 +217,16 @@ class Overtalkerr < Formula
       var_root="${OVERTALKERR_VAR:-$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "${launcher_dir}")")")")/var/overtalkerr}"
       mkdir -p -- "${var_root}"
 
-      # Upstream defaults DATABASE_URL to sqlite:///./overtalkerr.db
-      # (cwd-relative); pin the default into the state root instead.
-      # An operator-supplied DATABASE_URL still wins, but only the
-      # SQLite form is supported by this formula (no PostgreSQL or
-      # MySQL driver is bundled; see caveats).
-      export DATABASE_URL="${DATABASE_URL:-sqlite:///${var_root}/overtalkerr.db}"
+      # No DATABASE_URL export here: upstream defaults it to
+      # sqlite:///./overtalkerr.db (cwd-relative) and both Python
+      # invocations below apply the state-root default with
+      # os.environ.setdefault *after* loading the state .env, so a
+      # DATABASE_URL set in .env is honoured. Exporting a shell
+      # default first would pin it into the process environment and
+      # load_dotenv(override=False) would then keep it over the
+      # .env value. An operator-supplied DATABASE_URL still wins,
+      # but only the SQLite form is supported by this formula (no
+      # PostgreSQL or MySQL driver is bundled; see caveats).
       export PYTHONPATH="${launcher_dir}${PYTHONPATH:+:${PYTHONPATH}}"
 
       workers="${OVERTALKERR_WORKERS:-2}"
@@ -251,14 +255,21 @@ class Overtalkerr < Formula
       # session_state already exists".
       #
       # Both invocations load the state .env explicitly
-      # (override=False, so real environment values still win).
+      # (override=False, so real environment values still win) and
+      # only then apply the DATABASE_URL fallback with setdefault,
+      # so a custom database URL supplied only through .env is used.
       # config.py's bare load_dotenv() cannot be relied on here:
       # python-dotenv 1.0.1 searches from the caller's file
       # (libexec) when __main__ has a __file__ (`python -m
       # gunicorn`) and only falls back to the cwd for `python -c`
       # / REPL, so under `-m gunicorn` the workers would miss
-      # var/.env even though this cwd-based preflight passes.
-      config_check="$("${venv_python}" -c 'import os; from dotenv import load_dotenv; load_dotenv(dotenv_path=os.path.join(os.getcwd(), ".env"), override=False); import app' 2>&1)" || {
+      # var/.env even though this cwd-based preflight passes. The
+      # same ordering bug applies to DATABASE_URL: exporting a
+      # shell default first would pin it into the process
+      # environment and load_dotenv(override=False) would keep it
+      # over a .env-supplied value, silently using the default
+      # database instead of the configured one.
+      config_check="$("${venv_python}" -c 'import os; from dotenv import load_dotenv; load_dotenv(dotenv_path=os.path.join(os.getcwd(), ".env"), override=False); os.environ.setdefault("DATABASE_URL", "sqlite:///" + os.path.join(os.getcwd(), "overtalkerr.db")); import app' 2>&1)" || {
         printf '%s\n' "${config_check}" >&2
         printf '%s\n' \\
           'overtalkerr: configuration is incomplete; supply SECRET_KEY,' \\
@@ -266,7 +277,7 @@ class Overtalkerr < Formula
           'file or var/overtalkerr/.env (see: brew info heretek-ai/tap/overtalkerr).' >&2
         exit 1
       }
-      exec "${venv_python}" -c 'import os, sys; from dotenv import load_dotenv; load_dotenv(dotenv_path=os.path.join(os.getcwd(), ".env"), override=False); sys.argv[0] = "gunicorn"; from gunicorn.app.wsgiapp import run; run()' \\
+      exec "${venv_python}" -c 'import os, sys; from dotenv import load_dotenv; load_dotenv(dotenv_path=os.path.join(os.getcwd(), ".env"), override=False); os.environ.setdefault("DATABASE_URL", "sqlite:///" + os.path.join(os.getcwd(), "overtalkerr.db")); sys.argv[0] = "gunicorn"; from gunicorn.app.wsgiapp import run; run()' \\
         --bind "127.0.0.1:${OVERTALKERR_PORT:-18056}" \\
         --workers "${workers}" \\
         --worker-class gthread \\
@@ -374,10 +385,15 @@ class Overtalkerr < Formula
       Alexa requires a public HTTPS endpoint with a valid certificate
       reaching this service, so front the loopback bind with your own
       TLS reverse proxy (or tunnel) and point PUBLIC_BASE_URL at it;
-      TLS termination is not bundled. Forward only the voice webhook
-      routes you actually use through the proxy (/alexa for Alexa,
-      /voice for Siri Shortcuts; /homeassistant only on a trusted LAN
-      or with HA_WEBHOOK_SECRET set) and keep everything else
+      TLS termination is not bundled. Upstream does not authenticate
+      /voice or verify Alexa signatures on /alexa (its docstring
+      notwithstanding), so TLS alone does not protect either route.
+      Put /voice behind proxy authentication that Siri Shortcuts can
+      send, or keep it private. Expose /alexa only if you accept that
+      gap. Forward /homeassistant only on a trusted LAN or with
+      HA_WEBHOOK_SECRET set. Forward only the voice webhook routes
+      you actually use through the proxy (/alexa for Alexa,
+      /voice for Siri Shortcuts) and keep everything else
       private: /, /api/stats, /api/update, /cleanup, /config,
       /api/config and its subpaths, and /test must never be publicly
       reachable without proxy authentication in front of them.
