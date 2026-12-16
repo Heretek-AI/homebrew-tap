@@ -861,6 +861,14 @@
           "--help"
         ]
       }
+    },
+    "timetracker": {
+      "binaries": [
+        "bin/timetracker"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
   }
 }
