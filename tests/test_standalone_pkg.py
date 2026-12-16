@@ -4778,7 +4778,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "ente-io" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- ente-io", workflow)
-        self.assertIn("|ente-io) script_only=1 ;;", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])ente\-io(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         specs = json.loads(
             (REPO_ROOT / ".github" / "validation-specs.json").read_text(
                 encoding="utf-8"
