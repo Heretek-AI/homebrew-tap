@@ -541,14 +541,26 @@ class Vaultls < Formula
       "the app should be behind a reverse proxy for TLS
       handling".
 
-      One environment variable is required before the service
-      can start: VAULTLS_API_SECRET, a 256-bit base64 string
-      (Rocket secret key). The backend exits immediately without
-      it, and the launcher checks for it up front. Supply it
-      through the per-service environment file that
-      `brew services` reads on every (re)start (Homebrew
-      6.0.15+; it persists across upgrades). Never commit it to
-      this formula. Resolve the config home the way brew does
+      One secret is required before the service can start:
+      VAULTLS_API_SECRET, a 256-bit base64 string (Rocket secret
+      key). The backend exits immediately without it, and the
+      launcher checks for it up front. Provision it at
+      /run/secrets/VAULTLS_API_SECRET (upstream get_secret()), for
+      example with systemd-tmpfiles or your LXC setup, mode 0600
+      and readable by the user running the service. Never put it
+      in the brew-services env file and never commit it to this
+      formula: Homebrew serializes env-file values into the
+      generated systemd unit, which it installs mode 0644, so
+      other local users could read the secret. Generate it with:
+        openssl rand -base64 32
+      Restart the (non-sudo) user service:
+        brew services restart vaultls
+      For a direct shell launch you can instead export
+      VAULTLS_API_SECRET in your own shell. Non-secret settings
+      (VAULTLS_INSECURE, VAULTLS_HOST, VAULTLS_PORT, ...) may still
+      go in the per-service environment file that `brew services`
+      reads on every (re)start (Homebrew 6.0.15+; it persists
+      across upgrades). Resolve the config home the way brew does
       (XDG vars win over ~/.homebrew):
         if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
           config_home="$XDG_CONFIG_HOME/homebrew"
@@ -561,27 +573,12 @@ class Vaultls < Formula
         mkdir -p "$(dirname -- "$env_file")"
         touch "$env_file" && chmod 600 "$env_file"
         $EDITOR "$env_file"
-      Add one KEY=value line (no quotes), generating the secret
-      with:
-        openssl rand -base64 32
-        VAULTLS_API_SECRET=<that output>
-      Then restart the (non-sudo) user service:
-        brew services restart vaultls
       Homebrew skips the file if it is group- or world-writable
       (hence 600 above) and ignores overrides for root/`sudo`
       services, so keep the default user service. On Homebrew
       < 6.0.15 the env file is ignored: upgrade Homebrew, or run
       `vaultls` directly with VAULTLS_API_SECRET set in your
-      shell instead of via the service. As an alternative the
-      backend also reads the secret from
-      /run/secrets/VAULTLS_API_SECRET (upstream get_secret()),
-      e.g. provisioned by systemd-tmpfiles or your LXC setup.
-      WARNING: Homebrew merges the service env file into the
-      generated service unit, which it installs mode 0644, so
-      the secret becomes readable by other local users who can
-      traverse your home directory. Prefer the /run/secrets file
-      on multi-user hosts, or run `vaultls` directly with the
-      variable in your own shell.
+      shell instead of via the service.
 
       The brew service sets VAULTLS_HOST=127.0.0.1,
       VAULTLS_PORT=18063 and VAULTLS_INSECURE=true. The last one
@@ -820,13 +817,15 @@ class Vaultls < Formula
     assert_match "ROCKET_ADDRESS=127.0.0.1", backend_out
 
     # 5. Service wiring and secret handling stay documented in
-    # caveats and must not leak into the generated unit: the
-    # secret is supplied via the brew-services env file, never
-    # baked into environment_variables.
+    # caveats and must not leak into the generated unit: the secret
+    # is provisioned at /run/secrets/VAULTLS_API_SECRET (not the
+    # brew-services env file), never baked into environment_variables.
     assert_match "127.0.0.1:18063", caveats
     assert_match "vaultls.env", caveats
     assert_match "chmod 600", caveats
     assert_match "VAULTLS_API_SECRET", caveats
+    assert_match "/run/secrets/VAULTLS_API_SECRET", caveats
+    refute_match "VAULTLS_API_SECRET=<", caveats
     # Linux-only formula (depends_on :linux): only the systemd
     # unit is ever generated.
     generated = service.to_systemd_unit

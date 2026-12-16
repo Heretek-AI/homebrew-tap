@@ -256,6 +256,21 @@ class TestVaultlsRuntime(unittest.TestCase):
         self.assertIn('"/run/secrets/VAULTLS_API_SECRET"', test_block)
         self.assertIn('(testpath/"missing-secrets/VAULTLS_API_SECRET")', test_block)
 
+    def test_caveats_and_readme_direct_secret_to_run_secrets(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        match = re.search(r"  def caveats\n(.*?)\n  end\n", source, re.DOTALL)
+        self.assertIsNotNone(match, "missing caveats block")
+        caveats = match.group(1)
+        self.assertIn("/run/secrets/VAULTLS_API_SECRET", caveats)
+        self.assertNotIn("VAULTLS_API_SECRET=", caveats)
+        self.assertIn("mode 0644", caveats)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        section = readme.split("### vaultls\n", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("/run/secrets/VAULTLS_API_SECRET", section)
+        self.assertNotIn("VAULTLS_API_SECRET in the brew-services env file", section)
+        self.assertNotIn("supplied via the per-service env file", section)
+        self.assertIn("never in the brew-services env file", section)
+
 
 if __name__ == "__main__":
     unittest.main()

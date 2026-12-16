@@ -1511,7 +1511,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 90,
-      "formula_sha256": "132a5525e792d79c15ecd7cdda867750bdb4a8064f2370a02f88ce07a8de5d1a",
+      "formula_sha256": "d1558f99c504efdb64dd306d25e2220c4cfcd59ad71007b4ff3bab2bbf67b62e",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2043,7 +2043,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 120,
-      "formula_sha256": "2350feaba32f29600d2c638441abd76a77c9735699d4786355929cdcfe7c301b",
+      "formula_sha256": "ed8d35f7b050e8642ac8f490a11d5970289da3ead4c6bd5556ebff9abd3e63b6",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2081,7 +2081,7 @@
       "branch": "develop",
       "track": "release",
       "timeout_minutes": 90,
-      "formula_sha256": "c5f27ec249788b8ffe37d186ab0fff9adef292084e231a41c6ec88b9a65a7587",
+      "formula_sha256": "77dea4429156b1c58165713a245ad46e5b2e703baf7597d68f7a9fb10318c79e",
       "variants": {
         "cpu": {
           "status": "enabled",
