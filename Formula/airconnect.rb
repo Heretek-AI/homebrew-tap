@@ -203,16 +203,14 @@ class Airconnect < Formula
       fi
 
       # Portable supervision loop (no `wait -n`, which Bash 3.2 on macOS
-      # lacks): keep running while at least one bridge process is alive.
+      # lacks): exit as soon as any selected bridge process exits so the
+      # service manager can restart the combined service (or the single
+      # selected bridge).
       while true; do
-        alive=0
-        if [[ -n "$airupnp_pid" ]] && kill -0 "$airupnp_pid" 2>/dev/null; then
-          alive=1
+        if [[ -n "$airupnp_pid" ]] && ! kill -0 "$airupnp_pid" 2>/dev/null; then
+          break
         fi
-        if [[ -n "$aircast_pid" ]] && kill -0 "$aircast_pid" 2>/dev/null; then
-          alive=1
-        fi
-        if (( alive == 0 )); then
+        if [[ -n "$aircast_pid" ]] && ! kill -0 "$aircast_pid" 2>/dev/null; then
           break
         fi
         sleep 2
@@ -388,7 +386,8 @@ class Airconnect < Formula
     # 4. Supervisor stays Bash 3.2 compatible (no `wait -n`) and starts both
     #    bridges by default.
     supervisor = (libexec/"airconnect-service").read
-    refute_includes supervisor, "wait -n"
+    supervisor_code = supervisor.lines.reject { |line| line.lstrip.start_with?("#") }.join
+    refute_match(/\bwait\s+-n\b/, supervisor_code)
     assert_includes supervisor, 'AIRCONNECT_SERVICES="${AIRCONNECT_SERVICES:-both}"'
     assert_includes supervisor, "airupnp\" -l 1000:2000 -k -Z &"
     assert_includes supervisor, "aircast\" -k -Z &"
