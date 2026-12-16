@@ -378,6 +378,44 @@
       },
       "timeout_minutes": 90
     },
+    "artlite": {
+      "formula": "artlite",
+      "remote": "https://github.com/artlite-project/artlite.git",
+      "repo": "artlite-project/artlite",
+      "branch": "main",
+      "track": "commit",
+      "formula_sha256": "9a19199592a269320f30a4f9cbb916424b7b4247983db818d7662bf132066ebb",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Artlite targets AMD XDNA 2 NPUs only; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only NPU inference engine; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Runs on the XDNA 2 NPU through amdxdna (/dev/accel/accel0), not ROCm GPUs"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      },
+      "timeout_minutes": 120
+    },
     "lemmy": {
       "formula": "lemmy",
       "remote": "https://github.com/LemmyNet/lemmy.git",

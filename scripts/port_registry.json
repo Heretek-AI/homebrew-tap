@@ -367,6 +367,12 @@
       "executable": "openhands",
       "configurable": true,
       "notes": "Set with PORT=18148 OH_BIND_HOST=127.0.0.1 in the service environment (launcher defaults; upstream's Docker/ingress default is 8000). The keg is the built Agent Canvas static frontend plus launcher; the agent-server (1.69.0) and automation (1.40.0) services are fetched from PyPI by uvx on first launch. Internal loopback ports are 18149 (agent-server), 18150 (automation), 18152 (static frontend, distinct from artwork-uploader-for-plex's tap port 18151) and 19149 (bundled editor, reached under /vscode on the same origin); none is tap-facing. 18148 is the wave54c assigned port outside the former 18000-18099 sub-range (reserved_range extended to 18199 for the parallel wave allocation)."
+    },
+    "artlite": {
+      "port": 18160,
+      "executable": "artlite-server",
+      "configurable": true,
+      "notes": "Set with ARTLITE_HOST=127.0.0.1 ARTLITE_PORT=18160 in the service environment (wrapper defaults passed to upstream as --host/--port; explicit --host/--port flags win). Router mode serves every GGUF model under var/artlite/models (ARTLITE_MODELS_DIR override; upstream default ~/.artlite/models) and the server API has no API key by default. Upstream default is 127.0.0.1:8080. Renumbered from 18065 to 18160 to resolve a wave53c port collision: crucible (PR #264) moved from 18065 to 18159 and glass-keep (PR #274) keeps 18065 because its ProxmoxVE installer already targets 18065. 18160 is the next free sequential tap-facing port after 18159. Requires an AMD XDNA 2 NPU (/dev/accel/accel0, amdxdna), Python 3.12-3.14, uv, cmake >= 3.20, a C++23 compiler, pkg-config and libdrm development files for first-run uv sync; no models are bundled."
     }
   }
 }

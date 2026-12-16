@@ -276,6 +276,28 @@ Open `http://127.0.0.1:18151/` and configure the external Plex server in the Set
 State lives under `$(brew --prefix)/var/artwork-uploader-for-plex`: `config/config.json` (mode 600; holds the Plex token, OIDC client secret, webhook token, basic-auth hash and schedules), `config/.plex_client_id`, `config/asset_index.db`, `config/run_history.json`, `bulk_imports/`, `logs/` and the upload/download staging directories. `post_install_steps` seeds `var/artwork-uploader-for-plex/config/config.json` once from the pristine `share/artwork-uploader-for-plex/config.json.example` sample when absent and never overwrites an operator-edited file; `.plex_client_id` keeps the Plex device identifier stable so restarts do not register new Plex devices. Keep `config/config.json` private and back up the var tree (not in the versioned keg). Kometa asset-directory mode needs only an operator-set writable `kometa_base` path; "Run Kometa on new or updated assets" requires the Docker CLI and a reachable Docker daemon/socket running a Kometa container (upstream's Compose example mounts `docker.sock`), which this formula and standalone package do not bundle — use the asset-directory path with your own Kometa schedule instead. Plex local-media-assets mode writes beside media files and needs filesystem access to those folders.
 
 The standalone package (`artwork-uploader-for-plex-1.7.0-linux-x86_64.tar.zst`) carries the same launcher, sources and pinned wheels with `$ORIGIN` RPATHs on every ELF: relocation rewrites the launcher's Python path to `python3.14` from PATH and defaults the var tree to `<package>/var/artwork-uploader-for-plex` (`ARTWORK_UPLOADER_VAR` still overrides). The host must provide CPython 3.14 and the usual glibc/zlib loader libraries; run `./bin/artwork-uploader-for-plex` with `ARTWORK_UPLOADER_HOST`/`ARTWORK_UPLOADER_PORT` in the environment for a non-default bind. License: upstream's `core/__version__.py` declares MIT, but the release asset ships no `LICENSE` file, so the formula records `:cannot_represent`; consult upstream for the actual terms.
+
+### artlite
+
+**Upstream:** [artlite-project/artlite](https://github.com/artlite-project/artlite)
+**Purpose:** AMD XDNA 2 NPU (`/dev/accel/accel0`, `amdxdna`) inference engine with an MLIR-AIE JIT compiler: OpenAI- and Anthropic-compatible HTTP server (`artlite-server`), CLI (`artlite-cli`), benchmark (`artlite-bench`) and NPU probe (`artlite-probe`). Serves chat/completions, Responses and Messages APIs, embeddings (`/v1/embeddings`), reranking (`/v1/rerank`), decision models (`/v1/systemone`, `/classify`), speech (`/v1/audio/transcriptions`, `/v1/audio/speech`, `/v1/realtime`) and image generation from GGUF/checkpoint models.
+**Platforms/backends:** Linux x86_64 only; requires an AMD Ryzen AI XDNA 2 NPU (Strix Point, Krackan Point or Strix Halo) with the `amdxdna` driver and access to `/dev/accel/accel0` (`render` group). Upstream is a Python 3.12–3.14 project whose `scikit-build-core`/nanobind native module is built by `uv sync --locked --no-dev`; this tap does not bundle a Python runtime or compiled extension in the keg.
+**Options:** None.
+**Commands:** `artlite-server` (OpenAI/Anthropic-compatible server and web chat; router mode when `-m` is omitted), `artlite-cli` (text/images/speech CLI), `artlite-bench` (llama-bench-style prompt/generation benchmark), `artlite-probe` (NPU clock, dispatch round-trip and DDR rates; `--pages`, `--kinds`, `--diagnose`).
+
+```bash
+artlite-server --help
+artlite-server                             # router mode on 127.0.0.1:18160
+artlite-probe                              # NPU hardware probe (~1 minute)
+artlite-cli -m org/repo/model.gguf -p "Factorize x^2 + x - 6"
+artlite-bench -m org/repo/model.gguf -p 1024 -n 128
+```
+
+The keg holds only locked upstream source, shell wrappers and metadata (`libexec/artlite-src`); the Python venv, compiled Artlite extension, models and JIT build cache live under `$(brew --prefix)/var/artlite` (`xdna/` runtime state, `models/`, `cache/`). The first runtime-creating invocation copies the source to `var/artlite/xdna/src-<version>` and runs `uv sync --locked --no-dev` there, creating a Python 3.12–3.14 venv under `var/artlite/xdna` and building the C++23 native module. That needs network access and 8 GiB free; preflight requires `cmake` ≥ 3.20, a C++23 compiler (GCC 14+ or Clang 19+, e.g. `g++-14`/`clang++-19`), `pkg-config` with `libdrm` development files (`libdrm-dev`), Python 3.12–3.14 and `uv`. If the host Python lacks `Python.h` (as Debian's bare `python3` can), the bootstrap lets `uv` provide a managed Python 3.13 with headers (the C++ compiler still comes from the host). `artlite-* --help` and `--version` skip setup; management is via the keg helper (`libexec/artlite-bootstrap --status|--check|--repair|--reset --yes|--log`).
+
+The brew service binds `127.0.0.1:18160` (tap port registry; upstream defaults to `127.0.0.1:8080`). `ARTLITE_HOST`/`ARTLITE_PORT` override the wrapper defaults and explicit `--host`/`--port` flags win. The models directory defaults to `$(brew --prefix)/var/artlite/models` (`ARTLITE_MODELS_DIR` overrides; upstream default `~/.artlite/models`), the JIT build cache to `$(brew --prefix)/var/artlite/cache` (`ARTLITE_CACHE_DIR`). Router mode loads models on demand from that directory; no models are downloaded by default and no models are bundled. Logs go to `$(brew --prefix)/var/log/artlite.log`. The API has no API key by default: keep it on loopback or a trusted network, and put a TLS reverse proxy in front before exposing it. The NPU driver and `/dev/accel/accel0` belong to the host; this formula performs no passthrough, and the service sets `LimitMEMLOCK=infinity` (the host/LXC hard locked-memory limit may still need raising, e.g. `lxc.prlimit.memlock`). There is no NPU hardware live test in tap CI: formula tests cover the text-keg layout, wrapper help/version/status and no-bootstrap path only.
+
+The standalone package (`artlite-<version>-linux-x86_64.tar.zst`) ships the same text keg with package-relative wrappers, resolves `python3` (3.12–3.14) and `uv` from PATH, and sets `ARTLITE_ALLOW_ROOT=1` so root/LXC consumers can run first-run setup (the Homebrew keg keeps the root refusal). The target host must provide `uv`, `cmake` ≥ 3.20, a C++23 compiler, `pkg-config` and `libdrm` development files, plus Python 3.12–3.14 (or let uv fetch a managed 3.13 when the system interpreter lacks headers); models and cache default under `<package>/var/artlite`. This is the package consumed by the ProxmoxVE Artlite LXC installer (`tap_pkg_install artlite`).
 ### bluesky-pds
 
 **Upstream:** [bluesky-social/pds](https://github.com/bluesky-social/pds)
@@ -1596,6 +1618,7 @@ Service logs live under `$(brew --prefix)/var/log/`. Where a service block defin
 ## Service port registry
 
 
+[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18199` for its own services. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
 The table between the generated markers is maintained from the registry.
 
 <!-- BEGIN GENERATED: port-registry -->

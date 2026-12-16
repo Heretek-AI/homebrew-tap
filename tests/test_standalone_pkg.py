@@ -2971,6 +2971,221 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18156", body)
         self.assertIn("paywall", body)
 
+    def test_artlite_standalone_registration_and_text_keg(self):
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("artlite", data["packages"])
+        entry = data["packages"]["artlite"]
+        formula = (REPO_ROOT / "Formula" / "artlite.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "artlite")
+        self.assertEqual(entry["repo"], "artlite-project/artlite")
+        self.assertEqual(entry["version"], "0.1.0.20261216150617-git865b3b1")
+        self.assertEqual(
+            entry["binaries"],
+            [
+                "bin/artlite-server",
+                "bin/artlite-cli",
+                "bin/artlite-bench",
+                "bin/artlite-probe",
+            ],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            "https://github.com/artlite-project/artlite/archive/"
+            "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40.tar.gz",
+            formula,
+        )
+        self.assertIn(
+            'sha256 "01ed3f98c0112e99931ff99bf298b8a664af7b4bba172c3990398233f24283bd"',
+            formula,
+        )
+        for fragment in (
+            "depends_on arch: :x86_64",
+            "depends_on :linux",
+            'depends_on "python@3.12"',
+            'depends_on "uv"',
+            "artlite-server",
+            "artlite-cli",
+            "artlite-bench",
+            "artlite-probe",
+            "uv sync --locked --no-dev",
+            "18160",
+        ):
+            self.assertIn(fragment, formula)
+        # The note must carry the text-keg boundary, host prerequisites,
+        # loopback port and the XDNA 2 NPU requirement.
+        for fragment in (
+            "Text keg",
+            "var/artlite/xdna",
+            "Python 3.12-3.14",
+            "uv",
+            "cmake >= 3.20",
+            "C++23 compiler",
+            "libdrm",
+            "18160",
+            "XDNA 2",
+            "ARTLITE_ALLOW_ROOT=1",
+            "relocate_artlite",
+        ):
+            self.assertIn(fragment, entry["note"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["artlite"]["port"]), 18160)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18160
+        }
+        self.assertEqual(claimed, {"artlite": 18160})
+        service = re.search(r"service do\n(.*?)\n  end", formula, re.DOTALL)
+        self.assertIsNotNone(service)
+        self.assertIn('"--port", "18160"', service.group(1))
+        self.assertIn("ARTLITE_PORT", service.group(1))
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["artlite"]
+        self.assertEqual(pin["repo"], "artlite-project/artlite")
+        self.assertEqual(pin["track"], "commit")
+        self.assertEqual(pin["branch"], "main")
+        self.assertEqual(
+            pin["variants"]["cpu"]["last_built_commit"],
+            "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
+        )
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )["formulas"]["artlite"]
+        self.assertEqual(specs["binaries"], entry["binaries"])
+        self.assertEqual(specs["cpu"]["required_libs"], [])
+        self.assertEqual(
+            specs["cpu"]["version_cmd"], ["bin/artlite-server", "--version"]
+        )
+        self.assertEqual(specs["cpu"]["help_cmd"], ["bin/artlite-server", "--help"])
+
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- artlite", workflow)
+        self.assertIn(
+            "artlite",
+            workflow.split("description: Package to build", 1)[1].splitlines()[0],
+        )
+        script_only_workflow = re.search(
+            r'case "\$\{PACKAGE\}" in\n\s+([^\n]*)script_only=1', workflow
+        )
+        self.assertIsNotNone(script_only_workflow)
+        self.assertIn("artlite", script_only_workflow.group(1).split("|"))
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        script_only_composite = re.search(
+            r"if \[ \"\$\{PACKAGE\}\" = \"kyojin\" \][^\n]*\n[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only_composite)
+        self.assertIn('[ "${PACKAGE}" = "artlite" ]', script_only_composite.group(0))
+
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_artlite()", builder)
+        self.assertIn('ARTLITE_PYTHON="python3"', builder)
+        self.assertIn("ARTLITE_ALLOW_ROOT=1", builder)
+
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`artlite`](#artlite) |", readme)
+        artlite = readme.index("\n### artlite\n")
+        bluesky = readme.index("\n### bluesky-pds\n")
+        self.assertLess(artlite, bluesky)
+        section = readme[artlite:bluesky]
+        self.assertIn("artlite-project/artlite", section)
+        self.assertIn("18160", section)
+        self.assertIn("XDNA 2", section)
+
+    def test_relocate_artlite_nondefault_prefix_and_root(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            libexec = prefix / "libexec"
+            libexec.mkdir()
+            (libexec / "artlite-version").write_text(
+                'ARTLITE_VERSION="0.1.0.test"\n'
+                'ARTLITE_SOURCE_DIR="/opt/brew/opt/artlite/libexec/artlite-src"\n'
+                'ARTLITE_VAR_ROOT="/opt/brew/var/artlite"\n'
+                'ARTLITE_PYTHON="/opt/brew/opt/python@3.12/bin/python3.12"\n'
+                'ARTLITE_UV="/opt/brew/opt/uv/bin/uv"\n',
+                encoding="utf-8",
+            )
+            (libexec / "artlite-common.sh").write_text(
+                '#!/usr/bin/env bash\nsource "/opt/brew/opt/artlite/libexec/artlite-version"\n',
+                encoding="utf-8",
+            )
+            (libexec / "artlite-bootstrap").write_text(
+                "#!/usr/bin/env bash\n"
+                'source "/opt/brew/opt/artlite/libexec/artlite-common.sh"\n'
+                'exec "/opt/brew/opt/artlite/libexec/artlite-state-current.py"\n',
+                encoding="utf-8",
+            )
+            wrapper = libexec / "artlite-server"
+            wrapper.write_text(
+                "#!/usr/bin/env bash\n"
+                'source "/opt/brew/opt/artlite/libexec/artlite-common.sh"\n',
+                encoding="utf-8",
+            )
+            for path in (
+                libexec / "artlite-common.sh",
+                libexec / "artlite-bootstrap",
+                wrapper,
+            ):
+                path.chmod(0o755)
+            (prefix / "bin" / "artlite-server").symlink_to(wrapper)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "artlite",
+                    "--version",
+                    "0.1.0.test",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted_version = (
+                out / "extracted" / "libexec" / "artlite-version"
+            ).read_text(encoding="utf-8")
+            self.assertIn("ARTLITE_PACKAGE_ROOT=", extracted_version)
+            self.assertIn('ARTLITE_PYTHON="python3"', extracted_version)
+            self.assertIn('ARTLITE_UV="uv"', extracted_version)
+            self.assertIn(
+                'ARTLITE_SOURCE_DIR="$ARTLITE_PACKAGE_ROOT/libexec/artlite-src"',
+                extracted_version,
+            )
+            self.assertIn(
+                'ARTLITE_VAR_ROOT="${ARTLITE_VAR:-$ARTLITE_PACKAGE_ROOT/var/artlite}"',
+                extracted_version,
+            )
+            self.assertIn("ARTLITE_ALLOW_ROOT=1", extracted_version)
+            self.assertNotIn("/opt/brew", extracted_version)
+            for name in ("artlite-common.sh", "artlite-bootstrap", "artlite-server"):
+                text = (out / "extracted" / "libexec" / name).read_text(
+                    encoding="utf-8"
+                )
+                self.assertNotIn("/opt/brew", text)
+                self.assertIn("readlink -f", text)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

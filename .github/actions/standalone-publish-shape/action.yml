@@ -218,7 +218,7 @@ runs:
             exit 1
           fi
         fi
-        # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
+        # Thread 10: kyojin, artlite, whishper, bluesky-pds, cal-com,
         # openregex, peergos, gamevault, nutify, phanpy,
         # mermaid-live-editor, inbox-zero, claper and keila listed
         # binaries are shell wrappers, so --script-only forwards
@@ -238,7 +238,7 @@ runs:
         # thirteen-footladder's site-packages extension wheels and
         # claper's bundled ERTS) and the validator scans every extracted
         # ELF, so no ELF ships unchecked (ETCv5).
-        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ] || [ "${PACKAGE}" = "keila" ] || [ "${PACKAGE}" = "lampa" ] || [ "${PACKAGE}" = "get-iplayer" ] || [ "${PACKAGE}" = "whisper-asr-webservice" ] || [ "${PACKAGE}" = "mantisbt" ] || [ "${PACKAGE}" = "grimmory" ] || [ "${PACKAGE}" = "jellyfin-vue" ] || [ "${PACKAGE}" = "linuxgsm" ] || [ "${PACKAGE}" = "minecraft-server" ] || [ "${PACKAGE}" = "deepdetect" ] || [ "${PACKAGE}" = "artwork-uploader-for-plex" ] || [ "${PACKAGE}" = "openhands" ] || [ "${PACKAGE}" = "thirteen-footladder" ]; then
+        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "artlite" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ] || [ "${PACKAGE}" = "keila" ] || [ "${PACKAGE}" = "lampa" ] || [ "${PACKAGE}" = "get-iplayer" ] || [ "${PACKAGE}" = "whisper-asr-webservice" ] || [ "${PACKAGE}" = "mantisbt" ] || [ "${PACKAGE}" = "grimmory" ] || [ "${PACKAGE}" = "jellyfin-vue" ] || [ "${PACKAGE}" = "linuxgsm" ] || [ "${PACKAGE}" = "minecraft-server" ] || [ "${PACKAGE}" = "deepdetect" ] || [ "${PACKAGE}" = "artwork-uploader-for-plex" ] || [ "${PACKAGE}" = "openhands" ] || [ "${PACKAGE}" = "thirteen-footladder" ]; then
           extra_args+=(--script-only)
         fi
         # Real (non-dry-run) pass: patchelf RPATH/interp rewrites run and

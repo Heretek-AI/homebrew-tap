@@ -100,6 +100,25 @@
         "no_device_ok_regex": "(?i)(\"ready\":\\s*false|not initialized|no GPU|no .*device|absent|failed)"
       }
     },
+    "artlite": {
+      "binaries": [
+        "bin/artlite-server",
+        "bin/artlite-cli",
+        "bin/artlite-bench",
+        "bin/artlite-probe"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/artlite-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/artlite-server",
+          "--help"
+        ]
+      }
+    },
     "project-maya": {
       "binaries": [
         "bin/maya",

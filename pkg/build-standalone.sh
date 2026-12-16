@@ -349,6 +349,53 @@ relocate_whisper_asr_webservice
 # and $ORIGIN-rewrites every ELF incl. the better-sqlite3 addon. The
 # rewrites run whenever the launcher exists, for kegs built under any
 # HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+
+# Artlite standalone relocation. The Homebrew keg is a text artifact: locked
+# upstream source, shell wrappers and metadata. artlite-version embeds the
+# brew python@3.12/uv opt bins and absolute libexec/var paths; on a standalone
+# host those paths do not exist, so rewrite them like whishper/kyojin:
+#   * ARTLITE_PACKAGE_ROOT is derived from artlite-version's own location;
+#     the var root defaults to <package>/var/artlite (ARTLITE_VAR overrides).
+#   * ARTLITE_SOURCE_DIR points at the packaged libexec/artlite-src tree.
+#   * python3/uv resolve from PATH at runtime (the bootstrap accepts any
+#     Python 3.12-3.14 from PATH, with uv-managed 3.13 fallback when the
+#     system interpreter lacks Python.h, and needs cmake, a C++23 compiler,
+#     pkg-config and libdrm headers from the host).
+#   * The wrappers bake the keg libexec path (__LIBEXEC__); relativize every
+#     quoted helper invocation to the wrapper's own resolved directory.
+#   * The standalone tarball is consumed as root inside LXCs, so relocation
+#     sets ARTLITE_ALLOW_ROOT=1 in artlite-version: the bootstrap EUID guard
+#     then permits root only in the standalone build, while the Homebrew keg
+#     keeps the root refusal. The rewrites run whenever the version file
+#     exists, for kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity).
+relocate_artlite() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/artlite-version"
+  [[ -f "$version_file" ]] || return 0
+  # shellcheck disable=SC2016 # $(...)/${...} must reach the file literally
+  sed -i \
+    -e '1i ARTLITE_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+    -e 's|^ARTLITE_SOURCE_DIR=.*|ARTLITE_SOURCE_DIR="$ARTLITE_PACKAGE_ROOT/libexec/artlite-src"|' \
+    -e 's|^ARTLITE_VAR_ROOT=.*|ARTLITE_VAR_ROOT="${ARTLITE_VAR:-$ARTLITE_PACKAGE_ROOT/var/artlite}"|' \
+    -e 's|^ARTLITE_PYTHON=.*|ARTLITE_PYTHON="python3"|' \
+    -e 's|^ARTLITE_UV=.*|ARTLITE_UV="uv"|' \
+    -e 's|^ARTLITE_ALLOW_ROOT=.*|ARTLITE_ALLOW_ROOT=1|' \
+    "$version_file"
+  grep -q '^ARTLITE_ALLOW_ROOT=' "$version_file" || printf 'ARTLITE_ALLOW_ROOT=1\n' >>"$version_file"
+  printf 'relocated: %s (standalone Python/uv/source/state paths)\n' "$version_file"
+  local wrapper
+  for wrapper in artlite-common.sh artlite-bootstrap artlite-server artlite-cli artlite-bench artlite-probe; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
+      sed -i \
+        -e 's|"/[^"]*/libexec/|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: artlite wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_artlite
+
 relocate_bluesky_pds() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/bluesky-pds"

@@ -69,6 +69,21 @@
       "libraries": [],
       "note": "Text keg: shell wrappers over a first-run Python/ROCm runtime under var/kyojin. Standalone wrappers are scripts, not ELF; no Python/ROCm runtime is baked into the tarball."
     },
+    "artlite": {
+      "formula": "artlite",
+      "repo": "artlite-project/artlite",
+      "version": "0.1.0.20261216150617-git865b3b1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/artlite-server",
+        "bin/artlite-cli",
+        "bin/artlite-bench",
+        "bin/artlite-probe"
+      ],
+      "libraries": [],
+      "note": "Text keg: shell wrappers over a first-run Python 3.12-3.14 uv venv built under var/artlite/xdna from the locked upstream source, with the JIT build cache under var/artlite/cache and models under var/artlite/models (default server bind 127.0.0.1:18160, upstream defaults to 8080). No Python runtime or compiled Artlite extension is baked into the tarball. Standalone relocation (relocate_artlite in pkg/build-standalone.sh) rewrites baked brew-prefix python/uv/source/var paths to package-relative paths plus PATH python3/uv and sets ARTLITE_ALLOW_ROOT=1 for root/LXC consumers (Homebrew keg keeps the root refusal). Host needs Python 3.12-3.14, uv, cmake >= 3.20, a C++23 compiler (GCC 14+ or Clang 19+), pkg-config and libdrm development files (libdrm-dev); first-run uv sync --locked --no-dev builds Artlite's C++ native module. Requires an AMD XDNA 2 NPU (/dev/accel/accel0, amdxdna) and raised memlock; no models are bundled and the server API is unauthenticated by default."
+    },
     "hickory-dns": {
       "formula": "hickory-dns",
       "repo": "hickory-dns/hickory-dns",
