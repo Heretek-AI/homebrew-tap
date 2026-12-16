@@ -313,6 +313,10 @@ def find_matching_asset(
 
 def _release_version(release_tag: str) -> str:
     version = release_tag.lstrip("v").removeprefix("llama-ai-")
+    # MantisBT tags are release-<version> (e.g. release-2.29.0) with no
+    # GitHub Release objects; brew and sync_packages_entry derive the
+    # version from the tag, so the prefix must strip here.
+    version = version.removeprefix("release-")
     version = version.removeprefix("b")
     return version.replace("master-", "")
 
@@ -707,6 +711,55 @@ def update_multi_asset_release_formula(
     return True
 
 
+def _is_not_found(exc: Exception) -> bool:
+    """Return whether *exc* is an HTTP 404 from the GitHub API."""
+    status = getattr(exc, "code", None) or getattr(exc, "status", None)
+    if status == 404:
+        return True
+    return "404" in str(exc) and "Not Found" in str(exc)
+
+
+def get_repo_tags(repo: str, token: str = None, per_page: int = 100) -> list:
+    """List git tags for *repo* (newest first), tolerating API failures."""
+    url = f"{GITHUB_API_BASE}/{repo}/tags?per_page={per_page}"
+    tags = fetch_json(url, token)
+    return tags if isinstance(tags, list) else []
+
+
+def resolve_tag_release(
+    repo: str, token: str = None, tag: str = "latest"
+) -> Optional[str]:
+    """Resolve a tag name for tag-only upstreams (no Release objects).
+
+    Returns the requested tag when it exists, the newest numeric tag for
+    ``latest`` (ordered by ``_dotted_version_tuple`` on the derived
+    version, falling back to API order), or None when no tag matches.
+    """
+    try:
+        tags = get_repo_tags(repo, token)
+    except Exception as e:
+        print(f"[-] Failed to list tags for {repo}: {e}")
+        return None
+    names = [t.get("name", "") for t in tags if t.get("name")]
+    if tag and tag != "latest":
+        return tag if tag in names else None
+    numeric = [
+        name
+        for name in names
+        if _dotted_version_tuple(_release_version(name)) is not None
+    ]
+    pool = numeric or names
+    if not pool:
+        return None
+    if numeric:
+        pool = sorted(
+            numeric,
+            key=lambda n: _dotted_version_tuple(_release_version(n)),
+            reverse=True,
+        )
+    return pool[0]
+
+
 def update_upstream_release_formula(
     formula_path: str,
     repo: str,
@@ -718,8 +771,23 @@ def update_upstream_release_formula(
         print(f"[-] Formula not found: {formula_path}")
         return False
 
-    rel = get_latest_release(repo, token, tag)
-    tag_name = rel.get("tag_name", "")
+    try:
+        rel = get_latest_release(repo, token, tag)
+    except Exception as e:
+        if not _is_not_found(e) or (tag and tag != "latest"):
+            raise
+        # Tag-only upstreams (e.g. mantisbt/mantisbt: release-* tags,
+        # no GitHub Release objects) make /releases/latest 404 while
+        # tags keep advancing. Resolve via the tags API (same data
+        # source the formula livecheck tracks) instead of recording
+        # no change. Explicit tags keep strict Release semantics.
+        tag_name = resolve_tag_release(repo, token, tag)
+        if not tag_name:
+            print(f"[-] No release or tag found for {repo}")
+            return False
+        rel = {"tag_name": tag_name, "assets": []}
+    else:
+        tag_name = rel.get("tag_name", "")
     if not tag_name:
         print(f"[-] No release tag found for {repo}")
         return False

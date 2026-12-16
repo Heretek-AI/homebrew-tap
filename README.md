@@ -224,6 +224,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `lemmy` | `lemmy_server` | None |
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
 | `lightrag` | `lightrag-server` | None |
+| `mantisbt` | `mantisbt` | None |
 | `mermaid-live-editor` | `mermaid-live-editor` | None |
 | `mcaptcha` | `mcaptcha` | None |
 | `nib` | `nib` | None |
@@ -700,6 +701,20 @@ curl http://127.0.0.1:18055/health
 
 An external LLM and embedding endpoint are **required** — no model, provider, or key is bundled, and indexing/queries cannot work without one. The brew service binds `127.0.0.1:18055` (upstream's default is `0.0.0.0:9621` with authentication off, so keep the loopback bind or set `LIGHTRAG_API_KEY`/`AUTH_ACCOUNTS`+`TOKEN_SECRET` first). Configure `LLM_BINDING*`/`EMBEDDING_BINDING*` (including `EMBEDDING_DIM`, which must match the embedding model and be settled before the first upload) in the mode-600 `var/lightrag/.env` copied from the packaged `share/lightrag/env.example` sample; keep provider keys there rather than in the brew-services env file, which Homebrew merges into a mode-0644 systemd unit. Not bundled: external storage backends (PostgreSQL/Neo4j/Milvus/MongoDB/Qdrant/Redis/OpenSearch) and drivers, the bedrock/voyageai SDKs, and the spaCy model wheels — upstream pipmaster-installs those unpinned at runtime, so use the full upstream Docker image for them. SVG rasterization uses the brewed `cairo` library; the tiktoken cache downloads on first use under `var/lightrag/tiktoken`. The standalone package ships the same launcher, sources, wheels, and built WebUI with the python path relocated to `python3.12` on PATH (the host must also provide a system `libcairo`).
 
+### mantisbt
+
+**Upstream:** [mantisbt/mantisbt](https://mantisbt.org)
+**Purpose:** Self-hosted PHP bug tracker: issues, projects, users, workflows, and REST/SOAP APIs backed by MySQL/MariaDB or PostgreSQL.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes release tags (`release-2.29.0`) with no GitHub Release assets, so the formula installs the pinned source tarball (minus upstream's own release exclusions: `build/`, `tests/`, `docbook/`, composer files, VCS/CI files) under `libexec/app`, populating `vendor/` with a pinned `composer install --no-dev` first (the tag archive ships none; composer is build-only), and serves it with the brew `nginx` + `php@8.5` php-fpm pair (MantisBT 2.29 requires PHP >= 8.1 and is tested up to 8.5) via a launcher that renders both configs under `var/mantisbt/run` at every launch and supervises both processes. The keg is text-only; nginx and php@8.5 are runtime dependencies.
+**Options:** None.
+**Commands:** `mantisbt` (service launcher; serves the PHP app in the foreground).
+
+```bash
+brew services start mantisbt   # MantisBT on http://127.0.0.1:18059/
+curl http://127.0.0.1:18059/
+```
+
+A database is required and is not bundled: create a MySQL/MariaDB (upstream default, `mysqli`) or PostgreSQL (`pgsql`) database and user first, then start the launcher once (`mantisbt`, or `brew services start mantisbt`) so it seeds `var/mantisbt/config/config_inc.php` from the packaged sample (mode 0600, never overwritten on upgrade; pristine sample in `share/mantisbt/config_inc.php.sample`) -- the file does not exist in a fresh standalone archive until that first start, or copy it from the sample yourself -- then edit the seeded file with the DB credentials and a random `$g_crypto_master_salt`, and run `/admin/install.php` once to create the schema; the installer creates the default `administrator` account with password `root`, so change that password (or replace the account) immediately before exposing the service through your TLS reverse proxy. Afterward remove `libexec/app/admin` (or block `/admin/` at your proxy) per upstream's live-site requirement, repeating after every upgrade. The php-fpm pool points upstream's `MANTIS_CONFIG_FOLDER` at `var/mantisbt/config`, so `custom_*_inc.php` customisations live there too; attachments default to database storage (on-disk uploads need `$g_file_upload_method = DISK` plus `$g_absolute_path_default_upload_folder = 'var/mantisbt/uploads/'` with a trailing slash, and the `var/mantisbt/uploads/` folder). The brew service binds `127.0.0.1:18059` (`MANTISBT_HOST`/`MANTISBT_PORT`, overridable via the service env file in the caveats); upstream has no server/port of its own, so front the loopback port with your own TLS reverse proxy and set `$g_path` to the public URL. The standalone package (`mantisbt-2.29.0-linux-x86_64.tar.zst`) carries the same launcher and PHP tree for root consumption inside LXCs: the host must provide `nginx` and PHP 8.1-8.5 `php-fpm` (with mysqli/pgsql, mbstring, fileinfo, tokenizer: editing non-string dashboard configuration settings calls PHP token_get_all) on PATH (relocation rewrites the baked paths to them and defaults the var tree to `<package>/var/mantisbt`); edit the seeded config there and provide the external database as above.
 ### mermaid-live-editor
 
 **Upstream:** [mermaid-js/mermaid-live-editor](https://github.com/mermaid-js/mermaid-live-editor)
