@@ -844,6 +844,58 @@ EOF
   printf 'relocated: %s (standalone launcher over libexec ELF, DATADIR=./share)\n' "$elf"
 }
 relocate_yac_reader_library
+# Rybbit standalone relocation. The keg carries the deployed backend
+# tree and the Next.js standalone client under libexec/rybbit-app plus
+# a self-locating launcher supervising backend + client + nginx; only
+# three baked absolute paths need rewriting for a standalone host:
+#   * RYBBIT_NODE: the keg's node@24 opt-bin path -> "node" from PATH
+#     (the host must provide Node 24: the packaged native addons are
+#     built for the upstream Dockerfile's Node 24 major and the
+#     launcher refuses other majors; no Homebrew prefix).
+#   * RYBBIT_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx for the frontend server).
+#   * RYBBIT_VAR_DEFAULT: the keg var path -> <package>/var/rybbit
+#     derived from the launcher's own real location (RYBBIT_VAR still
+#     overrides it, like OPENREGEX_VAR).
+# The launcher already derives libexec/rybbit-app from readlink -f of
+# its own path, so no libexec rewrite is needed; the builder
+# inventories and $ORIGIN-rewrites every ELF under libexec/rybbit-app
+# (incl. the zstd/rollup/sharp native addons). The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds/
+# cal-com/openregex/peergos).
+relocate_rybbit() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/rybbit"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^RYBBIT_NODE=.*|RYBBIT_NODE="node"|' \
+    -e 's|^RYBBIT_NGINX=.*|RYBBIT_NGINX="nginx"|' \
+    -e 's|^RYBBIT_VAR_DEFAULT=.*|RYBBIT_VAR_DEFAULT="${RYBBIT_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/rybbit}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/nginx/state paths)\n' "$launcher"
+}
+relocate_rybbit
 
 # LightRAG standalone relocation. The Homebrew keg is the staged
 # Python sources + built WebUI under libexec/lightrag, the vendored
@@ -1077,6 +1129,16 @@ rewrite_rpath() {
       continue
       ;;
     esac
+    # Static EXEC/DYN objects (e.g. Go-built helpers such as esbuild
+    # vendored inside node_modules) have ELF magic and EXEC/DYN type
+    # but no dynamic section for patchelf to rewrite -- and need none,
+    # since a static link carries no DT_NEEDED. Skip them loudly; the
+    # validator accepts static executables the same way it accepts a
+    # missing PT_INTERP, so no genuine dynamic payload ships unchecked.
+    if readelf -d -- "$target" 2>&1 | grep -qi 'no dynamic section'; then
+      printf 'warning: skipping %s (statically linked; no dynamic section, no RPATH needed)\n' "$f" >&2
+      continue
+    fi
     seen[$target]=1
     if [[ "$mode" == "deep" ]]; then
       # shellcheck disable=SC2016 # literal $ORIGIN for patchelf
