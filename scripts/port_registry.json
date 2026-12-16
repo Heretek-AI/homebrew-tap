@@ -601,6 +601,12 @@
       "executable": "ocs-inventory-ng",
       "configurable": true,
       "notes": "Set with OCS_INVENTORY_NG_HOST=127.0.0.1 OCS_INVENTORY_NG_PORT=18120 in the editable etc/ocs-inventory-ng/ocs-inventory-ng.env (standalone: var/ocs-inventory-ng/ocs-inventory-ng.env). The launcher runs nginx on this single loopback port (console at /ocsreports/, static assets, generated /config/config.json) and proxies API paths to gunicorn on a private unix socket. Upstream's compose defaults are the frontend on :8080 and the backend nginx proxy on :80/:443; the legacy 2.x console used Apache on :80. Requires an external PostgreSQL (DB_*), SECRET_KEY and FIELD_ENCRYPTION_KEY. Port 18120 assigned to wave54c; the registry reserved range is extended to 18000-18199."
+    },
+    "librebooking": {
+      "port": 18157,
+      "executable": "librebooking",
+      "configurable": true,
+      "notes": "Set with LIBREBOOKING_HOST=127.0.0.1 LIBREBOOKING_PORT=18157 in the service environment (launcher defaults); the launcher renders an nginx config (docroot is the project root, upstream requires the public URL to include /Web/) serving the mutable app tree materialized at var/librebooking/app, with php-fpm on a unix socket under var/librebooking/run/php-fpm.sock (not a tap-facing port). Upstream is tested on Apache >= 2.4 (nginx is the documented-possible equivalent, not upstream-tested) with an external MySQL >= 8.0 / MariaDB >= 10.6 database, which is not bundled. Port 18157 is the wave54c assigned tap-facing port for this leaf (the prior draft's 18055 was claimed by open lampa/lightrag branches before this branch's push; reserved range expanded to 18199 to cover the assigned 181xx block)."
     }
   }
 }

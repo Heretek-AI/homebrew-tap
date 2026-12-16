@@ -4012,6 +4012,44 @@
           "reason": "Django/Vue web server; no Vulkan backend upstream"
         }
       }
+    },
+    "librebooking": {
+      "formula": "librebooking",
+      "remote": "https://github.com/LibreBooking/librebooking.git",
+      "repo": "LibreBooking/librebooking",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "17c24085c3905d5c80012ea30a4295bf8456f6e6c5e9291e2ccbc9eb83d96ac1",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v8.0.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "PHP web application served by nginx/php-fpm; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream (PHP web application)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "PHP web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "PHP web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

@@ -4507,6 +4507,107 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("OCS_INVENTORY_NG_ENV_FILE=#{test_env} ", formula)
         self.assertIn("OCS_INVENTORY_NG_VAR=#{testpath}/var ", formula)
 
+    def test_librebooking_registration_relocation_and_listing(self):
+        # LibreBooking is a PHP/nginx web application built from the
+        # pinned v8.0.0 source tarball (composer install --no-dev);
+        # upstream publishes no release assets and its only other
+        # path is Docker. The keystone keg is a text-only launcher +
+        # pristine app tree: the publish job must build it
+        # --script-only, the standalone relocation rewrites the baked
+        # php/php-fpm/nginx paths and var default, and the host must
+        # still provide PHP 8.4/8.5 (+extensions), nginx and an
+        # external MySQL/MariaDB server.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("librebooking", data["packages"])
+        entry = data["packages"]["librebooking"]
+        formula = (REPO_ROOT / "Formula" / "librebooking.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "librebooking")
+        self.assertEqual(entry["repo"], "LibreBooking/librebooking")
+        self.assertEqual(entry["version"], "8.0.0")
+        self.assertEqual(entry["binaries"], ["bin/librebooking"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            'url "https://github.com/LibreBooking/librebooking/archive/refs/tags/v8.0.0.tar.gz"',
+            formula,
+        )
+        self.assertIn('depends_on "composer" => :build', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "php@8.4"', formula)
+        self.assertIn("composer install", formula)
+        self.assertIn("allow_network_access! :build", formula)
+        self.assertIn("GPL-3.0-only", formula)
+        self.assertIn("MariaDB", formula)
+        self.assertIn("18157", formula)
+        self.assertNotIn("18055", formula)
+        # Supervise both processes with a portable loop: macOS brew
+        # services run bash 3.2 where `wait -n` does not exist.
+        self.assertNotIn('wait -n "$php_fpm_pid"', formula)
+        self.assertIn('while kill -0 "$php_fpm_pid"', formula)
+        # Registered package facts, pins and validation specs agree.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["librebooking"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["librebooking"]["formula"])
+        self.assertEqual(
+            pins["packages"]["librebooking"]["variants"]["cpu"]["bottle_tag"],
+            "x86_64_linux",
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["librebooking"]["binaries"], ["bin/librebooking"]
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["librebooking"]["port"]), 18157)
+        self.assertIs(ports["services"]["librebooking"]["configurable"], True)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18157
+        }
+        self.assertEqual(claimed, {"librebooking": 18157})
+        # Script-only publish shape: both the composite action and the
+        # workflow's shadow re-validation/build lists name it.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "librebooking" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- librebooking", workflow)
+        self.assertIn("librebooking) script_only=1 ;;", workflow)
+        self.assertIn("librebooking)", workflow)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_librebooking()", builder)
+        self.assertIn("LIBREBOOKING_PHP_FPM=", builder)
+        self.assertIn("LIBREBOOKING_NGINX=", builder)
+        # The hand-written README section lives between lemmy and
+        # libosmos (alphabetical) and documents the standalone host deps.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        lemmy = readme.index("\n### lemmy\n")
+        libre = readme.index("\n### librebooking\n")
+        libosmos = readme.index("\n### libosmos\n")
+        self.assertLess(lemmy, libre)
+        self.assertLess(libre, libosmos)
+        section = readme[libre:libosmos]
+        self.assertIn(
+            "[LibreBooking/librebooking](https://github.com/LibreBooking/librebooking)",
+            section,
+        )
+        self.assertIn("18157", section)
+        self.assertIn("standalone package", section.lower())
+        self.assertIn("relocate_librebooking", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -9559,6 +9660,92 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn("evil.node", result.stderr)
+
+    def test_relocate_librebooking_nondefault_prefix(self):
+        # The keg launcher bakes the brewed php/php-fpm/nginx paths and
+        # var default, which do not exist on a standalone host.
+        # relocate_librebooking must rewrite the tool paths to PATH
+        # names, derive the var default from the launcher's own real
+        # location, and leave the launcher answering --help/--version
+        # from the extracted tarball without any Homebrew prefix.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec" / "app" / "Web").mkdir(parents=True)
+            launcher = prefix / "libexec" / "librebooking"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'LIBREBOOKING_VERSION="8.0.0"\n'
+                'LIBREBOOKING_PHP="/opt/brew/opt/php@8.4/bin/php"\n'
+                'LIBREBOOKING_PHP_FPM="/opt/brew/opt/php@8.4/sbin/php-fpm"\n'
+                'LIBREBOOKING_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'LIBREBOOKING_VAR_DEFAULT="/opt/brew/var/librebooking"\n'
+                'LIBREBOOKING_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"\n'
+                'case "${1:-}" in\n'
+                '  --version) printf "librebooking %s\\n" "$LIBREBOOKING_VERSION"; exit 0 ;;\n'
+                '  *) printf "%s|%s|%s|%s|%s\\n" "$LIBREBOOKING_PHP" "$LIBREBOOKING_PHP_FPM" "$LIBREBOOKING_NGINX" "$LIBREBOOKING_VAR_DEFAULT" "$LIBREBOOKING_LIBEXEC" ;;\n'
+                "esac\n",
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "libexec" / "app" / "Web" / "index.php").write_text(
+                "<?php // stub\n", encoding="utf-8"
+            )
+            (prefix / "bin" / "librebooking").symlink_to(launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "librebooking",
+                    "--version",
+                    "8.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted"
+            body = (extracted / "libexec" / "librebooking").read_text(encoding="utf-8")
+            self.assertIn('LIBREBOOKING_PHP="php"', body)
+            self.assertIn('LIBREBOOKING_PHP_FPM="php-fpm"', body)
+            self.assertIn('LIBREBOOKING_NGINX="nginx"', body)
+            expected_var_line = (
+                'LIBREBOOKING_VAR_DEFAULT="${LIBREBOOKING_VAR:-'
+                '$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")'
+                '/../var/librebooking}"'
+            )
+            self.assertIn(expected_var_line, body)
+            self.assertNotIn("/opt/brew", body)
+            version = run([str(extracted / "bin" / "librebooking"), "--version"])
+            self.assertEqual(version.returncode, 0, version.stderr)
+            self.assertEqual(version.stdout.strip(), "librebooking 8.0.0")
+            env = {**os.environ, "LC_ALL": "C"}
+            show = run(
+                [str(extracted / "bin" / "librebooking")],
+                env=env,
+            )
+            self.assertEqual(show.returncode, 0, show.stderr)
+            fields = show.stdout.strip().split("|")
+            self.assertEqual(fields[:3], ["php", "php-fpm", "nginx"])
+            self.assertEqual(
+                Path(fields[3]).resolve(),
+                (extracted / "var" / "librebooking").resolve(),
+            )
+            self.assertEqual(
+                Path(fields[4]).resolve(), (extracted / "libexec").resolve()
+            )
+            self.assertTrue(
+                (extracted / "libexec" / "app" / "Web" / "index.php").is_file()
+            )
 
     def test_relocate_whishper_nondefault_prefix_and_root(self):
         # ETCwV/ETCv9: non-/home/linuxbrew prefix still relocates; the

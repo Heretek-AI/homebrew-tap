@@ -4148,6 +4148,41 @@ relocate_apache_superset() {
 }
 relocate_apache_superset
 
+# LibreBooking standalone relocation. The Homebrew keg is a pristine
+# PHP application tree under libexec/app plus a self-locating shell
+# launcher at libexec/librebooking (symlinked from bin/librebooking);
+# no ELF ships in the keg. Four baked absolute paths need rewriting
+# for a standalone host:
+#   * LIBREBOOKING_PHP: the keg's php@8.4 opt-bin path -> "php" from
+#     PATH (the host must provide PHP 8.4 or 8.5 with ctype, curl,
+#     fileinfo, intl, json, ldap, mbstring, mysqli, openssl, pdo,
+#     pdo_mysql, tokenizer and xml; the launcher enforces both).
+#   * LIBREBOOKING_PHP_FPM: the keg's php@8.4 sbin/php-fpm path ->
+#     "php-fpm" from PATH.
+#   * LIBREBOOKING_NGINX: the keg's nginx opt-bin path -> "nginx"
+#     from PATH.
+#   * LIBREBOOKING_VAR_DEFAULT: the keg var path -> <package>/var/
+#     librebooking derived from the launcher's own real location
+#     (LIBREBOOKING_VAR still overrides it, as in phanpy/openregex).
+# The launcher already derives libexec from readlink -f of its own
+# path, so the app tree under libexec/app needs no rewrite. The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with phanpy/openregex).
+relocate_librebooking() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/librebooking"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^LIBREBOOKING_PHP=.*|LIBREBOOKING_PHP="php"|' \
+    -e 's|^LIBREBOOKING_PHP_FPM=.*|LIBREBOOKING_PHP_FPM="php-fpm"|' \
+    -e 's|^LIBREBOOKING_NGINX=.*|LIBREBOOKING_NGINX="nginx"|' \
+    -e 's|^LIBREBOOKING_VAR_DEFAULT=.*|LIBREBOOKING_VAR_DEFAULT="${LIBREBOOKING_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/librebooking}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone php/php-fpm/nginx/state paths)\n' "$launcher"
+}
+relocate_librebooking
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

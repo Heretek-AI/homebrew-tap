@@ -1110,6 +1110,18 @@
       ],
       "libraries": [],
       "note": "OCS Inventory NG 3.1.0 (GPL-3.0): Django REST backend (OCSInventory-Server-Backend-Rework) and prebuilt Vue console (OCSInventory-Server-Frontend-Rework), staged from the two pinned 3.1.0 GitHub release assets instead of the upstream Docker images. The self-locating text launcher (bin/ocs-inventory-ng -> libexec/ocs-inventory-ng) supervises gunicorn on a private unix socket and nginx on the single loopback tap port 127.0.0.1:18120 (console at /ocsreports/, health check GET /api-check/); ELF payloads are the cp313 site-packages extension modules under libexec/site-packages (python-ldap, psycopg2-binary's bundled libs, lxml, cryptography, PyYAML). Standalone relocation (relocate_ocs_inventory_ng in pkg/build-standalone.sh) rewrites the baked python@3.13 and nginx paths to python3.13/nginx from PATH and the var/env defaults to <package>/var/ocs-inventory-ng (OCS_INVENTORY_NG_VAR/OCS_INVENTORY_NG_ENV_FILE still override). Host must provide CPython 3.13, nginx, the distro libldap2/liblber and libsasl2 libraries for python-ldap (libldap.so.2/liblber.so.2/libsasl2.so.3), and nmap/fping for IpDiscover automation. External PostgreSQL is not bundled (DB_* operator-supplied); SECRET_KEY and FIELD_ENCRYPTION_KEY (Fernet key for saved LDAP/OIDC secrets) are required and never seeded. Copy share/ocs-inventory-ng/ocs-inventory-ng.env.sample to var/ocs-inventory-ng/ocs-inventory-ng.env (mode 600), fill DB_*/secrets, run ./bin/ocs-inventory-ng migrate once (creates default admin/admin -- change it immediately), then ./bin/ocs-inventory-ng; schedule ./bin/ocs-inventory-ng automation every minute separately. settings.py and extension/sync.py are patched to honor OCS_INVENTORY_NG_DATA_DIR for logs/media/extensions under var/ocs-inventory-ng, and the launcher puts that directory on PYTHONPATH so installed extensions are importable."
+    },
+    "librebooking": {
+      "formula": "librebooking",
+      "repo": "LibreBooking/librebooking",
+      "version": "8.0.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/librebooking"
+      ],
+      "libraries": [],
+      "note": "PHP/nginx resource scheduling web application built from the pinned v8.0.0 source tarball with composer install --no-dev (vendor tree staged under libexec/app; upstream publishes no release assets). Text keg: bin/librebooking is a self-locating shell launcher that supervises nginx + php-fpm and materializes a mutable app tree (config, tpl_c, cache, uploads) under var/librebooking/app on first start. Standalone relocation (relocate_librebooking in pkg/build-standalone.sh) rewrites the baked php/php-fpm/nginx paths to php/php-fpm/nginx from PATH and the var default to <package>/var/librebooking; set LIBREBOOKING_VAR to a stable path such as /opt/librebooking/var/librebooking so tap updates do not orphan data. Host must provide PHP 8.4 or 8.5 with ctype, curl, fileinfo, intl, json, ldap, mbstring, mysqli, openssl, pdo, pdo_mysql, tokenizer and xml, nginx, and an external MySQL >= 8.0 / MariaDB >= 10.6 server (database and credentials never bundled); upstream is tested on Apache, the rendered nginx config replicates the shipped .htaccess semantics. Default bind 127.0.0.1:18157 (LIBREBOOKING_HOST/LIBREBOOKING_PORT)."
     }
   }
 }

@@ -1700,6 +1700,22 @@
           "--help"
         ]
       }
+    },
+    "librebooking": {
+      "binaries": [
+        "bin/librebooking"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/librebooking",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/librebooking",
+          "--help"
+        ]
+      }
     }
   }
 }
