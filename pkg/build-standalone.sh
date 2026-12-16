@@ -2985,6 +2985,54 @@ relocate_owntone() {
 }
 relocate_owntone
 
+# tldraw standalone relocation. The Homebrew keg is the built Vite client
+# (libexec/app/dist), the bundled Fastify server (libexec/app/server.mjs)
+# plus pruned production node_modules (pure JS, no ELF), and a
+# self-locating text launcher. Only two baked absolute paths need
+# rewriting for a standalone host:
+#   * TLDRAW_NODE: the keg's node@24 opt-bin path -> "node" from PATH
+#     (the host must provide Node 24; rooms use the built-in node:sqlite,
+#     so there is no native-addon ABI pin beyond that).
+#   * TLDRAW_VAR_DEFAULT: the keg var path -> <package>/var/tldraw
+#     derived from the launcher's own real location (TLDRAW_VAR,
+#     TLDRAW_ROOMS_DIR and TLDRAW_ASSETS_DIR still override it, like
+#     BLUESKY_PDS_VAR).
+# The launcher already derives libexec/app from readlink -f of its own
+# path, so no libexec rewrite is needed. The rewrite runs whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_tldraw() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/tldraw"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    chmod u+w -- "$keg/libexec" "$keg/libexec/tldraw" 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*TLDRAW_NODE=.*|TLDRAW_NODE="node"|' \
+    -e 's|^[[:space:]]*TLDRAW_VAR_DEFAULT=.*|TLDRAW_VAR_DEFAULT="${TLDRAW_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/tldraw}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_tldraw
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

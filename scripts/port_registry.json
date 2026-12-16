@@ -445,6 +445,12 @@
       "executable": "koha serve",
       "configurable": true,
       "notes": "Set with KOHA_HOST=127.0.0.1 KOHA_PORT=18118 in the service environment (launcher defaults and systemd/brew service match; upstream Debian Apache default is port 80 with internal Plack 8080). 18118 is the wave54c-assigned tap-facing port for Koha (ProxmoxVE issue #460); the text-keg wrapper serves upstream Debian plack.psgi through starman on this one loopback HTTP port and requires host-provided Koha Perl modules (Debian koha-perldeps or CPAN), starman, MariaDB/MySQL and optionally Zebra/memcached."
+    },
+    "tldraw": {
+      "port": 18113,
+      "executable": "tldraw",
+      "configurable": true,
+      "notes": "Set with TLDRAW_HOST=127.0.0.1 TLDRAW_PORT=18113 in the service environment (launcher defaults); one Node 24 process serves the built tldraw client and the sync/upload/unfurl API. Upstream's simple-server-example hardcodes 127.0.0.1:5858 and runs the Vite dev client separately; the formula's documented packaging shims read TLDRAW_HOST/TLDRAW_PORT/TLDRAW_STATIC_DIR and serve the production client from the same origin. 18113 is this package's assigned port in the new 18101+ block; the reserved_range upper bound is extended from 18099 to 18199 so the registry and consistency checks cover it."
     }
   }
 }

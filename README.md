@@ -270,6 +270,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `stremio-service` | `stremio-service` | None |
 | `stump` | `stump_server` | None |
 | `vert` | `vert` | None |
+| `tldraw` | `tldraw` | None |
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 | `yac-reader-library` | `YACReaderLibraryServer` | None |
 
@@ -1607,6 +1608,22 @@ curl http://127.0.0.1:18127/
 ```
 
 There is no database, account system, or server-side data store: image, audio, and document conversions run entirely in the browser with bundled WebAssembly libraries, and settings/cache live in the browser. Some video conversions use server-side `vertd`; the package bakes upstream's default `PUB_VERTD_URL=https://vertd.vert.sh` (the official external service, with its `eu.vertd.vert.sh`/`usa.vertd.vert.sh` auto-latency endpoints), so with default settings files sent for server-side video conversion go to that external service. To keep video processing local, run your own [VERT-sh/vertd](https://github.com/VERT-sh/vertd) daemon and set Settings > VERTD instance URL (upstream default port 24153), or rebuild the formula with `PUB_DISABLE_ALL_EXTERNAL_REQUESTS=true` (which also disables analytics, donation UI, and the About-page GitHub contributors request, leaving only in-browser conversions). The brew service binds `127.0.0.1:18127` (`VERT_HOST`/`VERT_PORT` in the env file documented in `brew info heretek-ai/tap/vert` caveats); upstream's Docker nginx listens on all interfaces port 80, published as port 3000. Front the loopback port with your own TLS reverse proxy for LAN or public use; VERT's service worker and cross-origin-isolated SharedArrayBuffer path require a secure context (HTTPS or a loopback origin). Build-time baked configuration cannot be changed at runtime without rebuilding: `PUB_ENV=production`, `PUB_HOSTNAME=localhost`, analytics disabled (`PUB_PLAUSIBLE_URL=""`), Stripe donation UI disabled (`PUB_DONATION_URL=""`/`PUB_STRIPE_KEY=""`), `PUB_DISABLE_FAILURE_BLOCKS=true` for non-HTTPS production, and the vertd setting above. The standalone package (`vert-0.0.1.20261126202441-git5f014fb-linux-x86_64.tar.zst`) carries the same launcher, mime-types copy, and built site for root consumption inside LXCs: the host must provide `nginx` on PATH (relocation rewrites the baked nginx path to it and defaults the var tree to `<package>/var/vert`); run `./bin/vert` with `VERT_HOST`/`VERT_PORT` set in your shell if you want a non-default bind. Licence: AGPL-3.0-only.
+
+### tldraw
+
+**Upstream:** [tldraw/tldraw](https://github.com/tldraw/tldraw) (`templates/simple-server-example` at `v5.7.0`)
+**Purpose:** Self-hosted collaborative infinite-canvas whiteboard: the tldraw React client plus the upstream example Fastify/WebSocket sync server (`@tldraw/sync-core`), SQLite room persistence (`node:sqlite`), filesystem asset uploads and bookmark unfurl. Upstream's main product is the infinite-canvas SDK and its tldraw.com service is a separate multi-worker Cloudflare/PostgreSQL stack; the formula packages the one self-hostable Node example upstream ships.
+**Platforms/backends:** Linux + macOS (Intel and ARM), CPU only. Built from the pinned `v5.7.0` source tarball with Node 24: the template's `workspace:*` SDK specs are pinned to the matching published 5.7.0 npm packages, the Vite client is built to static `dist/` assets, the Fastify server is bundled with esbuild, and `npm prune --omit=dev` leaves only the pure-JS server runtime (no native addon; rooms use Node's built-in `node:sqlite`, so the keg is text-only). Documented packaging shims make the server read `TLDRAW_HOST`/`TLDRAW_PORT`/`TLDRAW_STATIC_DIR` and serve the client from the same origin, read `TLDRAW_ROOMS_DIR`/`TLDRAW_ASSETS_DIR`, base64url-encode uploaded asset filenames to block path traversal, and point the client's API/WebSocket calls at the same origin instead of the dev host `http://localhost:5858`.
+**Options:** None.
+**Commands:** `tldraw` (runs the combined web + sync server in the foreground; `--help` and `--version` are read-only).
+
+```bash
+brew install heretek-ai/tap/tldraw
+brew services start heretek-ai/tap/tldraw
+curl http://127.0.0.1:18113/
+```
+
+The brew service binds `127.0.0.1:18113` (tap port registry; upstream's example hardcodes `5858`) and logs to `$(brew --prefix)/var/log/tldraw.log`. Non-secret overrides (`TLDRAW_HOST`, `TLDRAW_PORT`, `TLDRAW_VAR`, `TLDRAW_ROOMS_DIR`, `TLDRAW_ASSETS_DIR`) go through the per-service `brew services` env file documented in `brew info heretek-ai/tap/tldraw` caveats; `TLDRAW_VAR` defaults to `$(brew --prefix)/var/tldraw`, where SQLite room databases live in `rooms/` and uploads in `assets/` (both mode 0700, created on install; back up that directory as a unit). There is no database server to provision and no secret to generate. The upstream example is not a hardened product: it has no account system or authentication, skips rate limiting and input validation, hardcodes the client room id `test-room` (one shared collaborative board), and its `/unfurl` endpoint fetches user-supplied URLs server-side (an SSRF surface if exposed to untrusted users), so keep the loopback bind and put an authenticating TLS reverse proxy in front of the port for any non-local access; do not expose it raw to the internet. Licence: the template code is MIT, but the bundled client uses the tldraw SDK under the non-SPDX tldraw license (`LICENSE.md`), which is free for development/internal testing but requires a purchased licence key for production use and forbids disabling or interfering with the SDK's licence-key enforcement/watermark; this build injects no key, so review the upstream terms before production or commercial deployment. The standalone package (`tldraw-5.7.0-linux-x86_64.tar.zst`, `--script-only`, no ELF) ships the same launcher, built client and pruned production `node_modules`; its relocation rewrites the baked node@24 path to `node` from PATH (the host must provide Node 24) and the var default to `<package>/var/tldraw`, with `TLDRAW_HOST`/`TLDRAW_PORT` still overridable in the environment.
 
 ### whishper
 

@@ -3024,6 +3024,44 @@
           "reason": "Perl/CGI + Plack library system; no Vulkan backend upstream"
         }
       }
+    },
+    "tldraw": {
+      "formula": "tldraw",
+      "remote": "https://github.com/tldraw/tldraw.git",
+      "repo": "tldraw/tldraw",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "f95787e3d2581a4f0ca5c6d8e4aa7536c4cfe4aa8bec7517aa011f77d709cf99",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v5.7.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/TypeScript web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream (pure JavaScript application)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/TypeScript web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      }
     }
   }
 }

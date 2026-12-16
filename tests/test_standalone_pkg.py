@@ -9443,6 +9443,203 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
 
 
 @unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")
+class TestTldrawStandaloneRegistration(unittest.TestCase):
+    """Registration + relocation tests for the tldraw standalone package."""
+
+    def test_tldraw_registry_pins_port_and_script_only(self):
+        formula = (REPO_ROOT / "Formula" / "tldraw.rb").read_text(encoding="utf-8")
+        self.assertIn(
+            'url "https://github.com/tldraw/tldraw/archive/refs/tags/v5.7.0.tar.gz"',
+            formula,
+        )
+        self.assertIn(
+            'sha256 "604f6c6e73fefd0d34ecb00d8be226736fdf69a0ca406f78a86d27f0dd219832"',
+            formula,
+        )
+        self.assertIn('license all_of: ["MIT", :cannot_represent]', formula)
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn("templates/simple-server-example", formula)
+        self.assertIn("workspace:*", formula)
+        self.assertIn("TLDRAW_NODE_MAJOR", formula)
+        self.assertIn("setNotFoundHandler", formula)
+        self.assertIn("base64url", formula)
+        self.assertIn("test-room", formula)
+        self.assertIn("no account system", formula)
+        self.assertIn("tldraw license", formula)
+        self.assertIn('TLDRAW_PORT="${TLDRAW_PORT:-18113}"', formula)
+        self.assertIn('TLDRAW_PORT: "18113"', formula)
+
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("tldraw", data["packages"])
+        entry = data["packages"]["tldraw"]
+        self.assertEqual(entry["formula"], "tldraw")
+        self.assertEqual(entry["repo"], "tldraw/tldraw")
+        self.assertEqual(entry["version"], "5.7.0")
+        self.assertEqual(entry["binaries"], ["bin/tldraw"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_tldraw", entry["note"])
+        self.assertIn("test-room", entry["note"])
+        self.assertIn("tldraw SDK license", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["tldraw"]
+        self.assertEqual(pin["repo"], "tldraw/tldraw")
+        self.assertEqual(pin["formula"], "tldraw")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["default"], True)
+        self.assertEqual(pin["variants"]["rocm"]["status"], "excluded")
+
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["tldraw"]
+        self.assertEqual(spec["binaries"], ["bin/tldraw"])
+        self.assertEqual(spec["cpu"]["required_libs"], [])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/tldraw", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/tldraw", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(int(ports["services"]["tldraw"]["port"]), 18113)
+        self.assertEqual(ports["services"]["tldraw"]["executable"], "tldraw")
+        self.assertIn([18000, 18199], [ports["reserved_range"]])
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18113
+        }
+        self.assertEqual(claimed, {"tldraw": 18113})
+
+        workflow = (REPO_ROOT / ".github" / "workflows" / "build-standalone.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("- tldraw", workflow)
+        self.assertIn("icecast, tldraw", workflow)
+        self.assertIn("|tldraw) script_only=1 ;;", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "tldraw" ]', composite)
+        self.assertIn(
+            '[ "${PACKAGE}" = "tldraw" ]; then\n          extra_args+=(--script-only)',
+            composite,
+        )
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_tldraw()", builder)
+        self.assertIn("TLDRAW_NODE=", builder)
+        self.assertIn("TLDRAW_VAR_DEFAULT=", builder)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`tldraw`](#tldraw) |", readme)
+        self.assertIn("| `tldraw` | `tldraw` | None |", readme)
+        section = readme.split("\n### tldraw\n", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("[tldraw/tldraw](https://github.com/tldraw/tldraw)", section)
+        self.assertIn("18113", section)
+        self.assertIn("tldraw license", section)
+        self.assertIn("simple-server-example", section)
+
+    def test_relocate_tldraw_nondefault_prefix(self):
+        if not (ZSTD and PATCHELF):
+            self.skipTest("needs zstd and patchelf")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            launcher = prefix / "libexec" / "tldraw"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'TLDRAW_VERSION="5.7.0"\n'
+                'TLDRAW_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'TLDRAW_NODE_MAJOR="24"\n'
+                'TLDRAW_VAR_DEFAULT="/opt/brew/var/tldraw"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "tldraw").symlink_to("../libexec/tldraw")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "tldraw",
+                    "--version",
+                    "5.7.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (
+                out / "extracted" / "libexec" / "tldraw"
+            ).read_text(encoding="utf-8")
+            self.assertIn('TLDRAW_NODE="node"', extracted)
+            self.assertIn(
+                'TLDRAW_VAR_DEFAULT="${TLDRAW_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/tldraw}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_tldraw_symlinked_libexec_and_launcher(self):
+        if not (ZSTD and PATCHELF):
+            self.skipTest("needs zstd and patchelf")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'TLDRAW_VERSION="5.7.0"\n'
+                'TLDRAW_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'TLDRAW_NODE_MAJOR="24"\n'
+                'TLDRAW_VAR_DEFAULT="/opt/brew/var/tldraw"\n'
+            )
+            (real_libexec / "tldraw").write_text(original, encoding="utf-8")
+            (real_libexec / "tldraw").chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            (prefix / "bin" / "tldraw").symlink_to("../libexec/tldraw")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "tldraw",
+                    "--version",
+                    "5.7.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # The staged copy is relocated; the caller's original is untouched.
+            self.assertEqual((real_libexec / "tldraw").read_text(encoding="utf-8"), original)
+            extracted = (out / "extracted" / "libexec" / "tldraw").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('TLDRAW_NODE="node"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+
+
 class TestValidatorSelection(unittest.TestCase):
     """Thread 12/13/14 validator regressions (fresh extract, symlink ELF, --version/--arch)."""
 

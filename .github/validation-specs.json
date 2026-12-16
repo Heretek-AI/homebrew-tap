@@ -1271,6 +1271,22 @@
           "--help"
         ]
       }
+    },
+    "tldraw": {
+      "binaries": [
+        "bin/tldraw"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/tldraw",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/tldraw",
+          "--help"
+        ]
+      }
     }
   }
 }
