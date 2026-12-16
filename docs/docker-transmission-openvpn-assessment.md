@@ -179,16 +179,27 @@ That would not be this product:
   exit the `0.0.0.0` bind will happily use. Required confinement,
   named explicitly in the installer sketch below: a provider
   config that redirects the default route via `tun0` (e.g.
-  `redirect-gateway def1`) with no residual `0.0.0.0/0` via `eth0`
-  beyond the scoped route to the VPN server endpoint needed to
-  establish the tunnel (and any deliberate `LOCAL_NETWORK`
-  exceptions), **plus** a default-deny-outbound firewall on
+  `redirect-gateway def1`, which keeps the original `0.0.0.0/0`
+  via `eth0` in the table but supersedes it with more-specific
+  `0.0.0.0/1` + `128.0.0.0/1` via `tun0`, so there is no
+  *effective* untunnelled default beyond the scoped route to
+  the VPN server endpoint needed to establish the tunnel (and
+  any deliberate `LOCAL_NETWORK` exceptions) — the residual
+  `0.0.0.0/0` remains as a fallback if the tunnel drops, which
+  is why the firewall backstop below is required), **plus** a
+  default-deny-outbound firewall on
   non-tunnel interfaces (`ENABLE_UFW=true` alone is not that —
   upstream's UFW block only allows inbound peer/RPC/proxy ports;
   the installer must additionally deny outbound on `eth0` and
   allow it only on `tun0`, e.g. UFW `default deny outgoing` +
   `allow out on tun0`, or the equivalent iptables/nft `OUTPUT`
-  policy). Without that route+firewall configuration the
+  policy, with a narrowly scoped `eth0` exception permitting
+  only the VPN server endpoint (proto/port) so the tunnel can
+  establish and reconnect — deny-by-default otherwise. The
+  confinement must cover IPv6 as well as IPv4 — IPv6 egress
+  deny (or disabled IPv6), since Transmission binds IPv6 by
+  default and a v4-only rule set leaves v6 peer traffic
+  unconfined). Without that route+firewall configuration the
   namespace is not a kill-switch.
 - An unprivileged host daemon has no kill-switch: with no
   `NET_ADMIN`, no route control, and no firewall it cannot confine
@@ -317,16 +328,20 @@ already live in the ProxmoxVE `install/` layer (cf.
   `0600` env file; never commit them, and never ship upstream's
   default RPC username/password.
 - Configure the egress confinement named in §2 (tunnel default
-  route via `tun0` with no residual untunnelled default route
+  route via `tun0` with no effective untunnelled default route
   beyond the scoped VPN-endpoint/`LOCAL_NETWORK` exceptions, plus
-  default-deny outbound on `eth0`/allow-out-on-`tun0` only —
+  default-deny outbound on `eth0`/allow-out-on-`tun0` only with a
+  narrowly scoped `eth0` exception for the VPN server endpoint
+  (tunnel establishment + reconnects), covering both IPv4 and
+  IPv6 (IPv6 egress deny or disabled) —
   upstream-default `ENABLE_UFW=false`, and even
   `ENABLE_UFW=true`, does not by itself provide the outbound
   deny), then verify the kill-switch end to end before declaring
   success: routing table shows peer traffic via `tun0`, no peer
   egress via `eth0`; with the tunnel down the container must not
   download/upload or leak the host IP (no transmission process /
-  no peer egress); and with it up the container's exit IP must be
+  no peer egress on either address family — verify both IPv4 and
+  IPv6 peer traffic are blocked); and with it up the container's exit IP must be
   the VPN provider's. The image's bundled healthcheck
   (`scripts/healthcheck.sh`) may be used only as a liveness probe
   (DNS + ping + `openvpn`/`transmission` processes, §1) — it does
