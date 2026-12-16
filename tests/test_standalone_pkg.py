@@ -7142,7 +7142,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "psono" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(workflow, r"(?m)^\s+- psono\s*$")
-        self.assertRegex(workflow, r"claper(?:\|[A-Za-z0-9_.-]+)*\|psono")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])psono(?![A-Za-z0-9_.-]))[^\\n]*\\)')
         # Registry/license/scope honesty: external PostgreSQL + operator
         # secrets + no bundled clients + the tag's VERSION.txt caveat.
         self.assertIn("Apache-2.0", formula)
