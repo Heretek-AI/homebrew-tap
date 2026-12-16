@@ -1783,6 +1783,22 @@
           "--help"
         ]
       }
+    },
+    "proxmenux": {
+      "binaries": [
+        "bin/proxmenux"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/proxmenux",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/proxmenux",
+          "--help"
+        ]
+      }
     }
   }
 }

@@ -4423,6 +4423,38 @@ relocate_misp() {
 }
 relocate_misp
 
+# ProxMenux standalone relocation. The Homebrew keg is upstream's
+# toolkit scripts/menu/lang/json/oci plus the built Monitor Flask tree,
+# pinned CPython 3.13 wheels and a self-locating launcher; the launcher
+# derives libexec paths from its own real location. Only three baked
+# absolute assignments need rewriting for a standalone host:
+#   * PROXMENUX_PYTHON: the keg python@3.13 opt-bin path -> "python3.13"
+#     from PATH (the host must provide CPython 3.13: the wheel closure is
+#     cp313 and the launcher's sitecustomize injects PROXMENUX_BASE).
+#   * PROXMENUX_VAR_DEFAULT: the keg var/proxmenux path ->
+#     <package>/var/proxmenux derived from the launcher's own real
+#     location (PROXMENUX_HOME / PROXMENUX_VAR still override it).
+#   * PROXMENUX_EXTRA_PATH: the keg runtime-dependency bin paths ->
+#     "" (host tools borg/ipmitool/sensors/upsc resolve from PATH).
+# The builder inventories and $ORIGIN-rewrites every ELF under
+# libexec/monitor-site-packages (and the validator scans them); the
+# upstream path literals are already launcher/PROXMENUX_HOME-relative.
+# The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_proxmenux() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/proxmenux"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^PROXMENUX_PYTHON=.*|PROXMENUX_PYTHON="python3.13"|' \
+    -e 's|^PROXMENUX_VAR_DEFAULT=.*|PROXMENUX_VAR_DEFAULT="${PROXMENUX_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/proxmenux}"|' \
+    -e 's|^PROXMENUX_EXTRA_PATH=.*|PROXMENUX_EXTRA_PATH=""|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/tools/state paths)\n' "$launcher"
+}
+relocate_proxmenux
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

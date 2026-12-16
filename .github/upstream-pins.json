@@ -4202,6 +4202,44 @@
           "reason": "PHP/CakePHP web application; no Vulkan backend upstream"
         }
       }
+    },
+    "proxmenux": {
+      "formula": "proxmenux",
+      "remote": "https://github.com/MacRimi/ProxMenux.git",
+      "repo": "MacRimi/ProxMenux",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "06c5d0982a61640b5baa992f0ef070fbb66bdfbaa5ee0ff9dc0de8c8c728f556",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.2.9",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Proxmox VE toolkit plus Python/Next.js Monitor dashboard; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python/Next.js monitoring dashboard; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python/Next.js monitoring dashboard; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

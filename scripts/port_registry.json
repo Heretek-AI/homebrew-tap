@@ -631,6 +631,18 @@
       "executable": "misp",
       "configurable": true,
       "notes": "Set with MISP_HOST=127.0.0.1 MISP_PORT=18141 in the per-service environment (the launcher defaults match and the brew service block pins the same loopback bind). Upstream's install guides front MISP with Apache/nginx + php-fpm on 443/80; this package serves the PHP app through PHP's built-in HTTP server on the registry port, so front it with your own TLS reverse proxy for non-loopback use."
+    },
+    "gufo-ds41": {
+      "port": 18003,
+      "executable": "gufo-ds41 serve",
+      "configurable": true,
+      "notes": "Set with --host 127.0.0.1 --port 18003 in the service block. Replaces gufo-franzmoca. Upstream default is 8080."
+    },
+    "proxmenux": {
+      "port": 18111,
+      "executable": "proxmenux",
+      "configurable": true,
+      "notes": "Set with PROXMENUX_MONITOR_HOST=127.0.0.1 PROXMENUX_MONITOR_PORT=18111 in the service environment (launcher defaults match; the formula patches upstream flask_server.py, which hardcodes host '::' and port 8008, to honor these env vars). The Monitor UI is built from source with a source patch making browser API/WebSocket calls use the page's actual port when not standard 80/443 (fallback 18111), so a non-default port also works when the browser reaches the dashboard on that same port; standard-port reverse proxies use relative URLs. Upstream's PVE webhook loopback listener stays on 127.0.0.1:8009. Admin/state paths are rewritten from upstream /usr/local/share/proxmenux and /var/log, /var/lib, /var/run under proxmenux, and /etc/proxmenux to PROXMENUX_HOME (var/proxmenux in the keg, <package>/var/proxmenux standalone, /opt/proxmenux/var/proxmenux in the LXC env file). The standalone package is script-only (shell launcher over built Monitor tree + pinned cp313 wheels), not a native binary wrapped by the launcher. ProxMenux's host-management features require a real Proxmox VE host; in an LXC/non-PVE host only the Monitor dashboard and local menu parts work."
     }
   }
 }
