@@ -49,7 +49,7 @@ EXPECTED_GAMES_URL = "https://api.igdb.com/v4/games"
 def _launcher_body() -> str:
     source = FORMULA.read_text(encoding="utf-8")
     match = re.search(
-        r'\(libexec/"gamehub-backlog"\)\.write <<~\'EOS\'\n(.*?)\n\s*EOS\n',
+        r"\(libexec/LAUNCHER_NAME\)\.write <<~'EOS'\n(.*?)\n\s*EOS\n",
         source,
         re.DOTALL,
     )
@@ -189,8 +189,11 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
 
     def test_partial_google_pair_still_refuses(self) -> None:
         # A lone Google ID without its secret is not a usable provider.
+        # Values are throwaway test-only stand-ins, never credentials.
         launcher = self.stub_keg("keg-partial-google")
-        result = self.run_launcher(launcher, self.base_env(AUTH_GOOGLE_ID="gid-only"))
+        result = self.run_launcher(
+            launcher, self.base_env(AUTH_GOOGLE_ID="test-gid-only")
+        )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("no sign-in provider configured", result.stderr + result.stdout)
 
@@ -201,29 +204,32 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
             launcher,
             self.base_env(
                 EMAIL_SERVER_HOST="smtp.example.com",
-                EMAIL_SERVER_USER="user",
+                EMAIL_SERVER_USER="test-user",
             ),
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("no sign-in provider configured", result.stderr + result.stdout)
 
     def test_each_complete_provider_set_is_accepted(self) -> None:
+        # All values are throwaway test-only stand-ins (cf. the
+        # BUILD_PLACEHOLDER note in the formula): shapes that satisfy
+        # presence checks, never real credentials.
         for label, provider in (
-            ("steam", {"NEXTAUTH_STEAM_SECRET": "steam-secret"}),
+            ("steam", {"NEXTAUTH_STEAM_SECRET": "test-steam-secret"}),
             (
                 "google",
-                {"AUTH_GOOGLE_ID": "gid", "AUTH_GOOGLE_SECRET": "gsecret"},
+                {"AUTH_GOOGLE_ID": "test-gid", "AUTH_GOOGLE_SECRET": "test-gsecret"},
             ),
             (
                 "discord",
-                {"AUTH_DISCORD_ID": "did", "AUTH_DISCORD_SECRET": "dsecret"},
+                {"AUTH_DISCORD_ID": "test-did", "AUTH_DISCORD_SECRET": "test-dsecret"},
             ),
             (
                 "email",
                 {
                     "EMAIL_SERVER_HOST": "smtp.example.com",
-                    "EMAIL_SERVER_USER": "user",
-                    "EMAIL_SERVER_PASSWORD": "pass",
+                    "EMAIL_SERVER_USER": "test-user",
+                    "EMAIL_SERVER_PASSWORD": "test-pass",
                 },
             ),
         ):
