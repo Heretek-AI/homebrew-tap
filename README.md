@@ -803,7 +803,7 @@ brew services start stremio-service
 curl -sI http://127.0.0.1:18049/ | head -1   # 307 to the web UI
 ```
 
-The brew service binds `127.0.0.1:18049` only. Upstream exposes no host/port knob (HTTP hardcodes all-interfaces 11470, HTTPS 12470, and bind conflicts silently retry 11471-11474 then a random port), so install patches the pinned bundle: an explicit loopback listen host, fail-fast on port conflict, and every remaining 11470 default renumbered to the tap port 18049; the launcher also disables the upstream HTTPS listener via `NO_HTTPS_SERVER=1`. State (`server-settings.json`, `stremio-cache/`, `downloads/`) lives under `$(brew --prefix)/var/stremio-service` (`APP_PATH`). Front the service with a TLS reverse proxy before exposing it to LAN devices or the internet; the server itself must stay loopback-only.
+The brew service binds `127.0.0.1:18049` only. Upstream exposes no host/port knob (HTTP hardcodes all-interfaces 11470, HTTPS 12470, and bind conflicts silently retry 11471-11474 then a random port), so install patches the pinned bundle: an explicit loopback listen host, fail-fast on port conflict, and every remaining 11470 default renumbered to the tap port 18049; the launcher also disables the upstream HTTPS listener via `NO_HTTPS_SERVER=1`. State (`server-settings.json`, `stremio-cache/`, `downloads/`) lives under `$(brew --prefix)/var/stremio-service` (`APP_PATH`). Front the service with a TLS reverse proxy before exposing it to LAN devices or the internet — and require that proxy (or its private network) to enforce access control compatible with your clients, since TLS alone does not restrict use: an unauthenticated `POST /settings` can change and persist server settings. The server itself must stay loopback-only.
 
 ### stump
 

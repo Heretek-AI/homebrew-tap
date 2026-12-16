@@ -649,6 +649,7 @@ end
             self.assertIn("/tags/0.4.24.tar.gz", updated)
             self.assertIn(f'sha256 "{new_digest}"', updated)
             self.assertNotIn("0.4.23.tar.gz", updated)
+
     def test_stremio_service_pins_track_selects_bundle_strategy(self):
         # The ledger track must resolve to the bundle updater, not the
         # GitHub release updater (which cannot rewrite dl.strem.io URLs).
@@ -974,9 +975,7 @@ end
             "https://example.com/tags.json",
         )
         with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(
-                tmpdir, "stremio-service.rb", formula
-            )
+            formula_file = self._write_formula(tmpdir, "stremio-service.rb", formula)
             with patch("update_formulae.fetch_json") as fetch:
                 changed = update_formulae.update_bundle_release_formula(
                     str(formula_file), dry_run=False, base_dir=tmpdir
@@ -984,6 +983,120 @@ end
             self.assertFalse(changed)
             fetch.assert_not_called()
             self.assertEqual(formula_file.read_text(encoding="utf-8"), formula)
+
+    def test_bundle_network_helpers_use_explicit_timeouts(self):
+        # CodeRabbit PR #229 (69E3): both bundle network operations
+        # must bound their urlopen calls so a stalled response cannot
+        # block the CLI indefinitely.
+        import urllib.request
+
+        class _Resp:
+            def __init__(self, body: bytes):
+                self._body = body
+                self._sent = False
+
+            def getheader(self, _name, _default=None):
+                return None
+
+            def read(self, _n=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        cases = (
+            (update_formulae.fetch_json, b"{}"),
+            (update_formulae.download_and_compute_sha256, b""),
+        )
+        for helper, body in cases:
+            seen = {}
+
+            def fake_urlopen(req, *args, **kwargs):
+                seen.update(kwargs)
+                return _Resp(body)
+
+            with (
+                patch.object(urllib.request, "urlopen", side_effect=fake_urlopen),
+                patch.object(json, "loads", return_value={}),
+            ):
+                helper("https://example.com/x")
+            self.assertEqual(
+                seen.get("timeout"),
+                update_formulae._BUNDLE_NETWORK_TIMEOUT,
+                f"{helper.__name__} must pass an explicit timeout to urlopen",
+            )
+
+    def test_download_rejects_truncated_body(self):
+        # CodeRabbit PR #229 (69FD): a premature EOF must raise before
+        # the bundle checksum is written, so the no-advance guard can
+        # still repair the formula on retry.
+        import urllib.request
+
+        class _TruncatedResp:
+            def getheader(self, name, default=None):
+                if name == "Content-Length":
+                    return "10"
+                return default
+
+            def read(self, _n=-1):
+                return b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(req, *args, **kwargs):
+            return _TruncatedResp()
+
+        with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+            with self.assertRaises(ValueError):
+                update_formulae.download_and_compute_sha256("https://example.com/x")
+
+    def test_download_accepts_complete_body(self):
+        # The Content-Length guard must not reject a body whose byte
+        # count matches the advertised length.
+        import hashlib
+        import urllib.request
+
+        body = b"abc"
+
+        class _CompleteResp:
+            def getheader(self, name, default=None):
+                if name == "Content-Length":
+                    return str(len(body))
+                return default
+
+            def __init__(self):
+                self._sent = False
+
+            def read(self, _n=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(req, *args, **kwargs):
+            return _CompleteResp()
+
+        with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+            digest = update_formulae.download_and_compute_sha256(
+                "https://example.com/x"
+            )
+        self.assertEqual(digest, hashlib.sha256(body).hexdigest())
 
 
 class TestSyncPackagesEntry(unittest.TestCase):
@@ -1166,7 +1279,6 @@ class TestSyncPackagesEntry(unittest.TestCase):
             before = packages.read_text(encoding="utf-8")
             update_formulae.sync_packages_entry(str(packages), str(formula))
             self.assertEqual(packages.read_text(encoding="utf-8"), before)
-
 
 
 if __name__ == "__main__":

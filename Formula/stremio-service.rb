@@ -182,7 +182,14 @@ class StremioService < Formula
         curl -sI http://127.0.0.1:18049/ | head -1
       (307 redirects the browser to the configured web UI, default
       https://app.strem.io/shell-v4.4/, with this server offered as
-      the streaming server.)
+      the streaming server.) For proxy deployments, note the
+      redirect's streamingServer parameter is generated from the
+      backend socket, so it advertises an http:// URL even behind
+      an https:// proxy (forwarding X-Forwarded-Proto does not
+      change it): configure clients with the external https://
+      proxy URL, or rewrite the redirect Location in the proxy.
+      Either way the server itself must stay loopback-only with
+      its own HTTPS listener disabled.
 
       State lives under #{var}/stremio-service (server-settings.json,
       stremio-cache/, downloads/); the launcher defaults APP_PATH

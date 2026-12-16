@@ -312,13 +312,19 @@ def find_latest_release_with_assets(
     return None
 
 
+# Network timeout (seconds) for the bundle-listing fetch and bundle
+# download below; without it a stalled response blocks the CLI forever
+# (the autobump job cannot complete the affected update).
+_BUNDLE_NETWORK_TIMEOUT = 60
+
+
 def fetch_json(url: str, token: str = None) -> dict:
     req = urllib.request.Request(url)
     req.add_header("User-Agent", "Homebrew-Tap-Updater")
     req.add_header("Accept", "application/vnd.github+json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -328,9 +334,22 @@ def download_and_compute_sha256(url: str, token: str = None) -> str:
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     hasher = hashlib.sha256()
-    with urllib.request.urlopen(req) as resp:
+    received = 0
+    expected = None
+    with urllib.request.urlopen(req, timeout=_BUNDLE_NETWORK_TIMEOUT) as resp:
+        raw_length = resp.getheader("Content-Length")
+        if raw_length is not None:
+            try:
+                expected = int(raw_length)
+            except ValueError:
+                expected = None
         while chunk := resp.read(65536):
             hasher.update(chunk)
+            received += len(chunk)
+    if expected is not None and received < expected:
+        raise ValueError(
+            f"Incomplete download from {url}: received {received} of {expected} bytes"
+        )
     return hasher.hexdigest()
 
 
@@ -929,6 +948,7 @@ def update_bundle_release_formula(
         resolved_path.write_text(updated, encoding="utf-8")
         print(f"[OK] Updated {formula_path} to {latest_version}")
     return True
+
 
 def update_upstream_commit_formula(
     formula_path: str,
