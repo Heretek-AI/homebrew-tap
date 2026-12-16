@@ -7238,6 +7238,143 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertIn("18122", section)
 
+    def test_alexandrie_standalone_registration_and_pinned_source(self):
+        # Alexandrie is a Go/Gin backend + Nuxt 4 frontend stack with an
+        # external MySQL/MariaDB database and optional unbundled S3
+        # storage. The formula builds both components from the pinned
+        # v8.14.4 source tarball, patches the backend listen to loopback
+        # 127.0.0.1:18201 and adds a Nitro /api/** proxy so the launcher
+        # exposes one tap-facing port 18123. The standalone registry pin
+        # must match that source tag and the shell launcher/ELF layout.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("alexandrie", data["packages"])
+        entry = data["packages"]["alexandrie"]
+        formula = (REPO_ROOT / "Formula" / "alexandrie.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "alexandrie")
+        self.assertEqual(entry["repo"], "Smaug6739/Alexandrie")
+        self.assertEqual(entry["binaries"], ["bin/alexandrie"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn('license "MIT"', formula)
+        self.assertIn("bun", formula)
+        self.assertIn("go", formula)
+        self.assertIn("127.0.0.1:18201/api/**", formula)
+        self.assertIn('rm "frontend/.env"', formula)
+        self.assertIn("MINIO_", formula)
+        self.assertIn("not bundled", formula)
+        self.assertIn("DATABASE_PASSWORD", formula)
+        self.assertIn("JWT_SECRET", formula)
+        self.assertIn("ADMIN_ACCOUNTS", formula)
+
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["alexandrie"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["alexandrie"]["formula"])
+        self.assertEqual(pins["packages"]["alexandrie"]["track"], "release")
+
+        # Port agreement: registry, formula service and launcher default
+        # must all be 18123, unique across the registry, and inside the
+        # (extended) tap reserved range used by the repo consistency
+        # port checker.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["alexandrie"]["port"]), 18123)
+        self.assertGreaterEqual(int(ports["reserved_range"][0]), 18000)
+        self.assertGreaterEqual(int(ports["reserved_range"][1]), 18123)
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18123)
+        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18123)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18123
+        }
+        self.assertEqual(claimed, {"alexandrie": 18123})
+        # Internal backend port is not tap-facing and does not collide
+        # with the reserved range used for tap-facing bind declarations.
+        self.assertNotIn("18201", {str(v) for v in claimed.values()})
+        self.assertGreater(18201, int(ports["reserved_range"][1]))
+
+        # Script-only lists: bin/alexandrie is a shell launcher over the
+        # app tree (the Go ELF lives under libexec/alexandrie-app), so
+        # both the composite action and publish/shadow workflow must pass
+        # --script-only, and the standalone builder must relocate the
+        # baked node/var paths.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "alexandrie" ]', composite)
+        self.assertIn("alexandrie", workflow)
+        self.assertRegex(workflow, r"\|alexandrie[^\n)]*\)")
+        self.assertIn("- alexandrie", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_alexandrie\s*$")
+        func = re.search(r"(?ms)^relocate_alexandrie\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("ALEXANDRIE_NODE", "ALEXANDRIE_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "alexandrie"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
+                script = stage / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\n'
+                    + func.group(0)
+                    + "\nrelocate_alexandrie\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('ALEXANDRIE_NODE="node"', relocated)
+                self.assertIn('ALEXANDRIE_VAR_DEFAULT="${ALEXANDRIE_VAR:-', relocated)
+                self.assertIn('/var/alexandrie}"', relocated)
+                self.assertNotIn("__NODE__", relocated)
+                self.assertNotIn("__VAR__", relocated)
+
+        # README carries a hand-written alphabetical section before
+        # bluesky-pds plus the generated catalog/port-registry links.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`alexandrie`](#alexandrie) |", readme)
+        self.assertIn("\n### alexandrie\n", readme)
+        alexandrie = readme.index("\n### alexandrie\n")
+        bluesky = readme.index("\n### bluesky-pds\n")
+        self.assertLess(alexandrie, bluesky)
+        section = readme[alexandrie:bluesky]
+        self.assertIn("Smaug6739/Alexandrie", section)
+        self.assertIn("18123", section)
+
+
 
 
 class TestGenerateManifest(unittest.TestCase):

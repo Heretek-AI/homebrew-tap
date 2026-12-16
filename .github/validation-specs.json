@@ -1586,6 +1586,22 @@
           "--help"
         ]
       }
+    },
+    "alexandrie": {
+      "binaries": [
+        "bin/alexandrie"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/alexandrie",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/alexandrie",
+          "--help"
+        ]
+      }
     }
   }
 }

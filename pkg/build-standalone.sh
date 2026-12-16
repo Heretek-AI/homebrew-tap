@@ -908,6 +908,52 @@ relocate_hypermind() {
 }
 relocate_hypermind
 
+# Alexandrie standalone relocation. The Homebrew keg carries the Go API
+# backend + emails + built Nuxt frontend tree under
+# libexec/alexandrie-app plus a self-locating launcher; only two baked
+# absolute paths need rewriting for a standalone host:
+#   * ALEXANDRIE_NODE: the keg's node opt-bin path -> "node" from PATH
+#     (the host must provide Node 26.x: the launcher refuses other
+#     majors, matching the upstream Dockerfile runtime pin).
+#   * ALEXANDRIE_VAR_DEFAULT: the keg var path ->
+#     <package>/var/alexandrie derived from the launcher's own real
+#     location (ALEXANDRIE_VAR still overrides it).
+# The launcher already derives libexec/alexandrie-app from readlink -f of
+# its own path, so no libexec rewrite is needed; the builder inventories
+# and $ORIGIN-rewrites the static CGO-disabled Go backend ELF under
+# libexec/alexandrie-app (no runtime shared libraries are shipped). The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds parity).
+relocate_alexandrie() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/alexandrie"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (rybbit/lightrag parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*ALEXANDRIE_NODE=.*|ALEXANDRIE_NODE="node"|' \
+    -e 's|^[[:space:]]*ALEXANDRIE_VAR_DEFAULT=.*|ALEXANDRIE_VAR_DEFAULT="${ALEXANDRIE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/alexandrie}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_alexandrie
+
 relocate_openregex() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/openregex"

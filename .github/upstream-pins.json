@@ -3746,6 +3746,44 @@
           "reason": "No Vulkan torch backend in this tap build"
         }
       }
+    },
+    "alexandrie": {
+      "formula": "alexandrie",
+      "remote": "https://github.com/Smaug6739/Alexandrie.git",
+      "repo": "Smaug6739/Alexandrie",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "0c2c65d441f564071021a22c4f1c683eee300e972e0acee1850da998f9379731",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v8.14.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/Go web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js/Go web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/Go web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/Go web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

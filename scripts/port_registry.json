@@ -559,6 +559,12 @@
       "executable": "invokeai-web",
       "configurable": true,
       "notes": "Set with INVOKEAI_HOST=127.0.0.1 INVOKEAI_PORT=18122 in the service environment (launcher defaults). Upstream default is 127.0.0.1:9090 (the Docker image binds 0.0.0.0:9090). Text-keg script package: the first runtime-creating invocation creates a CPython 3.12 venv under var/invokeai/<backend> and installs the pinned 7.0.0 wheel with CPU torch by default (INVOKEAI_TORCH_BACKEND may select cu130/xpu/rocm7.2 with host-supplied drivers; no GPU driver or passthrough is bundled); state lives under var/invokeai/data (SQLite default, models not bundled). 18122 is this wave's assigned tap port: 180xx is fully claimed on main and in the open wave54c branches (18000-18099 legacy range, extended here to 18000-18199)."
+    },
+    "alexandrie": {
+      "port": 18123,
+      "executable": "alexandrie",
+      "configurable": true,
+      "notes": "Set with HOST=127.0.0.1 PORT=18123 in the service environment (launcher defaults; the Nuxt server listens there and proxies /api/** same-origin through its Nitro routeRule to the internal Go backend on 127.0.0.1:18201, patched loopback at build time and not tap-facing). Upstream Docker defaults are frontend 8200 and backend 8201. Requires an external MySQL/MariaDB database (DATABASE_HOST/PORT/NAME/USER/PASSWORD) and JWT_SECRET in the service env file; embedded migrations run at backend startup. Optional S3-compatible storage (MINIO_*) is not bundled. 18123 is the wave54c assigned port (the tap reserved range is extended to 18000-18199 for the wave54c allocation, avoiding the existing 18001-18057 chain)."
     }
   }
 }
