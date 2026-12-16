@@ -855,6 +855,44 @@
           "reason": "Go web application; no Vulkan backend upstream"
         }
       }
+    },
+    "stump": {
+      "formula": "stump",
+      "remote": "https://github.com/stumpapp/stump.git",
+      "repo": "stumpapp/stump",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "6a8daa2d4f34b5e529912c4f3d070bb9263ff06e43f3f020decc061a72ca1ef9",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "0.1.16",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Rust media server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Pinned upstream binary release; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Rust media server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Rust media server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

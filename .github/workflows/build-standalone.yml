@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump)
         type: choice
         options:
           - libosmos
@@ -28,6 +28,7 @@ on:
           - openregex
           - peergos
           - fider
+          - stump
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)

@@ -208,6 +208,18 @@
       ],
       "libraries": [],
       "note": "Go feedback platform (Go server + webpack/React UI) built from the pinned 0.42.0 source tarball (upstream publishes no binary release assets, only the getfider/fider Docker image). The keg mirrors the Docker /app layout under libexec/fider-app (server binary, migrations/, dist/, views/, locale/, static/, ssr.js, favicon.png, robots.txt; ssr.js runs in the embedded V8 so node is build-only) and bin/fider is a self-locating launcher that cds there, since the server resolves those paths relative to its working directory. Requires an external PostgreSQL instance via DATABASE_URL (pure-Go driver; migrations are not embedded and not run by the server - run ./bin/fider migrate once before first start and after upgrades), JWT_SECRET, BASE_URL matching the public URL, EMAIL_NOREPLY and SMTP (EMAIL_SMTP_HOST/PORT) or Mailgun/AWS SES settings - all supplied via the environment, never bundled. For the standalone package export those variables in the shell, run ./bin/fider migrate, then HOST=127.0.0.1 PORT=18026 ./bin/fider (upstream default binds all interfaces on 3000); put a TLS reverse proxy in front for public use."
+    },
+    "stump": {
+      "formula": "stump",
+      "repo": "stumpapp/stump",
+      "version": "0.1.16",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/stump_server"
+      ],
+      "libraries": [],
+      "note": "Rust (Axum) comics/manga/digital book server with OPDS, installed from the pinned upstream v0.1.16 binary release bundle (stump_server plus the client web bundle under share/stump/client; no cargo build: the workspace pins rust 1.97.1 and upstream publishes per-platform binaries). Embedded SQLite database in the config directory (no external database). Run with a writable STUMP_CONFIG_DIR (e.g. <package>/var/stump; first run creates Stump.toml/stump.db there), STUMP_CLIENT_DIR=<package>/share/stump/client, STUMP_IP=127.0.0.1 and STUMP_PORT=18027 (environment overrides Stump.toml). PDFium is not bundled (binary releases ship none; only the Docker image does): set PDFIUM_PATH=/path/to/libpdfium.so for PDF rendering/metadata, otherwise opening PDFs fails with PdfConfigurationError. Host loader path must resolve libstdc++.so.6/libgcc_s.so.1/libm.so.6/libc.so.6."
     }
   }
 }

@@ -419,6 +419,22 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "stump": {
+      "binaries": [
+        "bin/stump_server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/stump_server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/stump_server",
+          "--help"
+        ]
+      }
     }
   }
 }

@@ -160,6 +160,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
 | [`rtorrent`](#rtorrent) | [rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | Ncurses BitTorrent client based on libtorrent-rakshasa | Linux + macOS, CPU |
+| [`stump`](#stump) | [stumpapp/stump](https://github.com/stumpapp/stump) | Comics, manga and digital book server with OPDS support | Linux + macOS, CPU |
 | [`whishper`](#whishper) | [pluja/anysub](https://github.com/pluja/anysub) | Turn audio and video into subtitles with an easy web UI | Linux x86_64, CPU |
 <!-- END GENERATED: formula-catalog -->
 
@@ -192,6 +193,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `pgbackweb` | `pgbackweb`; `change-password` under `libexec` | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
 | `rtorrent` | `rtorrent` | None |
+| `stump` | `stump_server` | None |
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 
 ### bluesky-pds
@@ -539,6 +541,22 @@ rtorrent
 
 rtorrent is an interactive ncurses client, not a daemon, so there is deliberately no `brew services` service and no entry in `scripts/port_registry.json`: a service has no terminal for the UI (run it in a terminal or tmux/screen instead), and its peer/DHT listen ports are torrent-stack settings chosen in rtorrent itself (`-p`, `network.listen.port.range.set`, `network.local_port.set`) for the operator to publish in their firewall. The packaged `share/rtorrent/rtorrent.rc` is upstream's annotated sample; the editable copy at `~/.config/rtorrent/rtorrent.rc` (or `$XDG_CONFIG_HOME/rtorrent/rtorrent.rc`, or `~/.rtorrent.rc`) persists across upgrades, and a `session.path` belongs to a single running instance. The ruTorrent and Flood web interfaces are external and not bundled: both talk to rtorrent over its SCGI XMLRPC socket (enable `network.scgi.open_port` or `network.scgi.open_local` in your rc, as shown commented in the sample) behind a web server you run yourself (ruTorrent additionally needs PHP); packaging those front ends is a separate step from this binary.
 
+### stump
+
+**Upstream:** [stumpapp/stump](https://github.com/stumpapp/stump)
+**Purpose:** Comics, manga and digital book server (Rust/Axum + React) with OPDS v1.2/v2, EPUB/PDF/CBZ/CBR readers, multi-user accounts, Kobo/KoReader sync and OIDC.
+**Platforms/backends:** Linux + macOS (Intel and ARM), CPU only. Upstream publishes per-platform binary release bundles for `v0.1.16` (the `stump_server` binary plus the `client` web bundle), so the formula installs the pinned release binary instead of a Cargo source build (the workspace pins Rust 1.97.1 and a source build would also need the Yarn frontend build). No external database is required: SQLite lives in the config directory.
+**Options:** None.
+**Commands:** `stump_server` (no subcommand starts the server; `account`, `library` and `system` subcommands manage accounts, libraries and the journal mode).
+
+```bash
+stump_server --version
+brew services start heretek-ai/tap/stump
+curl http://127.0.0.1:18027/
+```
+
+The service binds `127.0.0.1:18027` via `STUMP_IP`/`STUMP_PORT` in its environment (environment overrides `Stump.toml`; upstream defaults to `0.0.0.0:10801`), with `STUMP_CONFIG_DIR` at `$(brew --prefix)/var/stump` and `STUMP_CLIENT_DIR` at the packaged `share/stump/client`; it logs to `$(brew --prefix)/var/log/stump.log`. First start creates `Stump.toml` and `stump.db` in the config directory, and the first registered account becomes the server owner, so register it immediately on the loopback bind and front the service with a TLS reverse proxy for non-loopback use. PDFium is not bundled (only upstream's Docker image ships it); set `PDFIUM_PATH=/path/to/libpdfium.so` (or `pdfium_path` in `Stump.toml`) for PDF rendering/metadata, otherwise opening PDFs fails with `PdfConfigurationError`. The standalone package (`stump-0.1.16-linux-x86_64.tar.zst`) ships the same binary with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs: run it with a writable `STUMP_CONFIG_DIR`, `STUMP_CLIENT_DIR=<package>/share/stump/client` and the loopback bind variables set, with the host loader path resolving `libstdc++.so.6`/`libgcc_s.so.1`/`libm.so.6`/`libc.so.6`.
+
 ### whishper
 
 **Upstream:** [pluja/anysub](https://github.com/pluja/anysub) (Anysub 4.4.0, formerly Whishper)
@@ -606,8 +624,8 @@ This generated matrix combines the pinned variant ledger, the validation specs, 
 | AMD RDNA4 (`gfx1200` family) | Runtime: `brew install heretek-ai/tap/rocm-runtime`<br>`brew install --with-gfx1201 heretek-ai/tap/hipfire`<br>`brew install --with-rdna4 heretek-ai/tap/kyojin`<br>`brew install heretek-ai/tap/project-maya` |
 | NVIDIA Blackwell (CUDA `sm_120`/`sm_121`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
 | NVIDIA CUDA (`sm_80`-`sm_90`) | Runtime: none<br>Requires: CUDA 13 toolkit with `nvcc` for `project-maya --with-cuda`<br>`brew install --with-cuda heretek-ai/tap/project-maya` |
-| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/fider`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/peergos`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/rtorrent` |
-| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/fider`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/openregex`<br>`brew install heretek-ai/tap/peergos`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/whishper` |
+| Apple Silicon (macOS) | Runtime: none<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/fider`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/peergos`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/project-maya`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/stump` |
+| CPU / Vulkan fallback | Runtime: none<br>`brew install heretek-ai/tap/bluesky-pds`<br>`brew install heretek-ai/tap/cal-com`<br>`brew install heretek-ai/tap/crawlab`<br>`brew install heretek-ai/tap/fider`<br>`brew install heretek-ai/tap/hickory-dns`<br>`brew install heretek-ai/tap/kanidm`<br>`brew install heretek-ai/tap/lemmy`<br>`brew install heretek-ai/tap/mcaptcha`<br>`brew install heretek-ai/tap/openregex`<br>`brew install heretek-ai/tap/peergos`<br>`brew install heretek-ai/tap/pgbackweb`<br>`brew install heretek-ai/tap/rtorrent`<br>`brew install heretek-ai/tap/stump`<br>`brew install heretek-ai/tap/whishper` |
 <!-- END GENERATED: hardware-matrix -->
 
 ### Target notes
@@ -785,6 +803,7 @@ The table between the generated markers is maintained from the registry.
 | [`openregex`](#openregex) | `openregex` | `127.0.0.1:18021` | Set with OPENREGEX_HOST=127.0.0.1 OPENREGEX_PORT=18021 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api to the internal backend on 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 5000 (nginx) and backend 8000. |
 | [`peergos`](#peergos) | `peergos daemon` | `localhost:18023` | Set with -port 18023 -listen-host localhost in the service block (upstream default localhost:8000; an IP-literal 127.0.0.1 listen host breaks the web UI in upstream's CspHost subdomain handling, so the loopback name localhost is used). The service also passes -useIPFS false (local disk blockstore under var/peergos) and -generate-token true; PEERGOS_PATH points at var/peergos. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is openregex's internal backend port, so peergos uses 18023. |
 | [`fider`](#fider) | `fider` | `127.0.0.1:18026` | Set with HOST=127.0.0.1 PORT=18026 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential tap-facing port after peergos 18023 (18024 gamevault PR #175, 18025 yac-reader-library PR #181; 18022 is openregex's internal backend port, so fider must not use it). |
+| [`stump`](#stump) | `stump_server` | `127.0.0.1:18027` | Set with STUMP_IP=127.0.0.1 STUMP_PORT=18027 in the service environment (environment overrides var/stump/Stump.toml; STUMP_CONFIG_DIR=var/stump, STUMP_CLIENT_DIR=share/stump/client). Upstream default is 0.0.0.0:10801. 18027 is the next free tap port: main uses 18021 openregex (18022 is its internal backend, not a tap-facing port), 18023 peergos and 18026 fider, and open branches claim 18024 (feat/gamevault-standalone) and 18025 (feat/yac-reader-library-standalone). |
 | [`lemmy`](#lemmy) | `lemmy_server` | `127.0.0.1:18036` | Set bind = "127.0.0.1" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536. |
 | [`kanidm`](#kanidm) | `kanidmd server` | `127.0.0.1:18044` | Set in the editable etc/kanidm/server.toml (bindaddress = "127.0.0.1:18044"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443. |
 | [`hickory-dns`](#hickory-dns) | `hickory-dns` | `127.0.0.1:18053` | Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = ["127.0.0.1"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53. |

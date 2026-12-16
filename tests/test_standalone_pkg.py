@@ -289,6 +289,46 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("fider migrate", entry["note"])
         self.assertIn("PORT=18026", entry["note"])
 
+    def test_stump_standalone_registration_and_pinned_binary(self):
+        # Stump installs the pinned upstream v0.1.16 binary bundle
+        # (stump_server + client web bundle), unlike lemmy which has
+        # no release assets and builds with cargo. The standalone
+        # registry entry must match that pin: the binary, the
+        # loopback port 18027, and the host-supplied PDFium caveat
+        # the formula documents.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("stump", data["packages"])
+        entry = data["packages"]["stump"]
+        formula = (REPO_ROOT / "Formula" / "stump.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "stump")
+        self.assertEqual(entry["repo"], "stumpapp/stump")
+        self.assertEqual(entry["binaries"], ["bin/stump_server"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # CodeRabbit PR #183: derive the version from the formula
+        # URL (as fider does) instead of hardcoding 0.1.16: the
+        # release updater rewrites the formula tag and syncs
+        # packages.json from it, so a bump would otherwise fail
+        # this test despite being consistent.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertIn(f"/v{derived}/linux-build-results.zip", formula)
+        self.assertEqual(entry["version"], derived)
+        # CodeRabbit PR #183: stump.db holds bcrypt password hashes,
+        # so var/stump must be enforced owner-only (0700) on install
+        # and upgrade, not left at the umask default (cf. kanidm).
+        self.assertIn('set_permissions "stump", "0700"', formula)
+        self.assertIn("18027", formula)
+        self.assertIn("PDFIUM_PATH", formula)
+        self.assertIn("STUMP_CLIENT_DIR", entry["note"])
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -914,6 +954,7 @@ class TestWorkflow(unittest.TestCase):
             "cal-com",
             "openregex",
             "fider",
+            "stump",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
