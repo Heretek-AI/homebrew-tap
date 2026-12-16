@@ -511,9 +511,13 @@ def port_registry_table(registry: dict) -> str:
         )
         rows.append((port, name, service.get("executable", ""), host, notes))
 
+    reserved = registry.get("reserved_range") or [18000, 18099]
+    min_port = int(reserved[0])
+    max_port = int(reserved[1])
+
     def sort_key(row: tuple) -> tuple:
         port = row[0]
-        in_reserved_range = 18000 <= port <= 18099
+        in_reserved_range = min_port <= port <= max_port
         return (0 if in_reserved_range else 1, port, row[1])
 
     lines = [

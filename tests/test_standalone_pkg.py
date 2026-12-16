@@ -2344,6 +2344,103 @@ class TestPackagesJson(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "dasharr" ]', composite)
 
+    def test_bookshelf_standalone_registration_and_pinned_source(self):
+        # Bookshelf is a .NET 6 self-contained publish built from the
+        # pinned develop commit with a text launcher (bin/bookshelf ->
+        # libexec/bookshelf) and no script-only publish: the package
+        # carries real ELF binaries under libexec/bin and Readarr.Update.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("bookshelf", data["packages"])
+        entry = data["packages"]["bookshelf"]
+        formula = (REPO_ROOT / "Formula" / "bookshelf.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "bookshelf")
+        self.assertEqual(entry["repo"], "pennydreadful/bookshelf")
+        self.assertIn("bin/bookshelf", entry["binaries"])
+        self.assertIn("libexec/bin/Readarr", entry["binaries"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_bookshelf", entry["note"])
+        self.assertIn("127.0.0.1:18153", entry["note"])
+        self.assertIn("libsqlite3.so.0", entry["note"])
+        self.assertIn("hardcover.bookinfo.pro", entry["note"])
+        self.assertIn("Readarr__Postgres__Host", formula)
+        version = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(version)
+        self.assertEqual(entry["version"], version.group(1))
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["bookshelf"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(pin["branch"], "develop")
+        self.assertEqual(pin["track"], "commit")
+        self.assertEqual(
+            pin["formula_sha256"],
+            hashlib.sha256(formula.encode("utf-8")).hexdigest(),
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )["formulas"]["bookshelf"]
+        self.assertEqual(specs["binaries"], entry["binaries"])
+        self.assertEqual(specs["cpu"]["required_libs"], [])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["bookshelf"]["port"], 18153)
+        self.assertIn("Readarr__Server__Port", ports["services"]["bookshelf"]["notes"])
+        self.assertEqual(
+            ports["reserved_range"][0] <= 18153 <= ports["reserved_range"][1], True
+        )
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18153
+        }
+        self.assertEqual(claimed, {"bookshelf": 18153})
+        service = re.search(r'Readarr__Server__Port:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18153)
+        launcher_default = re.search(r"Port:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18153)
+        self.assertIn("127.0.0.1:18153", formula)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_bookshelf() {", builder)
+        self.assertRegex(builder, r"(?m)^relocate_bookshelf\s*$")
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- bookshelf", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        script_only = re.search(
+            r"(?m)^[^\n]*claper[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertNotIn("bookshelf", script_only.group(0))
+        shadow_case = re.search(
+            r"(?m)^\s*case \"\$\{PACKAGE\}\" in\n(.*?)\n\s*esac", workflow, re.S
+        )
+        self.assertIsNotNone(shadow_case)
+        self.assertNotIn("bookshelf", shadow_case.group(1))
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        bluesky = readme.index("\n### bluesky-pds\n")
+        bookshelf = readme.index("\n### bookshelf\n")
+        cal = readme.index("\n### cal-com\n")
+        self.assertLess(bluesky, bookshelf)
+        self.assertLess(bookshelf, cal)
+        section = readme[bookshelf:cal]
+        self.assertIn(
+            "[pennydreadful/bookshelf](https://github.com/pennydreadful/bookshelf)",
+            section,
+        )
+        self.assertIn("18153", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -4721,6 +4818,308 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(elf.read_bytes(), original)
             # The failed build must not write outside the stage.
             self.assertEqual(list(external.iterdir()), [])
+
+    def test_relocate_bookshelf_nondefault_prefix(self):
+        # The keg launcher bakes the brew sqlite/ICU lib dirs, libexec/bin
+        # and var/bookshelf paths; a /opt/brew-built keg must still
+        # relocate to package-relative paths with no Homebrew prefix and
+        # create <package>/var/bookshelf (0700) for the standalone state.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec" / "bin").mkdir(parents=True)
+            launcher = prefix / "libexec" / "bookshelf"
+            launcher.write_text(
+                "#!/bin/bash\n"
+                "# Generated by the bookshelf Homebrew formula. Do not edit.\n"
+                "set -euo pipefail\n"
+                'export LD_LIBRARY_PATH="/opt/brew/opt/sqlite/lib:/opt/brew/opt/icu4c@79/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n'
+                'export Readarr__Server__BindAddress="${Readarr__Server__BindAddress:-127.0.0.1}"\n'
+                'export Readarr__Server__Port="${Readarr__Server__Port:-18153}"\n'
+                'export METADATA_URL="${METADATA_URL:-https://hardcover.bookinfo.pro}"\n'
+                'export HARDCOVER="${HARDCOVER:-true}"\n'
+                'cd -- "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin"\n'
+                'exec "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-/opt/brew/var/bookshelf}" "$@"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "bookshelf").symlink_to("../libexec/bookshelf")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bookshelf",
+                    "--version",
+                    "0.4.21.20260911032746-git3ac41f7",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "bookshelf").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertIn('export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"', extracted)
+            self.assertIn(
+                'BOOKSHELF_KEG_ROOT="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"; cd -- "$BOOKSHELF_KEG_ROOT/libexec/bin"',
+                extracted,
+            )
+            self.assertIn(
+                'exec "$BOOKSHELF_KEG_ROOT/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-$BOOKSHELF_KEG_ROOT/var/bookshelf}" "$@"',
+                extracted,
+            )
+            var_dir = out / "extracted" / "var" / "bookshelf"
+            self.assertTrue(var_dir.is_dir())
+            alias = out / "extracted" / "bin" / "bookshelf"
+            self.assertTrue(alias.is_symlink())
+            self.assertEqual(
+                alias.resolve(), (out / "extracted" / "libexec" / "bookshelf").resolve()
+            )
+
+    def test_relocate_bookshelf_symlinked_libexec_preserves_original(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            (real_libexec / "bin").mkdir(parents=True)
+            original = (
+                "#!/bin/bash\n"
+                "set -euo pipefail\n"
+                'export LD_LIBRARY_PATH="/opt/brew/opt/sqlite/lib:/opt/brew/opt/icu4c@79/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n'
+                'export Readarr__Server__Port="${Readarr__Server__Port:-18153}"\n'
+                'cd -- "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin"\n'
+                'exec "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-/opt/brew/var/bookshelf}" "$@"\n'
+            )
+            (real_libexec / "bookshelf").write_text(original, encoding="utf-8")
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            (prefix / "bin" / "bookshelf").symlink_to("../libexec/bookshelf")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bookshelf",
+                    "--version",
+                    "0.4.21.20260911032746-git3ac41f7",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "bookshelf").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(
+                (real_libexec / "bookshelf").read_text(encoding="utf-8"), original
+            )
+
+    def test_relocate_bookshelf_readonly_symlinked_libexec(self):
+        # CodeRabbit PR #263: a symlinked libexec pointing at a read-only
+        # (0555 dir / 0444 file) keg tree is materialized by `cp -a` after
+        # the stage-wide writable pass, so relocation must restore owner
+        # writability on the staged copy (non-following) or `sed -i` and
+        # the ELF RPATH rewrites fail and the source tree stays untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            (real_libexec / "bin").mkdir(parents=True)
+            original = (
+                "#!/bin/bash\n"
+                "set -euo pipefail\n"
+                'export LD_LIBRARY_PATH="/opt/brew/opt/sqlite/lib:/opt/brew/opt/icu4c@79/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n'
+                'export Readarr__Server__Port="${Readarr__Server__Port:-18153}"\n'
+                'cd -- "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin"\n'
+                'exec "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-/opt/brew/var/bookshelf}" "$@"\n'
+            )
+            launcher = real_libexec / "bookshelf"
+            launcher.write_text(original, encoding="utf-8")
+            launcher.chmod(0o444)
+            payload = real_libexec / "bin" / "payload.dat"
+            payload.write_bytes(b"readonly payload")
+            payload.chmod(0o444)
+            (real_libexec / "bin").chmod(0o555)
+            real_libexec.chmod(0o555)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            (prefix / "bin" / "bookshelf").symlink_to("../libexec/bookshelf")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bookshelf",
+                    "--version",
+                    "0.4.21.20260911032746-git3ac41f7",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            # Restore the fixture directories before leaving the tempdir
+            # context (addCleanup runs after TemporaryDirectory cleanup).
+            real_libexec.chmod(0o755)
+            (real_libexec / "bin").chmod(0o755)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "bookshelf").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+            self.assertEqual(stat.S_IMODE(launcher.stat().st_mode), 0o444)
+            extracted_payload = out / "extracted" / "libexec" / "bin" / "payload.dat"
+            self.assertEqual(extracted_payload.read_bytes(), b"readonly payload")
+            self.assertNotEqual(
+                stat.S_IMODE(extracted_payload.stat().st_mode) & stat.S_IWUSR, 0
+            )
+
+    def test_relocate_bookshelf_symlinked_var_bookshelf_rejected(self):
+        # CodeRabbit PR #263: a real var/ containing a var/bookshelf symlink
+        # to an external directory passes the parent guard; reject the
+        # child before `mkdir -p`/`chmod 700` follows the link and changes
+        # the external directory's mode (which cleanup cannot restore).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            launcher = prefix / "libexec" / "bookshelf"
+            launcher.write_text(
+                "#!/bin/bash\n"
+                "set -euo pipefail\n"
+                'export Readarr__Server__Port="${Readarr__Server__Port:-18153}"\n'
+                'cd -- "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin"\n'
+                'exec "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-/opt/brew/var/bookshelf}" "$@"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "bookshelf").symlink_to("../libexec/bookshelf")
+            (prefix / "var").mkdir()
+            external = tmp / "external-state"
+            external.mkdir()
+            external.chmod(0o755)
+            (prefix / "var" / "bookshelf").symlink_to(
+                external, target_is_directory=True
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bookshelf",
+                    "--version",
+                    "0.4.21.20260911032746-git3ac41f7",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("unsafe var/bookshelf", result.stderr)
+            self.assertEqual(stat.S_IMODE(external.stat().st_mode), 0o755)
+            self.assertEqual(list(external.iterdir()), [])
+
+    def test_bookshelf_security_guidance(self):
+        # CodeRabbit PR #263: Homebrew copies brew-services env values into
+        # the generated systemd user unit (mode 0644), so the PostgreSQL
+        # password guidance must steer multi-user hosts to a shell-sourced
+        # mode-600 env file, and first-run text must not claim auth is
+        # required before an authentication method is selected.
+        formula = (REPO_ROOT / "Formula" / "bookshelf.rb").read_text(encoding="utf-8")
+        caveats = formula[formula.index("def caveats") : formula.index("service do")]
+        caveats_text = " ".join(caveats.split())
+        self.assertIn("mode 0644", caveats_text)
+        self.assertIn("Readarr__Postgres__Password", caveats_text)
+        self.assertIn("manual.env", caveats_text)
+        self.assertIn('set -a; . "$env_file"; set +a', caveats_text)
+        self.assertIn("accepts anonymous requests", caveats_text)
+        self.assertIn("enable authentication", caveats_text)
+        self.assertNotIn("authentication is required by default", caveats_text)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        bookshelf = readme.index("\n### bookshelf\n")
+        cal = readme.index("\n### cal-com\n")
+        section = readme[bookshelf:cal]
+        self.assertIn("accepts anonymous requests until one is set", section)
+        self.assertIn("enable authentication before any non-loopback use", section)
+        self.assertIn("mode `0644`", section)
+        self.assertIn("bluesky-pds", section)
+        self.assertIn("Keep the password out of `config.xml`", section)
+        self.assertNotIn("authentication is required by default", section)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        notes = ports["services"]["bookshelf"]["notes"]
+        self.assertIn("accepts anonymous requests", notes)
+        self.assertIn("mode-0644", notes)
+
+    def test_relocate_bookshelf_symlinked_bin_rejected(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_bin = tmp / "real-bin"
+            real_bin.mkdir()
+            original = "#!/bin/bash\necho bookshelf\n"
+            (real_bin / "bookshelf").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
+            (prefix / "libexec").mkdir()
+            (prefix / "libexec" / "bookshelf").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bookshelf",
+                    "--version",
+                    "0.4.21.20260911032746-git3ac41f7",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            self.assertEqual(
+                (real_bin / "bookshelf").read_text(encoding="utf-8"), original
+            )
 
     def test_relocate_gamevault_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --

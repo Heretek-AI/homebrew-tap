@@ -457,6 +457,20 @@
       ],
       "libraries": [],
       "note": "OpenAI-compatible Whisper ASR API (faster_whisper default; openai_whisper and whisperx engines included) built from the pinned v2.0.1 source tarball. Text keg: upstream app sources under libexec/src, no ELF; the Python 3.12 CPU runtime (PyTorch CPU wheels, several GiB) is created on first use under var/whisper-asr-webservice via uv sync --locked --no-default-groups --group cpu, mirroring the upstream CPU Dockerfile. Standalone relocation (relocate_whisper_asr_webservice in pkg/build-standalone.sh) rewrites the baked python/uv paths to PATH tools, the var default to <package>/var/whisper-asr-webservice and sets WHISPER_ASR_ALLOW_ROOT=1 for root/LXC consumers (the Homebrew keg keeps the root refusal); the host must provide python3.12 and uv on PATH. First start downloads ASR_MODEL (default base) into var/whisper-asr-webservice/cache (XDG_CACHE_HOME pinned by the launcher), so outbound network is needed once for setup and once for the model; audio is decoded in-process by PyAV (bundled FFmpeg libraries). CPU only: ASR_DEVICE=cuda is rejected (upstream CUDA is the separate -gpu Docker image) and AMD ROCm is unsupported upstream. The Swagger UI assets from upstream's Docker image are not bundled, so /docs loads them from a CDN. Defaults to 127.0.0.1:18046 (WHISPER_ASR_HOST/WHISPER_ASR_PORT overridable); upstream Docker default is 0.0.0.0:9000."
+    },
+    "bookshelf": {
+      "formula": "bookshelf",
+      "repo": "pennydreadful/bookshelf",
+      "version": "0.4.21.20260911032746-git3ac41f7",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/bookshelf",
+        "libexec/bookshelf",
+        "libexec/bin/Readarr"
+      ],
+      "libraries": [],
+      "note": "Ebook and audiobook collection manager (Readarr revival) built from the pinned develop commit 3ac41f7e31427684a37138e8e539b7e6c7b73869 (upstream publishes only Docker images, no tags or releases): Yarn 1.x + webpack frontend and self-contained .NET 6 linux-x64 publish built with the dotnet@8 SDK (the .NET 6 runtime is bundled). Text launcher bin/bookshelf -> libexec/bookshelf has baked Homebrew sqlite/ICU library directories, the publish tree path and the var default; standalone relocation (relocate_bookshelf in pkg/build-standalone.sh) rewrites them to package-relative libexec/bin and <package>/var/bookshelf and drops the Homebrew library directories, so the host must resolve libsqlite3.so.0 and ICU via the system loader path. The builder inventories and $ORIGIN-rewrites every ELF under libexec/bin (including Readarr.Update). Defaults to 127.0.0.1:18153 (Readarr__Server__BindAddress/Readarr__Server__Port env; upstream default *:8787) and Hardcover metadata (METADATA_URL=https://hardcover.bookinfo.pro, HARDCOVER=true; Goodreads softcover via https://api.bookinfo.pro + HARDCOVER=false). Data (config.xml, readarr.db, logs.db, cache.db) lives under var/bookshelf by default (BOOKSHELF_DATA_DIR overrides; must be absolute), with SQLite embedded; PostgreSQL is optional and external via Readarr__Postgres__* (create readarr-main, readarr-log and readarr-cache beforehand). Complete the first-run setup in the web UI immediately, enable authentication before any non-loopback use and front the loopback port with a TLS reverse proxy; a fresh install has no authentication method and accepts anonymous requests until one is set. The built-in self-updater is disabled via package_info UpdateMethod=External; update with brew upgrade or the standalone updater. Linux x86_64 only; GPL-3.0-only."
     }
   }
 }

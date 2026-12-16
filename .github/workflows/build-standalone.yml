@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf)
         type: choice
         options:
           - libosmos
@@ -58,6 +58,7 @@ on:
           - keila
           - lampa
           - whisper-asr-webservice
+          - bookshelf
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
