@@ -423,6 +423,16 @@ brew services start heretek-ai/tap/hickory-dns
 
 The service listens on `127.0.0.1:18053` (an unprivileged port; upstream defaults to `0.0.0.0:53`, which needs privileges a Homebrew service does not have) and logs to `$(brew --prefix)/var/log/hickory-dns.log`. A standalone package (see `pkg/packages.json`) ships the same binary with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs.
 
+### inbox-zero
+
+**Upstream:** [elie222/inbox-zero](https://github.com/elie222/inbox-zero)
+**Purpose:** AI email assistant for Gmail and Outlook (Inbox Zero): triage, auto-drafting, newsletter/calendar handling, and analytics over Gmail/Outlook mailboxes.
+**Platforms/backends:** Linux and macOS; CPU only. Upstream's canonical self-host distribution is its Docker image, so the formula mirrors the upstream Dockerfile builder stage from the pinned `v2.30.0` source tarball (`pnpm install`, `prisma generate`, `DOCKER_BUILD=true` Next.js standalone build) and stages the standalone tree under `libexec/app`, plus `.next/static`, `public/`, and `prisma/`. A keg-local Prisma CLI (the `apps/web`-pinned prisma version) applies the one-time `migrate deploy`.
+**Options:** None.
+**Commands:** `inbox-zero` (service launcher over the standalone server).
+
+PostgreSQL is external and not bundled: create the database, apply the pinned schema once with the documented `migrate deploy` command, then start the service. Supply the required variables (`DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_PUBSUB_TOPIC_NAME`, `EMAIL_ENCRYPT_SECRET`, `EMAIL_ENCRYPT_SALT`, `DEFAULT_LLM_PROVIDER`, `INTERNAL_API_KEY`, plus `AUTH_SECRET` or `NEXTAUTH_SECRET` for sign-in sessions) through the per-service `inbox-zero.env` file documented in the formula caveats. The brew service binds `127.0.0.1:18057` (`HOSTNAME`/`PORT`; upstream's Docker default is port 3000). Set `NEXT_PUBLIC_BASE_URL` in the service env file to the public URL before the first start: the launcher rewrites the `NEXT_PUBLIC_*` build placeholders in the staged static chunks on first start only (mirroring upstream's `replace-next-public-placeholders.sh`), so changing them later requires reinstalling. Redis/Upstash is optional-external (fail-open when unset); `QUEUE_BACKEND=bullmq` needs the upstream BullMQ worker, which is not bundled (the default internal queue needs no worker). Scheduled jobs do not run in the web process: run the `/api/cron/*` endpoints from your own scheduler as documented in the caveats. The standalone package (`inbox-zero-2.30.0-linux-x86_64.tar.zst`) carries the same keg for root consumption inside LXCs.
+
 ### kanidm
 
 **Upstream:** [kanidm/kanidm](https://github.com/kanidm/kanidm)

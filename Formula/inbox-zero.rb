@@ -270,6 +270,8 @@ class InboxZero < Formula
         EMAIL_ENCRYPT_SALT       openssl rand -hex 16
         DEFAULT_LLM_PROVIDER     anthropic|openai|openrouter|ollama|...
         INTERNAL_API_KEY         openssl rand -hex 32
+        AUTH_SECRET or NEXTAUTH_SECRET (either one)
+                             openssl rand -hex 32 (sign-in sessions)
       Defaults applied here when unset: DIRECT_URL=$DATABASE_URL,
       NEXT_PUBLIC_BASE_URL=http://127.0.0.1:18057, HOSTNAME=127.0.0.1,
       PORT=18057, NODE_ENV=production,
@@ -297,6 +299,15 @@ class InboxZero < Formula
           missing=1
         fi
       done
+      # Upstream widens Better Auth's secret to AUTH_SECRET ||
+      # NEXTAUTH_SECRET (see apps/web/utils/auth.ts); either one
+      # satisfies sign-in sessions, so require at least one of them
+      # instead of a fixed name. The build-time dummy secrets stay
+      # build-only and are never exported here.
+      if [[ -z "${AUTH_SECRET:-}" && -z "${NEXTAUTH_SECRET:-}" ]]; then
+        printf 'inbox-zero: AUTH_SECRET or NEXTAUTH_SECRET is not set (see formula caveats)\n' >&2
+        missing=1
+      fi
       if (( missing )); then
         exit 1
       fi
@@ -332,12 +343,20 @@ class InboxZero < Formula
       # before the first start. Longest placeholder first, so the
       # http://NEXT_PUBLIC_BASE_URL_PLACEHOLDER form is consumed
       # before the bare NEXT_PUBLIC_BASE_URL_PLACEHOLDER inside it.
+      # Deduplicate complete tokens first: `sort -u` on the lengths
+      # would keep one line per length and drop equal-length
+      # placeholders (MEETING_BRIEFS_ENABLED and
+      # WEBHOOK_ACTION_ENABLED are both 46 chars; the http://
+      # BASE_URL form and CLEANER_ENABLED are both 39), leaving
+      # placeholder text in the client assets after the first start.
+      # Upstream sorts `sort -u` for the same reason.
       placeholder_pattern='http://NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER|NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER'
       placeholders="$(
         grep -rhoE -- "$placeholder_pattern" \
           "$INBOX_ZERO_APP/apps/web/.next" \
           "$INBOX_ZERO_APP/apps/web/public" 2>/dev/null \
-          | awk '{ print length($0), $0 }' | sort -rn -u -k1,1 \
+          | sort -u \
+          | awk '{ print length($0), $0 }' | sort -rn \
           | cut -d' ' -f2- || true
       )"
       if [[ -n "$placeholders" ]]; then
@@ -349,9 +368,17 @@ class InboxZero < Formula
           sed_replacement="${value//\\/\\\\}"
           sed_replacement="${sed_replacement//&/\\&}"
           sed_replacement="${sed_replacement//|/\\|}"
-          while IFS= read -r -d '' file; do
-            sed -i -e "s|$placeholder|$sed_replacement|g" "$file"
-          done < <(grep -rlZ -F -- "$placeholder" \
+          # Portable rewrite: macOS/BSD grep has no -Z and BSD sed
+          # needs an explicit -i suffix, so list files
+          # newline-delimited instead (placeholder tokens never
+          # contain whitespace) and remove the backup copies. The
+          # silenced `|| true` on the old grep -rlZ pipeline hid
+          # this on macOS: no file was ever rewritten there, which
+          # is the macOS bottle `brew test` failure on this PR.
+          while IFS= read -r file; do
+            sed -i.bak -e "s|$placeholder|$sed_replacement|g" "$file"
+            rm -f "$file.bak"
+          done < <(grep -rlF -- "$placeholder" \
                    "$INBOX_ZERO_APP/apps/web/.next" \
                    "$INBOX_ZERO_APP/apps/web/public" 2>/dev/null || true)
         done <<< "$placeholders"
@@ -432,6 +459,11 @@ class InboxZero < Formula
         EMAIL_ENCRYPT_SALT       openssl rand -hex 16
         DEFAULT_LLM_PROVIDER     anthropic|openai|openrouter|google|ollama|...
         INTERNAL_API_KEY         openssl rand -hex 32
+      Plus one auth secret: AUTH_SECRET or NEXTAUTH_SECRET (either
+      one; upstream Better Auth reads AUTH_SECRET first, then
+      NEXTAUTH_SECRET). Generate it once with `openssl rand -hex 32`
+      and never reuse or commit it. The build-time dummy secrets are
+      build-only placeholders, not usable at runtime.
       Plus the provider key for your DEFAULT_LLM_PROVIDER (LLM_API_KEY
       or OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY /
       OPENROUTER_API_KEY, ...; ollama needs OLLAMA_BASE_URL instead).
@@ -539,6 +571,7 @@ class InboxZero < Formula
   test do
     help = shell_output("#{bin}/inbox-zero --help")
     assert_match "Usage: inbox-zero", help
+    assert_match "AUTH_SECRET or NEXTAUTH_SECRET", help
 
     version_out = shell_output("#{bin}/inbox-zero --version")
     assert_match "inbox-zero #{version} (upstream elie222/inbox-zero #{version})", version_out
@@ -593,6 +626,8 @@ class InboxZero < Formula
     assert_match "inbox-zero.env", caveats
     assert_match "chmod 600", caveats
     assert_match "migrate deploy", caveats
+    assert_match "AUTH_SECRET", caveats
+    assert_match "NEXTAUTH_SECRET", caveats
     assert_match "18057", caveats
     assert_match "CRON_SECRET", caveats
     assert_match "NOT bundled", caveats
@@ -603,17 +638,36 @@ class InboxZero < Formula
       "env -u DATABASE_URL -u GOOGLE_CLIENT_ID " \
       "-u GOOGLE_PUBSUB_TOPIC_NAME -u EMAIL_ENCRYPT_SECRET " \
       "-u EMAIL_ENCRYPT_SALT -u DEFAULT_LLM_PROVIDER " \
-      "-u INTERNAL_API_KEY #{bin}/inbox-zero 2>&1",
+      "-u INTERNAL_API_KEY -u AUTH_SECRET -u NEXTAUTH_SECRET " \
+      "#{bin}/inbox-zero 2>&1",
       1,
     )
     assert_match "DATABASE_URL is not set", output
+
+    # Without either supported auth secret the launcher exits 1 even
+    # when every other variable is set; either name satisfies it
+    # (upstream Better Auth reads AUTH_SECRET first, then
+    # NEXTAUTH_SECRET).
+    output = shell_output(
+      "env DATABASE_URL=postgresql://user:pass@host/db " \
+      "GOOGLE_CLIENT_ID=id GOOGLE_PUBSUB_TOPIC_NAME=topic " \
+      "EMAIL_ENCRYPT_SECRET=secret EMAIL_ENCRYPT_SALT=salt " \
+      "DEFAULT_LLM_PROVIDER=anthropic INTERNAL_API_KEY=key " \
+      "#{bin}/inbox-zero 2>&1",
+      1,
+    )
+    assert_match "AUTH_SECRET or NEXTAUTH_SECRET is not set", output
 
     # Regression (placeholder rewrite): a stub keg proves the
     # launcher swaps NEXT_PUBLIC_* build placeholders for runtime
     # values (longest http:// form first, so BASE_URL is not
     # double-prefixed) and self-dispatches on the loopback port
     # before handing off to server.js. Exercise it against the stub
-    # so the real staged tree is never rewritten by the test.
+    # so the real staged tree is never rewritten by the test. The
+    # meeting/webhook pair is an equal-length regression case for the
+    # length-ordered rewrite (both 46 chars; the old `sort -u` on the
+    # lengths dropped one of them and it survived as placeholder
+    # text after the first start).
     stub_root = testpath/"stub-keg"
     (stub_root/"libexec/app/apps/web/.next/static").mkpath
     (stub_root/"libexec/app/apps/web/public").mkpath
@@ -622,7 +676,9 @@ class InboxZero < Formula
     chunk = stub_root/"libexec/app/apps/web/.next/static/chunk.js"
     chunk.write "base=http://NEXT_PUBLIC_BASE_URL_PLACEHOLDER " \
                 "bare=NEXT_PUBLIC_BASE_URL_PLACEHOLDER " \
-                "bypass=NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS_PLACEHOLDER\n"
+                "bypass=NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS_PLACEHOLDER " \
+                "meeting=NEXT_PUBLIC_MEETING_BRIEFS_ENABLED_PLACEHOLDER " \
+                "webhook=NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED_PLACEHOLDER\n"
     (stub_root/"libexec/app/apps/web/server.js").write \
       'console.log(require("fs").readFileSync(__dirname + "/.next/static/chunk.js", "utf8"));' \
       'console.log("internal=" + process.env.INTERNAL_API_URL);' \
@@ -632,13 +688,19 @@ class InboxZero < Formula
       "GOOGLE_CLIENT_ID=id GOOGLE_PUBSUB_TOPIC_NAME=topic " \
       "EMAIL_ENCRYPT_SECRET=secret EMAIL_ENCRYPT_SALT=salt " \
       "DEFAULT_LLM_PROVIDER=anthropic INTERNAL_API_KEY=key " \
+      "AUTH_SECRET=authsecret " \
       "NEXT_PUBLIC_BASE_URL=http://127.0.0.1:18057 " \
+      "NEXT_PUBLIC_MEETING_BRIEFS_ENABLED=true " \
+      "NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED=false " \
       "#{stub_root}/libexec/inbox-zero 2>&1",
     )
     assert_match "base=http://127.0.0.1:18057", output
     assert_match "bare=http://127.0.0.1:18057", output
     assert_match "bypass=true", output
+    assert_match "meeting=true", output
+    assert_match "webhook=false", output
     refute_match "PLACEHOLDER", output
+    refute_match(/\.bak/, Dir[stub_root/"libexec/app/**/*"].join("\n"))
     assert_match "internal=http://127.0.0.1:18057", output
     assert_match "queue=internal", output
 
