@@ -517,6 +517,12 @@
       "executable": "xwiki",
       "configurable": true,
       "notes": "Set with XWIKI_HOST=127.0.0.1 XWIKI_PORT=18121 in the service environment (launcher defaults match and render CATALINA_BASE/conf/server.xml; upstream Tomcat default binds 0.0.0.0:8080). 18121 is this wave's assigned tap-facing port; the external PostgreSQL default 127.0.0.1:5432 is not tap-facing. The launcher also honours XWIKI_VAR (default var/xwiki) and DB_HOST/DB_PORT/DB_DATABASE/DB_USER/DB_PASSWORD for the external database."
+    },
+    "bigbluebutton": {
+      "port": 18112,
+      "executable": "bigbluebutton up",
+      "configurable": true,
+      "notes": "Set with BIGBLUEBUTTON_HOST=127.0.0.1 BIGBLUEBUTTON_PORT=18112 in the launcher/service environment (the rendered compose adds <host>:<port>:48087 to the nginx service next to upstream's 127.0.0.1:48087:48087 mapping). Upstream's documented external-reverse-proxy port is 48087; the fresh seed disables upstream's automatic HTTPS proxy and coturn (ENABLE_HTTPS_PROXY=false, ENABLE_COTURN=false) so the default loopback stack does not bind 80/443 or public UDP ports; enable them in the editable .env for public classrooms. The Docker Compose stack also publishes upstream 127.0.0.1:48081/48082 and host-network media ports. 18112 is the wave54c assigned port (18101-18158 range reserved for wave54c leaves; reserved_range widened accordingly)."
     }
   }
 }

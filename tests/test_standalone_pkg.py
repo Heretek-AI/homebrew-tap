@@ -6418,6 +6418,147 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("[gerbera/gerbera](https://github.com/gerbera/gerbera)", section)
         self.assertIn("127.0.0.1:18107", section)
 
+    def test_bigbluebutton_standalone_registration_and_text_keg(self):
+        # BigBlueButton is upstream-unbuildable as a single Homebrew
+        # package (Ubuntu-only bbb-install.sh multi-component apt stack),
+        # so the tap mirrors the community bigbluebutton/docker compose
+        # bundle as a text-only script wrapper at pinned commit 94534da.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("bigbluebutton", data["packages"])
+        entry = data["packages"]["bigbluebutton"]
+        formula = (REPO_ROOT / "Formula" / "bigbluebutton.rb").read_text(
+            encoding="utf-8"
+        )
+        version_match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(version_match)
+        self.assertEqual(entry["formula"], "bigbluebutton")
+        self.assertEqual(entry["repo"], "bigbluebutton/docker")
+        self.assertEqual(entry["version"], version_match.group(1))
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/bigbluebutton"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("94534da7abf67bd47835d21e154e45ad56be60a8", formula)
+        self.assertIn("No ELF", entry["note"])
+        self.assertIn("Docker Engine >= 23", entry["note"])
+        self.assertIn("127.0.0.1:18112:48087", entry["note"])
+        self.assertIn("LGPL-3.0-only", entry["note"])
+        self.assertIn("bbb-4.0.3", entry["note"])
+        self.assertIn("not bundled", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["bigbluebutton"]
+        self.assertEqual(pin["formula"], "bigbluebutton")
+        self.assertEqual(pin["repo"], "bigbluebutton/docker")
+        self.assertEqual(pin["branch"], "bbb-4.0.3")
+        self.assertEqual(pin["track"], "commit")
+        self.assertEqual(
+            pin["variants"]["cpu"]["last_built_commit"],
+            "94534da7abf67bd47835d21e154e45ad56be60a8",
+        )
+        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["bigbluebutton"]
+        self.assertEqual(spec["binaries"], ["bin/bigbluebutton"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/bigbluebutton", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/bigbluebutton", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(int(ports["services"]["bigbluebutton"]["port"]), 18112)
+        self.assertTrue(ports["services"]["bigbluebutton"]["configurable"])
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18112
+        }
+        self.assertEqual(claimed, {"bigbluebutton": 18112})
+        self.assertRegex(formula, r'BIGBLUEBUTTON_PORT:\s*"18112"')
+        self.assertTrue(ports["reserved_range"][0] <= 18112 <= ports["reserved_range"][1])
+
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "bigbluebutton" ]', action)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"\|bigbluebutton(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^\s+- bigbluebutton\s*$")
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_bigbluebutton()", builder)
+        self.assertIn("BIGBLUEBUTTON_VAR_DEFAULT=", builder)
+
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`bigbluebutton`](#bigbluebutton) |", readme)
+        self.assertIn("### bigbluebutton", readme)
+        self.assertLess(
+            readme.index("\n### bigbluebutton\n"),
+            readme.index("\n### bluesky-pds\n"),
+        )
+        section = readme[
+            readme.index("\n### bigbluebutton\n") : readme.index("\n### bluesky-pds\n")
+        ]
+        self.assertIn("[bigbluebutton/docker](https://github.com/bigbluebutton/docker)", section)
+        self.assertIn("18112", section)
+        self.assertIn("Docker Engine >= 23", section)
+        self.assertIn("LGPL-3.0-only", section)
+
+        # Behavioral relocation: builder rewrites the baked Homebrew var
+        # default to a package-relative path and leaves no Homebrew prefix.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir(parents=True)
+            launcher = prefix / "libexec" / "bigbluebutton"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'BIGBLUEBUTTON_VAR_DEFAULT="/opt/brew/var/bigbluebutton"\n'
+                "printf 'stub\\n'\n",
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "bigbluebutton").symlink_to(launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bigbluebutton",
+                    "--version",
+                    version_match.group(1),
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("relocated:", result.stdout)
+            extracted = out / "extracted" / "libexec" / "bigbluebutton"
+            body = extracted.read_text(encoding="utf-8")
+            self.assertIn(
+                'BIGBLUEBUTTON_VAR_DEFAULT="${BIGBLUEBUTTON_VAR:-$(dirname -- '
+                '"$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bigbluebutton}"',
+                body,
+            )
+            self.assertNotIn("/opt/brew/var/bigbluebutton", body)
+
+
 
 
 

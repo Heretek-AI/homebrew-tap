@@ -1472,6 +1472,22 @@
           "--help"
         ]
       }
+    },
+    "bigbluebutton": {
+      "binaries": [
+        "bin/bigbluebutton"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/bigbluebutton",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/bigbluebutton",
+          "--help"
+        ]
+      }
     }
   }
 }

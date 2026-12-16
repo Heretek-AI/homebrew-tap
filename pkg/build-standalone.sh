@@ -3891,6 +3891,35 @@ if ((DRY_RUN)); then
   rewrite_rpath "$STAGE_DIR/lib" '$ORIGIN'
 fi
 
+
+
+# BigBlueButton standalone relocation. The Homebrew keg is a text-only
+# Docker Compose wrapper: upstream docker-compose.tmpl.yml, sample.env,
+# conf/mod/repos assets, scripts/generate-compose and a self-locating text
+# launcher under libexec/bigbluebutton (bin/bigbluebutton is a symlink).
+# There is no ELF anywhere in the package. Only one baked absolute path
+# needs rewriting for a standalone host:
+#   * BIGBLUEBUTTON_VAR_DEFAULT: the keg var/bigbluebutton path ->
+#     <package>/var/bigbluebutton derived from the launcher's own real
+#     location (BIGBLUEBUTTON_VAR still overrides it, like BLUESKY_PDS_VAR).
+# The launcher derives its share/bigbluebutton/upstream tree from the same
+# launcher real path, so no further path rewrite is needed and no Homebrew
+# prefix remains at runtime. Docker Engine >= 23 with the Compose v2 plugin
+# must be supplied by the host; no repository images are staged here. The
+# rewrite runs whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (bluesky-pds/phanpy parity).
+relocate_bigbluebutton() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/bigbluebutton"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^BIGBLUEBUTTON_VAR_DEFAULT=.*|BIGBLUEBUTTON_VAR_DEFAULT="${BIGBLUEBUTTON_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bigbluebutton}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone Docker Compose wrapper var default)\n' "$launcher"
+}
+relocate_bigbluebutton
+
 TARBALL_NAME="${PACKAGE}-${VERSION}-${ARCH}.tar.zst"
 TARBALL_PATH="$OUT_DIR/$TARBALL_NAME"
 if [[ -e "$TARBALL_PATH" ]]; then

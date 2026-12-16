@@ -3480,6 +3480,44 @@
           "reason": "Java web application (Tomcat + XWiki WAR); no Vulkan backend upstream"
         }
       }
+    },
+    "bigbluebutton": {
+      "formula": "bigbluebutton",
+      "remote": "https://github.com/bigbluebutton/docker.git",
+      "repo": "bigbluebutton/docker",
+      "branch": "bbb-4.0.3",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "eafb109f5fad04451cd0b7e270304e70752b10f84fee83f071d84ef988ef57e6",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "94534da7abf67bd47835d21e154e45ad56be60a8",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Docker Compose virtual classroom stack; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Docker Compose virtual classroom stack; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Docker Compose virtual classroom stack; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
