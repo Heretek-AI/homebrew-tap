@@ -1235,6 +1235,44 @@
           "reason": "Rust media poller; no Vulkan backend upstream"
         }
       }
+    },
+    "lightrag": {
+      "formula": "lightrag",
+      "remote": "https://github.com/HKUDS/LightRAG.git",
+      "repo": "HKUDS/LightRAG",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "41e204ced2a5e2f5d5cf6652b0428f9c06f8e6497e5467e77590e126ae724e20",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.5.8",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python RAG server (api extra, Dockerfile.lite scope); LLM/embedding inference is external, no CUDA backend bundled"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python RAG server; no ROCm backend upstream (inference is via external LLM/embedding endpoints)"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python RAG server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

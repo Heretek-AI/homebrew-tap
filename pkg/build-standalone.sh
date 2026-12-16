@@ -845,6 +845,61 @@ EOF
 }
 relocate_yac_reader_library
 
+# LightRAG standalone relocation. The Homebrew keg is the staged
+# Python sources + built WebUI under libexec/lightrag, the vendored
+# cp312 wheels under libexec/site-packages, and a self-locating text
+# launcher. Only three baked absolute paths need rewriting for a
+# standalone host:
+#   * LIGHTRAG_PYTHON: the keg's python@3.12 path -> "python3.12"
+#     from PATH (the host must provide CPython 3.12; the vendored
+#     wheels are cp312 builds).
+#   * LIGHTRAG_CAIRO_LIB: the keg's cairo lib dir -> "" (empty; the
+#     launcher then relies on the host's system libcairo, which
+#     cairocffi finds via the loader path -- without it SVG
+#     rasterization logs a warning and skips those images).
+#   * LIGHTRAG_VAR_DEFAULT: the keg var path ->
+#     <package>/var/lightrag derived from the launcher's own real
+#     location (LIGHTRAG_VAR still overrides it, like NUTIFY_VAR).
+# The launcher already derives libexec from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories
+# and $ORIGIN-rewrites every ELF incl. the site-packages extension
+# wheels and the pillow.libs/numpy.libs payloads. The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/nutify).
+relocate_lightrag() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/lightrag-server"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging
+  # preserves an absolute `libexec` (or launcher) symlink verbatim,
+  # and `sed -i` through it would rewrite the caller's original
+  # launcher instead of the staged copy (the relativize_links
+  # containment check below runs too late, after the edit). Replace
+  # staged links with real copies so only the staged tree is ever
+  # modified (nutify/openregex parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^LIGHTRAG_PYTHON=.*|LIGHTRAG_PYTHON="python3.12"|' \
+    -e 's|^LIGHTRAG_CAIRO_LIB=.*|LIGHTRAG_CAIRO_LIB=""|' \
+    -e 's|^LIGHTRAG_VAR_DEFAULT=.*|LIGHTRAG_VAR_DEFAULT="${LIGHTRAG_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/lightrag}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/cairo/state paths)\n' "$launcher"
+}
+relocate_lightrag
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute

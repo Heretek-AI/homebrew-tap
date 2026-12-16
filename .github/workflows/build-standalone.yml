@@ -46,6 +46,7 @@ on:
           - mermaid-live-editor
           - yac-reader-library
           - prefetcharr
+          - lightrag
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)

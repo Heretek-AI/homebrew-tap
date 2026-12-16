@@ -293,6 +293,18 @@
       ],
       "libraries": [],
       "note": "Rust (tokio/reqwest) Sonarr prefetch poller built from the pinned v1.7.1 source tarball with cargo (upstream publishes no binary release assets for v1.x -- only the phueber/prefetcharr Docker image; GitHub releases stop at 0.10.0). Binds no socket: it polls the configured Jellyfin/Emby/Plex/Tautulli media server and Sonarr over outbound HTTP(S) only, so tap port 18045 is reserved in scripts/port_registry.json only and nothing listens locally. Requires operator-supplied media-server and Sonarr API keys in a TOML config (never seeded): copy share/prefetcharr/config.toml to a writable location, chmod 600 it, edit the [media_server]/[sonarr] urls and api_keys, then run ./bin/prefetcharr --config <path> (the packaged sample carries placeholder keys and loopback URLs; log_dir is commented out so logs go to stderr unless you set a writable log directory). Host loader path must resolve the system libc/libm/libdl sonames; rustls-platform-verifier uses the host trust store."
+    },
+    "lightrag": {
+      "formula": "lightrag",
+      "repo": "HKUDS/LightRAG",
+      "version": "1.5.8",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/lightrag-server"
+      ],
+      "libraries": [],
+      "note": "Python RAG server + WebUI (HKUDS/LightRAG 1.5.8), built from the pinned source tarball mirroring upstream Dockerfile.lite: the React WebUI is bun-built into lightrag/api/webui, and the uv.lock-pinned `api` extra closure is installed as cp312 wheels into libexec/site-packages with uv --only-binary :all: (plus ollama==0.6.3 pinned from the same uv.lock so the ollama bindings do not pipmaster-install at startup). Text launcher (bin/lightrag-server -> libexec/lightrag-server) with baked python/cairo/var paths; standalone relocation (relocate_lightrag in pkg/build-standalone.sh) rewrites the python path to python3.12 from PATH, empties the cairo lib path (host provides libcairo), and defaults the var tree to <package>/var/lightrag (LIGHTRAG_VAR still overrides). The host must provide CPython 3.12 and a system libcairo. Binds 127.0.0.1:18055 (upstream default 0.0.0.0:9621 with authentication off); an external LLM and embedding endpoint are required and configured by the operator in a mode-600 var/lightrag/.env (LLM_BINDING*/EMBEDDING_* incl. EMBEDDING_DIM) -- no provider, model, or key is bundled. Default local file storage only (JsonKV/NanoVectorDB/NetworkX under var/lightrag); external storage backends, bedrock/voyageai SDKs, and spaCy model wheels are not bundled (upstream pipmaster-installs them at runtime; use the full Docker image for those). The builder inventories and $ORIGIN-rewrites every ELF incl. the vendored wheel extensions and pillow.libs/numpy.libs payloads; the validator scans all extracted ELFs and resolves host-loader libraries (e.g. libz.so.1) from the host."
     }
   }
 }
