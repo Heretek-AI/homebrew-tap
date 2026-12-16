@@ -181,7 +181,10 @@ class GamehubBacklog < Formula
             "#{indent}    clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,\n" \
             "#{indent}    callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,\n" \
             "#{indent}})] : []),"
-    auth_config_path.write(auth_config_source.sub(steam_anchor) { gated })
+    # Pathname#write refuses to overwrite an existing file (Homebrew
+    # write_mkpath_extension raises "Will not overwrite"); File.write is
+    # the overwrite path used elsewhere in the tap (gufo/photoview).
+    File.write(auth_config_path, auth_config_source.sub(steam_anchor) { gated })
 
     # Upstream's pinned package.json omits nodemailer even though
     # authConfig.ts registers the Nodemailer email provider
