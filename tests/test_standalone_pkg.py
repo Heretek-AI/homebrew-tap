@@ -902,11 +902,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search(
-            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
-            r"[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertNotIn("yac-reader-library", script_only.group(0))
         # Publish validation must resolve yac's Qt6/poppler/libarchive/
@@ -1675,11 +1671,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search(
-            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
-            r"[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertNotIn("error-pages", script_only.group(0))
 
@@ -1885,11 +1877,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search(
-            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
-            r"[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertIn("get-iplayer", script_only.group(0))
         shadow_case = re.search(
@@ -2852,10 +2840,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search(
-            r"(?m)^[^\n]*claper[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "claper" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertNotIn("bookshelf", script_only.group(0))
         shadow_case = re.search(
@@ -3333,11 +3318,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search(
-            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
-            r"[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertNotIn("distributed-llama", script_only.group(0))
 
@@ -4378,10 +4359,7 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertIsNotNone(coinstall)
         self.assertIn("crucible", coinstall.group(0))
-        script_only = re.search(
-            r"(?m)^[^\n]*kyojin[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "kyojin" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertNotIn("crucible", script_only.group(0))
         # Manual README section and catalog link between crawlab and error-pages.
@@ -5578,11 +5556,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search(
-            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
-            r"[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertNotIn(slug, script_only.group(0))
 
@@ -5723,10 +5697,7 @@ class TestPackagesJson(unittest.TestCase):
             / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "web-opendronemap" ]', composite)
-        self.assertRegex(
-            composite,
-            r"web-opendronemap[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
-        )
+        self.assertRegex(composite, '\\[ "\\$\\{PACKAGE\\}" = "web\\-opendronemap" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)')
         # The builder must relocate all four baked keg paths.
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
@@ -5850,7 +5821,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(spec["cpu"]["help_cmd"], ["bin/jellyplex-watched", "--help"])
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- jellyplex-watched", workflow)
-        self.assertIn("jellyplex-watched|claper) script_only=1", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])jellyplex\-watched(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         composite = (
             REPO_ROOT
             / ".github"
