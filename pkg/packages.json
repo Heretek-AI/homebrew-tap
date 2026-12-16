@@ -268,6 +268,19 @@
       ],
       "libraries": [],
       "note": "Mermaid Live Editor (the self-hostable mermaid-js editor app, not the mermaid core library/CLI, which homebrew-core ships as mermaid-cli) built from the pinned master commit tarball ccd5ad2 (package.json 2.0.67; upstream publishes no tags or releases, only the rolling Docker image) following the upstream Dockerfile: Node 26 (the .node-version/Dockerfile pin) + pnpm install --frozen-lockfile + pnpm build into the adapter-static docs/ tree, staged under libexec/site with a self-locating launcher that renders an nginx config (upstream try_files fallback) under var/mermaid-live-editor/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); Node/pnpm are build-only. Standalone relocation (relocate_mermaid_live_editor in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/mermaid-live-editor (MERMAID_LIVE_EDITOR_VAR still overrides), so no Homebrew prefix is needed at runtime. No database or server-side state: editing/preview render client-side and share links encode the diagram in the URL. Renderer/Kroki/Mermaid Chart integrations are baked at build time from the committed .env (https://mermaid.ink, https://kroki.io; analytics disabled) exactly as in the published Docker image and are contacted only for those export actions. Service bind: 127.0.0.1:18029 (MERMAID_LIVE_EDITOR_HOST/MERMAID_LIVE_EDITOR_PORT; upstream Docker default is all interfaces on 8080; renumbered from 18028, claimed by photo-gallery PR #184); front public use with a TLS reverse proxy."
+    },
+    "yac-reader-library": {
+      "formula": "yac-reader-library",
+      "repo": "YACReader/yacreader",
+      "version": "10.5.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/YACReaderLibraryServer",
+        "libexec/YACReaderLibraryServer"
+      ],
+      "libraries": [],
+      "note": "Qt6 C++ headless comic-library server (upstream BUILD_SERVER_STANDALONE target with the libarchive + poppler backends) built from the pinned 10.5.1 source tarball (upstream publishes no Linux binary release assets for the server). Standalone relocation (relocate_yac_reader_library in pkg/build-standalone.sh) patches the ELF's compiled-in DATADIR (the build keg share/ path, which otherwise pins the web-UI docroot under share/yacreader/server/docroot to the build machine's Homebrew Cellar) to ./share and moves the ELF to libexec/YACReaderLibraryServer behind the self-locating bin/YACReaderLibraryServer launcher; the launcher cds to the package root for `start` so ./share/yacreader/server/docroot resolves from any working directory, while other subcommands keep the caller's working directory so relative library paths resolve as invoked. The generic $ORIGIN RPATH rewrite and system-loader interpreter normalization handle the brewed RUNPATH/interpreter; the host loader path must provide the Qt6 libraries (Core, Gui, Network, Sql, Core5Compat), libpoppler-qt6, libarchive and mesa libGL (no Qt libraries are bundled; the host Qt6 installation supplies the QSQLITE driver and image-format plugins). No brew post_install runs for the standalone package: seed the loopback settings with mkdir -p <package>/var/YACReader/YACReaderLibrary and a copy of <package>/share/yac-reader-library/YACReaderLibrary.ini (host=127.0.0.1, port=18025) as YACReaderLibrary.ini there, then export XDG_DATA_HOME=<package>/var for both the server and every CLI invocation (create-library/update-library/list-libraries must use the same XDG_DATA_HOME or the service will not see the library). Front http://127.0.0.1:18025/webui/ with a TLS reverse proxy before exposing it beyond loopback."
     }
   }
 }

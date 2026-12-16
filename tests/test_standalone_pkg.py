@@ -378,6 +378,106 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("PDFIUM_PATH", formula)
         self.assertIn("STUMP_CLIENT_DIR", entry["note"])
 
+    def test_yac_reader_library_standalone_registration(self):
+        # Regression (yac standalone dispatch): PR #181 merged the
+        # bottle-only formula with a validation spec but no
+        # pkg/packages.json entry and no workflow_dispatch choice, so
+        # `gh workflow run <build-standalone> -f package=
+        # yac-reader-library` rejected with 422 ("not in the list of
+        # allowed values", verified live). The registry version must
+        # match the version derived from the formula's GitHub tag
+        # (yac carries no explicit version line), the binaries list
+        # must name both the standalone launcher and the relocated
+        # libexec ELF, and the loopback settings seed must stay
+        # documented: no brew post_install runs for the standalone
+        # package, so the operator seeds var/.../YACReaderLibrary.ini
+        # from the pkgshare sample and points XDG_DATA_HOME at var.
+        # Yac is a Qt ELF binary (not a script wrapper), so the
+        # publish job must NOT build it --script-only.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("yac-reader-library", data["packages"])
+        entry = data["packages"]["yac-reader-library"]
+        formula = (REPO_ROOT / "Formula" / "yac-reader-library.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "yac-reader-library")
+        self.assertEqual(entry["repo"], "YACReader/yacreader")
+        self.assertEqual(
+            entry["binaries"],
+            ["bin/YACReaderLibraryServer", "libexec/YACReaderLibraryServer"],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["yac-reader-library"]["repo"])
+        self.assertEqual(
+            entry["formula"], pins["packages"]["yac-reader-library"]["formula"]
+        )
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        # The keg validation spec already names the compiled binary;
+        # the standalone registration must list that same command.
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["yac-reader-library"]["binaries"],
+            ["bin/YACReaderLibraryServer"],
+        )
+        self.assertIn("host=127.0.0.1", formula)
+        self.assertIn("port=18025", formula)
+        self.assertIn("XDG_DATA_HOME", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["yac-reader-library"]["port"], 18025)
+        self.assertIn("relocate_yac_reader_library", entry["note"])
+        self.assertIn("./share", entry["note"])
+        self.assertIn("XDG_DATA_HOME=<package>/var", entry["note"])
+        self.assertIn("127.0.0.1:18025", entry["note"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- yac-reader-library", workflow)
+        # NOT script-only: the --script-only condition itself must not
+        # list yac (it is a Qt ELF binary). Asserted on that condition
+        # specifically, because a PACKAGE-equality test elsewhere in
+        # the publish job is legitimate (the LD_LIBRARY_PATH export).
+        script_only = re.search(
+            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
+            r"[^\n]*extra_args\+=\(--script-only\)",
+            workflow,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertNotIn("yac-reader-library", script_only.group(0))
+        # Publish validation must resolve yac's Qt6/poppler/libarchive/
+        # mesa DT_NEEDED sonames through directories the job provisions:
+        # the package bundles no libraries and the RUNPATH rewrite drops
+        # the Homebrew entries, so the validator (which searches the
+        # package lib/, LD_LIBRARY_PATH, and fixed system dirs) would
+        # otherwise depend on the runner image coincidentally providing
+        # Qt6 system-wide. Export the brew-installed dep keg libs on
+        # LD_LIBRARY_PATH for the builder invocation (yac only, so the
+        # strict missing-soname check is unchanged for other packages).
+        self.assertIn('[ "${PACKAGE}" = "yac-reader-library" ]', workflow)
+        self.assertIn(
+            "for dep in qtbase qt5compat poppler-qt6 mesa libarchive", workflow
+        )
+        self.assertIn('brew --prefix "${dep}"', workflow)
+        self.assertIn("export LD_LIBRARY_PATH=", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_yac_reader_library\s*$")
+
     def test_phanpy_static_site_and_port(self):
         # Phanpy is a pure static Vite/Preact PWA (hash-based URLs,
         # no server process, database, or server-side state), built
@@ -1486,6 +1586,7 @@ class TestWorkflow(unittest.TestCase):
             "gamevault",
             "phanpy",
             "mermaid-live-editor",
+            "yac-reader-library",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
@@ -1965,6 +2066,282 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertNotIn("/opt/brew", extracted)
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_yac_reader_library_patches_datadir(self):
+        # The keg ELF bakes DATADIR=<keg>/share and resolves its web-UI
+        # docroot from it (DATADIR/yacreader/server/docroot) with no
+        # runtime override, so the generic $ORIGIN RPATH + interp
+        # normalization alone would ship a Web UI pointing at the build
+        # machine's Cellar. Relocation must patch that one string to
+        # ./share, move the ELF to libexec/, and leave a launcher that
+        # cds to the package root only for `start` (so the docroot
+        # resolves from any cwd) while other subcommands keep the
+        # caller's cwd. Exercised for real on a compiled fixture under
+        # both the canonical linuxbrew prefix and a non-default
+        # /opt/brew-style prefix (ETCwV parity); the caller's original
+        # binary must stay byte-identical.
+        if not (CC and PATCHELF and READELF and ZSTD):
+            self.skipTest("needs gcc/patchelf/readelf/zstd")
+        datadirs = (
+            "/home/" + "linuxbrew/.linuxbrew/Cellar/yac-reader-library/10.5.1/share",
+            "/opt/brew/Cellar/yac-reader-library/10.5.1/share",
+        )
+        for datadir in datadirs:
+            with self.subTest(datadir=datadir):
+                with tempfile.TemporaryDirectory() as td:
+                    tmp = Path(td)
+                    prefix = tmp / "prefix"
+                    (prefix / "bin").mkdir(parents=True)
+                    (prefix / "share" / "yacreader" / "server" / "docroot").mkdir(
+                        parents=True
+                    )
+                    sample_dir = prefix / "share" / "yac-reader-library"
+                    sample_dir.mkdir(parents=True)
+                    (sample_dir / "YACReaderLibrary.ini").write_text(
+                        "[listener]\nhost=127.0.0.1\nport=18025\n", encoding="utf-8"
+                    )
+                    (tmp / "main.c").write_text(
+                        "#include <stdio.h>\n"
+                        "#include <unistd.h>\n"
+                        f'static const char datadir[] = "{datadir}";\n'
+                        "int main(int argc, char **argv) {\n"
+                        "    char cwd[4096];\n"
+                        "    if (!getcwd(cwd, sizeof cwd)) return 2;\n"
+                        '    printf("arg=%s datadir=%s cwd=%s\\n",'
+                        ' argc > 1 ? argv[1] : "", datadir, cwd);\n'
+                        "    return 0;\n"
+                        "}\n",
+                        encoding="utf-8",
+                    )
+                    elf = prefix / "bin" / "YACReaderLibraryServer"
+                    built = run([CC, "-O0", "-o", str(elf), str(tmp / "main.c")])
+                    self.assertEqual(built.returncode, 0, built.stderr)
+                    original_bytes = elf.read_bytes()
+                    self.assertIn(datadir.encode(), original_bytes)
+                    out = tmp / "out"
+                    result = run(
+                        [
+                            "bash",
+                            str(BUILD),
+                            "--package",
+                            "yac-reader-library",
+                            "--version",
+                            "10.5.1",
+                            "--input-dir",
+                            str(prefix),
+                            "--out-dir",
+                            str(out),
+                        ]
+                    )
+                    self.assertEqual(
+                        result.returncode, 0, result.stdout + result.stderr
+                    )
+                    manifest = json.loads(
+                        (out / "manifest.json").read_text(encoding="utf-8")
+                    )
+                    entry = manifest["releases"]["10.5.1"]["linux-x86_64"]
+                    self.assertEqual(
+                        entry["binaries"],
+                        [
+                            "bin/YACReaderLibraryServer",
+                            "libexec/YACReaderLibraryServer",
+                        ],
+                    )
+                    extracted_root = (out / "extracted").resolve()
+                    launcher = extracted_root / "bin" / "YACReaderLibraryServer"
+                    launcher_text = launcher.read_text(encoding="utf-8")
+                    self.assertTrue(launcher_text.startswith("#!/usr/bin/env bash"))
+                    self.assertIn("libexec/YACReaderLibraryServer", launcher_text)
+                    patched = (
+                        extracted_root / "libexec" / "YACReaderLibraryServer"
+                    ).read_bytes()
+                    self.assertNotIn(b"Cellar/yac-reader-library", patched)
+                    self.assertIn(b"./share\x00", patched)
+                    # `start` runs from the package root even when the
+                    # caller launches from elsewhere; other subcommands
+                    # keep the caller's cwd (relative library paths).
+                    elsewhere = tmp / "elsewhere"
+                    elsewhere.mkdir()
+                    started = run([str(launcher), "start"], cwd=str(elsewhere))
+                    self.assertEqual(started.returncode, 0, started.stderr)
+                    self.assertIn("arg=start", started.stdout)
+                    self.assertIn("datadir=./share", started.stdout)
+                    self.assertIn(f"cwd={extracted_root}", started.stdout)
+                    listed = run([str(launcher), "list-libraries"], cwd=str(elsewhere))
+                    self.assertEqual(listed.returncode, 0, listed.stderr)
+                    self.assertIn(f"cwd={elsewhere.resolve()}", listed.stdout)
+                    # The server accepts leading options before the
+                    # command (`[options] command`; --help), so `start`
+                    # after a value-taking option -- or after the `--`
+                    # terminator -- must still cd to the package root.
+                    started_late = run(
+                        [str(launcher), "--port", "18025", "start"],
+                        cwd=str(elsewhere),
+                    )
+                    self.assertEqual(started_late.returncode, 0, started_late.stderr)
+                    self.assertIn("datadir=./share", started_late.stdout)
+                    self.assertIn(f"cwd={extracted_root}", started_late.stdout)
+                    started_terminated = run(
+                        [str(launcher), "--", "start"], cwd=str(elsewhere)
+                    )
+                    self.assertEqual(
+                        started_terminated.returncode, 0, started_terminated.stderr
+                    )
+                    self.assertIn(f"cwd={extracted_root}", started_terminated.stdout)
+                    # A `start` consumed as --port's value is not the
+                    # command: the caller's directory is kept.
+                    value_only = run(
+                        [str(launcher), "--port", "start"], cwd=str(elsewhere)
+                    )
+                    self.assertEqual(value_only.returncode, 0, value_only.stderr)
+                    self.assertIn(f"cwd={elsewhere.resolve()}", value_only.stdout)
+                    # The caller's original keg binary is untouched and
+                    # no libexec/ appears in the caller's prefix.
+                    self.assertEqual(elf.read_bytes(), original_bytes)
+                    self.assertFalse((prefix / "libexec").exists())
+
+    def test_relocate_yac_reader_library_symlinked_bin_rejected(self):
+        # Peergos parity: if <prefix>/bin is a symlink, `cp -a` staging
+        # preserves it and relocation would patch/move the caller's
+        # original binary through the link. The build must fail before
+        # the edit and leave the original untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_bin = tmp / "real-bin"
+            real_bin.mkdir()
+            original = "not-a-real-elf"
+            (real_bin / "YACReaderLibraryServer").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "yac-reader-library",
+                    "--version",
+                    "10.5.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            self.assertEqual(
+                (real_bin / "YACReaderLibraryServer").read_text(encoding="utf-8"),
+                original,
+            )
+
+    def test_relocate_yac_reader_library_readonly_symlinked_elf(self):
+        # CodeRabbit PR #213: if bin/YACReaderLibraryServer is an
+        # absolute symlink to a 0555 keg ELF, materializing it with
+        # `cp -a` preserves 0555 and the writable-stage chmod has
+        # already run, so the in-place DATADIR patch raises
+        # PermissionError for a non-root builder. The staged copy must
+        # be made owner-writable (the source ELF left unchanged).
+        if not (CC and PATCHELF and READELF and ZSTD):
+            self.skipTest("needs gcc/patchelf/readelf/zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "yacreader" / "server" / "docroot").mkdir(
+                parents=True
+            )
+            datadir = (
+                "/home/"
+                + "linuxbrew/.linuxbrew/Cellar/yac-reader-library/10.5.1/share"
+            )
+            (tmp / "main.c").write_text(
+                "#include <stdio.h>\n"
+                f'static const char datadir[] = "{datadir}";\n'
+                "int main(void) { printf(\"%s\\n\", datadir); return 0; }\n",
+                encoding="utf-8",
+            )
+            real_dir = tmp / "real"
+            real_dir.mkdir()
+            real_elf = real_dir / "YACReaderLibraryServer"
+            built = run([CC, "-O0", "-o", str(real_elf), str(tmp / "main.c")])
+            self.assertEqual(built.returncode, 0, built.stderr)
+            real_elf.chmod(0o555)
+            original_bytes = real_elf.read_bytes()
+            (prefix / "bin" / "YACReaderLibraryServer").symlink_to(real_elf)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "yac-reader-library",
+                    "--version",
+                    "10.5.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            patched = (out / "extracted" / "libexec" / "YACReaderLibraryServer").read_bytes()
+            self.assertNotIn(b"Cellar/yac-reader-library", patched)
+            self.assertIn(b"./share\x00", patched)
+            # The source ELF is unchanged and stays read-only.
+            self.assertEqual(real_elf.read_bytes(), original_bytes)
+            self.assertEqual(real_elf.stat().st_mode & 0o222, 0)
+
+    def test_relocate_yac_reader_library_symlinked_libexec_rejected(self):
+        # CodeRabbit PR #213: if <prefix>/libexec symlinks to an empty
+        # external directory, `cp -a` staging preserves the link and
+        # the `mv` into libexec/ would write the patched ELF outside
+        # the private stage (the later containment check aborts, but
+        # its cleanup removes only STAGE_DIR, leaving the external
+        # file behind). Relocation must reject the symlinked libexec
+        # before patching/moving and leave the external dir unchanged.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            elf = prefix / "bin" / "YACReaderLibraryServer"
+            original = (
+                b"\x00/home/"
+                b"linuxbrew/.linuxbrew/Cellar/yac-reader-library/10.5.1/share\x00payload"
+            )
+            elf.write_bytes(original)
+            elf.chmod(0o755)
+            external = tmp / "external-libexec"
+            external.mkdir()
+            (prefix / "libexec").symlink_to(external, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "yac-reader-library",
+                    "--version",
+                    "10.5.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked libexec", result.stderr)
+            # Rejected before patching: staged input untouched too.
+            self.assertEqual(elf.read_bytes(), original)
+            # The failed build must not write outside the stage.
+            self.assertEqual(list(external.iterdir()), [])
 
     def test_relocate_gamevault_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
