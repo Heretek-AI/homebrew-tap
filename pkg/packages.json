@@ -257,6 +257,19 @@
       "libraries": [],
       "note": "Minimalistic opinionated Mastodon web client (pure static PWA: hash-based URLs, no server process, database, or server-side state) built from the pinned 2026.11.30.d173716 source tarball following upstream's documented custom-build path (Node 24: npm ci + npm run build; vite build into dist/) and served by nginx (the mermaid-live-editor pattern; upstream publishes no Docker image or nginx config). The keg stages the built site under libexec/site with a self-locating launcher that renders an nginx config (index.html fallback, compose/ entry, service-worker no-cache) under var/phanpy/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); Node is build-only. Standalone relocation (relocate_phanpy in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/phanpy (PHANPY_VAR still overrides), so no Homebrew prefix is needed at runtime. Accounts, drafts, and timelines live in the browser against the user's Mastodon instance; nothing is stored on this host. Build-time baked configuration cannot be changed at runtime without rebuilding: client name Phanpy, no canonical website URL, translations default to translang.phanpy.social (contacted only on translate), optional GIPHY/img-alt integrations disabled. Service bind: 127.0.0.1:18032 (PHANPY_HOST/PHANPY_PORT; upstream has no server port); front public use with a TLS reverse proxy."
     },
+    "dasharr": {
+      "formula": "dasharr",
+      "repo": "Arcadia-Solutions/Dasharr",
+      "version": "0.5.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/dasharr",
+        "libexec/dasharr-backend"
+      ],
+      "libraries": [],
+      "note": "Rust/actix-web tracker-stats dashboard (Vue frontend) built from the pinned 0.5.1 source tarball (upstream publishes no binary release assets, only the Docker image), mirroring the upstream Dockerfile: npm ci + vite build for the frontend, then cargo install --locked --path backend with SQLX_OFFLINE=true against brewed openssl@3 (the locked openssl-sys supports OpenSSL 3 only, not a newer system OpenSSL 4). The keg carries libexec/dasharr-backend plus the built frontend under libexec/frontend, and bin/dasharr is a self-locating launcher supervising backend+nginx (nginx serves the frontend on 127.0.0.1:18030 and proxies /api/ to the internal backend on 127.0.0.1:18031, mirroring docker/nginx.conf; upstream Docker uses nginx :80 -> backend :8080, and the backend's 127.0.0.1 bind host is hardcoded upstream). Standalone relocation (relocate_dasharr in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/dasharr (DASHARR_VAR still overrides); the host must resolve libssl.so.3/libcrypto.so.3 (system OpenSSL 3). Requires an external PostgreSQL via DATABASE_URL (embedded sqlx migrations run at startup; no database is bundled) and a strong API_KEY (sent as the api-key header / web UI login), supplied via the environment, never bundled. The launcher defaults ENV=Docker so configuration comes from the real environment instead of a ./.env file in the working directory (upstream panics without one outside Docker)."
+    },
     "mermaid-live-editor": {
       "formula": "mermaid-live-editor",
       "repo": "mermaid-js/mermaid-live-editor",

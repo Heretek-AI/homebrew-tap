@@ -1076,6 +1076,145 @@ class TestPackagesJson(unittest.TestCase):
         host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
         for soname in bundled_sonames:
             self.assertNotIn(soname, host_clause)
+    def test_dasharr_layout_and_ports(self):
+        # Dasharr's Rust backend serves only the API, so the keg mirrors
+        # the upstream Docker runtime: libexec/dasharr-backend plus the
+        # built frontend under libexec/frontend, supervised with nginx
+        # by the launcher; PostgreSQL and API_KEY stay external and
+        # required.
+        formula = (REPO_ROOT / "Formula" / "dasharr.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('libexec/"dasharr-backend"', formula)
+        self.assertIn('libexec/"frontend"', formula)
+        self.assertIn("SQLX_OFFLINE", formula)
+        # The npm registry fetch must live in `def fetch`, not
+        # `def install`: Homebrew 7.0.21 runs install with
+        # unconditional deny_all_network whenever fetch is defined
+        # (formula_installer.rb), so an `npm ci` in install cannot
+        # download with an empty cache (Linux bottle 49778426200:
+        # every registry.npmjs.org tarball EACCES under Landlock,
+        # after `cargo fetch` succeeded in the fetch phase). The
+        # fetch-hardening flags serialize tarball fetches and retry
+        # with backoff (fider --maxsockets 1 precedent for run
+        # 49695650278's 15-socket failures).
+        fetch_body = formula.split("def fetch", 1)[1].split("def install", 1)[0]
+        install_body = formula.split("def install", 1)[1].split("def test", 1)[0]
+        self.assertIn('"npm", "ci"', fetch_body)
+        self.assertIn('"--maxsockets", "1"', fetch_body)
+        self.assertIn('"--fetch-retries=5"', fetch_body)
+        self.assertIn('"--fetch-retry-mintimeout=20000"', fetch_body)
+        self.assertIn('"--fetch-retry-maxtimeout=120000"', fetch_body)
+        self.assertIn('"npx", "vite", "build"', install_body)
+        self.assertNotIn('"npm", "ci"', install_body)
+        self.assertIn("49695650278", formula)
+        # utoipa-swagger-ui's build script downloads Swagger UI from
+        # github.com during cargo install; install runs offline under
+        # the fetch/install sandbox contract, so the pinned zipball is
+        # fetched in fetch and pointed at with a file:// URL (Linux
+        # bottle 49802843224 / shadow publish 49802843583 failed with
+        # curl (7) connection refused under Landlock). The checksum is
+        # verified in fetch because the zipball cannot be a formula url.
+        self.assertIn(
+            "https://github.com/swagger-api/swagger-ui/archive/refs/tags/v5.17.14.zip",
+            fetch_body,
+        )
+        self.assertIn(
+            'swagger_ui_archive = buildpath/"swagger-ui.zip"',
+            fetch_body,
+        )
+        self.assertIn("Digest::SHA256.file(swagger_ui_archive).hexdigest", fetch_body)
+        self.assertIn(
+            "481244d0812097b11fbaeef79f71d942b171617f9c9f9514e63acbe13e71ccdc",
+            fetch_body,
+        )
+        self.assertIn(
+            'ENV["SWAGGER_UI_DOWNLOAD_URL"] = "file://#{swagger_ui_archive}"',
+            install_body,
+        )
+        # CodeRabbit PR #191: restore errexit inside the frontend
+        # component (the all-mode watcher runs under set +e) and wait
+        # for components in the watcher/cleanup traps.
+        self.assertIn(
+            'set -e\n        local run_dir="$DASHARR_VAR/run/nginx"',
+            formula,
+        )
+        self.assertIn(
+            'kill "$dasharr_comp" 2>/dev/null || true; '
+            'wait "$dasharr_comp" 2>/dev/null || true',
+            formula,
+        )
+        self.assertIn("DATABASE_URL", formula)
+        self.assertIn("API_KEY", formula)
+        self.assertIn("127.0.0.1:18030", formula)
+        self.assertIn("127.0.0.1:18031", formula)
+        # The launcher must default ENV=Docker so a missing ./.env in
+        # the working directory is not fatal (upstream panics loading
+        # it outside Docker mode).
+        self.assertIn('export ENV="${ENV:-Docker}"', formula)
+        # A relative DASHARR_VAR must not produce a doubled nginx path:
+        # run_dir is canonicalized to absolute after mkdir, before any
+        # path is rendered into nginx.conf.
+        self.assertIn('run_dir="$(cd -- "$run_dir" && pwd -P)"', formula)
+        # The frontend registry port, the formula service port, and
+        # the internal backend port must agree and not collide with
+        # openregex's internal backend port (18022).
+        openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
+        backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
+        self.assertIsNotNone(backend)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        dasharr_port = int(ports["services"]["dasharr"]["port"])
+        service = re.search(r'DASHARR_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(dasharr_port, int(service.group(1)))
+        self.assertNotEqual(dasharr_port, int(backend.group(1)))
+        internal = re.search(r'DASHARR_BACKEND_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(internal)
+        self.assertNotEqual(int(internal.group(1)), int(backend.group(1)))
+        self.assertNotEqual(int(internal.group(1)), dasharr_port)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["dasharr"]
+        # Dasharr has no explicit version line, so compare against the
+        # version sync_packages_entry derives from the GitHub tag in
+        # the formula URL (bare 0.5.1 tag, no v prefix).
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertEqual(entry["binaries"], ["bin/dasharr", "libexec/dasharr-backend"])
+        self.assertIn("DATABASE_URL", entry["note"])
+        self.assertIn("API_KEY", entry["note"])
+        self.assertIn("127.0.0.1:18030", entry["note"])
+        # Standalone relocation rewrites the baked nginx path and the
+        # var default, like openregex.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_dasharr()", builder)
+        self.assertIn('DASHARR_NGINX="nginx"', builder)
+        self.assertIn("../var/dasharr", builder)
+        # dasharr's launcher is a script plus the libexec backend ELF,
+        # so it must be in both --script-only lists: the workflow's
+        # validation step and the shared publish/shadow composite action.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertRegex(
+            workflow, r"(?m)^\s*.*mermaid-live-editor\|inbox-zero\|claper\|dasharr\)"
+        )
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "dasharr" ]', composite)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -2279,6 +2418,7 @@ class TestWorkflow(unittest.TestCase):
             "yac-reader-library",
             "inbox-zero",
             "claper",
+            "dasharr",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
@@ -2869,6 +3009,52 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # The caller's original launcher must be untouched.
             self.assertEqual(
                 (real_libexec / "openregex").read_text(encoding="utf-8"), original
+            )
+
+    def test_relocate_dasharr_escaping_symlink_rejected(self):
+        # CodeRabbit PR #191: relocate_dasharr normalizes a symlinked
+        # libexec/launcher before sed, but a link whose target escapes
+        # the staged package and the source prefix would silently
+        # import external files (and the later relativize_links check
+        # could no longer reject them). The build must die on an
+        # escaping (or dangling) link and leave the original untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "libexec").mkdir(parents=True)
+            outside = tmp / "outside"
+            outside.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'DASHARR_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'DASHARR_VAR_DEFAULT="/opt/brew/var/dasharr"\n'
+            )
+            (outside / "dasharr").write_text(original, encoding="utf-8")
+            (prefix / "libexec" / "dasharr").symlink_to(outside / "dasharr")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "dasharr",
+                    "--version",
+                    "0.5.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlink escapes staged package", result.stderr)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(
+                (outside / "dasharr").read_text(encoding="utf-8"), original
             )
 
     def test_relocate_peergos_symlinked_bin_rejected(self):
