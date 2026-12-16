@@ -2766,6 +2766,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(launcher_default)
         self.assertEqual(int(launcher_default.group(1)), 18153)
         self.assertIn("127.0.0.1:18153", formula)
+        # .NET 8.0.32+ named mutexes (NuGet first-run migration) require a
+        # writable non-symlink XDG_RUNTIME_DIR under the Homebrew sandbox.
+        self.assertIn('runtime_dir = buildpath/".runtime"', formula)
+        self.assertIn('ENV["XDG_RUNTIME_DIR"] = runtime_dir.to_s', formula)
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_bookshelf() {", builder)
         self.assertRegex(builder, r"(?m)^relocate_bookshelf\s*$")
