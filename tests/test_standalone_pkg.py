@@ -1159,7 +1159,7 @@ class TestPackagesJson(unittest.TestCase):
         # launcher carrying the formula's own generated assignments
         # must rewrite both of them -- including when indented.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("|lampa) script_only=1", workflow)
+        self.assertRegex(workflow, r"\|lampa(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -1745,7 +1745,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(script_only)
         self.assertIn("get-iplayer", script_only.group(0))
         shadow_case = re.search(
-            r"(?m)^\s*([a-z0-9|-]+)\) script_only=1 ;;",
+            r"(?m)^\s*([a-z0-9|-]+)(?:\|[A-Za-z0-9_.-]+)*\) script_only=1 ;;",
             workflow,
         )
         self.assertIsNotNone(shadow_case)
