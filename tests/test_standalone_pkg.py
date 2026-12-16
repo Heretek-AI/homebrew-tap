@@ -4688,7 +4688,7 @@ class TestPackagesJson(unittest.TestCase):
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn("|misp) script_only=1", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])misp(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         self.assertIn("\n          - misp\n", workflow)
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
