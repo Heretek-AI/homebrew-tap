@@ -5,9 +5,11 @@
 Unit tests for update_formulae.py on the latest-main formula set.
 """
 
+import base64
 import hashlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -189,6 +191,37 @@ SAMPLE_MANTISBT_FORMULA = """class Mantisbt < Formula
   url "https://github.com/mantisbt/mantisbt/archive/refs/tags/release-2.29.0.tar.gz"
   sha256 "add7abd6322914832c5b3c0f534c42078663e54594f994f8d6c7594f6d627cb2"
   license "GPL-2.0-or-later"
+end
+"""
+
+
+MISP_OLD_CAKEPHP_GITLINK = "aa9da1e7068a3b57bf252ab77147377b8e6b90f9"
+MISP_OLD_TAXONOMIES_GITLINK = "bd9d844796c13a12397e645156aeb55e2f1e6192"
+MISP_MAIN_SHA256 = "a" * 64
+MISP_OLD_CAKEPHP_SHA256 = "b" * 64
+MISP_OLD_TAXONOMIES_SHA256 = "c" * 64
+
+SAMPLE_MISP_FORMULA = f"""class Misp < Formula
+  desc "Threat intelligence sharing platform"
+  homepage "https://www.misp-project.org/"
+  url "https://github.com/MISP/MISP/archive/refs/tags/v3.0.0.tar.gz"
+  sha256 "{MISP_MAIN_SHA256}"
+  license "AGPL-3.0-only"
+
+  resource "cakephp" do
+    url "https://github.com/MISP/sachertortephp/archive/{MISP_OLD_CAKEPHP_GITLINK}.tar.gz"
+    sha256 "{MISP_OLD_CAKEPHP_SHA256}"
+  end
+
+  resource "taxonomies" do
+    url "https://github.com/MISP/misp-taxonomies/archive/{MISP_OLD_TAXONOMIES_GITLINK}.tar.gz"
+    sha256 "{MISP_OLD_TAXONOMIES_SHA256}"
+  end
+
+  SUBMODULES = {{
+    "app/Lib/cakephp"        => "cakephp",
+    "app/files/taxonomies"   => "taxonomies",
+  }}.freeze
 end
 """
 
@@ -936,6 +969,207 @@ end
         self.assertIn("stremio-service", targets)
         self.assertNotIn("hickory-dns", targets)  # upstream_release
         self.assertNotIn("rocm-runtime", targets)  # runtime
+
+    def test_scheduled_all_targets_keep_misp_for_companion_sync(self):
+        # CodeRabbit PR #312: MISP's release update must change the formula,
+        # formula_sha256 ledger entry, pkg/packages.json version and tests
+        # together. It stays on the per-formula syncing updater even with
+        # --skip-upstream-releases, and brew bump excludes it.
+        self.assertEqual(update_formulae.CONFIG["misp"]["type"], "upstream_release")
+        targets = update_formulae.select_targets("all", skip_upstream_releases=True)
+        self.assertIn("misp", targets)
+        workflow = (
+            Path(__file__).resolve().parent.parent
+            / ".github"
+            / "workflows"
+            / "autobump.yml"
+        ).read_text(encoding="utf-8")
+        match = re.search(r"grep -vxE '([^']+)'", workflow)
+        self.assertIsNotNone(match, "missing release-bump exclusion list")
+        self.assertIn("misp", set(match.group(1).split("|")))
+
+    def test_misp_release_update_syncs_formula_pin_and_registry(self):
+        # Self-contained fixture pinned below the mocked v3.1.0 release, so
+        # future bumps of Formula/misp.rb cannot make this test stop advancing.
+        new_digest = "d" * 64
+        new_cakephp_gitlink = "1234567890abcdef1234567890abcdef12345678"
+        new_cakephp_digest = "e" * 64
+        gitmodules_text = (
+            '[submodule "app/Lib/cakephp"]\n'
+            "\tpath = app/Lib/cakephp\n"
+            "\turl = https://github.com/MISP/sachertortephp.git\n"
+            "\tbranch = main\n"
+            '[submodule "app/files/taxonomies"]\n'
+            "\tpath = app/files/taxonomies\n"
+            "\turl = https://github.com/MISP/misp-taxonomies.git\n"
+            "\tbranch = main\n"
+        )
+        gitmodules_payload = {
+            "encoding": "base64",
+            "content": base64.b64encode(gitmodules_text.encode("utf-8")).decode(
+                "ascii"
+            ),
+        }
+        tree_payload = {
+            "sha": "f" * 40,
+            "truncated": False,
+            "tree": [
+                {
+                    "path": "app/Lib/cakephp",
+                    "mode": "160000",
+                    "type": "commit",
+                    "sha": new_cakephp_gitlink,
+                },
+                {
+                    "path": "app/files/taxonomies",
+                    "mode": "160000",
+                    "type": "commit",
+                    "sha": MISP_OLD_TAXONOMIES_GITLINK,
+                },
+            ],
+        }
+
+        def fake_fetch(url, token=None):
+            if url.endswith("/contents/.gitmodules?ref=v3.1.0"):
+                return gitmodules_payload
+            if url.endswith("/git/trees/v3.1.0?recursive=1"):
+                return tree_payload
+            raise AssertionError(f"unexpected fetch: {url}")
+
+        def fake_sha(url, token=None):
+            if url == "https://github.com/MISP/MISP/archive/refs/tags/v3.1.0.tar.gz":
+                return new_digest
+            if url == (
+                "https://github.com/MISP/sachertortephp/archive/"
+                f"{new_cakephp_gitlink}.tar.gz"
+            ):
+                return new_cakephp_digest
+            raise AssertionError(f"unexpected digest URL: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "Formula").mkdir()
+            (root / "pkg").mkdir()
+            (root / ".github").mkdir()
+            formula_file = root / "Formula" / "misp.rb"
+            formula_file.write_text(SAMPLE_MISP_FORMULA, encoding="utf-8")
+            pins = root / ".github" / "upstream-pins.json"
+            pins.write_text(
+                json.dumps({"packages": {"misp": {"formula_sha256": "0" * 64}}}),
+                encoding="utf-8",
+            )
+            packages = root / "pkg" / "packages.json"
+            packages.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "packages": {"misp": {"formula": "misp", "version": "3.0.0"}},
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v3.1.0", "assets": []},
+                ),
+                patch("update_formulae.fetch_json", side_effect=fake_fetch),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    side_effect=fake_sha,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "MISP/MISP", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                "https://github.com/MISP/MISP/archive/refs/tags/v3.1.0.tar.gz",
+                updated,
+            )
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertIn(
+                "https://github.com/MISP/sachertortephp/archive/"
+                f"{new_cakephp_gitlink}.tar.gz",
+                updated,
+            )
+            self.assertIn(f'sha256 "{new_cakephp_digest}"', updated)
+            self.assertNotIn(MISP_OLD_CAKEPHP_GITLINK, updated)
+            self.assertNotIn(MISP_OLD_CAKEPHP_SHA256, updated)
+            self.assertIn(MISP_OLD_TAXONOMIES_GITLINK, updated)
+            self.assertIn(MISP_OLD_TAXONOMIES_SHA256, updated)
+            self.assertEqual(update_formulae._url_derived_version(updated), "3.1.0")
+            update_formulae.sync_pin_entry(str(pins), "misp", str(formula_file))
+            update_formulae.sync_packages_entry(str(packages), str(formula_file))
+            ledger = json.loads(pins.read_text(encoding="utf-8"))
+            self.assertEqual(
+                ledger["packages"]["misp"]["formula_sha256"],
+                hashlib.sha256(formula_file.read_bytes()).hexdigest(),
+            )
+            registry = json.loads(packages.read_text(encoding="utf-8"))
+            self.assertEqual(registry["packages"]["misp"]["version"], "3.1.0")
+
+    def test_misp_release_update_fails_closed_when_gitlink_missing(self):
+        # A partial release tree must never save only the main archive bump
+        # with stale submodule resources.
+        new_digest = "d" * 64
+        gitmodules_text = (
+            '[submodule "app/Lib/cakephp"]\n'
+            "\tpath = app/Lib/cakephp\n"
+            "\turl = https://github.com/MISP/sachertortephp.git\n"
+            '[submodule "app/files/taxonomies"]\n'
+            "\tpath = app/files/taxonomies\n"
+            "\turl = https://github.com/MISP/misp-taxonomies.git\n"
+        )
+        gitmodules_payload = {
+            "encoding": "base64",
+            "content": base64.b64encode(gitmodules_text.encode("utf-8")).decode(
+                "ascii"
+            ),
+        }
+        tree_payload = {
+            "sha": "f" * 40,
+            "truncated": False,
+            "tree": [
+                {
+                    "path": "app/files/taxonomies",
+                    "mode": "160000",
+                    "type": "commit",
+                    "sha": MISP_OLD_TAXONOMIES_GITLINK,
+                },
+            ],
+        }
+
+        def fake_fetch(url, token=None):
+            if url.endswith("/contents/.gitmodules?ref=v3.1.0"):
+                return gitmodules_payload
+            if url.endswith("/git/trees/v3.1.0?recursive=1"):
+                return tree_payload
+            raise AssertionError(f"unexpected fetch: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "misp.rb", SAMPLE_MISP_FORMULA)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v3.1.0", "assets": []},
+                ),
+                patch("update_formulae.fetch_json", side_effect=fake_fetch),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "MISP/MISP", dry_run=False
+                )
+            self.assertFalse(changed)
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_MISP_FORMULA
+            )
 
     def test_bundle_version_parser_picks_newest_livecheck_tag(self):
         data = {

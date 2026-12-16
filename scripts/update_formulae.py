@@ -9,6 +9,7 @@ Supports:
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -149,8 +150,10 @@ def select_targets(
 
     ``--skip-upstream-releases`` only skips ``upstream_release`` formulae
     that ``brew bump`` handles on its own. Bundle formulae (``bundle_release``)
+    and companion-synced releases (``COMPANION_SYNCED_RELEASE_FORMULAE``)
     stay in the per-formula updater so their ``--sync-pins`` step refreshes
-    ``formula_sha256`` alongside the rewritten bundle URL/sha256.
+    ``formula_sha256`` and ``pkg/packages.json`` alongside the rewritten
+    formula.
     """
     targets = list(CONFIG.keys()) if repo == "all" else [repo]
     if repo == "all":
@@ -163,6 +166,7 @@ def select_targets(
             for target in targets
             if CONFIG[target]["type"] != "upstream_release"
             or CONFIG[target].get("keep_in_all")
+            or target in COMPANION_SYNCED_RELEASE_FORMULAE
         ]
     return targets
 
@@ -184,6 +188,15 @@ ASSET_RULES: Dict[str, Dict[str, Tuple[str, ...]]] = {
 # and SHA-256 to a beta the formula deliberately excludes.
 STABLE_TAG_ONLY_FORMULAE = {"taggarr.rb"}
 _STABLE_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+$")
+
+# Release-track formulae whose formula URL/checksum bump must ride with
+# companion metadata in the same PR (MISP pins its standalone registry
+# version and formula_sha256 ledger entry). They stay on the per-formula
+# updater even when scheduled --skip-upstream-releases hands ordinary
+# release formulae to `brew bump`, because brew bump rewrites only
+# Formula/*.rb and the Lint and Test pin_sync test rejects a stale
+# formula_sha256.
+COMPANION_SYNCED_RELEASE_FORMULAE = {"misp"}
 
 _ARCHIVE_SUFFIX_RE = re.compile(r"\.(?:zip|tar\.gz|tar\.xz|tgz)$", re.IGNORECASE)
 _RELEASE_TAG_PATTERNS = (
@@ -755,6 +768,198 @@ def update_multi_asset_release_formula(
     return True
 
 
+_MISP_SUBMODULE_MAP_RE = re.compile(r"SUBMODULES\s*=\s*\{(.*?)\}\.freeze", re.DOTALL)
+_MISP_SUBMODULE_LINE_RE = re.compile(r'"([^"]+)"\s*=>\s*"([^"]+)"')
+_MISP_RESOURCE_PAIR_RE = re.compile(
+    r'(resource\s+"(?P<name>[^"]+)"\s+do\n'
+    r'[ \t]*url\s+")(?P<url>[^"]+)("\n'
+    r'[ \t]*sha256\s+")(?P<sha>[0-9a-fA-F]{64})(")'
+)
+_SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+
+
+def _parse_gitmodules(text: str) -> Dict[str, str]:
+    """Map submodule path -> declared URL from a .gitmodules file."""
+    entries: Dict[str, str] = {}
+    current: Optional[Dict[str, str]] = None
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if re.match(r'^\[submodule\s+"[^"]+"\]$', line):
+            current = {}
+            continue
+        if line.startswith("["):
+            current = None
+            continue
+        if current is None or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        current[key.strip().lower()] = value.strip()
+        if "path" in current and "url" in current:
+            entries[current["path"]] = current["url"]
+    return entries
+
+
+def _github_slug_from_submodule_url(url: str) -> Optional[str]:
+    """Return owner/repo for a GitHub submodule URL, or None."""
+    candidate = (url or "").strip()
+    if candidate.startswith("git@github.com:"):
+        candidate = candidate[len("git@github.com:") :]
+    else:
+        try:
+            parsed = urllib.parse.urlparse(candidate)
+        except ValueError:
+            return None
+        if parsed.scheme not in ("https", "http") or parsed.hostname != "github.com":
+            return None
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        candidate = parsed.path.lstrip("/")
+    if candidate.endswith(".git"):
+        candidate = candidate[:-4]
+    candidate = candidate.rstrip("/")
+    parts = candidate.split("/")
+    if len(parts) != 2:
+        return None
+    if any(
+        not re.fullmatch(r"[A-Za-z0-9_.-]+", part) or part in (".", "..")
+        for part in parts
+    ):
+        return None
+    return f"{parts[0]}/{parts[1]}"
+
+
+def _fetch_misp_submodule_state(
+    repo: str, tag_name: str, token: Optional[str]
+) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Fetch submodule URLs and gitlink commits for *tag_name*."""
+    encoded_ref = urllib.parse.quote(tag_name, safe="")
+    contents = fetch_json(
+        f"{GITHUB_API_BASE}/{repo}/contents/.gitmodules?ref={encoded_ref}", token
+    )
+    if not isinstance(contents, dict) or contents.get("encoding") != "base64":
+        raise ValueError(".gitmodules response is not base64 content")
+    raw_content = contents.get("content")
+    if not isinstance(raw_content, str) or not raw_content:
+        raise ValueError(".gitmodules response has no content")
+    gitmodules_text = base64.b64decode(raw_content).decode("utf-8")
+    submodule_repos = _parse_gitmodules(gitmodules_text)
+    if not submodule_repos:
+        raise ValueError(".gitmodules declares no submodules")
+
+    tree = fetch_json(
+        f"{GITHUB_API_BASE}/{repo}/git/trees/{encoded_ref}?recursive=1", token
+    )
+    if not isinstance(tree, dict) or not isinstance(tree.get("tree"), list):
+        raise ValueError("git tree response has no entries")
+    gitlinks: Dict[str, str] = {}
+    for entry in tree["tree"]:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("mode") == "160000" and entry.get("type") == "commit":
+            path = entry.get("path")
+            sha = entry.get("sha")
+            if isinstance(path, str) and isinstance(sha, str) and _SHA40_RE.match(sha):
+                gitlinks[path] = sha
+    return submodule_repos, gitlinks
+
+
+def _sync_misp_resources(
+    content: str, repo: str, tag_name: str, token: Optional[str] = None
+) -> Optional[str]:
+    """Refresh MISP resource pins from the selected release's gitlinks.
+
+    The MISP formula declares the main tag tarball plus one commit-archive
+    resource per git submodule. When a release advances the submodule
+    gitlinks, every changed resource URL and its checksum must move with
+    the main archive; otherwise installation stages stale submodule trees
+    beside the new application. Returns None (caller fails closed without
+    saving) when the release state is incomplete or ambiguous.
+    """
+    map_match = _MISP_SUBMODULE_MAP_RE.search(content)
+    if map_match is None:
+        print("[-] MISP formula has no SUBMODULES mapping")
+        return None
+    path_to_resource = dict(_MISP_SUBMODULE_LINE_RE.findall(map_match.group(1)))
+    if not path_to_resource:
+        print("[-] MISP formula SUBMODULES mapping is empty")
+        return None
+
+    resource_matches = {
+        match.group("name"): match for match in _MISP_RESOURCE_PAIR_RE.finditer(content)
+    }
+    missing_resources = sorted(set(path_to_resource.values()) - set(resource_matches))
+    if missing_resources:
+        print(
+            "[-] MISP formula is missing resource block(s): "
+            + ", ".join(missing_resources)
+        )
+        return None
+
+    try:
+        submodule_repos, gitlinks = _fetch_misp_submodule_state(repo, tag_name, token)
+    except Exception as ex:
+        print(f"[-] Failed to fetch MISP submodule state for {tag_name}: {ex}")
+        return None
+
+    missing_paths = sorted(set(path_to_resource) - set(gitlinks))
+    if missing_paths:
+        print(
+            f"[-] MISP release {tag_name} has no gitlink for: "
+            + ", ".join(missing_paths)
+        )
+        return None
+    unmapped_paths = sorted(set(gitlinks) - set(path_to_resource))
+    if unmapped_paths:
+        print(
+            f"[-] MISP release {tag_name} adds submodule path(s) without a "
+            "formula resource mapping: " + ", ".join(unmapped_paths)
+        )
+        return None
+    missing_urls = sorted(set(path_to_resource) - set(submodule_repos))
+    if missing_urls:
+        print(
+            f"[-] MISP release {tag_name} .gitmodules has no URL for: "
+            + ", ".join(missing_urls)
+        )
+        return None
+
+    replacements: Dict[str, str] = {}
+    for path, resource_name in path_to_resource.items():
+        slug = _github_slug_from_submodule_url(submodule_repos[path])
+        if slug is None:
+            print(
+                f"[-] MISP submodule {path} URL is not a GitHub repository: "
+                f"{submodule_repos[path]!r}"
+            )
+            return None
+        new_url = f"https://github.com/{slug}/archive/{gitlinks[path]}.tar.gz"
+        match = resource_matches[resource_name]
+        if match.group("url") == new_url:
+            continue
+        try:
+            resource_sha256 = download_and_compute_sha256(new_url, token)
+        except Exception as ex:
+            print(f"[-] Failed to compute MISP resource SHA256 for {new_url}: {ex}")
+            return None
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", resource_sha256 or ""):
+            print(f"[-] Invalid MISP resource SHA256 for {new_url}")
+            return None
+        replacements[resource_name] = (
+            f"{match.group(1)}{new_url}{match.group(4)}"
+            f"{resource_sha256}{match.group(6)}"
+        )
+
+    if not replacements:
+        return content
+
+    def _replace(match: re.Match) -> str:
+        return replacements.get(match.group("name"), match.group(0))
+
+    return _MISP_RESOURCE_PAIR_RE.sub(_replace, content)
+
+
 def _is_not_found(exc: Exception) -> bool:
     """Return whether *exc* is an HTTP 404 from the GitHub API."""
     status = getattr(exc, "code", None) or getattr(exc, "status", None)
@@ -1006,6 +1211,16 @@ def update_upstream_release_formula(
                 "no downloads.xiph.org url+sha256 pair matched"
             )
             return False
+
+    if os.path.basename(formula_path) == "misp.rb" and content != original_content:
+        synced_content = _sync_misp_resources(content, repo, tag_name, token)
+        if synced_content is None:
+            print(
+                f"[-] Failed to synchronize MISP submodule resources for "
+                f"{formula_path} at {tag_name}; formula left unchanged"
+            )
+            return False
+        content = synced_content
 
     if content != original_content:
         if dry_run:
@@ -2135,7 +2350,7 @@ def main():
         action="store_true",
         help=(
             "Skip upstream release-tag formulae handled by brew bump "
-            "(bundle formulae stay on the syncing bundle updater)"
+            "(bundle and companion-synced formulae stay on the syncing updater)"
         ),
     )
     parser.add_argument(

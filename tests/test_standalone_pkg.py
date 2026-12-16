@@ -4608,6 +4608,106 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("standalone package", section.lower())
         self.assertIn("relocate_librebooking", section)
 
+    def test_misp_standalone_registration_and_pinned_source(self):
+        # MISP 3.0.0 is built from the pinned GitHub tag tarball plus its
+        # 18 pinned submodules and the production composer closure. The
+        # keg is pure text/PHP (bin/misp is a shell launcher over
+        # libexec/misp), the registry version must match the URL tag, the
+        # tap port 18141 must agree across registry/formula/service, and
+        # the script-only lists/relocation must carry misp.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("misp", data["packages"])
+        entry = data["packages"]["misp"]
+        formula = (REPO_ROOT / "Formula" / "misp.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "misp")
+        self.assertEqual(entry["repo"], "MISP/MISP")
+        self.assertEqual(entry["binaries"], ["bin/misp"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # The release updater rewrites the formula URL/sha256 and syncs
+        # pkg/packages.json + the pin ledger in one PR, so derive the
+        # expected standalone version from the pinned URL tag instead of
+        # hardcoding the current release (CodeRabbit PR #312).
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertRegex(
+            formula,
+            r'url "https://github\.com/MISP/MISP/archive/refs/tags/'
+            r'v[0-9][^"]*\.tar\.gz"\n  sha256 "[0-9a-f]{64}"',
+        )
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        self.assertIn('depends_on "php@8.3"', formula)
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('"app/files/warninglists"', formula)
+        self.assertIn("composer.phar", formula)
+        self.assertIn('libexec/"misp-src"', formula)
+        self.assertIn("PostgreSQL 16+", entry["note"])
+        self.assertIn("MariaDB 10.11+", entry["note"])
+        self.assertIn("127.0.0.1:18141", entry["note"])
+        self.assertIn("background jobs default off", entry["note"])
+        # Registry port agreement: port_registry, launcher default and
+        # the brew service block must all carry 18141.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["misp"]["port"]), 18141)
+        self.assertIn("MISP_PORT:-18141", formula)
+        self.assertIn('MISP_PORT: "18141"', formula)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18141
+        }
+        self.assertEqual(claimed, {"misp": 18141})
+        # Pins, validation specs and script-only gates stay in sync.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(pins["packages"]["misp"]["repo"], "MISP/MISP")
+        self.assertEqual(pins["packages"]["misp"]["formula"], "misp")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["misp"]["binaries"], ["bin/misp"])
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "misp" ]', composite)
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("|misp) script_only=1", workflow)
+        self.assertIn("\n          - misp\n", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_misp()", builder)
+        self.assertIn('MISP_PHP="php"', builder)
+        self.assertIn('MISP_VAR_DEFAULT="${MISP_VAR:-', builder)
+        # README manual section keeps the operator guidance visible.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("### misp", readme)
+        section = readme.split("### misp", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("[MISP/MISP](https://github.com/MISP/MISP)", section)
+        self.assertIn("18141", section)
+        self.assertIn("PostgreSQL 16+", section)
+        self.assertIn("AGPL-3.0", section)
+        self.assertIn("createuser --pwprompt misp", section)
+        self.assertIn("createdb --encoding=UTF8 --owner=misp misp", section)
+        self.assertIn("keep `MISP_DB_PASSWORD` out of the per-service `misp.env`", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

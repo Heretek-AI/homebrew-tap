@@ -625,6 +625,12 @@
       "executable": "plausible",
       "configurable": true,
       "notes": "Set with LISTEN_IP=127.0.0.1 HTTP_PORT=18131 BASE_URL=http://127.0.0.1:18131 in the service environment (launcher defaults match; upstream config/runtime.exs honors LISTEN_IP/HTTP_PORT/PORT/BASE_URL). Upstream default binds 0.0.0.0:8000. Port 18131 is the wave54 parallel-leaf assignment for issue #425 (Heretek-AI/ProxmoxVE), outside the original 18000-18099 reserved range; the formula launcher, service unit and LXC installer all agree on 18131. Requires external PostgreSQL (plausible_db) and ClickHouse (plausible_events_db) plus SECRET_KEY_BASE; neither datastore is bundled in the tap package."
+    },
+    "misp": {
+      "port": 18141,
+      "executable": "misp",
+      "configurable": true,
+      "notes": "Set with MISP_HOST=127.0.0.1 MISP_PORT=18141 in the per-service environment (the launcher defaults match and the brew service block pins the same loopback bind). Upstream's install guides front MISP with Apache/nginx + php-fpm on 443/80; this package serves the PHP app through PHP's built-in HTTP server on the registry port, so front it with your own TLS reverse proxy for non-loopback use."
     }
   }
 }

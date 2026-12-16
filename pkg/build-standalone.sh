@@ -4396,6 +4396,33 @@ relocate_surfsense() {
 }
 relocate_surfsense
 
+# MISP standalone relocation. The keg is pure text/PHP: the launcher
+# libexec/misp, the deployed app tree under libexec/misp-src, the config
+# renderer/router helpers and vendored composer dependencies (no ELF
+# payloads). Two baked paths need rewriting for a standalone host:
+#   * MISP_PHP: the keg's php@8.3 opt-bin path -> "php" from PATH (the
+#     standalone host must provide PHP 8.3-8.5 CLI with the MISP
+#     extensions; the launcher enforces the version range before setup).
+#   * MISP_VAR_DEFAULT: the keg var/misp path -> <package>/var/misp
+#     derived from the launcher's own real location (MISP_VAR still
+#     overrides it, and MISP_HOME wins when exported). The launcher
+#     already derives libexec from readlink -f of its own path, so the
+#     staged app tree and helpers need no rewrite.
+# The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (kyojin/whishper/bluesky-pds/cal-com parity).
+relocate_misp() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/misp"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^MISP_PHP=.*|MISP_PHP="php"|' \
+    -e 's|^MISP_VAR_DEFAULT=.*|MISP_VAR_DEFAULT="${MISP_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/misp}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH php/state paths)\n' "$launcher"
+}
+relocate_misp
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

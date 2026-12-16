@@ -1767,6 +1767,22 @@
           "--help"
         ]
       }
+    },
+    "misp": {
+      "binaries": [
+        "bin/misp"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/misp",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/misp",
+          "--help"
+        ]
+      }
     }
   }
 }

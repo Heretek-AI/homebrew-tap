@@ -288,6 +288,21 @@ class TestRepoConsistency(unittest.TestCase):
                     "the binding declaration must be visible for the registry check",
                 )
 
+    def test_reserved_range_docs_match_registry(self) -> None:
+        # The registry widens the tap reservation with the 181xx assignments;
+        # README and CONTRIBUTING must not keep the old 18000-18099 range.
+        low, high = self.ports["reserved_range"]
+        expected = f"{low}-{high}"
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        self.assertIn(f"reserves ports `{expected}`", readme)
+        self.assertIn(f"reserves `{expected}`", contributing)
+        # Service notes legitimately mention the historical 18000-18099 block
+        # as context for the extended range; reject stale range *claims* in the
+        # manual docs/header instead of explanatory notes.
+        self.assertNotIn("reserves ports `18000-18099`", readme)
+        self.assertNotIn("reserves `18000-18099`", contributing)
+
     def test_documented_reserved_port_range_matches_registry(self) -> None:
         # README and CONTRIBUTING must document the same reserved range as
         # scripts/port_registry.json so contributors get one allocation rule.
