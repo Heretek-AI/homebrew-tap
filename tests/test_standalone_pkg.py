@@ -8234,6 +8234,86 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("MODSetter/SurfSense", section)
         self.assertIn("18142", section)
 
+    def test_opencti_standalone_registration_and_port(self):
+        # OpenCTI stages the official 7.261215.0 GitHub release
+        # tarball as the production platform runtime plus the worker
+        # sources, rebuilds node-calls-python against python@3.13,
+        # installs pinned Python wheels and consumes the assigned
+        # wave54c port 18143 (all-interface APP__PORT because upstream
+        # has no bind-host knob). Backing services are external and
+        # not bundled.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("opencti", data["packages"])
+        entry = data["packages"]["opencti"]
+        formula = (REPO_ROOT / "Formula" / "opencti.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "opencti")
+        self.assertEqual(entry["repo"], "OpenCTI-Platform/opencti")
+        self.assertEqual(entry["binaries"], ["bin/opencti", "bin/opencti-worker"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/OpenCTI-Platform/opencti/'
+            r'releases/download/([^/"]+)/opencti-release-\1\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "opencti formula release URL/tag not found")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        self.assertIn(
+            "4ad4bba8f61fa699e496ebde060b0a14d2f72725801a02330476f95e2cb32aae", formula
+        )
+        self.assertIn("Apache-2.0", formula)
+        self.assertIn("nodecallspython", formula)
+        self.assertIn("libpython3.13", formula)
+        self.assertIn("NOT bundled", formula)
+        self.assertIn("opencti.env", formula)
+        self.assertIn("standalone package", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["opencti"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["opencti"]["formula"])
+        self.assertEqual(
+            pins["packages"]["opencti"]["variants"]["cpu"]["last_built_commit"],
+            entry["version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["opencti"]["port"]), 18143)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18143
+        }
+        self.assertEqual(claimed, {"opencti": 18143})
+        service = re.search(r'APP__PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18143)
+        launcher_default = re.search(r"APP__PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18143)
+        # Listed binaries are shell launchers over the staged tree
+        # (node addons + Python wheel extensions), so the publish job
+        # must build --script-only and provision python@3.13's lib dir
+        # for the builder/validator LD_LIBRARY_PATH resolution.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "opencti" ]', composite)
+        self.assertIn("python@3.13", composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("opencti) script_only=1", workflow)
+        self.assertIn("libpython3.13", workflow)
+        self.assertRegex(workflow, r"(?m)^\s+- opencti\s*$")
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_opencti()", builder)
+        self.assertIn("OPENCTI_NODE=", builder)
+        self.assertIn("OPENCTI_WORKER_PYTHON=", builder)
+        self.assertIn("python3.13-config", builder)
+
+
 
 
 
@@ -13552,6 +13632,104 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "surfsense").read_text(encoding="utf-8"), original
             )
+
+    def test_relocate_opencti_nondefault_prefix(self):
+        # OpenCTI keg: launchers bake the keg node/python paths and
+        # var default; standalone relocation rewrites OPENCTI_NODE to
+        # PATH node, OPENCTI_WORKER_PYTHON and the python-bin wrappers
+        # to python3.13/python3.13-config, and the var default to
+        # <package>/var/opencti. The caller's originals must stay
+        # untouched and no /opt/brew path may survive in the package.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec" / "python-bin").mkdir(parents=True)
+            (prefix / "libexec" / "app" / "build").mkdir(parents=True)
+            (prefix / "libexec" / "app" / "build" / "back.mjs").write_text(
+                "// app\n", encoding="utf-8"
+            )
+            launcher = prefix / "libexec" / "opencti"
+            worker = prefix / "libexec" / "opencti-worker"
+            py3 = prefix / "libexec" / "python-bin" / "python3"
+            py3cfg = prefix / "libexec" / "python-bin" / "python3-config"
+            originals = {
+                launcher: (
+                    "#!/usr/bin/env bash\n"
+                    'OPENCTI_VERSION="7.261215.0"\n'
+                    'OPENCTI_NODE="/opt/brew/opt/node/bin/node"\n'
+                    'OPENCTI_VAR_DEFAULT="/opt/brew/var/opencti"\n'
+                ),
+                worker: (
+                    "#!/usr/bin/env bash\n"
+                    'OPENCTI_WORKER_VERSION="7.261215.0"\n'
+                    'OPENCTI_WORKER_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                ),
+                py3: (
+                    "#!/usr/bin/env bash\n"
+                    'exec "/opt/brew/opt/python@3.13/bin/python3.13" "$@"\n'
+                ),
+                py3cfg: (
+                    "#!/usr/bin/env bash\n"
+                    'exec "/opt/brew/opt/python@3.13/bin/python3.13-config" "$@"\n'
+                ),
+            }
+            for path, text in originals.items():
+                path.write_text(text, encoding="utf-8")
+                path.chmod(0o755)
+            (prefix / "bin" / "opencti").symlink_to("../libexec/opencti")
+            (prefix / "bin" / "opencti-worker").symlink_to("../libexec/opencti-worker")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "opencti",
+                    "--version",
+                    "7.261215.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted"
+            new_launcher = (extracted / "libexec" / "opencti").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('OPENCTI_NODE="node"', new_launcher)
+            self.assertIn(
+                'OPENCTI_VAR_DEFAULT="${OPENCTI_VAR:-$(dirname -- '
+                '"$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/opencti}"',
+                new_launcher,
+            )
+            self.assertNotIn("/opt/brew", new_launcher)
+            new_worker = (extracted / "libexec" / "opencti-worker").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('OPENCTI_WORKER_PYTHON="python3.13"', new_worker)
+            self.assertNotIn("/opt/brew", new_worker)
+            self.assertEqual(
+                (extracted / "libexec" / "python-bin" / "python3").read_text(
+                    encoding="utf-8"
+                ),
+                '#!/usr/bin/env bash\nexec "python3.13" "$@"\n',
+            )
+            self.assertEqual(
+                (extracted / "libexec" / "python-bin" / "python3-config").read_text(
+                    encoding="utf-8"
+                ),
+                '#!/usr/bin/env bash\nexec "python3.13-config" "$@"\n',
+            )
+            for path, text in originals.items():
+                self.assertEqual(path.read_text(encoding="utf-8"), text)
+
 
 
 

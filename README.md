@@ -1581,6 +1581,22 @@ ory-dockertest verify
 
 Ory Dockertest is a library, not a daemon: there is no `brew services` entry, no editable config file and no generated secret. Tap port = 18132 is reserved only in `scripts/port_registry.json` (`configurable: false`) and nothing listens on it. `doctor` checks that Go is at least 1.25.5 and that a Docker daemon is reachable (Docker-in-LXC needs nesting enabled; docker socket/group access is root-equivalent inside the container, so treat such an LXC as trusted-only). `verify` checks the packaged module source offline using its vendored dependencies and a writable build cache. Consuming projects create their own Go module, `go get github.com/ory/dockertest/v4@v4.0.1` (or point a local `replace` at `$(ory-dockertest path)`), and need network access only for the container images their tests pull. The standalone package (`ory-dockertest-4.0.1-linux-x86_64.tar.zst`) contains the same self-locating helper and module tree with no Homebrew-prefix paths baked in (no relocation helper is required); the host must supply Go >= 1.25.5 and a Docker daemon. Licence: Apache-2.0; vendored third-party modules keep their own upstream licences.
 
+### opencti
+
+**Upstream:** [OpenCTI-Platform/opencti](https://github.com/OpenCTI-Platform/opencti)
+**Purpose:** Open cyber threat intelligence platform: STIX2 knowledge graph, GraphQL API, web UI and Python ingestion worker for managing cyber threat intelligence.
+**Platforms/backends:** Linux x86_64, CPU only. Upstream publishes the manual-installation platform tarball `opencti-release-7.261215.0.tar.gz` (built by its CD pipeline) as a GitHub release asset, so the formula stages that production tree (build/ without source maps and foreign/musl prebuilds, config/, public/, static/, src/python/runtime/, worker/) and installs the pinned Python dependencies plus the worker's `opentelemetry-exporter-prometheus==0.56b0` as CPython 3.13 wheels; the release tarball's `node-calls-python` N-API addon links libpython3.11 from its CI image, so the formula rebuilds it against the brewed `python@3.13`. node_modules/dev sources, the connectors repository and the upstream Docker compose stack are not staged. Backing services — Elasticsearch 8.x or OpenSearch, Redis, RabbitMQ and an S3-compatible store (MinIO or pgsty/silo) — are external and not bundled.
+**Options:** None. All configuration is environment-driven.
+**Commands:** `opencti` (platform service launcher), `opencti-worker` (Python queue worker launcher; not a brew service).
+
+```bash
+opencti --version
+brew services start heretek-ai/tap/opencti
+curl "http://127.0.0.1:18143/health?health_access_key=<APP__HEALTH_ACCESS_KEY>"
+```
+
+The brew service sets `APP__PORT=18143` and `APP__BASE_URL=http://127.0.0.1:18143` (upstream default 4000); upstream's `httpServer.listen(PORT)` has no bind-host knob, so the platform listens on all interfaces on `APP__PORT` and speaks plain HTTP — front it with your own TLS reverse proxy and/or a host firewall, and do not expose the plain-HTTP port raw. Supply the required secrets (`APP__ADMIN__EMAIL`, `APP__ADMIN__PASSWORD`, `APP__ADMIN__TOKEN` as a UUIDv4, `APP__ENCRYPTION_KEY`, `RABBITMQ__USERNAME`/`RABBITMQ__PASSWORD`, `MINIO__ACCESS_KEY`/`MINIO__SECRET_KEY`) through the mode-600 per-service `opencti.env` file documented in the formula caveats; the launcher refuses to start naming a missing variable, keeps logs/audit logs/telemetry/.support under `var/opencti` via app symlinks from the read-only keg, and serves `/health?health_access_key=...` reflecting the dependency checks (change the default `ChangeMe` or `/health` stays 401). `opencti-worker` runs the bundled Python worker over the same Python packages and requires `OPENCTI_URL` and `OPENCTI_TOKEN`; connector images are separate upstream packages. The standalone package (`opencti-7.261215.0-linux-x86_64.tar.zst`) ships the same keg with the node-calls-python addon `$ORIGIN` RPATH, relocates node/python to `node` and `python3.13`/`python3.13-config` on PATH (the host must provide Node 24.x, CPython 3.13, python3.13-dev/`python3.13-config` and libpython3.13.so.1.0), and defaults its var tree to `<package>/var/opencti`. OpenCTI Community Edition is Apache-2.0; Enterprise Edition features are under the separate OpenCTI Enterprise Edition License.
+
 ### overtalkerr
 
 **Upstream:** [mscodemonkey/overtalkerr](https://github.com/mscodemonkey/overtalkerr)

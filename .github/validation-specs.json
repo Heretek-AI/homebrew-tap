@@ -1732,6 +1732,23 @@
           "--help"
         ]
       }
+    },
+    "opencti": {
+      "binaries": [
+        "bin/opencti",
+        "bin/opencti-worker"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/opencti",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/opencti",
+          "--help"
+        ]
+      }
     }
   }
 }

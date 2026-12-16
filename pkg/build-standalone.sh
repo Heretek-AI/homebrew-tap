@@ -2677,6 +2677,84 @@ relocate_psono() {
 }
 relocate_psono
 
+# OpenCTI standalone relocation. The Homebrew keg is the production
+# release tree under libexec/app, the bundled Python packages, the
+# python-bin wrappers (python3/python3-config), the worker sources and
+# two self-locating text launchers (opencti, opencti-worker). Baked
+# absolute paths needing a standalone host rewrite:
+#   * OPENCTI_NODE: the keg's node opt-bin path -> "node" from PATH.
+#   * OPENCTI_VAR_DEFAULT: the keg var/opencti path -> <package>/var/
+#     opencti derived from the launcher's own real location
+#     (OPENCTI_VAR still overrides it).
+#   * OPENCTI_WORKER_PYTHON: the worker launcher's python@3.13 path ->
+#     "python3.13" from PATH.
+#   * python-bin/python3 and python-bin/python3-config wrappers: their
+#     baked exec targets -> "python3.13" / "python3.13-config" from PATH
+#     (node-calls-python calls python3-config at startup and python-shell
+#     runs python3 for child scripts). The host must provide CPython
+#     3.13 and libpython3.13.so.1.0 (the rebuilt node-calls-python addon
+#     links it; the builder's $ORIGIN rewrite drops the brewed python
+#     RPATH and the validator resolves it via LD_LIBRARY_PATH on the
+#     publish runner / the system loader path on Debian 13 hosts).
+# The launchers already derive app/libexec paths from their own real
+# location, so no libexec path rewrite is needed; the builder
+# inventories and $ORIGIN-rewrites every ELF (incl. node-calls-python,
+# re2, @datadog/pprof prebuilds and the Python wheel extensions). The
+# rewrites run whenever the files exist, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with lightrag/openregex).
+relocate_opencti() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/opencti"
+  local worker="$keg/libexec/opencti-worker"
+  local file resolved pywrap wrap
+  # Leave other packages' kegs untouched (including fixtures with a
+  # symlinked libexec that other relocation functions must see first).
+  if [[ ! -e "$launcher" && ! -e "$worker" && ! -e "$keg/libexec/python-bin" ]]; then
+    return 0
+  fi
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  for file in "$launcher" "$worker" "$keg/libexec/python-bin/python3" "$keg/libexec/python-bin/python3-config"; do
+    if [[ -L "$file" ]]; then
+      resolved="$(readlink -f -- "$file")"
+      rm -f -- "$file"
+      cp -a -- "$resolved" "$file"
+    fi
+  done
+  if [[ -f "$launcher" ]]; then
+    # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+    sed -i \
+      -e 's|^OPENCTI_NODE=.*|OPENCTI_NODE="node"|' \
+      -e 's|^OPENCTI_VAR_DEFAULT=.*|OPENCTI_VAR_DEFAULT="${OPENCTI_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/opencti}"|' \
+      "$launcher"
+    printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+  fi
+  if [[ -f "$worker" ]]; then
+    sed -i \
+      -e 's|^OPENCTI_WORKER_PYTHON=.*|OPENCTI_WORKER_PYTHON="python3.13"|' \
+      "$worker"
+    printf 'relocated: %s (standalone python path)\n' "$worker"
+  fi
+  for pywrap in python3 python3-config; do
+    wrap="$keg/libexec/python-bin/$pywrap"
+    [[ -f "$wrap" ]] || continue
+    if [[ "$pywrap" == "python3" ]]; then
+      # shellcheck disable=SC2016 # literal "$@" must reach the wrapper
+      sed -i -e 's|^exec ".*" "\$@"$|exec "python3.13" "$@"|' "$wrap"
+    else
+      # shellcheck disable=SC2016 # literal "$@" must reach the wrapper
+      sed -i -e 's|^exec ".*" "\$@"$|exec "python3.13-config" "$@"|' "$wrap"
+    fi
+  done
+  printf 'relocated: %s (standalone python-bin wrappers)\n' "$keg/libexec/python-bin"
+}
+relocate_opencti
+
 relocate_claper() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/claper"

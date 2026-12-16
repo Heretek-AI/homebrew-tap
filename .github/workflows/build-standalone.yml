@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw, mythtv, plausible, xwiki, bigbluebutton, moodle, sillytavern, apache-superset, psono, invokeai, alexandrie, janitorr, web-opendronemap, jellyplex-watched, ory-dockertest, glass-keep, diskover-ce, farmos, hypermind, koito, ocs-inventory-ng, librebooking, surfsense)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw, mythtv, plausible, xwiki, bigbluebutton, moodle, sillytavern, apache-superset, psono, invokeai, alexandrie, janitorr, web-opendronemap, jellyplex-watched, ory-dockertest, glass-keep, diskover-ce, farmos, hypermind, koito, ocs-inventory-ng, librebooking, surfsense, opencti)
         type: choice
         options:
           - libosmos
@@ -111,6 +111,7 @@ on:
           - ocs-inventory-ng
           - librebooking
           - surfsense
+          - opencti
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -550,6 +551,14 @@ jobs:
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
           fi
+          # opencti mirrors the composite build step: the rebuilt
+          # node-calls-python addon links brewed python@3.13's
+          # libpython3.13.so.1.0 and this re-validation is a separate
+          # step without that export.
+          if [ "${PACKAGE}" = "opencti" ]; then
+            opencti_lib_dirs="$(brew --prefix python@3.13)/lib"
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${opencti_lib_dirs}"
+          fi
           # surfsense mirrors the composite build step: its repacked release
           # libraries link brewed openssl@3 and vulkan-loader and this
           # re-validation is a separate step without that export.
@@ -608,7 +617,7 @@ jobs:
           fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh|vert|ente-io|pipped|m3u-editor|huly|koha|tldraw|plausible|xwiki|bigbluebutton|moodle|sillytavern|apache-superset|psono|invokeai|alexandrie|janitorr|web-opendronemap|jellyplex-watched|ory-dockertest|glass-keep|diskover-ce|farmos|hypermind|koito|ocs-inventory-ng|librebooking|surfsense) script_only=1 ;;
+            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh|vert|ente-io|pipped|m3u-editor|huly|koha|tldraw|plausible|xwiki|bigbluebutton|moodle|sillytavern|apache-superset|psono|invokeai|alexandrie|janitorr|web-opendronemap|jellyplex-watched|ory-dockertest|glass-keep|diskover-ce|farmos|hypermind|koito|ocs-inventory-ng|librebooking|surfsense|opencti) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \
