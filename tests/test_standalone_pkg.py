@@ -3440,6 +3440,49 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotIn("/opt/brew", extracted)
 
+    def test_claper_secret_eval_failure_preserves_diagnostic(self):
+        # Formula/claper.rb length check: with a valid SECRET_KEY_BASE but
+        # a failing release eval (e.g. unwritable RELEASE_TMP), the old
+        # `|| true` swallowed the failure and misreported "must be at
+        # least 32 bytes long". The eval branch must exit nonzero with
+        # its own diagnostic instead.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("|| true)", formula.split("secret_len=")[1].split("fi")[0])
+        self.assertIn("cannot validate SECRET_KEY_BASE", formula)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "release-bin-stub"
+            stub.write_text(
+                "#!/bin/sh\n"
+                'echo "simulated RELEASE_TMP unwritable" >&2\n'
+                "exit 7\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            launcher_src = "Formula/claper.rb"
+            # Extract the guard block and run it against the stub: valid
+            # 40-byte secret, failing eval -> nonzero exit naming the
+            # eval failure, not the short-secret message.
+            script = tmp / "guard.sh"
+            script.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -uo pipefail\n"
+                'export SECRET_KEY_BASE="abcdefghijklmnopqrstuvwxyz0123456789ABCD"\n'
+                f'CLAPER_RELEASE_BIN="{stub}"\n'
+                "block=$(sed -n '/if secret_len=/,/^      fi$/p' "
+                f"{REPO_ROOT / launcher_src})\n"
+                'eval "$block"\n',
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cannot validate SECRET_KEY_BASE", result.stderr + result.stdout)
+            self.assertNotIn("at least 32 bytes", result.stderr + result.stdout)
+
     def test_relocate_claper_symlinked_libexec(self):
         # openregex parity: if <prefix>/libexec is an absolute symlink,
         # `cp -a` staging preserves it and relocation's `sed -i` would
