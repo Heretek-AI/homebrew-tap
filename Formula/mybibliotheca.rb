@@ -83,9 +83,10 @@ class Mybibliotheca < Formula
     # Pinned to the exact freeze resolved from upstream
     # requirements.txt (v3.0.4) on CPython 3.13 at packaging time,
     # minus the test-only pytest stack. opencv-python-headless
-    # replaces upstream's opencv-python at the same version: the
-    # scanner only uses cv2 image arrays, and the headless wheel
-    # needs no libGL/Qt host libraries. psycopg[binary,pool]'s
+    # replaces upstream's opencv-python at the same version on
+    # Linux only (see the OS.linux? append below): the scanner only
+    # uses cv2 image arrays, and the headless wheel needs no
+    # libGL/Qt host libraries. psycopg[binary,pool]'s
     # bundled libpq binary wheel lets clients reach an external
     # PostgreSQL server without a system libpq. redis is the
     # optional cache client only (no server bundled).
@@ -107,8 +108,7 @@ class Mybibliotheca < Formula
       "Flask-WTF==1.3.0", "Flask==3.1.3", "gunicorn==26.2.0",
       "idna==3.22", "itsdangerous==2.2.0", "Jinja2==3.1.6",
       "kuzu==0.11.3", "MarkupSafe==3.0.4", "mistune==3.4.0",
-      "msgspec==0.23.0", "numpy==2.5.4",
-      "opencv-python-headless==5.0.0.93", "packaging==26.4",
+      "msgspec==0.23.0", "numpy==2.5.4", "packaging==26.4",
       "Pillow==13.0.0", "psutil==7.2.2", "psycopg-binary==3.3.6",
       "psycopg-pool==3.3.4", "psycopg==3.3.6", "pycparser==3.12",
       "pystache==0.6.8", "pytesseract==0.3.13",
@@ -117,6 +117,16 @@ class Mybibliotheca < Formula
       "typing_extensions==4.16.0", "urllib3==2.8.1",
       "Werkzeug==3.1.9", "WTForms==3.2.2"
     ]
+    # opencv-python-headless is Linux-only in this formula: its macOS
+    # wheel bundles flat-namespace dylibs (cv2/.dylibs/libb2.1.dylib,
+    # libtheoradec.1.dylib, libtheoraenc.1.dylib in 5.0.0.93, also
+    # present in 4.10/4.11) that fail Homebrew's installed-formula
+    # audit (check_flat_namespace) in test-bot's audit step on macOS;
+    # the manylinux wheel has no Mach-O audit. Upstream's scanner
+    # imports cv2 inside one try/except (app/ocr_scanner.py sets
+    # OCR_AVAILABLE=False without it) and the scan route answers a
+    # clean JSON error, so macOS installs lose only ISBN photo scan.
+    deps << "opencv-python-headless==5.0.0.93" if OS.linux?
     system "uv", "pip", "install",
            "--python", (libexec/"venv/bin/python").to_s,
            "--only-binary", ":all:",
@@ -455,7 +465,11 @@ class Mybibliotheca < Formula
       tesseract binary (brew `tesseract` dependency) and libzbar
       (brew `zbar` dependency) for barcode detection; without them
       the feature reports unavailable but the library itself runs.
-      opencv is the headless wheel (no display/GUI libraries needed).
+      opencv is the headless wheel on Linux (no display/GUI libraries
+      needed). The macOS bottle ships without the opencv wheel (its
+      bundled .dylibs are flat-namespace and fail Homebrew's audit),
+      so on macOS the scan feature reports unavailable while the
+      library itself runs normally.
 
       Optional Redis cache: set CACHE_REDIS_URL=redis://127.0.0.1:6379/1
       (and optionally CACHE_REDIS_PREFIX / KUZU_REDIS_CACHE_TTL_SECONDS)
