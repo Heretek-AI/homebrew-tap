@@ -9521,8 +9521,8 @@ class TestTldrawStandaloneRegistration(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("- tldraw", workflow)
-        self.assertIn("icecast, tldraw", workflow)
-        self.assertIn("|tldraw) script_only=1 ;;", workflow)
+        self.assertRegex(workflow, r"icecast(?:, [A-Za-z0-9_.-]+)*, tldraw")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])tldraw(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         composite = (
             REPO_ROOT
             / ".github"
