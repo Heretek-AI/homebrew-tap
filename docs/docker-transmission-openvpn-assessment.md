@@ -434,7 +434,11 @@ already live in the ProxmoxVE `install/` layer (cf.
   named `.ovpn` file(s) together with any certificate, key or
   CRL files those configs reference (e.g. a `ca.crt` required by
   a provider's `Austria-Graz-P2P.ovpn` config — `.ovpn` alone
-  leaves the CA absent and OpenVPN cannot start), while
+  leaves the CA absent and OpenVPN cannot start), rewriting any
+  relative `ca`/`cert`/`key`/`crl-verify`/`tls-auth`/`tls-crypt`
+  paths to the staged absolute files (OpenVPN resolves relative
+  directives from its working directory `/`, not the config
+  file's directory), while
   excluding competing `.ovpn` files, remove/omit `default.ovpn`
   when selecting a named config, remove or write the intended
   contents of `/data/openvpn/OPENVPN_CONFIG`, and verify the
