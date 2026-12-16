@@ -83,24 +83,31 @@ and scripts, `privoxy/` glue, UI staging, and docs. The
   cannot).
 
 Live registry state checked for this assessment (2026-12-16; main
-registry plus every open formula PR branch's registry fetched via
+registry plus every open standalone branch's registry fetched via
 the GitHub API — no port is allocated by this assessment): main
 uses 18001 gufo, 18003 gufo-ds41, 18005 project-maya, 18010 kyojin,
 18011 hipfire, 18015 pgbackweb, 18016 whishper, 18017 bluesky-pds,
 18018 mcaptcha, 18019 crawlab, 18020 cal-com, 18021 openregex (18022
 is its internal backend), 18023 peergos, 18024 gamevault, 18025
-yac-reader-library, 18026 fider, 18027 stump, 18028 photo-gallery
-(merged to main during this assessment; already counted below),
-18029 mermaid-live-editor, 18032 phanpy, 18036 lemmy, 18039 nutify,
-18044 kanidm, 18053 hickory-dns, 18054 photoview; open branches claim
-18030 dasharr (#191; 18031 internal),
-18033 mybibliotheca (#206), 18034 icecast (#197), 18035 rybbit
-(#199; 18037/18038 internal), 18040 keila (#207), 18041 claper
-(#209), and 18042 taggarr (#208). Following the sequential
-allocation convention used in the recent registry notes (fider,
-stump, nutify), the **first free tap-facing port is 18043** (bounded
-above by kanidm on 18044; the low holes such as 18000/18012–18014
-are not recycled by that convention). 18043 is recorded here only
+yac-reader-library, 18026 fider, 18027 stump, 18028 photo-gallery,
+18029 mermaid-live-editor, 18032 phanpy, 18033 mybibliotheca,
+18035 rybbit (18037/18038 internal), 18036 lemmy, 18039 nutify,
+18042 taggarr, 18043 error-pages, 18044 kanidm, 18045 prefetcharr,
+18052 redmine, 18053 hickory-dns, 18054 photoview, 18055 lightrag,
+18056 overtalkerr, 18057 inbox-zero; open branches claim
+18030 dasharr (#191; 18031 internal), 18034 icecast (#197),
+18040 keila (#207), 18041 claper (#209),
+18046 whisper-asr-webservice (#223), 18047 soularr (#224),
+18048 gamehub-backlog (#239), 18049 stremio-service (#229),
+18050 itop (#228), 18051 get-iplayer (#227),
+18058 immich-power-tools (#252), 18059 mantisbt (#250),
+18060 timetracker (#253), 18061 notifuse (#255), 18062 tryton
+(#254), 18063 vaultls (#257), and 18064 lampa (#244). Following
+the sequential allocation convention used in the recent registry
+notes (fider, stump, nutify), the **first free tap-facing port is
+18065** (bounded above by lampa on 18064 across the open branches;
+the low holes such as 18000/18012–18014 are not recycled by that
+convention). 18065 is recorded here only
 as the candidate that *would* be next if a formula were ever
 sane; this assessment recommends allocating nothing for it.
 
@@ -159,7 +166,7 @@ and every other service in the guest.
 
 Transmission's RPC port is configurable (`TRANSMISSION_RPC_PORT`,
 default 9091), so a formula could bind the daemon's RPC to
-`127.0.0.1:18043` and pass a superficial "loopback service test".
+`127.0.0.1:18065` and pass a superficial "loopback service test".
 That would not be this product:
 
 - The guarantee being bought is about the **peer** plane, not the
@@ -292,7 +299,7 @@ no macOS bottle or service could ever provide it.
 
 ## Loopback paths considered and rejected
 
-- **RPC-only loopback wrapper on 18043** (transmission-daemon via
+- **RPC-only loopback wrapper on 18065** (transmission-daemon via
   core `transmission-cli` + OpenVPN as user processes):
   mechanically bindable, but without `NET_ADMIN`/route/firewall
   control there is no kill-switch and peer traffic leaks via the
@@ -346,7 +353,17 @@ already live in the ProxmoxVE `install/` layer (cf.
   `OPENVPN_USERNAME`, `OPENVPN_PASSWORD`, `LOCAL_NETWORK`, and
   Transmission RPC credentials via installer prompts into a
   `0600` env file; never commit them, and never ship upstream's
-  default RPC username/password.
+  default RPC username/password. Upstream
+  `transmission/default-settings.json` defaults
+  `rpc-authentication-required` to `false`, and supplying RPC
+  credentials alone does not change that (the settings are only
+  honoured because `transmission/updateSettings.py` overrides
+  each default from the matching `TRANSMISSION_*` environment
+  variable with bool coercion) — so the deployed environment
+  must also set
+  `TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true`, and the
+  installer must verify that unauthenticated RPC requests fail
+  before declaring success.
 - Configure the egress confinement named in §2 (tunnel default
   route via `tun0` with no effective untunnelled default route
   beyond the scoped VPN-endpoint/`LOCAL_NETWORK` exceptions, plus
@@ -371,16 +388,35 @@ already live in the ProxmoxVE `install/` layer (cf.
   fails) rather than widening `eth0` for the download;
   `OPENVPN_CONFIG_URL` single-config fetches likewise require
   `eth0` HTTPS at provision time and must not become a standing
-  exception: upstream `openvpn/start.sh` re-downloads that URL
-  on *every* container start (not just provisioning) with no
-  curl result check, so under default-deny `eth0` egress a
-  restart fails unless an earlier `downloaded_config.ovpn`
-  survives — and a recreated container has none. The
+  exception: upstream `openvpn/start.sh` (which runs under `set
+  -e`, v5.5.2 lines 7/87-90) downloads that URL with
+  `curl -o downloaded_config.ovpn -sSL` (no `--fail`, no result
+  check) on *every* container start, not just provisioning. Under
+  default-deny `eth0` egress that re-download cannot succeed: a
+  refused/timed-out connection makes curl exit non-zero and `set
+  -e` aborts `start.sh` before OpenVPN launches — and where some
+  middlebox answers HTTP instead, `-sSL` without `-f` still exits
+  0 and OpenVPN proceeds with a corrupt config. A recreated
+  container additionally has no surviving `downloaded_config.ovpn`
+  (provider homes live outside the `/data`/`/config` volumes), so
+  either way startup cannot establish the tunnel. The
   installer must therefore pre-stage the single config as a
   `custom`-provider file as above and drop `OPENVPN_CONFIG_URL`
   from the deployed environment (the `custom` branch never runs
   the URL download), so restarts need no `eth0` HTTPS
-  exception. No peer traffic leaves outside the tunnel in any
+  exception. External-provider configs are pre-staged the same
+  way: providers with no bundled `configure-openvpn.sh` in the
+  image (at v5.5.2 only `custom`, `ipvanish`, `nordvpn`, `pia`,
+  and `vyprvpn` ship one — e.g. `OPENVPN_PROVIDER=PROTONVPN`
+  selects the external source and
+  `openvpn/fetch-external-configs.sh` clones
+  `haugene/vpn-configs-contrib` over HTTPS, defaulting to
+  `github_clone` with a zip-download `github_zip` variant) take
+  the `VPN_CONFIG_SOURCE=external` branch, which likewise
+  requires `eth0` HTTPS at every container start; the installer
+  must pre-stage those provider configs as `custom` too, so the
+  deployed configuration never fetches configs at startup. No
+  peer traffic leaves outside the tunnel in any
   case. Covering both IPv4 and
   IPv6 (IPv6 egress deny or disabled) —
   upstream-default `ENABLE_UFW=false`, and even
@@ -403,7 +439,7 @@ already live in the ProxmoxVE `install/` layer (cf.
 Close (or re-scope) Heretek-AI/ProxmoxVE#321 as a ProxmoxVE
 Docker-pattern installer request, as sketched above. Do not add
 `Formula/docker-transmission-openvpn.rb`, a standalone package, or
-a port-registry entry (candidate 18043 recorded above, allocated
+a port-registry entry (candidate 18065 recorded above, allocated
 to nothing). Revisit a tap formula only if the tap contract is
 deliberately redesigned to admit privileged, multi-port,
 network-namespace daemons with root-managed routes/firewall/DNS —
@@ -429,10 +465,13 @@ works unprivileged. Neither holds today.
   services` respectively), and this tap's `rtorrent` formula's
   deliberate no-service-block precedent.
 - Read `scripts/port_registry.json` on main and fetched the same
-  file from all eight open formula branches (photo-gallery,
-  dasharr, mybibliotheca, icecast, rybbit, keila, claper, taggarr)
+  file from all seventeen open standalone branches (dasharr,
+  icecast, keila, claper, whisper-asr-webservice, soularr,
+  gamehub-backlog, stremio-service, itop, get-iplayer,
+  immich-power-tools, mantisbt, timetracker, notifuse, tryton,
+  vaultls, lampa)
   via the GitHub API; first free sequential tap-facing port is
-  18043 (see registry paragraph above). No port was allocated.
+  18065 (see registry paragraph above). No port was allocated.
 - Confirmed no formula, registry entry, pin, or standalone package
   for transmission-openvpn exists in this tap; this change is
   documentation-only.
