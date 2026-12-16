@@ -168,8 +168,15 @@ fi
 # Permission denied" on the first keg ELF (crawlab publish run 49643557476;
 # script-only packages such as bluesky-pds never hit it because their ELF
 # payloads are installed writable). Make the private staged copies
-# owner-writable; the caller's prefix is left untouched.
-find "$STAGE_DIR" -type f -exec chmod u+w {} +
+# owner-writable; the caller's prefix is left untouched. -P keeps the
+# mode change on the staged tree when the input prefix contains
+# symlinks: GNU find would otherwise pass each link target to chmod,
+# and chmod dereferences links, so an outside target owned by the
+# builder could be made owner-writable before any containment check.
+# Directories are covered too: a real mode-0555 directory blocks
+# `sed -i` (which creates its replacement inside that directory) and
+# `mkdir -p` under it, not only symlinked ones.
+find -P "$STAGE_DIR" \( -type d -o -type f \) -exec chmod u+w {} +
 
 # Kyojin standalone relocation (Thread 7). The Homebrew keg is text-only and
 # embeds absolute libexec/var paths in kyojin-version and in the __LIBEXEC__
@@ -1086,6 +1093,297 @@ relocate_claper() {
   printf 'relocated: %s (standalone release/state paths)\n' "$launcher"
 }
 relocate_claper
+
+relocate_icecast() {
+  # Generic-builder gate (PR #197 follow-up): the builder accepts any
+  # --package name and relocate_icecast keys off libexec/icecast, so a
+  # foreign package shipping a native libexec/icecast (e.g. a
+  # hypothetical radio-tools bundle) would otherwise enter this path,
+  # find no generated assignments, and abort on the library bundling
+  # below. Icecast relocation applies to the icecast package only.
+  [[ "$PACKAGE" == "icecast" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/icecast"
+  [[ -e "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified.
+  #
+  # Sample-first ordering (PR #197 follow-up): resolve the sample alias
+  # chain before materializing either parent directory. If
+  # share/icecast -> ../assets/config and its icecast.xml ->
+  # ../icecast.xml, the sample's link text resolves against the chained
+  # target dir (assets/config), not against share/ -- the dir loop below
+  # must materialize share/icecast/... from the already-resolved target.
+  # Kept as shell variables (not a helper): the stages must stay
+  # function-local so other relocations cannot inherit stale paths.
+  local resolved_sample_src=""
+  if [[ -L "$keg/share/icecast/icecast.xml" || -L "$keg/share/icecast" ]]; then
+    local sample_chain sample_link_text sample_dir
+    sample_chain="$keg/share/icecast/icecast.xml"
+    if [[ -L "$keg/share/icecast" ]]; then
+      sample_link_text="$(readlink -- "$keg/share/icecast")"
+      case "$sample_link_text" in
+      /*) sample_dir="$sample_link_text" ;;
+      *) sample_dir="$keg/share/$sample_link_text" ;;
+      esac
+      sample_chain="$sample_dir/icecast.xml"
+    fi
+    # Resolve each link relative to the directory containing it (a
+    # chained target like ../assets/config + ../icecast.xml must be
+    # interpreted against the chain, not against share/ -- resolving
+    # both parents from share/ would select the wrong source). A
+    # cycle (icecast.xml -> a.xml -> icecast.xml) never settles on a
+    # real file; abort loudly instead of looping forever. realpath -m
+    # canonicalises without touching the filesystem, so missing loop
+    # members cannot escape the error branch below; -s (--no-symlinks)
+    # keeps it from expanding the final link, because resolving a
+    # symlink loop there fails with ELOOP before the seen-set check
+    # below can report the explicit cyclic-sample error.
+    local sample_seen=":"
+    while [[ -L "$sample_chain" ]]; do
+      case ":$sample_seen:" in
+      *":$sample_chain:"*)
+        echo "build-standalone: error: cyclic sample symlink chain at $sample_chain" >&2
+        return 1
+        ;;
+      esac
+      sample_seen="$sample_seen$sample_chain:"
+      sample_link_text="$(readlink -- "$sample_chain")"
+      case "$sample_link_text" in
+      /*) sample_chain="$sample_link_text" ;;
+      *) sample_chain="$(dirname -- "$sample_chain")/$sample_link_text" ;;
+      esac
+      if ! sample_chain="$(realpath -m -s -- "$sample_chain")"; then
+        echo "build-standalone: error: cannot resolve sample symlink path at $sample_chain" >&2
+        return 1
+      fi
+    done
+    resolved_sample_src="$sample_chain"
+  fi
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # `cp -a` preserves the source's read-only modes (0555 keg dirs,
+    # 0444 files); the launcher edit below would then fail, so make
+    # the staged copies owner-writable here -- the caller's source
+    # tree is untouched. -P keeps chmod on the staged tree: the copy
+    # may contain nested symlinks and chmod dereferences them.
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  else
+    # Real (non-symlink) libexec can itself be mode-0555: `sed -i`
+    # creates its replacement inside this directory, so make the
+    # write target owner-writable after the containment of the
+    # resolved copy (the stage is already a private temp dir).
+    chmod u+w -- "$keg/libexec" 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # Same discipline for every other destination written below: a
+  # symlinked share/var/lib parent (or an existing lib/<soname> link)
+  # must be materialized as a real entry inside the staged tree
+  # before any write, so no relocation write can follow a link out
+  # of the package (the relativize_links containment check runs
+  # after the writes and cannot prevent them).
+  local icecast_dir
+  for icecast_dir in share share/icecast var lib; do
+    if [[ -L "$keg/$icecast_dir" ]]; then
+      local resolved_dir
+      resolved_dir="$(readlink -f -- "$keg/$icecast_dir")"
+      rm -f -- "$keg/$icecast_dir"
+      mkdir -p "$keg/$icecast_dir"
+      if [[ -d "$resolved_dir" ]]; then
+        cp -a "$resolved_dir"/. "$keg/$icecast_dir"/
+        # See above: staged copies inherit the source's read-only
+        # modes; restore owner-writability so later relocation writes
+        # (sample edits, state-dir creation, lib bundling) succeed.
+        # -P keeps the mode change on staged entries only: chmod
+        # dereferences nested symlinks, which would otherwise touch
+        # targets outside the stage before containment rejects them.
+        find -P "$keg/$icecast_dir" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+      fi
+    else
+      # A real directory can be mode-0555 too (keg dirs install
+      # 0555): later writes under it (sample sed, state-dir mkdir,
+      # lib bundling) need owner-writability on the staged copy.
+      # `cp -a` preserved the input mode; the caller's tree is
+      # untouched.
+      if [[ -d "$keg/$icecast_dir" ]]; then
+        chmod u+w -- "$keg/$icecast_dir" 2>/dev/null || true
+      fi
+    fi
+  done
+  # When the sample was an alias chain (resolved above before either
+  # parent moved), install the resolved source: the in-place lookup
+  # below would otherwise read share/icecast.xml -- the wrong file
+  # when share/icecast itself was a link into another tree.
+  if [[ -n "$resolved_sample_src" ]]; then
+    rm -f -- "$keg/share/icecast/icecast.xml"
+    mkdir -p "$keg/share/icecast"
+    cp -a -- "$resolved_sample_src" "$keg/share/icecast/icecast.xml"
+    chmod u+w -- "$keg/share/icecast/icecast.xml"
+  elif [[ -L "$keg/share/icecast/icecast.xml" ]]; then
+    local resolved_sample
+    resolved_sample="$(readlink -f -- "$keg/share/icecast/icecast.xml")"
+    rm -f -- "$keg/share/icecast/icecast.xml"
+    mkdir -p "$keg/share/icecast"
+    cp -a -- "$resolved_sample" "$keg/share/icecast/icecast.xml"
+    chmod u+w -- "$keg/share/icecast/icecast.xml"
+  elif [[ -f "$keg/share/icecast/icecast.xml" ]]; then
+    # Real sample file, possibly mode-0444: the relocation sed below
+    # rewrites it in place.
+    chmod u+w -- "$keg/share/icecast/icecast.xml" 2>/dev/null || true
+  else
+    # No sample in the tree: keep the staged sample dir writable for
+    # the state-dir layout without failing a foreign package.
+    if [[ -d "$keg/share/icecast" ]]; then
+      chmod u+w -- "$keg/share/icecast" 2>/dev/null || true
+    fi
+  fi
+  # Remember the baked keg paths before rewriting the assignments:
+  # the packaged sample embeds the same roots (pkgshare and var), and
+  # deriving them from the launcher keeps relocation correct for kegs
+  # built under any HOMEBREW_PREFIX (the staged tree itself is only a
+  # copy of the keg -- its own path is the builder's temp dir, never
+  # the path baked into the sample).
+  local baked_sample baked_var baked_share baked_var_root baked_logdir baked_config
+  baked_sample="$(sed -n 's|^ICECAST_SAMPLE="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  baked_var="$(sed -n 's|^ICECAST_VAR_DEFAULT="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  baked_share="$(dirname -- "$baked_sample")"
+  # The launcher's ICECAST_VAR_DEFAULT is <prefix>/var/icecast; the
+  # sample's <logdir> hangs off <prefix>/var and its share paths off
+  # <prefix>/opt/<pkg>/share/icecast (pkgshare) -- bind each pattern
+  # to its own baked root (test kegs use /opt/brew/...).
+  baked_var_root="$(dirname -- "$baked_var")"
+  baked_logdir="${baked_var_root}/log/icecast"
+  baked_config="${baked_var}/icecast.xml"
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^ICECAST_REAL_BIN=.*|ICECAST_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/icecast.real"|' \
+    -e 's|^ICECAST_SAMPLE=.*|ICECAST_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/icecast/icecast.xml"|' \
+    -e 's|^ICECAST_VAR_DEFAULT=.*|ICECAST_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/icecast"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone bin/sample/var paths)\n' "$launcher"
+  # The packaged sample carries the keg var/share roots in its comment
+  # and <paths> block. Rewrite them to the package-relative layout so
+  # a standalone first run seeds <package>/var/icecast/icecast.xml
+  # logging to <package>/var/log/icecast with the packaged web/admin
+  # trees.
+  local sample="$keg/share/icecast/icecast.xml"
+  if [[ -f "$sample" && -n "$baked_share" && -n "$baked_var_root" ]]; then
+    local esc_share esc_logdir esc_config
+    esc_share="$(printf '%s' "$baked_share" | sed 's/[&|\\]/\\&/g')"
+    esc_logdir="$(printf '%s' "$baked_logdir" | sed 's/[&|\\]/\\&/g')"
+    esc_config="$(printf '%s' "$baked_config" | sed 's/[&|\\]/\\&/g')"
+    # Replacements are a __ICECAST_PKG_ROOT__ token, never the
+    # absolute $keg staging path (a builder temp dir deleted after
+    # packing) and never relative paths (the server resolves config
+    # paths against its working directory, not the config location).
+    # The launcher substitutes its own derived package root at seed
+    # time, so the seeded config carries this host's real paths.
+    sed -i \
+      -e "s|$esc_share|__ICECAST_PKG_ROOT__/share/icecast|g" \
+      -e "s|$esc_logdir|__ICECAST_PKG_ROOT__/var/log/icecast|g" \
+      -e "s|$esc_config|__ICECAST_PKG_ROOT__/var/icecast/icecast.xml|g" \
+      "$sample"
+    printf 'relocated: %s (standalone sample paths)\n' "$sample"
+  fi
+  # No post_install runs on a standalone host, so stage the two
+  # directories the keg's post_install_steps would create: the
+  # editable-config home the launcher seeds into, and the server
+  # <logdir> (missing logdir is fatal at startup). The staged var
+  # tree may itself be read-only (0555 keg dirs preserved by cp -a)
+  # while a symlinked var was materialized above, so make the
+  # created dirs owner-writable for the archive.
+  mkdir -p "$keg/var/icecast" "$keg/var/log/icecast"
+  chmod u+w -- "$keg/var" "$keg/var/icecast" "$keg/var/log" "$keg/var/log/icecast" 2>/dev/null || true
+  printf 'relocated: %s (standalone var/icecast + var/log/icecast)\n' "$keg/var"
+  # Bundle the libraries the standalone host cannot be assumed to
+  # provide (libigloo, libtheora, and the openssl@4 closure
+  # libssl.so.4 + libcrypto.so.4: the host ships OpenSSL 3 sonames,
+  # and the validator resolves DT_NEEDED only from the package
+  # $ORIGIN RUNPATH or host loader dirs, so both must ship).
+  # They are copied from the dep kegs the binary was linked against
+  # (the brew prefix that built this keg, derived from the baked
+  # var root's prefix) into lib/, which the deep-ELF RPATH rewrite
+  # below reaches as $ORIGIN/../lib. librhash rides along because
+  # libigloo itself needs it and no system librhash exists either,
+  # and libspeex + libcrypt ride along because the GitHub ubuntu-24.04
+  # runner image's loader path provides no libspeex.so.1 and the
+  # libcrypt.so.2 stub resolves out of the package. icecast 2.5.0
+  # links libspeex only via configure's optional-speex probe (speex +
+  # libxcrypt stay declared build/link deps in the formula); the
+  # bundled copies are the same dep-keg sonames the bottle linked.
+  # Declared in pkg/packages.json (libraries) so the manifest lists
+  # them; every other DT_NEEDED resolves from the host loader path.
+  if [[ -n "$baked_var_root" ]]; then
+    local brew_prefix dep_lib dep_name dep_src candidate
+    brew_prefix="$(dirname -- "$baked_var_root")"
+    mkdir -p "$keg/lib"
+    # lib/ itself may be a staged mode-0555 dir (keg dirs install
+    # read-only, preserved by cp -a); the soname copies below write
+    # into it, so it must be owner-writable on the staged copy.
+    chmod u+w -- "$keg/lib" 2>/dev/null || true
+    for dep_lib in libigloo.so.0 librhash.so.1 libtheora.so.1 libspeex.so.1 libcrypt.so.2 libssl.so.4 libcrypto.so.4; do
+      case "$dep_lib" in
+      libigloo.so.0) dep_name="libigloo" ;;
+      librhash.so.1) dep_name="rhash" ;;
+      libtheora.so.1) dep_name="theora" ;;
+      libspeex.so.1) dep_name="speex" ;;
+      libcrypt.so.2) dep_name="libxcrypt" ;;
+      libssl.so.4 | libcrypto.so.4) dep_name="openssl@4" ;;
+      *)
+        echo "build-standalone: error: unsupported bundled icecast library $dep_lib" >&2
+        return 1
+        ;;
+      esac
+      # Candidates, in order: the opt keg under the baked build
+      # prefix; <prefix>/opt relative to a Cellar-shaped input dir
+      # (<prefix>/Cellar/icecast/<ver> -- three dirname levels up:
+      # <ver>, <pkg>, Cellar); and a prefix-root-shaped input dir
+      # (test fixtures stage a fake prefix root).
+      dep_src=""
+      for candidate in \
+        "$brew_prefix/opt/$dep_name/lib/$dep_lib" \
+        "$(dirname -- "$(dirname -- "$(dirname -- "$(readlink -f -- "$INPUT_DIR")")")")/opt/$dep_name/lib/$dep_lib" \
+        "$(cd "$INPUT_DIR" 2>/dev/null && pwd -P)/opt/$dep_name/lib/$dep_lib"; do
+        if [[ -f "$candidate" ]]; then
+          dep_src="$candidate"
+          break
+        fi
+      done
+      if [[ -n "$dep_src" ]]; then
+        # Materialize an existing lib/<soname> symlink first (a link
+        # to outside the package would be written through by cp -L),
+        # then cp -L: opt/lib/<soname> is a symlink into the dep keg;
+        # dereference so lib/<soname> is the real shared object (a
+        # copied symlink would dangle outside the package).
+        if [[ -L "$keg/lib/$dep_lib" ]]; then
+          rm -f -- "$keg/lib/$dep_lib"
+        fi
+        cp -L -- "$dep_src" "$keg/lib/$dep_lib"
+        chmod u+w -- "$keg/lib/$dep_lib"
+        printf 'bundled: %s -> %s/lib/%s\n' "$dep_src" "$keg" "$dep_lib"
+      else
+        die "relocate_icecast: bundled library source not found for $dep_lib (tried $brew_prefix/opt/$dep_name/lib/)"
+      fi
+    done
+  fi
+}
+relocate_icecast
 
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)

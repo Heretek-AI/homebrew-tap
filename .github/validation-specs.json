@@ -679,6 +679,23 @@
           "--help"
         ]
       }
+    },
+    "icecast": {
+      "binaries": [
+        "bin/icecast",
+        "libexec/icecast.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/icecast",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/icecast",
+          "--help"
+        ]
+      }
     }
   }
 }

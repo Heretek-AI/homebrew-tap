@@ -1577,6 +1577,44 @@
           "reason": "Node.js streaming server; no Vulkan backend upstream"
         }
       }
+    },
+    "icecast": {
+      "formula": "icecast",
+      "remote": "https://gitlab.xiph.org/xiph/icecast-server.git",
+      "repo": "xiph/icecast-server",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "fd9769b003ce7fcf3857d8aa8c0d1c721500241340ea1152239583772ba46ac0",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "2.5.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C streaming server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "C streaming server; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "C streaming server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "C streaming server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

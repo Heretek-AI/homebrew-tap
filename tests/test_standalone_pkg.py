@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -41,12 +42,80 @@ MAIN_C = (
 )
 LIB_C = "int demo_answer(void){return 42;}\n"
 FAKE_RPATH = "/home/" + "linuxbrew/.linuxbrew/opt/rocm-runtime/lib"
+ICECAST_BUNDLED_LIBS = (
+    ("libigloo", "libigloo.so.0"),
+    ("rhash", "librhash.so.1"),
+    ("theora", "libtheora.so.1"),
+    ("speex", "libspeex.so.1"),
+    ("libxcrypt", "libcrypt.so.2"),
+    ("openssl@4", "libssl.so.4"),
+    ("openssl@4", "libcrypto.so.4"),
+)
+ICECAST_LIBRARY_SONAMES = tuple(lib for _, lib in ICECAST_BUNDLED_LIBS)
+ICECAST_LAUNCHER_TEMPLATE = (
+    "#!/bin/bash\n"
+    'ICECAST_REAL_BIN="{prefix}/opt/icecast/libexec/icecast.real"\n'
+    'ICECAST_SAMPLE="{prefix}/opt/icecast/share/icecast/icecast.xml"\n'
+    'ICECAST_VAR_DEFAULT="{prefix}/var/icecast"\n'
+)
 
 
 def run(cmd, **kwargs):
     kwargs.setdefault("encoding", "utf-8")
     kwargs.setdefault("errors", "replace")
     return subprocess.run(cmd, capture_output=True, text=True, check=False, **kwargs)
+
+
+def stage_icecast_keg(
+    keg: Path,
+    *,
+    baked_prefix: str = "/opt/brew",
+    deps_root: Path | None = None,
+    create_sample_dir: bool = True,
+    launcher_target: Path | None = None,
+) -> Path:
+    """Create the Icecast keg fixture stages shared by relocation tests."""
+    (keg / "bin").mkdir(parents=True, exist_ok=True)
+    (keg / "libexec").mkdir(parents=True, exist_ok=True)
+    if create_sample_dir:
+        (keg / "share" / "icecast").mkdir(parents=True, exist_ok=True)
+    launcher = keg / "libexec" / "icecast"
+    if launcher_target is not None:
+        launcher.symlink_to(launcher_target)
+    else:
+        launcher.write_text(
+            ICECAST_LAUNCHER_TEMPLATE.format(prefix=baked_prefix),
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
+    (keg / "bin" / "icecast").symlink_to(launcher)
+    deps = deps_root if deps_root is not None else keg
+    for dep, lib in ICECAST_BUNDLED_LIBS:
+        dep_dir = deps / "opt" / dep / "lib"
+        dep_dir.mkdir(parents=True, exist_ok=True)
+        (dep_dir / lib).write_bytes(b"stub")
+    return launcher
+
+
+def run_icecast_build(input_dir: Path, out: Path, *, timeout: int | None = None):
+    """Run the standalone builder on an Icecast fixture in dry-run mode."""
+    return run(
+        [
+            "bash",
+            str(BUILD),
+            "--package",
+            "icecast",
+            "--version",
+            "2.5.0",
+            "--input-dir",
+            str(input_dir),
+            "--out-dir",
+            str(out),
+            "--script-only",
+            "--dry-run",
+        ],
+        timeout=timeout,
+    )
 
 
 def compile_fixture(tmp: Path, *, rpath: str) -> Path:
@@ -963,6 +1032,50 @@ class TestPackagesJson(unittest.TestCase):
         section = readme[claper:crawlab]
         self.assertIn("[ClaperCo/Claper](https://github.com/ClaperCo/Claper)", section)
         self.assertIn("18041", section)
+
+    def test_icecast_standalone_registration_and_pinned_source(self):
+        # Icecast builds the pinned upstream 2.5.0 source tarball
+        # (upstream publishes no Linux/macOS binaries; Homebrew core
+        # still ships 2.4.4). The standalone registry entry must match
+        # that pin: the launcher plus the real server binary, the
+        # loopback port 18034, and the generated-password seeding the
+        # formula documents.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("icecast", data["packages"])
+        entry = data["packages"]["icecast"]
+        formula = (REPO_ROOT / "Formula" / "icecast.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "icecast")
+        self.assertEqual(entry["repo"], "xiph/icecast-server")
+        self.assertEqual(entry["binaries"], ["bin/icecast", "libexec/icecast.real"])
+        self.assertEqual(
+            entry["libraries"],
+            [
+                "lib/libigloo.so.0",
+                "lib/librhash.so.1",
+                "lib/libtheora.so.1",
+                "lib/libspeex.so.1",
+                "lib/libcrypt.so.2",
+                "lib/libssl.so.4",
+                "lib/libcrypto.so.4",
+            ],
+        )
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("icecast-2.5.0.tar.gz", formula)
+        self.assertEqual(entry["version"], "2.5.0")
+        self.assertIn("18034", formula)
+        self.assertIn("ICECAST_CONFIG", formula)
+        self.assertIn("generated source/relay/admin passwords", entry["note"])
+        self.assertIn("relocate_icecast", BUILD.read_text(encoding="utf-8"))
+        # The bundled-library closure (incl. speex/crypt) must be listed
+        # as bundled, never as a host-loader requirement: every soname
+        # in "libraries" ships under lib/, so the note must not ask the
+        # operator to provide it from the host loader path.
+        bundled_sonames = [lib.rsplit("/", 1)[-1] for lib in entry["libraries"]]
+        self.assertIn("libspeex.so.1", bundled_sonames)
+        self.assertIn("libcrypt.so.2", bundled_sonames)
+        host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
+        for soname in bundled_sonames:
+            self.assertNotIn(soname, host_clause)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -3349,6 +3462,236 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "nutify").read_text(encoding="utf-8"), original
             )
+
+    def test_relocate_icecast_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # the launcher's baked libexec/share/var assignments become
+        # package-relative, and the packaged sample's keg var/share
+        # roots are rewritten to the staged package layout, so no
+        # Homebrew prefix reference ships. A symlinked launcher is
+        # materialized first (openregex/peergos parity): only the
+        # staged copy is edited.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            # Bundled dep libraries are copied from the opt kegs under
+            # the baked prefix (derived from ICECAST_VAR_DEFAULT),
+            # including the whole openssl@4 closure (libssl.so.4 needs
+            # libcrypto.so.4; the validator resolves DT_NEEDED only
+            # from the package $ORIGIN RUNPATH or host loader dirs).
+            real_launcher = tmp / "real-icecast"
+            original = ICECAST_LAUNCHER_TEMPLATE.format(prefix="/opt/brew")
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            stage_icecast_keg(prefix, launcher_target=real_launcher)
+            (prefix / "share" / "icecast" / "icecast.xml").write_text(
+                "<icecast>\n"
+                "  <!-- seeded to /opt/brew/var/icecast/icecast.xml -->\n"
+                "  <basedir>/opt/brew/opt/icecast/share/icecast</basedir>\n"
+                "  <logdir>/opt/brew/var/log/icecast</logdir>\n"
+                "  <webroot>/opt/brew/opt/icecast/share/icecast/web</webroot>\n"
+                "</icecast>\n",
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run_icecast_build(prefix, out)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "icecast").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'ICECAST_REAL_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/icecast.real"',
+                extracted,
+            )
+            self.assertIn(
+                'ICECAST_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/icecast/icecast.xml"',
+                extracted,
+            )
+            self.assertIn(
+                'ICECAST_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/icecast"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # The packaged sample's keg roots become the launcher's
+            # package-root token (substituted at seed time on the
+            # consuming host); the stage's absolute temp path must
+            # never be baked into the tarball.
+            extracted_sample = (
+                out / "extracted" / "share" / "icecast" / "icecast.xml"
+            ).read_text(encoding="utf-8")
+            self.assertNotIn("/opt/brew", extracted_sample)
+            self.assertNotIn(str(tmp), extracted_sample)
+            self.assertIn("__ICECAST_PKG_ROOT__/share/icecast", extracted_sample)
+            self.assertIn(
+                "<logdir>__ICECAST_PKG_ROOT__/var/log/icecast</logdir>",
+                extracted_sample,
+            )
+            # No post_install runs standalone: var/icecast (seed home)
+            # and var/log/icecast (server <logdir>) ship pre-created.
+            self.assertTrue((out / "extracted" / "var" / "icecast").is_dir())
+            self.assertTrue((out / "extracted" / "var" / "log" / "icecast").is_dir())
+            # Every bundled library (incl. speex/crypt and the openssl@4 pair) ships.
+            for lib in ICECAST_LIBRARY_SONAMES:
+                self.assertTrue((out / "extracted" / "lib" / lib).is_file(), lib)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_icecast_cellar_fallback(self):
+        # When the prefix baked into the launcher is unavailable at
+        # build time, the bundling loop must still find the dep kegs
+        # via the Cellar-shaped input dir (<prefix>/Cellar/icecast/
+        # <ver>): three dirname levels up (<ver>, <pkg>, Cellar) to
+        # <prefix>/opt/... (regression: two levels searched
+        # <prefix>/Cellar/opt/... and aborted despite the deps
+        # being present).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            keg = tmp / "Cellar" / "icecast" / "2.5.0"
+            # The launcher's baked prefix (/nonexistent) does not
+            # exist at build time; deps live under the Cellar
+            # prefix's opt/ tree instead.
+            stage_icecast_keg(keg, baked_prefix="/nonexistent", deps_root=tmp)
+            (keg / "share" / "icecast" / "icecast.xml").write_text(
+                "<icecast>\n"
+                "  <basedir>/nonexistent/opt/icecast/share/icecast</basedir>\n"
+                "  <logdir>/nonexistent/var/log/icecast</logdir>\n"
+                "</icecast>\n",
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run_icecast_build(keg, out)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for lib in ICECAST_LIBRARY_SONAMES:
+                self.assertTrue((out / "extracted" / "lib" / lib).is_file(), lib)
+
+    def test_relocate_icecast_symlink_containment(self):
+        # Relocation writes must never follow a staged symlink out of
+        # the package: share/icecast/icecast.xml (sed), var/icecast +
+        # var/log/icecast (mkdir), and lib/<soname> (cp) are all
+        # materialized as real entries inside the staged tree first.
+        # External targets must remain byte-identical.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            stage_icecast_keg(prefix, create_sample_dir=False)
+            (prefix / "share").mkdir()
+            # External escape targets (outside the staged package).
+            external = tmp / "external"
+            external.mkdir()
+            ext_sample = external / "icecast.xml"
+            ext_sample.write_text("EXTERNAL-SAMPLE\n", encoding="utf-8")
+            ext_var = external / "var"
+            ext_var.mkdir()
+            ext_lib = external / "lib"
+            ext_lib.mkdir()
+            ext_libfile = ext_lib / "libigloo.so.0"
+            ext_libfile.write_bytes(b"EXTERNAL-LIB")
+            # Read-only modes on the link targets: the staged copies
+            # inherit them via `cp -a` and must still be owner-writable
+            # afterwards, or the later relocation writes fail (a
+            # regular mode-0444 library would break the bundling copy;
+            # a mode-0555 directory would break later edits and state
+            # directory creation).
+            ext_sample.chmod(0o444)
+            ext_var.chmod(0o555)
+            ext_lib.chmod(0o555)
+            ext_libfile.chmod(0o444)
+            # Symlinks at every write destination: the sample file
+            # itself, the var/ and lib/ parents, and an existing
+            # lib/<soname> inside the real lib/ dir.
+            (prefix / "share" / "icecast").mkdir()
+            (prefix / "share" / "icecast" / "icecast.xml").symlink_to(ext_sample)
+            (prefix / "var").symlink_to(ext_var, target_is_directory=True)
+            (prefix / "lib").mkdir()
+            (prefix / "lib" / "libigloo.so.0").symlink_to(ext_libfile)
+            out = tmp / "out"
+            result = run_icecast_build(prefix, out)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # External files are unchanged...
+            self.assertEqual(
+                ext_sample.read_text(encoding="utf-8"), "EXTERNAL-SAMPLE\n"
+            )
+            self.assertEqual(ext_libfile.read_bytes(), b"EXTERNAL-LIB")
+            self.assertFalse((ext_var / "icecast").exists())
+            # ...and the package carries real files/dirs of its own.
+            self.assertTrue(
+                (out / "extracted" / "share" / "icecast" / "icecast.xml").is_file()
+            )
+            self.assertFalse(
+                (out / "extracted" / "share" / "icecast" / "icecast.xml").is_symlink()
+            )
+            self.assertTrue((out / "extracted" / "var" / "icecast").is_dir())
+            self.assertTrue((out / "extracted" / "var" / "log" / "icecast").is_dir())
+            bundled = out / "extracted" / "lib" / "libigloo.so.0"
+            self.assertTrue(bundled.is_file())
+            self.assertFalse(bundled.is_symlink())
+            self.assertEqual(bundled.read_bytes(), b"stub")
+            # Read-only link targets were materialized owner-writable:
+            # the staged copies accept writes (later relocation steps
+            # edit the sample and overwrite lib/<soname> in place).
+            staged_sample = out / "extracted" / "share" / "icecast" / "icecast.xml"
+            staged_lib_dir = out / "extracted" / "lib"
+            self.assertTrue(os.access(staged_sample, os.W_OK))
+            self.assertTrue(os.access(staged_lib_dir, os.W_OK))
+            self.assertTrue(os.access(bundled, os.W_OK))
+            # The read-only sources are untouched.
+            self.assertEqual(stat.S_IMODE(ext_sample.stat().st_mode), 0o444)
+            self.assertEqual(stat.S_IMODE(ext_var.stat().st_mode), 0o555)
+            self.assertEqual(stat.S_IMODE(ext_libfile.stat().st_mode), 0o444)
+
+    def test_relocate_icecast_sample_alias_chain(self):
+        # The sample must be resolved BEFORE either parent directory
+        # is materialized: share/icecast -> assets/config with its
+        # icecast.xml -> ../icecast.xml selects the chained target
+        # (share/assets/icecast.xml), not share/icecast.xml. The
+        # relative targets resolve from the directory containing each
+        # link, not from share/.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            stage_icecast_keg(prefix, create_sample_dir=False)
+            (prefix / "share" / "assets" / "config").mkdir(parents=True)
+            (prefix / "share" / "assets" / "icecast.xml").write_text(
+                "CHAINED-SAMPLE\n", encoding="utf-8"
+            )
+            (prefix / "share" / "assets" / "config" / "icecast.xml").symlink_to(
+                "../icecast.xml"
+            )
+            (prefix / "share" / "icecast").symlink_to(
+                "assets/config", target_is_directory=True
+            )
+            out = tmp / "out"
+            result = run_icecast_build(prefix, out)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            staged = out / "extracted" / "share" / "icecast" / "icecast.xml"
+            self.assertTrue(staged.is_file())
+            self.assertFalse(staged.is_symlink())
+            self.assertEqual(staged.read_text(encoding="utf-8"), "CHAINED-SAMPLE\n")
+
+    def test_relocate_icecast_cyclic_sample_link_fails(self):
+        # A cyclic sample chain (icecast.xml -> a.xml -> icecast.xml)
+        # must fail promptly with a clear error instead of looping
+        # forever; a valid relative link still resolves (control).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            stage_icecast_keg(prefix)
+            (prefix / "share" / "icecast" / "icecast.xml").symlink_to("a.xml")
+            (prefix / "share" / "icecast" / "a.xml").symlink_to("icecast.xml")
+            out = tmp / "out"
+            result = run_icecast_build(prefix, out, timeout=120)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cyclic sample", result.stdout + result.stderr)
 
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
