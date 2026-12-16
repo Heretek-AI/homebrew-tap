@@ -1228,7 +1228,6 @@ The table between the generated markers is maintained from the registry.
 | Formula | Service executable | Default endpoint | Notes |
 | :--- | :--- | :--- | :--- |
 | [`gufo`](#gufo) | `gufo serve llm` | `127.0.0.1:18001` | Set with --host 127.0.0.1 --port 18001 in the service block; the service requires a model at var/gufo/model.gguf (place or symlink a GGUF there first). Upstream default is 8080. |
-| [`gufo-ds41`](#gufo-ds41) | `gufo-ds41 serve` | `127.0.0.1:18003` | Set with --host 127.0.0.1 --port 18003 in the service block. Replaces gufo-franzmoca. Upstream default is 8080. |
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
