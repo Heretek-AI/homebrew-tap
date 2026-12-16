@@ -290,7 +290,7 @@ class Claper < Formula
       yourself (upstream's Docker compose uses postgres:15), create a
       database and user, and apply the pinned schema + seed once
       before first use:
-        export DATABASE_URL='postgres://claper:claper@host:5432/claper'
+        export DATABASE_URL='postgres://claper:CHANGE_ME@host:5432/claper'
         export SECRET_KEY_BASE='<openssl rand -base64 48 output>'
         bin/claper migrate
         bin/claper seed
@@ -305,7 +305,7 @@ class Claper < Formula
 
       Two environment variables are required before the service can
       start (generate the secret once, never reuse or commit it):
-        DATABASE_URL     postgres://claper:claper@host:5432/claper
+        DATABASE_URL     postgres://claper:CHANGE_ME@host:5432/claper
         SECRET_KEY_BASE  openssl rand -base64 48 (at least 32 bytes)
 
       For the brew-managed service, supply both through the
@@ -326,7 +326,7 @@ class Claper < Formula
         touch "$env_file" && chmod 600 "$env_file"
         $EDITOR "$env_file"
       Add one KEY=value line per variable (no quotes):
-        DATABASE_URL=postgres://claper:claper@host:5432/claper
+        DATABASE_URL=postgres://claper:CHANGE_ME@host:5432/claper
         SECRET_KEY_BASE=<base64 secret>
       Then restart the (non-sudo) user service:
         brew services restart claper
