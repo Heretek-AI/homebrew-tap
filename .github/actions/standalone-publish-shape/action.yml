@@ -201,8 +201,8 @@ runs:
           fi
         fi
         # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
-        # openregex, peergos, gamevault, nutify, phanpy and
-        # mermaid-live-editor listed
+        # openregex, peergos, gamevault, nutify, phanpy,
+        # mermaid-live-editor and inbox-zero listed
         # binaries are shell wrappers, so --script-only forwards
         # --allow-no-elf for the wrappers; the builder still
         # inventories and rewrites every ELF in the package (incl.
@@ -210,7 +210,7 @@ runs:
         # engines/deasync addon and openregex's/nutify's
         # site-packages extension wheels) and the validator scans
         # every extracted ELF, so no ELF ships unchecked (ETCv5).
-        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ]; then
+        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ]; then
           extra_args+=(--script-only)
         fi
         # Real (non-dry-run) pass: patchelf RPATH/interp rewrites run and

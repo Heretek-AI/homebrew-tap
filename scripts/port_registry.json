@@ -204,6 +204,12 @@
       "executable": "redmine",
       "configurable": true,
       "notes": "Set with REDMINE_HOST=127.0.0.1 REDMINE_PORT=18052 in the service environment (launcher defaults passed to rails server -b/-p). Upstream rails-server default is 0.0.0.0:3000. Renumbered twice: 18043 first (collided with error-pages PR #222, earliest pushed, keeps it; 18053/18054 then went to hickory-dns/photoview on main), then 18046 (whisper-asr-webservice PR #223 renumber target); live census 2026-12-16 shows the chain through 18051 (18044 kanidm on main, 18045 prefetcharr, 18047 soularr PR #224, 18048 gamehub-backlog PR #239 in flight, 18049 stremio-service PR #229, 18050 itop PR #228, 18051 get-iplayer PR #227), so redmine takes 18052, the next free sequential tap-facing port."
+    },
+    "inbox-zero": {
+      "port": 18057,
+      "executable": "inbox-zero",
+      "configurable": true,
+      "notes": "Set with HOSTNAME=127.0.0.1 PORT=18057 in the service environment (Next standalone server honors HOSTNAME/PORT; launcher defaults match). Upstream Docker default is 3000. Renumbered from 18043, which three wave50 leaves claimed in the live census (error-pages PR #222 keeps 18043; whisper-asr-webservice PR #223 moved to 18046 and soularr PR #224 to 18047). 18057 is the next free sequential tap-facing port in the live census: main holds 18039 nutify, 18044 kanidm, 18045 prefetcharr (reserved-only), 18053 hickory-dns and 18054 photoview; open branches claim 18040 keila (#207), 18041 claper (#209), 18042 taggarr (#208), 18043 error-pages (#222), 18046 whisper-asr-webservice (#223), 18047 soularr (#224), 18048 gamehub-backlog (#239), 18049 stremio-service (#229), 18050 itop (#228), 18051 get-iplayer (#227), 18052 redmine (#230), 18055 lampa (#244) / lightrag (#241) and 18056 overtalkerr (#248); no live registry claims or mentions 18057."
     }
   }
 }

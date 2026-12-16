@@ -637,6 +637,22 @@
           "--help"
         ]
       }
+    },
+    "inbox-zero": {
+      "binaries": [
+        "bin/inbox-zero"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/inbox-zero",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/inbox-zero",
+          "--help"
+        ]
+      }
     }
   }
 }

@@ -330,6 +330,18 @@
       ],
       "libraries": [],
       "note": "Privacy-friendly analytics platform (Node monorepo: Fastify backend + Next.js standalone client) built from the pinned 2.10.0 source tarball mirroring the upstream Dockerfiles (pnpm frozen installs, build:server tsc + analytics bundle, pnpm deploy --legacy --prod backend tree, build:client standalone staged with .next/static and public/; backend listen patched 0.0.0.0:3001 -> 127.0.0.1:18037; Puppeteer Chromium download skipped). Text launcher (bin/rybbit -> libexec/rybbit) supervises backend + client + embedded nginx frontend on 127.0.0.1:18035 (openregex pattern; /api/* and /.well-known/* proxy to the internal backend, the rest to the internal client, mirroring upstream Caddy routing), rewrites the built-in NEXT_PUBLIC_BACKEND_URL placeholder to BASE_URL on first start (cal-com pattern, one-shot), and provides a migrate subcommand (drizzle-kit). Standalone relocation (relocate_rybbit in pkg/build-standalone.sh) rewrites the baked keg node/nginx paths to PATH node/nginx and the var default to <package>/var/rybbit; the host must provide Node 24 (launcher refuses other majors) and nginx, plus the three external datastores upstream requires: ClickHouse 26.3.x over HTTP with access management enabled for the connecting user (no Linux Homebrew formula exists), PostgreSQL 17, and Redis 8 with requirepass/appendonly/noeviction. Required env (BETTER_AUTH_SECRET, BASE_URL, CLICKHOUSE_HOST/PASSWORD, POSTGRES_USER/PASSWORD, REDIS_PASSWORD) is supplied via the shell, never bundled; run ./bin/rybbit migrate once before first start and after upgrades, then RYBBIT_HOST=127.0.0.1 RYBBIT_PORT=18035 ./bin/rybbit; put a TLS reverse proxy in front for public use."
+    },
+    "inbox-zero": {
+      "formula": "inbox-zero",
+      "repo": "elie222/inbox-zero",
+      "version": "2.30.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/inbox-zero"
+      ],
+      "libraries": [],
+      "note": "Node/Next.js AI email assistant built from the pinned v2.30.0 source tarball mirroring the upstream Dockerfile.prod builder stage (pnpm install --shamefully-hoist --frozen-lockfile, prisma generate, DOCKER_BUILD=true next build; only sharp's .node addon and libvips ELF payloads under libexec/app, linking system libraries via baked $ORIGIN RPATHs). Text launcher (bin/inbox-zero -> libexec/inbox-zero) with baked keg node path; standalone relocation (relocate_inbox_zero in pkg/build-standalone.sh) rewrites INBOX_ZERO_NODE to PATH node, and the launcher self-locates libexec/app from its own real path. The builder inventories and $ORIGIN-rewrites every ELF (incl. the bundled Prisma schema-engine under libexec/prisma-cli, whose brewed openssl@3 RPATH the rewrite replaces -- the host must resolve libssl.so.3 via the system loader path -- and sharp's preserved $ORIGIN libvips entries). Requires operator-supplied DATABASE_URL/GOOGLE_CLIENT_ID/GOOGLE_PUBSUB_TOPIC_NAME/EMAIL_ENCRYPT_SECRET/EMAIL_ENCRYPT_SALT/DEFAULT_LLM_PROVIDER/INTERNAL_API_KEY (never seeded) and an external PostgreSQL (not bundled); apply migrations once with NODE_PATH=<package>/libexec/prisma-cli/node_modules node <package>/libexec/prisma-cli/node_modules/prisma/build/index.js migrate deploy --config <package>/share/inbox-zero/prisma.config.ts. Defaults to 127.0.0.1:18057 (PORT/HOSTNAME overridable); set NEXT_PUBLIC_BASE_URL before first start, when the launcher one-shot rewrites the NEXT_PUBLIC_* build placeholders in the extracted .next/public tree (must be writable). The BullMQ worker and compose cron loops are not bundled (default internal queue; schedule the cron endpoints externally); Redis/Upstash REST is optional and external."
     }
   }
 }

@@ -1388,6 +1388,44 @@
         }
       }
     },
+    "inbox-zero": {
+      "formula": "inbox-zero",
+      "remote": "https://github.com/elie222/inbox-zero.git",
+      "repo": "elie222/inbox-zero",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "fc96d9d5ebcbf1f7558ab0952037346b399dc850efbfe44036c6e62989394808",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v2.30.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/Next.js web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "taggarr": {
       "formula": "taggarr",
       "remote": "https://github.com/BassHous3/taggarr.git",
