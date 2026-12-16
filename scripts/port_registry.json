@@ -3,7 +3,7 @@
   "bind_host": "127.0.0.1",
   "reserved_range": [
     18000,
-    18099
+    18199
   ],
   "services": {
     "gufo": {
@@ -199,12 +199,6 @@
       "configurable": true,
       "notes": "Set with RYBBIT_HOST=127.0.0.1 RYBBIT_PORT=18035 in the service environment (embedded nginx frontend; upstream's Caddy fronts backend 3001 + client 3002). The nginx proxies /api/* and /.well-known/* to the internal backend on 127.0.0.1:18037 (patched at build time; upstream hardcodes 0.0.0.0:3001 with no env knob) and everything else to the internal client on 127.0.0.1:18038 (RYBBIT_CLIENT_PORT; neither internal port is tap-facing). Renumbered from 18028 after photo-gallery (PR #184) claimed 18028, mermaid-live-editor (PR #185) claimed 18029 (rybbit's former internal backend port), and dasharr (PR #191) claimed 18030 (rybbit's former internal client port; dasharr's internal backend is 18031, icecast PR #197 is renumbering off 18030 to 18033, nutify is renumbering off 18030 to 18034, and phanpy PR #198 claimed 18032), so rybbit uses the next free sequential tap-facing port 18035 and skips merged lemmy 18036 for its internal backend/client ports 18037/18038 (neither internal port is tap-facing)."
     },
-    "vaultls": {
-      "port": 18063,
-      "executable": "vaultls",
-      "configurable": true,
-      "notes": "Set with VAULTLS_HOST=127.0.0.1 VAULTLS_PORT=18063 in the service environment (launcher defaults); the launcher-supervised nginx frontend proxies /api/ to the Rust backend on the internal loopback port 127.0.0.1:3737 (upstream-hardcoded API_PORT, not a tap-facing port; the launcher pins ROCKET_ADDRESS=127.0.0.1) and serves CRL files under /crl/ on the same tap port (upstream's container uses a separate public 2277 CRL server). Upstream container defaults are frontend 80 (mapped to host 5173) and backend 3737. Renumbered from 18043 (then 18056, then 18062) as the wave50 chain filled: 18062 was claimed by tryton (PR #254, lower number wins the collision), so vaultls takes 18063, the next free sequential tap-facing port in the live census at push time — main holds 18043 error-pages (merged #222), 18044 kanidm, 18045 prefetcharr (merged #226), 18053 hickory-dns, 18054 photoview and 18055 lightrag (merged #241), and open PRs claim 18040 keila (#207), 18041 claper (#209), 18042 taggarr (#208), 18046 whisper-asr-webservice (#223), 18047 soularr (#224), 18048 gamehub-backlog (#239), 18049 stremio-service (#229), 18050 itop (#228), 18051 get-iplayer (#227), 18052 redmine (#230), 18056 overtalkerr (#248), 18057 inbox-zero (#251), 18058 immich-power-tools (#252), 18059 mantisbt (#250), 18060 timetracker (#253), 18061 notifuse (#255) and 18062 tryton (#254); 18037/18038 are rybbit PR #199 internal ports, 18031 is dasharr PR #191's internal backend and 18022 is openregex's internal backend."
-    },
     "redmine": {
       "port": 18052,
       "executable": "redmine",
@@ -228,6 +222,18 @@
       "executable": "icecast",
       "configurable": true,
       "notes": "Set in the editable var/icecast/icecast.xml (`<bind-address>`127.0.0.1`</bind-address>`, `<port>`18034`</port>`; the pkgshare copy is the pristine password-free packaged sample; the launcher seeds the editable copy on first run with generated passwords, mode 600); the service block passes -c var/icecast/icecast.xml. Upstream default binds all interfaces on port 8000. Renumbered from 18030 after dasharr (PR #191) claimed 18030 (18031 is dasharr's internal backend port, not a tap-facing port), phanpy (PR #198) claimed 18032 and mybibliotheca's staged package claims 18033, so icecast uses the next free sequential tap-facing port 18034 (18028 photo-gallery PR #184, 18029 mermaid-live-editor PR #185)."
+    },
+    "tryton": {
+      "port": 18062,
+      "executable": "trytond",
+      "configurable": true,
+      "notes": "Set with listen = 127.0.0.1:18062 in the [web] section of the editable etc/trytond/trytond.conf (seeded 0600 from the pristine share/tryton/trytond.conf sample; the service passes it via -c). Upstream default is localhost:8000. Renumbered from 18043 after error-pages (PR #222, merged to main) claimed that port, then from 18059 after mantisbt (PR #250) pushed that claim in the push-time re-census. 18062 is the first free tap-facing port in the live census at final renumber time (verified 2026-12-16 against main and every open-PR branch registry, plus the wave51c timetracker/notifuse/bookshelf/librebooking worktree registries): main holds 18043 error-pages, 18044 kanidm, 18045 prefetcharr, 18053 hickory-dns, 18054 photoview and 18055 lightrag; open PRs claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251), 18058 immich-power-tools (PR #252), 18059 mantisbt (PR #250), 18060 timetracker (PR #253) and 18061 notifuse (PR #255); no live registry claims 18062. 18022/18031/18037/18038 are internal ports (openregex/dasharr/rybbit), not tap-facing."
+    },
+    "vaultls": {
+      "port": 18063,
+      "executable": "vaultls",
+      "configurable": true,
+      "notes": "Set with VAULTLS_HOST=127.0.0.1 VAULTLS_PORT=18063 in the service environment (launcher defaults); the launcher-supervised nginx frontend proxies /api/ to the Rust backend on the internal loopback port 127.0.0.1:3737 (upstream-hardcoded API_PORT, not a tap-facing port; the launcher pins ROCKET_ADDRESS=127.0.0.1) and serves CRL files under /crl/ on the same tap port (upstream's container uses a separate public 2277 CRL server). Upstream container defaults are frontend 80 (mapped to host 5173) and backend 3737. Renumbered from 18043 (then 18056, then 18062) as the wave50 chain filled: 18062 was claimed by tryton (PR #254, lower number wins the collision), so vaultls takes 18063, the next free sequential tap-facing port in the live census at push time \u2014 main holds 18043 error-pages (merged #222), 18044 kanidm, 18045 prefetcharr (merged #226), 18053 hickory-dns, 18054 photoview and 18055 lightrag (merged #241), and open PRs claim 18040 keila (#207), 18041 claper (#209), 18042 taggarr (#208), 18046 whisper-asr-webservice (#223), 18047 soularr (#224), 18048 gamehub-backlog (#239), 18049 stremio-service (#229), 18050 itop (#228), 18051 get-iplayer (#227), 18052 redmine (#230), 18056 overtalkerr (#248), 18057 inbox-zero (#251), 18058 immich-power-tools (#252), 18059 mantisbt (#250), 18060 timetracker (#253), 18061 notifuse (#255) and 18062 tryton (#254); 18037/18038 are rybbit PR #199 internal ports, 18031 is dasharr PR #191's internal backend and 18022 is openregex's internal backend."
     },
     "itop": {
       "port": 18050,
@@ -253,12 +259,6 @@
       "host": "0.0.0.0",
       "configurable": true,
       "notes": "Set with PORT=18040 in the service environment (the service default; direct starts use the upstream port 4000 unless the caller sets PORT=18040). Upstream has no host knob (Phoenix endpoint http port only, so no loopback bind is possible); upstream default port is 4000. Front with a TLS reverse proxy and restrict PORT with a host firewall. 18040 is the next free sequential tap-facing port after nutify 18039 on main: 18037/18038 are rybbit PR #199 internal backend/client loopback ports (not tap-facing), and 18031 is dasharr PR #191 internal backend. (Originally drafted on 18037 before rybbit's renumbering landed; it collided with rybbit internal 18037.)"
-    },
-    "tryton": {
-      "port": 18062,
-      "executable": "trytond",
-      "configurable": true,
-      "notes": "Set with listen = 127.0.0.1:18062 in the [web] section of the editable etc/trytond/trytond.conf (seeded 0600 from the pristine share/tryton/trytond.conf sample; the service passes it via -c). Upstream default is localhost:8000. Renumbered from 18043 after error-pages (PR #222, merged to main) claimed that port, then from 18059 after mantisbt (PR #250) pushed that claim in the push-time re-census. 18062 is the first free tap-facing port in the live census at final renumber time (verified 2026-12-16 against main and every open-PR branch registry, plus the wave51c timetracker/notifuse/bookshelf/librebooking worktree registries): main holds 18043 error-pages, 18044 kanidm, 18045 prefetcharr, 18053 hickory-dns, 18054 photoview and 18055 lightrag; open PRs claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251), 18058 immich-power-tools (PR #252), 18059 mantisbt (PR #250), 18060 timetracker (PR #253) and 18061 notifuse (PR #255); no live registry claims 18062. 18022/18031/18037/18038 are internal ports (openregex/dasharr/rybbit), not tap-facing."
     },
     "soularr": {
       "port": 18047,
@@ -301,6 +301,12 @@
       "executable": "timetracker",
       "configurable": true,
       "notes": "Set with PORT=18060 in the service environment (launcher default; packaged docker/start-fixed.py patched 0.0.0.0 bind to 127.0.0.1). Upstream Docker default binds 0.0.0.0:8080. Default database is SQLite under var/timetracker (upstream local-test path); external PostgreSQL via DATABASE_URL in the timetracker.env service env file. Renumbered from 18056 after overtalkerr (PR #248) kept that port. 18060 is the first free tap-facing port at or above 18060 in the live census (verified 2026-12-16 against main and every open-PR branch registry, plus the wave50c/tryton, wave51c/notifuse and wave51c/bookshelf+librebooking worktree registries): main holds 18043 error-pages (PR #222), 18044 kanidm, 18045 prefetcharr, 18053 hickory-dns, 18054 photoview and 18055 lightrag (PR #241); open branches claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251) and 18058 immich-power-tools (PR #252); 18059 is held for tryton (PR #254, renumbering ahead in the parent stagger) and notifuse (PR #255) targets at or above 18061 behind this branch, so no live registry claims 18060."
+    },
+    "bookshelf": {
+      "port": 18153,
+      "executable": "bookshelf",
+      "configurable": true,
+      "notes": "Set with Readarr__Server__BindAddress=127.0.0.1 and Readarr__Server__Port=18153 in the service environment (launcher defaults match; environment values override config.xml). Upstream default binds * on port 8787. Assigned port 18153 by the wave worktree ledger (unique among registered services; main's 18055 is lightrag and 18056 is overtalkerr). Embedded SQLite databases live under var/bookshelf by default; PostgreSQL is optional and external via Readarr__Postgres__* variables (create readarr-main, readarr-log and readarr-cache beforehand; on multi-user hosts keep Readarr__Postgres__Password out of the brew-services env file, since Homebrew copies its values into the mode-0644 generated systemd user unit, and run bookshelf directly from a shell-sourced mode-600 env file instead, never storing the password in config.xml). Complete the first-run setup in the web UI immediately, enable authentication before any non-loopback use and front the loopback port with a TLS reverse proxy; a fresh install has no authentication method and accepts anonymous requests until one is set."
     }
   }
 }

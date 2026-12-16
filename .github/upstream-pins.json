@@ -1504,44 +1504,6 @@
         }
       }
     },
-    "vaultls": {
-      "formula": "vaultls",
-      "remote": "https://github.com/7ritn/VaulTLS.git",
-      "repo": "7ritn/VaulTLS",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 90,
-      "formula_sha256": "d1558f99c504efdb64dd306d25e2220c4cfcd59ad71007b4ff3bab2bbf67b62e",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v1.4.1",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Rust mTLS certificate web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only formula; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Rust mTLS certificate web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Rust mTLS certificate web application; no Vulkan backend upstream"
-        }
-      }
-    },
     "redmine": {
       "formula": "redmine",
       "remote": "https://github.com/redmine/redmine.git",
@@ -1653,6 +1615,83 @@
         "vulkan": {
           "status": "excluded",
           "reason": "C streaming server; no Vulkan backend upstream"
+        }
+      }
+    },
+    "tryton": {
+      "formula": "tryton",
+      "remote": "https://github.com/tryton/trytond.git",
+      "repo": "tryton/trytond",
+      "branch": "develop",
+      "track": "commit",
+      "autoupdate": false,
+      "timeout_minutes": 120,
+      "formula_sha256": "7c8924b151e59d54c5b1d0d7120a4863b50af6ee479abf005baa7a29f36c125e",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "3df41d95dd2758c253cbf1c52043a104a2cae51a",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python ERP server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python ERP server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python ERP server; no Vulkan backend upstream"
+        }
+      }
+    },
+    "vaultls": {
+      "formula": "vaultls",
+      "remote": "https://github.com/7ritn/VaulTLS.git",
+      "repo": "7ritn/VaulTLS",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "82d451a788f92e4714288391ca063cdc76dc82d7731d6b3bdd47c2d272e2359a",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.4.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Rust mTLS certificate web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Rust mTLS certificate web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Rust mTLS certificate web application; no Vulkan backend upstream"
         }
       }
     },
@@ -1842,45 +1881,6 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Elixir/Phoenix web application; no Vulkan backend upstream"
-        }
-      }
-    },
-    "tryton": {
-      "formula": "tryton",
-      "remote": "https://github.com/tryton/trytond.git",
-      "repo": "tryton/trytond",
-      "branch": "develop",
-      "track": "commit",
-      "autoupdate": false,
-      "timeout_minutes": 120,
-      "formula_sha256": "7c8924b151e59d54c5b1d0d7120a4863b50af6ee479abf005baa7a29f36c125e",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "3df41d95dd2758c253cbf1c52043a104a2cae51a",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Python ERP server; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only formula; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Python ERP server; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Python ERP server; no Vulkan backend upstream"
         }
       }
     },
@@ -2081,7 +2081,7 @@
       "branch": "develop",
       "track": "release",
       "timeout_minutes": 90,
-      "formula_sha256": "77dea4429156b1c58165713a245ad46e5b2e703baf7597d68f7a9fb10318c79e",
+      "formula_sha256": "a9666bcc002251e68412d6b9cc50e446c9d3860d726e342eec9eacbaed513a4a",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2109,6 +2109,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Python web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "bookshelf": {
+      "formula": "bookshelf",
+      "remote": "https://github.com/pennydreadful/bookshelf.git",
+      "repo": "pennydreadful/bookshelf",
+      "branch": "develop",
+      "track": "commit",
+      "timeout_minutes": 120,
+      "formula_sha256": "8e04ae6292da43e1832b74d31e02c5764286ecf023ab4ef29f0538fa88f14719",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "3ac41f7e31427684a37138e8e539b7e6c7b73869",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": ".NET ebook/audiobook manager; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only x86_64 publish in this tap; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": ".NET ebook/audiobook manager; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": ".NET ebook/audiobook manager; no Vulkan backend upstream"
         }
       }
     }

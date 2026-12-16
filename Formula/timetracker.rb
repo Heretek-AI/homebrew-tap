@@ -114,12 +114,14 @@ class Timetracker < Formula
 
     # --- Application tree (the Docker image's COPY . .) ---------------
 
-    # Everything except the npm build inputs ships in the keg:
-    # templates resolve relative assets by manifest hash, and the
-    # launcher runs upstream's start.py from this tree. The desktop
-    # (Electron) and mobile (React Native) clients and the test
-    # suites are not part of the web service.
-    skip_dirs = %w[node_modules .git desktop mobile tests]
+    # Everything except the npm build inputs and temporary build
+    # caches ships in the keg: templates resolve relative assets by
+    # manifest hash, and the launcher runs upstream's start.py from
+    # this tree. The desktop (Electron) and mobile (React Native)
+    # clients and the test suites are not part of the web service,
+    # and the isolated build HOME (.home/.npmrc) and uv cache are
+    # build-time scaffolding rather than payload.
+    skip_dirs = %w[node_modules .git desktop mobile tests .home .uv-cache]
     Dir.children(buildpath).each do |entry|
       next if skip_dirs.include?(entry)
 

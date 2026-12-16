@@ -1822,6 +1822,107 @@ relocate_dasharr() {
   printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
 }
 relocate_dasharr
+# Bookshelf standalone relocation. The Homebrew keg is the self-contained
+# .NET 6 publish under libexec/bin plus a text launcher libexec/bookshelf
+# (symlinked as bin/bookshelf); the launcher bakes the brew sqlite/ICU
+# library directories, the publish tree path and the var default. Rewrite
+# it to derive the keg root from its own resolved path and use
+# package-relative libexec/bin + <package>/var/bookshelf, dropping the
+# Homebrew library directories so the host resolves libsqlite3.so.0 and
+# ICU via its system loader path. Normalize symlinked libexec/launcher
+# parents first (openregex/gamevault/claper parity) so only the staged
+# copy is edited, reject a symlinked bin/, and create the package var
+# directory (no post_install runs on a standalone host). The builder
+# inventories and $ORIGIN-rewrites every ELF under libexec/bin (incl.
+# Readarr.Update); the rewrites run whenever the launcher exists, for
+# kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9).
+relocate_bookshelf() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/bookshelf"
+  # Reject symlinked bin/ before any early return (peergos/claper parity):
+  # `cp -a` staging preserves an absolute bin link verbatim, and the
+  # alias replacement below follows the staged bin parent, so it would
+  # replace the caller's original command through the link.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  [[ -f "$launcher" || -L "$launcher" ]] || return 0
+  if { [[ -e "$keg/var" || -L "$keg/var" ]] && [[ ! -d "$keg/var" ]]; } || [[ -L "$keg/var" ]]; then
+    die "unsafe var/ path in staged package: $keg/var"
+  fi
+  # Reject a symlinked (or non-directory) var/bookshelf before mkdir/chmod:
+  # mkdir -p accepts an existing symlink and chmod follows it, so a link
+  # to an external directory would be chmodded 0700 even though the later
+  # containment check rejects the package and never restores its mode.
+  if [[ -L "$keg/var/bookshelf" ]] ||
+    { [[ -e "$keg/var/bookshelf" ]] && [[ ! -d "$keg/var/bookshelf" ]]; }; then
+    die "unsafe var/bookshelf path in staged package: $keg/var/bookshelf"
+  fi
+  # Cache the resolved launcher (and any bin/ alias targeting it) before
+  # materializing a symlinked libexec so relative links keep their
+  # original meaning (mermaid-live-editor/claper parity).
+  local launcher_source input_root launcher_rel=""
+  launcher_source="$(readlink -f -- "$launcher")"
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  case "$launcher_source" in
+  "$STAGE_DIR"/*) launcher_rel="${launcher_source#"$STAGE_DIR"/}" ;;
+  "$input_root"/*) launcher_rel="${launcher_source#"$input_root"/}" ;;
+  esac
+  local -a command_aliases=()
+  local cmd cmd_source cmd_rel
+  if [[ -d "$keg/bin" ]]; then
+    for cmd in "$keg"/bin/*; do
+      [[ -L "$cmd" ]] || continue
+      cmd_source="$(readlink -f -- "$cmd" 2>/dev/null || true)"
+      [[ -n "$cmd_source" ]] || continue
+      cmd_rel=""
+      case "$cmd_source" in
+      "$STAGE_DIR"/*) cmd_rel="${cmd_source#"$STAGE_DIR"/}" ;;
+      "$input_root"/*) cmd_rel="${cmd_source#"$input_root"/}" ;;
+      esac
+      if [[ "$cmd_source" == "$launcher_source" ]] || { [[ -n "$launcher_rel" && "$cmd_rel" == "$launcher_rel" ]]; }; then
+        command_aliases+=("$cmd")
+      fi
+    done
+  fi
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # `cp -a` preserves the source's read-only modes (0555 keg dirs,
+    # 0444 files) after the stage-wide writable pass has already run;
+    # `sed -i` below needs a writable libexec directory, and the later
+    # ELF RPATH rewrites need writable files. -P keeps chmod on the
+    # staged copy (chmod dereferences nested symlinks).
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    rm -f -- "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+  fi
+  if ((${#command_aliases[@]} > 0)); then
+    local alias
+    for alias in "${command_aliases[@]}"; do
+      rm -f -- "$alias"
+      ln -s -- "$launcher" "$alias"
+    done
+  fi
+  chmod u+w -- "$launcher" 2>/dev/null || true
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^export LD_LIBRARY_PATH=.*|export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"|' \
+    -e 's|^cd -- .*|BOOKSHELF_KEG_ROOT="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"; cd -- "$BOOKSHELF_KEG_ROOT/libexec/bin"|' \
+    -e 's|^BOOKSHELF_DATA_DIR=.*|BOOKSHELF_DATA_DIR="${BOOKSHELF_DATA_DIR:-$BOOKSHELF_KEG_ROOT/var/bookshelf}"|' \
+    -e 's|^exec .*|exec "$BOOKSHELF_KEG_ROOT/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-$BOOKSHELF_KEG_ROOT/var/bookshelf}" "$@"|' \
+    "$launcher"
+  mkdir -p "$keg/var/bookshelf"
+  chmod 700 "$keg/var/bookshelf" 2>/dev/null || true
+  printf 'relocated: %s (standalone libexec/state paths)\n' "$launcher"
+  printf 'relocated: %s (standalone var/bookshelf)\n' "$keg/var/bookshelf"
+}
+relocate_bookshelf
 
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)

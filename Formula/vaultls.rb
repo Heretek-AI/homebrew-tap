@@ -69,6 +69,33 @@ class Vaultls < Formula
   # VAULTLS_API_SECRET (lib.rs get_secret().expect()); see caveats.
 
   def fetch
+    # Homebrew sandbox contract (formula_installer.rb, Homebrew
+    # 7.0.21, see Formula/dasharr.rb): when `def fetch` exists, the
+    # install phase runs with unconditional deny_all_network, so the
+    # npm registry fetch must live here in `fetch`: with an empty npm
+    # cache, `npm ci` in install cannot download frontend
+    # dependencies. Both phases share buildpath, so the logo patch
+    # and `npm run build` stay in install.
+    isolated_home = buildpath/".home"
+    isolated_home.mkpath
+    ENV["HOME"] = isolated_home.to_s
+    (isolated_home/".npmrc").write ""
+
+    # node@26 is keg-only (an alias of node while 26 is current);
+    # its lifecycle/build scripts resolve `node`/`npm` from PATH,
+    # so put its bin first (mermaid-live-editor pattern).
+    ENV.prepend_path "PATH", (formula_opt_bin("node@26")/"node").dirname
+
+    (buildpath/"frontend").cd do
+      # npm fetch hardening (tap standard, see CONTRIBUTING.md):
+      # serialize tarball fetches and retry with backoff. Flags
+      # verified against brew-bundled npm 11.x.
+      system "npm", "ci", *std_npm_args(prefix: false),
+             "--maxsockets", "1",
+             "--fetch-retries=5",
+             "--fetch-retry-mintimeout=20000",
+             "--fetch-retry-maxtimeout=120000"
+    end
     system "cargo", "fetch", *std_cargo_fetch_args,
            "--manifest-path", (buildpath/"backend/Cargo.toml").to_s
   end
@@ -98,12 +125,9 @@ class Vaultls < Formula
               "/app/assets/logo.png", "/logo.png"
 
     frontend_src = buildpath/"frontend"
+    # Dependencies arrive via the fetch phase (`npm ci` there,
+    # sharing buildpath); only the offline build runs here.
     frontend_src.cd do
-      system "npm", "ci", *std_npm_args(prefix: false),
-             "--maxsockets", "1",
-             "--fetch-retries=5",
-             "--fetch-retry-mintimeout=20000",
-             "--fetch-retry-maxtimeout=120000"
       system "npm", "run", "build"
     end
     odie "frontend index.html missing from vite build output" \
