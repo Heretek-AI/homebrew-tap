@@ -705,6 +705,19 @@
       ],
       "libraries": [],
       "note": "Rust/Axum document management and OCR server plus React/Vite frontend built from the pinned v3.1.6 source tarball (upstream publishes no binary release assets, only a Docker image and Helm chart). Mirrors the upstream Dockerfile: npm ci + Vite build in frontend/ and cargo install --bin readur with default ocr+s3 features (SQLx migrations embedded in the binary, applied automatically on server start). The keg stages the launcher bin/readur -> libexec/readur, the server at libexec/readur-bin, the built frontend at libexec/frontend/dist and the pristine .env.example sample. Standalone relocation (relocate_readur in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/readur derived from the launcher's own location; the launcher self-locates libexec. Requires operator-supplied PostgreSQL (DATABASE_URL or POSTGRES_*; never seeded) and refuses to start without a database setting. Requires host runtime libraries libssl.so.3/libcrypto.so.3 (OpenSSL 3) and libtesseract.so.5/libleptonica.so.6 plus OCR tools tesseract, pdftotext/pdftoppm, ocrmypdf and ghostscript on PATH (legacy .doc additionally needs optional antiword/catdoc or wvText, not Homebrew formulae). Defaults to 127.0.0.1:18133 (SERVER_ADDRESS or SERVER_HOST/SERVER_PORT overridable; upstream default 0.0.0.0:8000); plain HTTP, front with a TLS reverse proxy. Optional JWT_SECRET/ADMIN_PASSWORD/OIDC/S3 settings follow upstream .env.example; when JWT_SECRET is unset the key is generated and stored in PostgreSQL, and when ADMIN_PASSWORD is unset the first admin password is written to <UPLOAD_PATH>/.readur/initial-admin-password (mode 0600)."
+    },
+    "pydio-cells-home": {
+      "formula": "pydio-cells-home",
+      "repo": "pydio/cells",
+      "version": "4.4.19",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/cells",
+        "bin/cells-fuse"
+      ],
+      "libraries": [],
+      "note": "Pydio Cells Home Edition 4.4.19 (Go server with embedded web UI and Caddy gateway) installed from the pinned upstream linux-amd64 release zip on download.pydio.com (upstream GitHub releases carry no assets). bin/cells is a static Go executable (no host libraries beyond the kernel); bin/cells-fuse is the glibc-only offline snapshot recovery helper (mounting needs FUSE/fusermount on the host). Requires an external MySQL 5.7+ (except 8.0.22) or MariaDB 10.3+ database: run `cells configure --cli` with CELLS_WORKING_DIR pointing at a writable state dir (e.g. <package>/var/cells) to create the schema, datasource and pydio.json (mode 600 holds the database password and vault secrets); no sample config or database is bundled. Bind/port: CELLS_SITE_BIND=127.0.0.1:18109 with CELLS_SITE_NO_TLS=true selects plain HTTP on 18109, but upstream 4.4.19's Caddy adapter emits `listen :18109` (the site host becomes a matcher), so the gateway actually listens on all interfaces \u2014 restrict with a host firewall and/or front with a TLS reverse proxy. AGPL-3.0-or-later Home Edition only; Cells Connect/Enterprise are separate paid editions not packaged."
     }
   }
 }

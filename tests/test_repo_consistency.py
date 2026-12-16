@@ -286,6 +286,11 @@ class TestRepoConsistency(unittest.TestCase):
             "# caveats mention 127.0.0.1:18099 and upstream default 3000\n"
         )
         self.assertEqual(port_mismatches(mismatched_source, 18026), [18099])
+        wave_mismatch = (
+            'service do\n  run [opt_bin/"demo", "--bind", "127.0.0.1:18109"]\nend\n'
+        )
+        self.assertEqual(port_mismatches(wave_mismatch, 18026), [18109])
+        self.assertIn(18109, formula_declared_ports(wave_mismatch))
         agreeing_source = (
             "service do\n"
             '  run [opt_bin/"demo"]\n'

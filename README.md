@@ -1265,6 +1265,23 @@ PostgreSQL is external and not bundled: create the database/user and supply `DAT
 
 The brew service binds `127.0.0.1:18133` (`SERVER_ADDRESS`, or `SERVER_HOST`/`SERVER_PORT`; upstream's default is `0.0.0.0:8000`) and speaks plain HTTP with no TLS listener. Front it with your own TLS reverse proxy before exposing it beyond loopback. Persistent state defaults under `var/readur` (`uploads/`, `watch/`, `user_watch/`, `tmp/`, mode 0700), is not removed on uninstall, and must be backed up with the database. OCR needs `tesseract`, `leptonica`, `poppler` (`pdftotext`/`pdftoppm`) and `ocrmypdf` (which pulls `ghostscript`, `unpaper`, `pngquant`), all declared dependencies; install Tesseract language packs and set `OCR_LANGUAGE` as needed. Legacy binary `.doc` extraction optionally shells out to `antiword`, `catdoc` or `wvText`, none of which has a Homebrew formula — install the distro packages if needed. The standalone package (`readur-3.1.6-linux-x86_64.tar.zst`) carries the server binary, self-locating launcher, built frontend and `.env.example` with a `$ORIGIN/../lib` RPATH; its relocation rewrites the default state root to `<package>/var/readur`, and the host must provide OpenSSL 3 (`libssl.so.3`/`libcrypto.so.3`), Tesseract/Leptonica (`libtesseract.so.5`/`libleptonica.so.6`) and the OCR tools on PATH. Upstream is MIT-licensed.
 
+### pydio-cells-home
+
+**Upstream:** [pydio/cells](https://github.com/pydio/cells) ([pydio.com](https://pydio.com/))
+**Purpose:** Self-hosted document sharing and collaboration platform (Pydio Cells Home Edition): a Go server with an embedded web UI and Caddy gateway providing file sharing, WebDAV, sharing links and synchronization backends.
+**Platforms/backends:** Linux x86_64 only (`depends_on :linux`), CPU only. Upstream publishes the Home Edition as a prebuilt zip on `download.pydio.com` (GitHub releases carry no assets); the formula installs the pinned `4.4.19` linux-amd64 archive containing the static Go `cells` server binary and the glibc-only `cells-fuse` offline snapshot recovery helper (`cells-fuse` mounts need host FUSE/`fusermount`). No source build is needed.
+**Options:** None.
+**Commands:** `cells` (`start`, `configure`, `admin`, `ctl`, `version`; `cells configure --cli` runs the first-time database/admin wizard), `cells-fuse` (`mount`, `lookup`, `copy`, `version`).
+
+```bash
+export CELLS_WORKING_DIR="$(brew --prefix)/var/cells"
+cells configure --cli
+brew services start heretek-ai/tap/pydio-cells-home
+cells version
+```
+
+Cells requires an external MySQL 5.7+ (except 8.0.22) or MariaDB 10.3+ database; no database is bundled and the upstream zip ships no sample config. Run `cells configure --cli` (or the browser wizard) as your user with the same `CELLS_WORKING_DIR` the service uses (`$(brew --prefix)/var/cells`, mode 0700) to create the schema, default datasources and `pydio.json`; that file contains the database password and generated service secrets (keep it and the sibling vault key mode 0600) and persists across upgrades. The brew service runs `cells start` with `CELLS_WORKING_DIR=$(brew --prefix)/var/cells`, `CELLS_SITE_BIND=127.0.0.1:18109` and `CELLS_SITE_NO_TLS=true`, overriding any site entries configure saved (upstream default is all interfaces on 8080 with a self-signed certificate) and logging to `$(brew --prefix)/var/log/pydio-cells-home.log` plus the application logs under `var/cells/logs`. Honest bind limitation: upstream 4.4.19's Caddy adapter turns the site address into a host matcher and emits `listen :18109` in its generated Caddy JSON, so the gateway actually listens on all interfaces despite the 127.0.0.1 site bind. Restrict port 18109 with a host firewall and/or front it with your own TLS reverse proxy; never expose it raw to the internet. Internal Cells gRPC traffic binds loopback by default. Additional environment overrides can be supplied through the `brew services` per-service env file (`~/.homebrew/services/pydio-cells-home.env` or the XDG variant, mode 0600); avoid putting additional secrets there because Homebrew serializes it into the systemd unit. The standalone package (`pydio-cells-home-4.4.19-linux-x86_64.tar.zst`) ships the same binaries with `$ORIGIN/../lib` RPATHs; set `CELLS_WORKING_DIR` to a writable directory, run `cells configure --cli`, then `CELLS_SITE_BIND=127.0.0.1:18109 CELLS_SITE_NO_TLS=true ./bin/cells start`. Licence: AGPL-3.0-or-later for the Home Edition; Cells Connect and Cells Enterprise are separate paid editions not packaged here.
+
 ### redmine
 
 **Upstream:** [redmine/redmine](https://github.com/redmine/redmine)

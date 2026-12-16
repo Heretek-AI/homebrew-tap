@@ -2834,6 +2834,44 @@
           "reason": "Rust/React document management server; no Vulkan backend upstream"
         }
       }
+    },
+    "pydio-cells-home": {
+      "formula": "pydio-cells-home",
+      "remote": "https://github.com/pydio/cells.git",
+      "repo": "pydio/cells",
+      "branch": "v4-dev",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "27f347290abe2014906d8627dc8aaf9460e9fb3ad2abc61231d1a70a234afd70",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v4.4.19",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

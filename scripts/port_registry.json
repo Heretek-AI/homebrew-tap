@@ -415,6 +415,12 @@
       "executable": "readur",
       "configurable": true,
       "notes": "Set with SERVER_ADDRESS=127.0.0.1:18133 or SERVER_HOST=127.0.0.1 SERVER_PORT=18133 in the service environment (launcher defaults match; SERVER_ADDRESS is upstream's combined host:port override). Upstream default is 0.0.0.0:8000. Requires an external PostgreSQL (DATABASE_URL or POSTGRES_* via the service env file); embedded SQLx migrations run at startup. OCR needs tesseract, leptonica, poppler and ocrmypdf on PATH; legacy .doc needs optional antiword/catdoc (not Homebrew formulae). The standalone package pins exact version 3.1.6 because the per-package releases-shaped manifest makes latest resolution fail closed."
+    },
+    "pydio-cells-home": {
+      "port": 18109,
+      "executable": "cells start",
+      "configurable": true,
+      "notes": "Set with CELLS_SITE_BIND=127.0.0.1:18109 and CELLS_SITE_NO_TLS=true in the service environment (the tap formula pins CELLS_WORKING_DIR to var/cells; config lives in that working dir's pydio.json). Upstream default is all interfaces on 8080 with a self-signed certificate. Honest bind limitation: upstream 4.4.19's Caddy adapter converts the site address into a host matcher and emits `listen :18109` in its generated Caddy JSON, so the gateway listener actually binds all interfaces despite the 127.0.0.1 site bind; restrict port 18109 with a host firewall and/or put a TLS reverse proxy in front. Internal Cells gRPC binds loopback 127.0.0.1. Requires an external MySQL 5.7+ (except 8.0.22) or MariaDB 10.3+ database. 18109 is assigned by the wave54c port map, extending the tap-facing reservation to 18100-18199."
     }
   }
 }

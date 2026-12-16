@@ -1188,6 +1188,23 @@
           "--help"
         ]
       }
+    },
+    "pydio-cells-home": {
+      "binaries": [
+        "bin/cells",
+        "bin/cells-fuse"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/cells",
+          "version"
+        ],
+        "help_cmd": [
+          "bin/cells",
+          "--help"
+        ]
+      }
     }
   }
 }

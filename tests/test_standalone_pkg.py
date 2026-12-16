@@ -4596,6 +4596,116 @@ class TestPackagesJson(unittest.TestCase):
             self.assertIn('/../var/readur"', relocated)
             self.assertNotIn("linuxbrew", relocated)
 
+    def test_pydio_cells_home_registration_port_and_static_release(self):
+        # Pydio Cells Home Edition 4.4.19 is a prebuilt static Go release
+        # from download.pydio.com (upstream GitHub releases carry no
+        # assets), so no builder relocation or --script-only condition is
+        # needed: the ELFs are inventoried and the static `cells` binary is
+        # skipped loudly by rewrite_rpath while `cells-fuse` links glibc.
+        formula = (REPO_ROOT / "Formula" / "pydio-cells-home.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'url "https://download.pydio.com/pub/cells/release/4.4.19/', formula
+        )
+        self.assertIn("pydio-cells-4.4.19-linux-amd64.zip", formula)
+        self.assertIn(
+            'sha256 "f40e0672967278ad4de8812ca41e58f75c6f521f83205ab5931fa0f6da98aa2d"',
+            formula,
+        )
+        self.assertIn('version "4.4.19"', formula)
+        self.assertIn('license "AGPL-3.0-or-later"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('run [opt_bin/"cells", "start"]', formula)
+        self.assertIn('CELLS_SITE_BIND:   "127.0.0.1:18109"', formula)
+        self.assertIn('CELLS_SITE_NO_TLS: "true"', formula)
+        self.assertIn('CELLS_WORKING_DIR: var/"cells"', formula)
+        self.assertIn("cells configure --cli", formula)
+        self.assertIn("binds all interfaces", formula)
+        self.assertIn("listen :18109", formula)
+        self.assertIn("MariaDB 10.3+", formula)
+        self.assertIn("Enterprise", formula)
+        self.assertIn("<package>/var/cells", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["pydio-cells-home"]
+        self.assertEqual(entry["formula"], "pydio-cells-home")
+        self.assertEqual(entry["repo"], "pydio/cells")
+        self.assertEqual(entry["version"], "4.4.19")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/cells", "bin/cells-fuse"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("MariaDB", entry["note"])
+        self.assertIn("listen :18109", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["pydio-cells-home"]
+        self.assertEqual(pin["formula"], "pydio-cells-home")
+        self.assertEqual(pin["repo"], "pydio/cells")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v4.4.19")
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][variant]["status"], "excluded")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["pydio-cells-home"]
+        self.assertEqual(spec["binaries"], ["bin/cells", "bin/cells-fuse"])
+        self.assertEqual(spec["cpu"]["required_libs"], [])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        service = ports["services"]["pydio-cells-home"]
+        self.assertEqual(service["port"], 18109)
+        self.assertEqual(service["executable"], "cells start")
+        self.assertTrue(service["configurable"])
+        self.assertIn("listen :18109", service["notes"])
+        self.assertIn("MariaDB", service["notes"])
+        # No other registered service may claim 18109.
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18109
+        }
+        self.assertEqual(claimed, {"pydio-cells-home": 18109})
+        # The repo-consistency port scanner (extended to 18199 for the
+        # wave54c port map) must see the formula declare 18109 and match.
+        import importlib.util
+
+        spec_consistency = importlib.util.spec_from_file_location(
+            "test_repo_consistency",
+            REPO_ROOT / "tests" / "test_repo_consistency.py",
+        )
+        consistency = importlib.util.module_from_spec(spec_consistency)
+        spec_consistency.loader.exec_module(consistency)
+        self.assertIn(18109, consistency.formula_declared_ports(formula))
+        self.assertEqual(consistency.port_mismatches(formula, 18109), [])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- pydio-cells-home", workflow)
+        self.assertIn("pydio-cells-home", workflow.split("description:", 1)[1][:800])
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        # Binary ELF package (not script-only): the generic publish path
+        # builds it without --script-only and needs no relocation hook.
+        self.assertNotIn('"pydio-cells-home"', composite)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("relocate_pydio_cells_home", builder)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("### pydio-cells-home", readme)
+        self.assertIn("Pydio Cells Home Edition", readme)
+
+
 
 
 
