@@ -289,6 +289,12 @@
       "executable": "whisper-asr-webservice",
       "configurable": true,
       "notes": "Set with WHISPER_ASR_HOST=127.0.0.1 WHISPER_ASR_PORT=18046 in the service environment (launcher passes --host/--port to the upstream entry point). Upstream Docker default is 0.0.0.0:9000. Renumbered from 18043 after a live census (2026-12-15) showed 18043 claimed by three in-flight leaves and 18044 held by kanidm on main; the live chain is 18043 error-pages (PR #222, earliest pushed, keeps the port), 18044 kanidm on main, 18045 stremio-service (wave50c, in flight; soularr PR #224 moves to 18047 in its own renumber) and 18046 whisper-asr-webservice, which no main or open-branch registry claims."
+    },
+    "timetracker": {
+      "port": 18060,
+      "executable": "timetracker",
+      "configurable": true,
+      "notes": "Set with PORT=18060 in the service environment (launcher default; packaged docker/start-fixed.py patched 0.0.0.0 bind to 127.0.0.1). Upstream Docker default binds 0.0.0.0:8080. Default database is SQLite under var/timetracker (upstream local-test path); external PostgreSQL via DATABASE_URL in the timetracker.env service env file. Renumbered from 18056 after overtalkerr (PR #248) kept that port. 18060 is the first free tap-facing port at or above 18060 in the live census (verified 2026-12-16 against main and every open-PR branch registry, plus the wave50c/tryton, wave51c/notifuse and wave51c/bookshelf+librebooking worktree registries): main holds 18043 error-pages (PR #222), 18044 kanidm, 18045 prefetcharr, 18053 hickory-dns, 18054 photoview and 18055 lightrag (PR #241); open branches claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251) and 18058 immich-power-tools (PR #252); 18059 is held for tryton (PR #254, renumbering ahead in the parent stagger) and notifuse (PR #255) targets at or above 18061 behind this branch, so no live registry claims 18060."
     }
   }
 }

@@ -2035,6 +2035,44 @@
           "reason": "No Vulkan backend upstream"
         }
       }
+    },
+    "timetracker": {
+      "formula": "timetracker",
+      "remote": "https://github.com/DRYTRIX/TimeTracker.git",
+      "repo": "DRYTRIX/TimeTracker",
+      "branch": "develop",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "c5f27ec249788b8ffe37d186ab0fff9adef292084e231a41c6ec88b9a65a7587",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v5.24.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Python web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
