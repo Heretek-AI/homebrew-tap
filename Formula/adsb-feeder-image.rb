@@ -271,7 +271,7 @@ class AdsbFeederImage < Formula
           dest = Path(args.dest).resolve()
           if not (source / "adsb-setup" / "app.py").is_file():
               raise SystemExit(f"adsb-feeder-image-sync: source missing app tree: {source}")
-          if dest == source or source in dest.parents:
+          if dest == Path(dest.anchor) or dest == source or source in dest.parents:
               raise SystemExit(f"adsb-feeder-image-sync: refusing unsafe dest: {dest}")
           dest.mkdir(parents=True, exist_ok=True)
           dest.chmod(0o755)

@@ -9,13 +9,16 @@ Stdlib-only; requires bash and python3.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FORMULA = (REPO_ROOT / "Formula" / "adsb-feeder-image.rb").read_text(encoding="utf-8")
@@ -270,6 +273,48 @@ class AdsbFeederImageRuntimeTests(unittest.TestCase):
             )
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("refusing unsafe dest", bad.stderr)
+
+    def test_sync_helper_refuses_filesystem_root_dest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            (src / "adsb-setup").mkdir(parents=True)
+            (src / "adsb-setup" / "app.py").write_text("app\n")
+            helper = root / "sync.py"
+            helper.write_text(self.sync_helper)
+            spec = importlib.util.spec_from_file_location("adsb_sync_helper", helper)
+            self.assertIsNotNone(spec)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+
+            def fail_mutation(*_args, **_kwargs):
+                raise AssertionError("mutation attempted before dest validation")
+
+            for bad_dest in ("/", "/."):
+                with self.subTest(dest=bad_dest):
+                    argv = [
+                        "adsb-feeder-image-sync.py",
+                        "--source",
+                        str(src),
+                        "--dest",
+                        bad_dest,
+                        "--version",
+                        "9.9.9",
+                        "--port",
+                        "18103",
+                    ]
+                    with (
+                        mock.patch.object(
+                            module.os, "mkdir", side_effect=fail_mutation
+                        ),
+                        mock.patch.object(
+                            module.os, "chmod", side_effect=fail_mutation
+                        ),
+                        mock.patch.object(sys, "argv", argv),
+                    ):
+                        with self.assertRaises(SystemExit) as ctx:
+                            module.main()
+                    self.assertIn("refusing unsafe dest", str(ctx.exception))
 
     def test_formula_wires_pinned_versions_and_relocation(self) -> None:
         self.assertIn(
