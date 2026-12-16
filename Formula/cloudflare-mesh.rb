@@ -436,7 +436,7 @@ class CloudflareMesh < Formula
     calls = call_log.read
     assert_match "registration show", calls
     assert_match "connector new #{token}", calls
-    assert_match(/^connect$/, calls)
+    assert_match(/^--accept-tos connect$/, calls)
     assert_match "--listen", calls
   end
 end

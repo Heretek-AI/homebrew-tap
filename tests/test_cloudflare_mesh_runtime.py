@@ -357,6 +357,13 @@ class TestCloudflareMeshRegistration(unittest.TestCase):
         self.assertIn("MESH_NODE_TOKEN", self.formula)
         self.assertIn("CLOUDFLARE_MESH_ENV_FILE", self.formula)
 
+    def test_formula_brew_test_matches_stub_connect_log(self) -> None:
+        # The brew test stub logs "$*" and the launcher invokes
+        # `warp-cli --accept-tos connect`, so the log line is
+        # "--accept-tos connect", never a bare "connect".
+        self.assertIn("assert_match(/^--accept-tos connect$/, calls)", self.formula)
+        self.assertNotIn("assert_match(/^connect$/, calls)", self.formula)
+
     def test_registry_pins_specs_and_publish_shape(self) -> None:
         entry = self.packages["packages"]["cloudflare-mesh"]
         self.assertEqual(entry["formula"], "cloudflare-mesh")
@@ -389,7 +396,10 @@ class TestCloudflareMeshRegistration(unittest.TestCase):
 
         self.assertIn('[ "${PACKAGE}" = "cloudflare-mesh" ]', self.action)
         self.assertIn("- cloudflare-mesh", self.workflow)
-        self.assertRegex(self.workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])cloudflare\-mesh(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertRegex(
+            self.workflow,
+            r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])cloudflare\-mesh(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1",
+        )
         self.assertIn(
             "relocate_cloudflare_mesh", BUILD_STANDALONE.read_text(encoding="utf-8")
         )
