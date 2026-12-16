@@ -1768,7 +1768,7 @@ class TestPackagesJson(unittest.TestCase):
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
         self.assertRegex(workflow, r"(?m)^\s+- xwiki\s*$")
-        self.assertRegex(workflow, r"claper(?:\|[A-Za-z0-9_.-]+)*\|xwiki(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])xwiki(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
         self.assertIn("xwiki", workflow.splitlines()[23])
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
