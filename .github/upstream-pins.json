@@ -1045,6 +1045,44 @@
           "reason": "Node.js/Preact static web application; no Vulkan backend upstream"
         }
       }
+    },
+    "mermaid-live-editor": {
+      "formula": "mermaid-live-editor",
+      "remote": "https://github.com/mermaid-js/mermaid-live-editor.git",
+      "repo": "mermaid-js/mermaid-live-editor",
+      "branch": "master",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "92d970a58a82777ea8edded73592547e769c7cbc783222d46f6c27eea42b1acf",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "ccd5ad223e6798f29a2a93bcb1cdc567af3b10dd",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/SvelteKit static web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream (static site served by nginx)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/SvelteKit static web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/SvelteKit static web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

@@ -138,6 +138,12 @@
       "executable": "phanpy",
       "configurable": true,
       "notes": "Set with PHANPY_HOST=127.0.0.1 PHANPY_PORT=18032 in the service environment (launcher defaults); the launcher renders an nginx config serving the static site with an index.html fallback. Upstream has no server/port default (pure static PWA; serve the dist tree anywhere). Next free sequential tap-facing port after dasharr 18030 (PR #191; 18031 is dasharr's internal backend port, not a tap-facing port; 18029 mermaid-live-editor PR #185, 18028 photo-gallery PR #184, 18027 stump PR #183, 18026 fider on main)."
+    },
+    "mermaid-live-editor": {
+      "port": 18029,
+      "executable": "mermaid-live-editor",
+      "configurable": true,
+      "notes": "Set with MERMAID_LIVE_EDITOR_HOST=127.0.0.1 MERMAID_LIVE_EDITOR_PORT=18029 in the service environment (launcher defaults); the launcher renders an nginx config serving the static site with upstream's try_files fallback. Upstream Docker default is all interfaces on port 8080. Renumbered from 18028, which photo-gallery (feat/photo-gallery-standalone #184) also claims; 18029 is the next free sequential tap port after photo-gallery 18028 (18027 stump #183, 18026 fider on main, 18024 gamevault #175, 18025 yac-reader-library #181; 18022 is openregex's internal backend port, not a tap-facing port)."
     }
   }
 }

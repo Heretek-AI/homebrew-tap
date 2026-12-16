@@ -483,6 +483,22 @@
           "--help"
         ]
       }
+    },
+    "mermaid-live-editor": {
+      "binaries": [
+        "bin/mermaid-live-editor"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/mermaid-live-editor",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/mermaid-live-editor",
+          "--help"
+        ]
+      }
     }
   }
 }
