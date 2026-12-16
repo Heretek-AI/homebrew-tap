@@ -1143,6 +1143,7 @@ class Soularr < Formula
       lock_path = disabled_var/".soularr.brew.lock"
       30.times do
         break if lock_path.exist?
+
         sleep 1
       end
       assert_path_exists lock_path
