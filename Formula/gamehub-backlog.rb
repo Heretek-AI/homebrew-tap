@@ -1,0 +1,514 @@
+class GamehubBacklog < Formula
+  desc "Game backlog tracker: track, rate and review your video game library"
+  homepage "https://github.com/goncalojbsousa/gamehub-backlog"
+  url "https://github.com/goncalojbsousa/gamehub-backlog/archive/196a9b8083a317659982ba17ddd129a28bc5d7b7.tar.gz"
+  version "0.1.0.20260224-git196a9b8083a3"
+  sha256 "93c5bce6a317cb5ac3581c69cbd04f26e54000e405cd9b59cb5b00be6def389b"
+  license "MIT"
+
+  livecheck do
+    skip "Tracks pinned upstream commit; upstream publishes no tags or releases"
+  end
+
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+  end
+
+  # Honest assessment, verified against the pinned commit tarball
+  # (196a9b8083a3, upstream package.json version 0.1.0): buildable
+  # from source, not Docker-only. Upstream's documented install is
+  # `npm install` + `npm run dev` against a Docker Compose
+  # PostgreSQL (database/docker-compose.yaml: postgres + pgAdmin);
+  # `npm run build` is `prisma generate && next build`. There is no
+  # Dockerfile and no release asset, and next.config.mjs sets no
+  # `output`, so this formula adds Next's standalone output to the
+  # config at build time (inreplace below; `images.unoptimized` is
+  # already upstream's setting) and stages the standalone tree --
+  # server.js, .next/server, traced node_modules -- plus .next/static
+  # and public/, mirroring the cal-com staging. The brew node runtime
+  # runs the standalone server (HOSTNAME/PORT env honored; upstream
+  # `next start` default binds all interfaces on 3000).
+  #
+  # Upstream publishes no tags or GitHub releases (track: commit in
+  # .github/upstream-pins.json), so the formula builds from the
+  # pinned commit tarball; the version string carries the upstream
+  # 0.1.0 package version, the commit date, and the short commit.
+  #
+  # PostgreSQL is external and not bundled: DATABASE_URL must point
+  # at an operator database (upstream's compose uses auth_db). The
+  # pinned Prisma schema+migrations ship under pkgshare and the
+  # launcher refuses to start without DATABASE_URL/AUTH_SECRET; the
+  # one-time `migrate deploy` is documented in caveats (idempotent;
+  # re-run after upgrades), never auto-run on service start. The
+  # required DATABASE_URL / AUTH_SECRET values are supplied via the
+  # per-service `brew services` env file documented in caveats,
+  # never committed here and never seeded.
+  #
+  # Game catalogue data comes entirely from the IGDB API (Twitch
+  # client credentials IGDB_CLIENT/IGDB_CLIENT_SECRET, refreshed
+  # into the ApiToken table); without them the app shell serves but
+  # game search/details cannot load. Sign-in methods (Google,
+  # Discord, Steam, Nodemailer email) are likewise operator OAuth /
+  # SMTP credentials, all optional at build time and documented in
+  # caveats; configure at least one for users to sign in.
+  depends_on "patchelf" => :build
+  depends_on "node"
+  depends_on "openssl@3"
+
+  def install
+    # Isolate HOME inside the build directory: the build sandbox
+    # denies reads of credential rc files such as ~/.npmrc, and the
+    # npm cache must stay sandbox-local (mermaid-live-editor /
+    # openregex pattern).
+    isolated_home = buildpath/".home"
+    isolated_home.mkpath
+    ENV["HOME"] = isolated_home.to_s
+    (isolated_home/".npmrc").write ""
+
+    # Build-time environment: throwaway placeholders only. The Next
+    # build prerenders dynamic routes without connecting to a real
+    # database, but authConfig.ts instantiates every OAuth provider
+    # (and parseInts EMAIL_SERVER_PORT) at import time, so each
+    # variable must be present and well-formed; no real credential
+    # is needed or accepted here. Verified against the pinned
+    # commit: `npm ci` + `npm run build` succeed with exactly these.
+    ENV["DATABASE_URL"] = "postgresql://user:password@localhost:5432/auth_db"
+    ENV["AUTH_SECRET"] = "build-placeholder"
+    ENV["AUTH_SALT"] = "build-placeholder"
+    ENV["NEXTAUTH_URL"] = "http://127.0.0.1:18048"
+    ENV["NEXTAUTH_STEAM_SECRET"] = "build-placeholder"
+    ENV["AUTH_GOOGLE_ID"] = "build-placeholder"
+    ENV["AUTH_GOOGLE_SECRET"] = "build-placeholder"
+    ENV["AUTH_DISCORD_ID"] = "build-placeholder"
+    ENV["AUTH_DISCORD_SECRET"] = "build-placeholder"
+    ENV["IGDB_API_URL"] = "https://api.igdb.com/v4"
+    ENV["IGDB_CLIENT"] = "build-placeholder"
+    ENV["IGDB_CLIENT_SECRET"] = "build-placeholder"
+    ENV["EMAIL_SERVER_HOST"] = "localhost"
+    ENV["EMAIL_SERVER_PORT"] = "587"
+    ENV["EMAIL_SERVER_USER"] = "build-placeholder"
+    ENV["EMAIL_SERVER_PASSWORD"] = "build-placeholder"
+    ENV["EMAIL_FROM"] = "noreply@example.com"
+    ENV["NEXT_TELEMETRY_DISABLED"] = "1"
+
+    # Upstream next.config.mjs sets no `output`; enable Next's
+    # standalone output so the keg stages a traced server tree
+    # instead of the whole development checkout (cal-com pattern).
+    # Also pin outputFileTracingRoot to this builddir: Next infers
+    # the workspace root from the outermost lockfile it can see, so
+    # a stray ~/package-lock.json on the builder host makes it
+    # mirror that directory into .next/standalone and server.js
+    # lands outside the tree globbed below (verified locally:
+    # /home/john/package-lock.json triggered exactly this; the
+    # cal-com formula pins turbopack.root for the same reason).
+    inreplace buildpath/"next.config.mjs",
+              "const nextConfig = {",
+              "const nextConfig = {\n    output: \"standalone\"," \
+              "\n    outputFileTracingRoot: #{JSON.generate(buildpath.to_s)},"
+
+    # CONTRIBUTING npm standard: serialize tarball fetches and retry
+    # with backoff (registry-egress flake mitigation), keep audit/fund
+    # output quiet.
+    system "npm", "ci", "--no-audit", "--no-fund",
+           "--maxsockets", "1",
+           "--fetch-retries=5",
+           "--fetch-retry-mintimeout=20000",
+           "--fetch-retry-maxtimeout=120000"
+    # `prisma generate && next build` (upstream build script).
+    system "npm", "run", "build"
+
+    # Stage Next's standalone output. Locate server.js instead of
+    # assuming .next/standalone/server.js: Next mirrors the detected
+    # workspace root into the output path, so the tree root is
+    # wherever server.js landed (cal-com pattern). Stage with
+    # cp_dereferenced, which dereferences every symlink, so no
+    # staged link can resolve outside the keg.
+    server_js = Dir[buildpath/".next/standalone/**/server.js"]
+                .min_by(&:length)
+    odie "Next standalone server.js not found under .next/standalone" if server_js.nil?
+    standalone_root = Pathname(server_js).dirname
+
+    app = libexec/"app"
+    app.mkpath
+    cp_dereferenced standalone_root, app
+    cp_dereferenced buildpath/".next/static", app/".next/static"
+    cp_dereferenced buildpath/"public", app/"public"
+    rm_r(app/".next/cache") if (app/".next/cache").exist?
+
+    # Merge the pinned prisma CLI (6.14.0 per package.json, matching
+    # the schema) into the traced node_modules: the standalone trace
+    # ships the client runtime but not the CLI package. This gives
+    # operators a keg-local `migrate deploy` with no network fetch
+    # (see caveats). Dereferenced like the app tree above.
+    cp_dereferenced buildpath/"node_modules/prisma", app/"node_modules/prisma"
+    (app/"node_modules/@prisma").mkpath
+    Dir[buildpath/"node_modules/@prisma/*"].each do |entry|
+      name = File.basename(entry)
+      next if name == "client"
+
+      cp_dereferenced entry, app/"node_modules/@prisma/#{name}"
+    end
+
+    # sharp ships per-platform prebuilds and the standalone trace
+    # copies every @img/* package (linux glibc, linuxmusl, darwin,
+    # win32, libvips variants). brew linkage follows the musl
+    # build's libc.musl-x86_64.so.1 and audit rejects foreign-arch
+    # ELF, so prune every @img package except this host's glibc
+    # (or darwin) flavour; the runtime loader picks exactly that
+    # one (gamevault prebuild-pruning pattern). @img/colour is
+    # pure JS data and is kept.
+    node_arch = Hardware::CPU.intel? ? "x64" : Hardware::CPU.arch.to_s
+    host_img = OS.mac? ? "darwin-#{node_arch}" : "linux-#{node_arch}"
+    Dir[app/"**/node_modules/@img/*"].each do |entry|
+      name = File.basename(entry)
+      next if name == "colour" || name.include?(host_img)
+
+      rm_r entry
+    end
+
+    # Prisma's engines are upstream *-openssl-3.0.x prebuilds: the
+    # libquery_engine .so.node and schema-engine binaries staged
+    # above (the traced .prisma/client copy, the top-level
+    # @prisma/engines copy, and the copy nested under the prisma
+    # CLI) NEED libssl.so.3 and libcrypto.so.3 but carry no RPATH,
+    # so they resolve against the host's system OpenSSL. `brew
+    # linkage --test` flags every non-allowlisted system library,
+    # and Homebrew's node carries a newer OpenSSL (libssl.so.4), not
+    # 3 -- so declare openssl@3 above and point each offending ELF
+    # at it, preserving any existing RPATH (cal-com pattern).
+    openssl_lib = formula_opt_lib("openssl@3").to_s
+    # Enumerate with FNM_DOTMATCH: a plain ** glob skips dot-dirs,
+    # which would miss the traced query engine under
+    # node_modules/.prisma/client/ (verified: the plain glob left
+    # it resolving libssl.so.3 from the host).
+    staged = Dir.glob("**/*", base: app.to_s, flags: File::FNM_DOTMATCH)
+                .map { |rel| app/rel }
+    staged.each do |path|
+      next if File.directory?(path) || File.symlink?(path)
+      next if File.binread(path, 4) != "\x7FELF"
+
+      needed = Utils.safe_popen_read("patchelf", "--print-needed", path)
+      next unless needed.match?(/^lib(?:ssl|crypto)\.so\.3$/)
+
+      system "patchelf", "--add-rpath", openssl_lib, path
+    end
+
+    # Pinned Prisma schema + migrations for the one-time
+    # `migrate deploy` documented in caveats, plus upstream's
+    # .env.example as the operator reference for the env surface.
+    (pkgshare/"prisma").mkpath
+    cp_r buildpath/"prisma/schema.prisma", pkgshare/"prisma/schema.prisma"
+    cp_dereferenced buildpath/"prisma/migrations", pkgshare/"prisma/migrations"
+    cp_r buildpath/".env.example", pkgshare/".env.example"
+
+    (libexec/"gamehub-backlog").write <<~'EOS'
+      #!/usr/bin/env bash
+      # Generated by the gamehub-backlog Homebrew formula. Do not edit.
+      set -euo pipefail
+
+      GAMEHUB_BACKLOG_VERSION="__VERSION__"
+      GAMEHUB_BACKLOG_NODE="__NODE__"
+
+      case "${1:-}" in
+        -h|--help)
+          cat <<'USAGE'
+      Usage: gamehub-backlog
+
+      Runs GameHub Backlog (upstream
+      goncalojbsousa/gamehub-backlog) from the Next.js standalone
+      build staged in this keg. PostgreSQL is external and not
+      bundled. Two variables are required (see the formula caveats
+      — for the brew service they come from the
+      gamehub-backlog.env service env file):
+        DATABASE_URL   postgresql://user:pass@host:5432/auth_db
+        AUTH_SECRET    openssl rand -base64 32
+      Defaults applied here when unset: NEXTAUTH_URL=
+      http://127.0.0.1:18048, HOSTNAME=127.0.0.1, PORT=18048,
+      NODE_ENV=production. Apply the database migrations once
+      before first use (command in caveats). Configure at least
+      one sign-in method (Google/Discord/Steam/email OAuth or SMTP
+      variables) and IGDB_CLIENT/IGDB_CLIENT_SECRET for game data;
+      see the pristine .env.example in the keg's pkgshare.
+      USAGE
+          exit 0
+          ;;
+        --version)
+          printf 'gamehub-backlog %s (upstream goncalojbsousa/gamehub-backlog %s)\n' \
+            "$GAMEHUB_BACKLOG_VERSION" "$GAMEHUB_BACKLOG_VERSION"
+          exit 0
+          ;;
+      esac
+
+      missing=0
+      for var in DATABASE_URL AUTH_SECRET; do
+        if [[ -z "${!var:-}" ]]; then
+          printf 'gamehub-backlog: %s is not set (see formula caveats)\n' "$var" >&2
+          missing=1
+        fi
+      done
+      if (( missing )); then
+        exit 1
+      fi
+
+      export NEXTAUTH_URL="${NEXTAUTH_URL:-http://127.0.0.1:18048}"
+      export HOSTNAME="${HOSTNAME:-127.0.0.1}"
+      export PORT="${PORT:-18048}"
+      export NODE_ENV="${NODE_ENV:-production}"
+
+      # Self-locating so the same launcher works from the Homebrew keg
+      # (bin/ symlink) and from a relocated package: resolve this
+      # script's real directory and serve the app next to it.
+      GAMEHUB_BACKLOG_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+      GAMEHUB_BACKLOG_APP="$GAMEHUB_BACKLOG_LIBEXEC/app"
+
+      cd "$GAMEHUB_BACKLOG_APP"
+      exec "$GAMEHUB_BACKLOG_NODE" server.js "$@"
+    EOS
+    (libexec/"gamehub-backlog").chmod 0755
+    {
+      "__VERSION__" => version.to_s,
+      "__NODE__"    => (formula_opt_bin("node")/"node").to_s,
+    }.each do |placeholder, value|
+      escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
+      inreplace libexec/"gamehub-backlog", placeholder, escaped
+    end
+
+    bin.install_symlink libexec/"gamehub-backlog"
+
+    (pkgshare/"build-manifest.json").write JSON.pretty_generate(
+      variant: "cpu",
+      version: version.to_s,
+      arch:    Hardware::CPU.arch.to_s,
+      runtime: "node",
+    )
+  end
+
+  # Recursively copy `src` to `dst` dereferencing every symlink, so
+  # a staged tree never contains a link that resolves outside `dst`
+  # (Ruby's cp_r only dereferences the root). Dangling links and
+  # symlink loops fail the build instead of staging a link that
+  # would dangle in the installed keg.
+  def cp_dereferenced(src, dst, ancestors = [])
+    src = Pathname.new(src)
+    dst = Pathname.new(dst)
+    real_src = begin
+      src.realpath
+    rescue SystemCallError => e
+      odie "cannot dereference #{src}: #{e.message}"
+    end
+    odie "symlink loop while staging #{src} -> #{real_src}" if ancestors.include?(real_src.to_s)
+
+    if real_src.directory?
+      dst.mkpath
+      real_src.children.each do |child|
+        cp_dereferenced(child, dst/child.basename, ancestors + [real_src.to_s])
+      end
+    elsif real_src.file?
+      cp real_src, dst
+    else
+      odie "unsupported special file while staging: #{src}"
+    end
+  end
+
+  def caveats
+    <<~EOS
+      GameHub Backlog keeps all of its data in PostgreSQL; no
+      database is bundled. Provision PostgreSQL yourself (upstream's
+      database/docker-compose.yaml uses postgres:latest with
+      auth_db / user / password), create the database and user, and
+      apply the pinned schema once before first use:
+        export DATABASE_URL='postgresql://user:pass@host:5432/auth_db'
+        node #{libexec}/app/node_modules/prisma/build/index.js migrate deploy --schema #{pkgshare}/prisma/schema.prisma
+      The command is idempotent; re-run it after upgrading this
+      formula. The init migration creates the uuid-ossp extension
+      the schema's uuid_generate_v4() defaults need, so the database
+      user needs CREATE EXTENSION privilege (a superuser-owned
+      database satisfies this). This build deliberately does not
+      run migrations on service start.
+
+      Two environment variables are required before the service
+      can start. Generate the secret once and never reuse or commit
+      it:
+        DATABASE_URL   postgresql://user:pass@host:5432/auth_db
+        AUTH_SECRET    openssl rand -base64 32
+
+      For the brew-managed service, supply both variables through
+      the per-service environment file that `brew services` reads on
+      every (re)start (Homebrew 6.0.15+; it persists across
+      upgrades). Never commit them to this formula's
+      `environment_variables`. Resolve the config home the way brew
+      does (XDG vars win over ~/.homebrew):
+        if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+          config_home="$XDG_CONFIG_HOME/homebrew"
+        elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
+          config_home="$HOMEBREW_XDG_CONFIG_HOME/homebrew"
+        else
+          config_home="$HOME/.homebrew"
+        fi
+        env_file="$config_home/services/gamehub-backlog.env"
+        mkdir -p "$(dirname -- "$env_file")"
+        touch "$env_file" && chmod 600 "$env_file"
+        $EDITOR "$env_file"
+      Add one KEY=value line per variable (no quotes):
+        DATABASE_URL=postgresql://user:pass@host:5432/auth_db
+        AUTH_SECRET=<base64 secret>
+      Then restart the (non-sudo) user service:
+        brew services restart gamehub-backlog
+      Homebrew skips the file if it is group- or world-writable
+      (hence 600 above) and ignores overrides for root/`sudo`
+      services, so keep the default user service. On Homebrew <
+      6.0.15 the env file is ignored: upgrade Homebrew, or run
+      `gamehub-backlog` directly with both variables set in your
+      shell instead of via the service.
+
+      The brew service binds 127.0.0.1:18048 (tap registry port;
+      upstream's `next start` default is all interfaces on 3000).
+      Set NEXTAUTH_URL in the service env file to your public URL
+      (e.g. https://gamehub.example.com) before putting the service
+      behind your TLS reverse proxy: upstream builds the Steam
+      callback and host checks from it at runtime. Front the
+      loopback port with your own TLS reverse proxy for public
+      deployments.
+
+      Optional operator credentials (all documented with empty
+      defaults in the pristine upstream sample at
+      #{pkgshare}/.env.example): one sign-in method must be
+      configured for users to sign in -- Google
+      (AUTH_GOOGLE_ID/AUTH_GOOGLE_SECRET), Discord
+      (AUTH_DISCORD_ID/AUTH_DISCORD_SECRET), Steam
+      (NEXTAUTH_STEAM_SECRET), or passwordless email
+      (EMAIL_SERVER_HOST/EMAIL_SERVER_PORT/EMAIL_SERVER_USER/
+      EMAIL_SERVER_PASSWORD/EMAIL_FROM). Game catalogue data comes
+      entirely from the IGDB API, so set IGDB_CLIENT and
+      IGDB_CLIENT_SECRET (Twitch developer credentials) or search
+      and game pages cannot load data. AUTH_SALT is in upstream's
+      sample but unused by the pinned source.
+    EOS
+  end
+
+  service do
+    run [opt_bin/"gamehub-backlog"]
+    keep_alive true
+    working_dir var
+    # std_service_path_env = "#{HOMEBREW_PREFIX}/bin:#{HOMEBREW_PREFIX}/sbin:/usr/bin:/bin:/usr/sbin:/sbin".
+    # Without it the generated systemd unit (Homebrew 6+ emits only
+    # the specified env) has no PATH pointing at the prefix, so any
+    # subprocess the app shells out to fails to resolve by name.
+    environment_variables PATH:         std_service_path_env,
+                          HOSTNAME:     "127.0.0.1",
+                          PORT:         "18048",
+                          NEXTAUTH_URL: "http://127.0.0.1:18048"
+    log_path var/"log/gamehub-backlog.log"
+    error_log_path var/"log/gamehub-backlog.log"
+  end
+
+  test do
+    help = shell_output("#{bin}/gamehub-backlog --help")
+    assert_match "Usage: gamehub-backlog", help
+
+    version_out = shell_output("#{bin}/gamehub-backlog --version")
+    assert_match "gamehub-backlog #{version} " \
+                 "(upstream goncalojbsousa/gamehub-backlog #{version})", version_out
+
+    # The keg stages the standalone server, its static/public trees,
+    # the bundled prisma CLI, and the pinned schema/migrations.
+    assert_path_exists libexec/"app/server.js"
+    assert_predicate libexec/"app/.next/static", :directory?
+    assert_path_exists libexec/"app/public/logo.png"
+    assert_path_exists libexec/"app/node_modules/prisma/build/index.js"
+    assert_path_exists pkgshare/"prisma/schema.prisma"
+    assert_predicate pkgshare/"prisma/migrations", :directory?
+    refute_empty Dir[pkgshare/"prisma/migrations/*/migration.sql"]
+    assert_path_exists pkgshare/".env.example"
+
+    # sharp per-platform prebuilds: only the host flavour is staged
+    # (the musl build's libc.musl would fail linkage; foreign-arch
+    # ELF fails audit).
+    node_arch = Hardware::CPU.intel? ? "x64" : Hardware::CPU.arch.to_s
+    host_img = OS.mac? ? "darwin-#{node_arch}" : "linux-#{node_arch}"
+    assert_path_exists libexec/"app/node_modules/@img/sharp-#{host_img}"
+    assert_empty Dir[libexec/"app/node_modules/@img/*musl*"]
+    assert_empty Dir[libexec/"app/node_modules/@img/*win32*"]
+    assert_empty Dir[libexec/"app/node_modules/@img/*darwin*"] unless OS.mac?
+    assert_empty Dir[libexec/"app/node_modules/@img/*linux*"] if OS.mac?
+
+    # The staged app is dereferenced while staging
+    # (cp_dereferenced), so no symlink in it may resolve outside
+    # the staged tree or dangle in the installed keg.
+    staged_app = (libexec/"app").realpath
+    Dir[libexec/"app/**/*"].each do |path|
+      next unless File.symlink?(path)
+
+      resolved = Pathname.new(path).realpath
+      assert resolved.to_s.start_with?("#{staged_app}/"),
+             "symlink escapes staged app: #{path} -> #{resolved}"
+    end
+
+    # Regression (linkage): the staged Prisma engines are
+    # *-openssl-3.0.x prebuilds whose libssl.so.3/libcrypto.so.3 must
+    # resolve from the brewed openssl@3, not the host system
+    # libraries (where `brew linkage --test` flags them as unwanted).
+    # Covers the traced client copy, the top-level @prisma/engines
+    # copy, and the copy nested under the bundled prisma CLI.
+    if OS.linux?
+      prisma_engines = Dir[
+        libexec/"app/node_modules/.prisma/client/libquery_engine-*",
+        libexec/"app/node_modules/@prisma/engines/libquery_engine-*",
+        libexec/"app/node_modules/@prisma/engines/schema-engine-*",
+        libexec/"app/node_modules/prisma/node_modules/@prisma/engines/libquery_engine-*",
+        libexec/"app/node_modules/prisma/node_modules/@prisma/engines/schema-engine-*",
+      ]
+      refute_empty prisma_engines
+      prisma_engines.each do |engine|
+        ldd_output = shell_output("ldd #{engine} 2>&1")
+        assert_match(%r{libssl\.so\.3 => \S*openssl@3/lib/libssl\.so\.3}, ldd_output)
+        assert_match(%r{libcrypto\.so\.3 => \S*openssl@3/lib/libcrypto\.so\.3}, ldd_output)
+      end
+    end
+
+    # Service credentials are supplied via the `brew services` env
+    # file documented in caveats, never via environment_variables.
+    assert_match "gamehub-backlog.env", caveats
+    assert_match "chmod 600", caveats
+    assert_match "migrate deploy", caveats
+    assert_match "18048", caveats
+
+    # Without the required secrets the launcher exits 1 naming the
+    # first missing variable, and never reaches the server (the
+    # cal-com refusal pattern). PostgreSQL is external, so no cold
+    # start against a real database is attempted here.
+    output = shell_output(
+      "env -u DATABASE_URL -u AUTH_SECRET #{bin}/gamehub-backlog 2>&1",
+      1,
+    )
+    assert_match "DATABASE_URL is not set", output
+
+    output = shell_output(
+      "env -u AUTH_SECRET DATABASE_URL=postgresql://user:pass@host/db " \
+      "#{bin}/gamehub-backlog 2>&1",
+      1,
+    )
+    assert_match "AUTH_SECRET is not set", output
+
+    # Regression: with both secrets present the launcher must reach
+    # the staged server. Exercise it against a stub server.js next
+    # to a copy of the launcher so the real staged tree is never
+    # started (cal-com stub pattern) and no database is needed.
+    stub_root = testpath/"stub-keg"
+    (stub_root/"app").mkpath
+    cp libexec/"gamehub-backlog", stub_root/"gamehub-backlog"
+    (stub_root/"gamehub-backlog").chmod 0755
+    (stub_root/"app/server.js").write \
+      'console.log("stub-server-started");'
+    output = shell_output(
+      "env DATABASE_URL=postgresql://user:pass@host/db " \
+      "AUTH_SECRET=secret #{stub_root}/gamehub-backlog 2>&1",
+    )
+    assert_match "stub-server-started", output
+    refute_match "is not set", output
+
+    manifest = JSON.parse((pkgshare/"build-manifest.json").read)
+    assert_equal version.to_s, manifest["version"]
+    assert_equal "cpu", manifest["variant"]
+  end
+end
