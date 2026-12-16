@@ -175,7 +175,7 @@
     "openregex": {
       "formula": "openregex",
       "repo": "SunneV/OpenRegex",
-      "version": "2.3.1.20260823075524-git85f0a80",
+      "version": "2.3.1.20260823083441-git65d5233",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [

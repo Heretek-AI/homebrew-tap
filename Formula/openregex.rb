@@ -1,9 +1,9 @@
 class Openregex < Formula
   desc "Self-hosted platform for testing and debugging regular expressions"
   homepage "https://github.com/SunneV/OpenRegex"
-  url "https://github.com/SunneV/OpenRegex/archive/85f0a80154eb6298647c5df2a7263c4e8e985be9.tar.gz"
-  version "2.3.1.20260823075524-git85f0a80"
-  sha256 "8d34266b1feccdfa6cc70e3b1a218de2f88af17466688897a195ed90daba1e39"
+  url "https://github.com/SunneV/OpenRegex/archive/65d5233ce59aec6eb501457a105b413ba1ad4922.tar.gz"
+  version "2.3.1.20260823083441-git65d5233"
+  sha256 "ddc9dd367622ef38bb1cdc6af76fab0fc4b2f37bc646038f1d6615535e92e6fb"
   license "Apache-2.0"
 
   livecheck do
