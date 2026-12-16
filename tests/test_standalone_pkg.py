@@ -5362,6 +5362,125 @@ class TestPackagesJson(unittest.TestCase):
             self.assertIn('/var/ente-io}"', relocated)
             self.assertNotIn("/opt/brew", relocated)
 
+    def test_pipped_components_and_port(self):
+        # Pipped is four upstream components (Java backend, Vue
+        # frontend, Rust proxy, Bun bg-helper) with no tagged
+        # releases, built from pinned commit tarballs following the
+        # upstream Dockerfiles and supervised by one launcher whose
+        # nginx mirrors upstream's AIO host topology (frontend/API/
+        # proxy hostnames on one loopback port). PostgreSQL is
+        # external; the tap port is the wave54c assigned slot 18158
+        # (the earlier wave50 attempt's 18043 now belongs to
+        # error-pages on main) with internal ports 18259-18261.
+        formula = (REPO_ROOT / "Formula" / "pipped.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('depends_on "openjdk@21"', formula)
+        self.assertIn('depends_on "bun"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "node@24" => :build', formula)
+        self.assertIn('depends_on "pnpm" => :build', formula)
+        self.assertIn('depends_on "rust" => :build', formula)
+        # All four pinned component commits must be present.
+        for commit in (
+            "6d0ad0698947ad3b4da72ec89d277c2f9a8ec187",
+            "6ac2c283dd92429ca4b2ec6ccf05ea9266b60d0a",
+            "c029b0878f8857d30c2c2abdce5d86bcd4aa6d34",
+            "8c19b9084f53174d3d1d44e6224f27a2429d69a8",
+        ):
+            self.assertIn(commit, formula)
+        self.assertIn("shadowJar", formula)
+        self.assertIn("PIPPED_API_HOST_PLACEHOLDER", formula)
+        self.assertIn("PIPPED_PROXY_HOST_PLACEHOLDER", formula)
+        self.assertIn("localizefonts.sh", formula)
+        self.assertIn('"cargo", "install", *std_cargo_args', formula)
+        self.assertIn(".listen({port: Number(process.env.BG_HELPER_PORT", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["pipped"]
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(entry["version"], match.group(1))
+        self.assertEqual(entry["binaries"], ["bin/pipped"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["pipped"]["repo"])
+        self.assertEqual(pins["packages"]["pipped"]["track"], "commit")
+        # Port agreement: registry, formula service, launcher
+        # default and the internal-port defaults must all line up,
+        # and the tap-facing port must differ from every other
+        # registered tap-facing port.
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        pipped_port = int(ports["services"]["pipped"]["port"])
+        self.assertEqual(pipped_port, 18158)
+        service = re.search(r'PIPPED_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), pipped_port)
+        launcher_default = re.search(r"PIPPED_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), pipped_port)
+        for var, expected in (
+            ("PIPPED_PROXY_PORT", 18260),
+            ("PIPPED_BG_HELPER_PORT", 18261),
+        ):
+            found = re.search(rf"{var}:-([0-9]+)", formula)
+            self.assertIsNotNone(found, var)
+            self.assertEqual(int(found.group(1)), expected, var)
+            self.assertIn(str(expected), ports["services"]["pipped"]["notes"])
+        self.assertIn("18259", ports["services"]["pipped"]["notes"])
+        for name, cfg in ports["services"].items():
+            if name != "pipped":
+                self.assertNotEqual(pipped_port, int(cfg["port"]), name)
+        # The listed binary is a shell launcher (the proxy ELF is
+        # inventoried by the deep rpath pass), so the publish job
+        # builds it --script-only (composite action + workflow
+        # re-validation case) and the standalone builder must
+        # relocate the baked java/bun/nginx/var/config paths.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "pipped" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- pipped", workflow)
+        self.assertRegex(workflow, r"\|pipped(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_pipped\s*$")
+        func = re.search(r"(?ms)^relocate_pipped\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in (
+            "PIPPED_JAVA",
+            "PIPPED_BUN",
+            "PIPPED_NGINX",
+            "PIPPED_VAR_DEFAULT",
+            "PIPPED_CONFIG_DEFAULT",
+        ):
+            found = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(found, var)
+            assignments.append(found.group(1).strip())
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            launcher = stage / "libexec" / "pipped"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("\n".join(assignments) + "\n", encoding="utf-8")
+            script = stage / "run-relocate.sh"
+            script.write_text(f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_pipped\n", encoding="utf-8")
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('PIPPED_JAVA="java"', relocated)
+            self.assertIn('PIPPED_BUN="bun"', relocated)
+            self.assertIn('PIPPED_NGINX="nginx"', relocated)
+            self.assertIn('PIPPED_VAR_DEFAULT="${PIPPED_VAR:-', relocated)
+            self.assertIn('/var/pipped}"', relocated)
+            self.assertIn('PIPPED_CONFIG_DEFAULT="${PIPPED_CONFIG:-', relocated)
+            self.assertIn('/var/pipped/config.properties}"', relocated)
+            for token in ("__JAVA__", "__BUN__", "__NGINX__", "__VAR__", "__CONFIG__"):
+                self.assertNotIn(token, relocated)
+
+
 
 
 

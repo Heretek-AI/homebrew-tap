@@ -3113,6 +3113,43 @@ relocate_tldraw() {
 }
 relocate_tldraw
 
+# Pipped standalone relocation. The Homebrew keg is the Java backend
+# jar, the built Vue frontend, the Rust piped-proxy ELF, the Bun
+# bg-helper bundle (+ node_modules) and a self-locating text launcher
+# supervising all four behind a rendered nginx router. Five baked
+# absolute paths need rewriting for a standalone host:
+#   * PIPPED_JAVA / PIPPED_BUN / PIPPED_NGINX: the keg opt-bin paths
+#     -> the tool names on PATH (the host must provide OpenJDK 21+,
+#     Bun and nginx; no Homebrew prefix).
+#   * PIPPED_VAR_DEFAULT: the keg var path ->
+#     <package>/var/pipped derived from the launcher's own real
+#     location (PIPPED_VAR still overrides it, like BLUESKY_PDS_VAR).
+#   * PIPPED_CONFIG_DEFAULT: the keg etc path ->
+#     <package>/var/pipped/config.properties derived the same way
+#     (PIPPED_CONFIG still overrides it); standalone users copy
+#     share/pipped/config.properties there and edit it, since no
+#     post_install seeds an etc tree.
+# The launcher already derives libexec from readlink -f of its own
+# path, so no libexec rewrite is needed; the piped-proxy ELF is
+# handled by the generic deep $ORIGIN rpath pass. The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_pipped() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/pipped"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*PIPPED_JAVA=.*|PIPPED_JAVA="java"|' \
+    -e 's|^[[:space:]]*PIPPED_BUN=.*|PIPPED_BUN="bun"|' \
+    -e 's|^[[:space:]]*PIPPED_NGINX=.*|PIPPED_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*PIPPED_VAR_DEFAULT=.*|PIPPED_VAR_DEFAULT="${PIPPED_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/pipped}"|' \
+    -e 's|^[[:space:]]*PIPPED_CONFIG_DEFAULT=.*|PIPPED_CONFIG_DEFAULT="${PIPPED_CONFIG:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/pipped/config.properties}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/bun/nginx/state paths)\n' "$launcher"
+}
+relocate_pipped
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

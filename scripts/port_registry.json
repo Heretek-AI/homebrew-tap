@@ -457,6 +457,12 @@
       "executable": "mythbackend",
       "configurable": true,
       "notes": "Set with MYTHTV_HOST=127.0.0.1 MYTHTV_PORT=18146 MYTHTV_PROTOCOL_PORT=18147 in the service environment (mythbackend launcher defaults, passed as session -O overrides for ListenOnAllIps=0, AllowLinkLocal=0, IPv6Support=0, BackendServerIP/BackendStatusPort/BackendServerPort/MasterServerName). 18146 is the assigned tap-facing loopback port (HTTP status and services API, GET /Status/GetStatus); the Myth protocol listener on 127.0.0.1:18147 is internal and not tap-facing. Upstream defaults bind all interfaces on 6544 (status) and 6543 (protocol). MySQL/MariaDB and config.xml credentials are external/operator-supplied; the backend is headless (no mythfrontend GUI)."
+    },
+    "pipped": {
+      "port": 18158,
+      "executable": "pipped",
+      "configurable": true,
+      "notes": "Set with PIPPED_HOST=127.0.0.1 PIPPED_PORT=18158 in the service environment (launcher defaults); the launcher's nginx routes three hostnames on that one loopback port (PIPPED_FRONTEND_HOST, PIPPED_API_HOST, PIPPED_PROXY_HOST) to the internal backend (PORT in the editable etc/pipped/config.properties, default 18259; upstream has no host knob and binds all interfaces), the internal proxy on 127.0.0.1:18260 (PIPPED_PROXY_PORT) and the bg-helper on 127.0.0.1:18261 (PIPPED_BG_HELPER_PORT). Upstream Docker AIO default is one host-routed port 8080. 18158 is the wave54c assigned tap-facing port for pipped (renumbered from the earlier wave50 attempt's 18043, which error-pages now holds on main); 18101-18158 are the wave54c leaf slots and 18259-18261 are pipped's internal ports and must not be reused as tap-facing."
     }
   }
 }

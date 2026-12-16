@@ -799,6 +799,18 @@
       ],
       "libraries": [],
       "note": "Headless C++/Qt6 MythTV backend suite built from the pinned v36.0 source tarball (upstream publishes no GitHub release assets; ENABLE_FRONTEND=OFF, MYTH_BUILD_PLUGINS=OFF, bindings/BD-J/QtWebEngine/VAAPI/VDPAU/NVDEC/X11/Wayland/DRM/audio-off, Vulkan rendering off with Qt's Vulkan interface still linked as libvulkan). Self-locating shell wrappers in bin/ exec the compiled ELFs under libexec/mythtv/bin/ (the builder inventories and $ORIGIN-rewrites every ELF and lib/libmyth*.so); standalone relocation (relocate_mythtv in pkg/build-standalone.sh) rewrites the launcher's baked etc/mythtv and var/mythtv defaults to <package>-relative paths. The host loader path must provide Qt6 (Core, Gui, Widgets, Network, OpenGL, Sql plus the QMYSQL/QMARIADB SQL driver plugin, Xml, DBus, Test), libmariadb, libzip, taglib, libexiv2, libudfread, libbluray, libsamplerate, SoundTouch, lame, libass, libgnutls, libxml2, freetype/fontconfig, libcrypto, libvulkan, xz/liblzma and the embedded FFmpeg codec dependencies (x264, x265, aom, dav1d, bzip2, lame); no Qt or external runtime libraries are bundled. Requires an external MySQL/MariaDB server with time-zone tables loaded and operator credentials in etc/mythtv/config.xml (copied from share/mythtv/config.xml; first start initializes the mythconverg schema); tuner hardware/XMLTV/storage paths are operator-configured. Defaults to loopback 127.0.0.1:18146 HTTP status/services API plus internal Myth protocol 127.0.0.1:18147 (MYTHTV_HOST/MYTHTV_PORT/MYTHTV_PROTOCOL_PORT overridable); check GET /Status/GetStatus, front public use with a TLS reverse proxy."
+    },
+    "pipped": {
+      "formula": "pipped",
+      "repo": "TeamPiped/Piped-Backend",
+      "version": "1.0.20260529230331-git6d0ad06",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/pipped"
+      ],
+      "libraries": [],
+      "note": "Privacy-friendly YouTube frontend (TeamPiped/Piped + Piped-Backend + piped-proxy + bg-helper-server at pinned commits; upstream publishes no releases or binaries, only rolling :latest Docker images) built from source following the upstream Dockerfiles: Java 21 backend shadowJar (Gradle wrapper), Vue/Vite frontend built with pnpm (VITE_PIPED_API and VITE_PIPED_PROXY baked as placeholder tokens the launcher rewrites to PIPPED_API_URL/PIPPED_PROXY_URL per install in a var copy), Rust piped-proxy (cargo install --locked), and the Bun bg-helper bundle (upstream hardcoded 0.0.0.0:3000 listen patched at build to loopback BG_HELPER_PORT). One launcher supervises all four plus an nginx router mirroring upstream's AIO host topology (frontend/API/proxy hostnames on one loopback port). PostgreSQL is required and external (Liquibase migrations run at backend startup; edit the copied config.properties). Relocation (relocate_pipped in pkg/build-standalone.sh) rewrites the baked java/bun/nginx paths to PATH names (host must provide OpenJDK 21+, Bun and nginx) and defaults var/config to <package>/var/pipped; the backend's internal PORT (default 18259) binds all interfaces upstream-side, so restrict it with a host firewall. Ports: tap-facing nginx 127.0.0.1:18158 (PIPPED_HOST/PIPPED_PORT), internal proxy 127.0.0.1:18260, bg-helper 127.0.0.1:18261. The Rust proxy is the only ELF payload (system libraries only; $ORIGIN rpath in the standalone tarball)."
     }
   }
 }

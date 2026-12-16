@@ -1657,44 +1657,6 @@
         }
       }
     },
-    "artlite": {
-      "formula": "artlite",
-      "remote": "https://github.com/artlite-project/artlite.git",
-      "repo": "artlite-project/artlite",
-      "branch": "main",
-      "track": "commit",
-      "formula_sha256": "9a19199592a269320f30a4f9cbb916424b7b4247983db818d7662bf132066ebb",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Artlite targets AMD XDNA 2 NPUs only; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only NPU inference engine; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Runs on the XDNA 2 NPU through amdxdna (/dev/accel/accel0), not ROCm GPUs"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "No Vulkan backend upstream"
-        }
-      },
-      "timeout_minutes": 120
-    },
     "vaultls": {
       "formula": "vaultls",
       "remote": "https://github.com/7ritn/VaulTLS.git",
@@ -2225,6 +2187,234 @@
         }
       }
     },
+    "deepdetect": {
+      "formula": "deepdetect",
+      "remote": "https://github.com/jolibrain/deepdetect.git",
+      "repo": "jolibrain/deepdetect",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "9e1598c5093a5d29c53125bc0d1940f3a0e9cfe8d02407c19d051915a136a184",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.30.2",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Tap package pins the official CPU Python wheel (deepdetect-cpu) and PyTorch CPU index; the CUDA wheel/TensorRT runtime is not packaged"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Official deepdetect-cpu Python wheel is cp312 linux_x86_64 only; no macOS wheel"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "No ROCm backend upstream; upstream GPU support is CUDA/TensorRT only"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      }
+    },
+    "artwork-uploader-for-plex": {
+      "formula": "artwork-uploader-for-plex",
+      "remote": "https://github.com/mscodemonkey/artwork-uploader-plex.git",
+      "repo": "mscodemonkey/artwork-uploader-plex",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "ac8f1e1acdfbe38538484a3d618d35ce919e68a3e74139850e8a6307bbb0a615",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.7.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python/Flask web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python/Flask web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python/Flask web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "openhands": {
+      "formula": "openhands",
+      "remote": "https://github.com/OpenHands/OpenHands.git",
+      "repo": "OpenHands/OpenHands",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "8ff8bdce4976105ac6e672e1d787d689cf1fdf3e56e19af43622a54614df95b7",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.54.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; model inference runs on operator-configured LLM endpoints, no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; no Metal inference backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node/Python agent control center; no Vulkan backend upstream"
+        }
+      }
+    },
+    "wygiwyh": {
+      "formula": "wygiwyh",
+      "remote": "https://github.com/eitchtee/WYGIWYH.git",
+      "repo": "eitchtee/WYGIWYH",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "6ead37155062255c6562a9ac09d91df9ab6dfbfce3669fa8b6ae0e6e83a7e5d5",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "0.28.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Django/Python web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Django/Python web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Django/Python web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "cloudflare-mesh": {
+      "formula": "cloudflare-mesh",
+      "remote": "https://pkg.cloudflareclient.com/",
+      "repo": "pkg.cloudflareclient.com",
+      "branch": "main",
+      "track": "runtime",
+      "timeout_minutes": 60,
+      "formula_sha256": "2c140f31953d6dcc44e95bf4c9fabe1cd92f5097e4515eb7ba940f00e9ff1c0c",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "2026.9.3927.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Proprietary Cloudflare One Client wrapper; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); Cloudflare Mesh node client is Linux-only"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Proprietary Cloudflare One Client wrapper; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Proprietary Cloudflare One Client wrapper; no Vulkan backend upstream"
+        }
+      }
+    },
+    "artlite": {
+      "formula": "artlite",
+      "remote": "https://github.com/artlite-project/artlite.git",
+      "repo": "artlite-project/artlite",
+      "branch": "main",
+      "track": "commit",
+      "formula_sha256": "9a19199592a269320f30a4f9cbb916424b7b4247983db818d7662bf132066ebb",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Artlite targets AMD XDNA 2 NPUs only; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only NPU inference engine; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Runs on the XDNA 2 NPU through amdxdna (/dev/accel/accel0), not ROCm GPUs"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      },
+      "timeout_minutes": 120
+    },
     "mantisbt": {
       "formula": "mantisbt",
       "remote": "https://github.com/mantisbt/mantisbt.git",
@@ -2455,120 +2645,6 @@
         }
       }
     },
-    "deepdetect": {
-      "formula": "deepdetect",
-      "remote": "https://github.com/jolibrain/deepdetect.git",
-      "repo": "jolibrain/deepdetect",
-      "branch": "master",
-      "track": "release",
-      "timeout_minutes": 60,
-      "formula_sha256": "9e1598c5093a5d29c53125bc0d1940f3a0e9cfe8d02407c19d051915a136a184",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v0.30.2",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Tap package pins the official CPU Python wheel (deepdetect-cpu) and PyTorch CPU index; the CUDA wheel/TensorRT runtime is not packaged"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Official deepdetect-cpu Python wheel is cp312 linux_x86_64 only; no macOS wheel"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "No ROCm backend upstream; upstream GPU support is CUDA/TensorRT only"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "No Vulkan backend upstream"
-        }
-      }
-    },
-    "artwork-uploader-for-plex": {
-      "formula": "artwork-uploader-for-plex",
-      "remote": "https://github.com/mscodemonkey/artwork-uploader-plex.git",
-      "repo": "mscodemonkey/artwork-uploader-plex",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 60,
-      "formula_sha256": "ac8f1e1acdfbe38538484a3d618d35ce919e68a3e74139850e8a6307bbb0a615",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v1.7.0",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Python/Flask web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only formula; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Python/Flask web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Python/Flask web application; no Vulkan backend upstream"
-        }
-      }
-    },
-    "openhands": {
-      "formula": "openhands",
-      "remote": "https://github.com/OpenHands/OpenHands.git",
-      "repo": "OpenHands/OpenHands",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 120,
-      "formula_sha256": "8ff8bdce4976105ac6e672e1d787d689cf1fdf3e56e19af43622a54614df95b7",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v1.54.0",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Node/Python agent control center; model inference runs on operator-configured LLM endpoints, no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Node/Python agent control center; no Metal inference backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Node/Python agent control center; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Node/Python agent control center; no Vulkan backend upstream"
-        }
-      }
-    },
     "airconnect": {
       "formula": "airconnect",
       "remote": "https://github.com/philippe44/AirConnect.git",
@@ -2645,44 +2721,6 @@
         }
       }
     },
-    "wygiwyh": {
-      "formula": "wygiwyh",
-      "remote": "https://github.com/eitchtee/WYGIWYH.git",
-      "repo": "eitchtee/WYGIWYH",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 180,
-      "formula_sha256": "6ead37155062255c6562a9ac09d91df9ab6dfbfce3669fa8b6ae0e6e83a7e5d5",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "0.28.0",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Django/Python web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Django/Python web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Django/Python web application; no Vulkan backend upstream"
-        }
-      }
-    },
     "adsb-feeder-image": {
       "formula": "adsb-feeder-image",
       "remote": "https://github.com/dirkhh/adsb-feeder-image.git",
@@ -2718,44 +2756,6 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Python Flask ADS-B setup UI and feeder orchestration; no Vulkan backend upstream"
-        }
-      }
-    },
-    "cloudflare-mesh": {
-      "formula": "cloudflare-mesh",
-      "remote": "https://pkg.cloudflareclient.com/",
-      "repo": "pkg.cloudflareclient.com",
-      "branch": "main",
-      "track": "runtime",
-      "timeout_minutes": 60,
-      "formula_sha256": "2c140f31953d6dcc44e95bf4c9fabe1cd92f5097e4515eb7ba940f00e9ff1c0c",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "2026.9.3927.0",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Proprietary Cloudflare One Client wrapper; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only formula (depends_on :linux); Cloudflare Mesh node client is Linux-only"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Proprietary Cloudflare One Client wrapper; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Proprietary Cloudflare One Client wrapper; no Vulkan backend upstream"
         }
       }
     },
@@ -3098,6 +3098,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Headless backend build disables Vulkan; no Vulkan backend upstream"
+        }
+      }
+    },
+    "pipped": {
+      "formula": "pipped",
+      "remote": "https://github.com/TeamPiped/Piped-Backend.git",
+      "repo": "TeamPiped/Piped-Backend",
+      "branch": "master",
+      "track": "commit",
+      "timeout_minutes": 180,
+      "formula_sha256": "b143738d8c54dbd00995a28aaf37581707a33adb275898c2054935975ac35ab2",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "1.0.20260529230331-git6d0ad06",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no Vulkan backend upstream"
         }
       }
     }

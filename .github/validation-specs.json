@@ -714,25 +714,6 @@
         ]
       }
     },
-    "artlite": {
-      "binaries": [
-        "bin/artlite-server",
-        "bin/artlite-cli",
-        "bin/artlite-bench",
-        "bin/artlite-probe"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/artlite-server",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/artlite-server",
-          "--help"
-        ]
-      }
-    },
     "vaultls": {
       "binaries": [
         "bin/vaultls",
@@ -932,6 +913,107 @@
         ]
       }
     },
+    "deepdetect": {
+      "binaries": [
+        "bin/deepdetect",
+        "bin/deepdetect-serve",
+        "bin/deepdetect-setup"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/deepdetect",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/deepdetect",
+          "--help"
+        ]
+      }
+    },
+    "artwork-uploader-for-plex": {
+      "binaries": [
+        "bin/artwork-uploader-for-plex"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/artwork-uploader-for-plex",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/artwork-uploader-for-plex",
+          "--help"
+        ]
+      }
+    },
+    "openhands": {
+      "binaries": [
+        "bin/openhands"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/openhands",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/openhands",
+          "--help"
+        ]
+      }
+    },
+    "wygiwyh": {
+      "binaries": [
+        "bin/wygiwyh"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/wygiwyh",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/wygiwyh",
+          "--help"
+        ]
+      }
+    },
+    "cloudflare-mesh": {
+      "binaries": [
+        "bin/cloudflare-mesh"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/cloudflare-mesh",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/cloudflare-mesh",
+          "--help"
+        ]
+      }
+    },
+    "artlite": {
+      "binaries": [
+        "bin/artlite-server",
+        "bin/artlite-cli",
+        "bin/artlite-bench",
+        "bin/artlite-probe"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/artlite-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/artlite-server",
+          "--help"
+        ]
+      }
+    },
     "mantisbt": {
       "binaries": [
         "bin/mantisbt"
@@ -1022,56 +1104,6 @@
         ]
       }
     },
-    "deepdetect": {
-      "binaries": [
-        "bin/deepdetect",
-        "bin/deepdetect-serve",
-        "bin/deepdetect-setup"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/deepdetect",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/deepdetect",
-          "--help"
-        ]
-      }
-    },
-    "artwork-uploader-for-plex": {
-      "binaries": [
-        "bin/artwork-uploader-for-plex"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/artwork-uploader-for-plex",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/artwork-uploader-for-plex",
-          "--help"
-        ]
-      }
-    },
-    "openhands": {
-      "binaries": [
-        "bin/openhands"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/openhands",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/openhands",
-          "--help"
-        ]
-      }
-    },
     "airconnect": {
       "binaries": [
         "bin/airupnp",
@@ -1109,22 +1141,6 @@
         ]
       }
     },
-    "wygiwyh": {
-      "binaries": [
-        "bin/wygiwyh"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/wygiwyh",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/wygiwyh",
-          "--help"
-        ]
-      }
-    },
     "adsb-feeder-image": {
       "binaries": [
         "bin/adsb-feeder-image"
@@ -1137,22 +1153,6 @@
         ],
         "help_cmd": [
           "bin/adsb-feeder-image",
-          "--help"
-        ]
-      }
-    },
-    "cloudflare-mesh": {
-      "binaries": [
-        "bin/cloudflare-mesh"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/cloudflare-mesh",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/cloudflare-mesh",
           "--help"
         ]
       }
@@ -1307,6 +1307,22 @@
         ],
         "help_cmd": [
           "bin/mythbackend",
+          "--help"
+        ]
+      }
+    },
+    "pipped": {
+      "binaries": [
+        "bin/pipped"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/pipped",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/pipped",
           "--help"
         ]
       }
