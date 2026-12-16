@@ -114,7 +114,11 @@ class PhotoGallery < Formula
       Photo Gallery serves the web UI and API from the packaged
       frontend (libexec/photo-gallery-app/build) and the /webdav
       endpoint on the same port. There is no authentication upstream:
-      keep the service on loopback behind your own TLS reverse proxy.
+      keep the service on loopback, or behind your own TLS reverse
+      proxy that requires client authentication or equivalent access
+      control before any non-loopback exposure (TLS alone does not
+      identify clients). WebDAV can upload, modify, move or delete
+      files; readonly=true does not restrict WebDAV in this release.
 
       The server resolves ../build relative to its working directory,
       so this launcher cds into the packaged server directory
@@ -182,12 +186,19 @@ class PhotoGallery < Formula
       directory and can be deleted safely (regenerated on scan).
 
       There is NO authentication upstream (no users, no passwords):
-      anyone who can reach the port can browse every collection and,
-      unless a collection is readonly, use WebDAV to upload or modify
-      files. The brew service therefore binds loopback only
-      (127.0.0.1:18028). Front it with your own TLS reverse proxy for
-      any wider exposure; TLS termination is not bundled. Service logs
-      are at #{var}/log/photo-gallery.log.
+      anyone who can reach the port can browse every collection and
+      use WebDAV to upload, modify, move or delete files --
+      `readonly=true` does not restrict WebDAV in this release (it is
+      parsed but never checked on that path). Protect read-only
+      collections at the filesystem level (e.g. a read-only mount or
+      a directory the server user cannot write to), not with
+      `readonly=true`. The brew service therefore binds loopback only
+      (127.0.0.1:18028). For any wider exposure, front it with your
+      own TLS reverse proxy that also requires client authentication
+      or equivalent access control before any non-loopback access;
+      TLS alone only encrypts traffic and does not identify clients.
+      TLS termination is not bundled. Service logs are at
+      #{var}/log/photo-gallery.log.
 
       Collections are defined only by -c command-line flags, in the
       order they should appear in the UI:
@@ -198,7 +209,8 @@ class PhotoGallery < Formula
       (thumbs= may be left to the -t/--thumbs default); db= overrides
       the cache DB location, hide=true keeps a collection out of the
       web UI (WebDAV still serves it), rename=true renames instead of
-      overwriting on WebDAV upload, readonly=true blocks changes.
+      overwriting on WebDAV upload; readonly=true does not restrict
+      WebDAV in this release (see above).
       Run `photo-gallery --help` for the full flag list. The server
       creates the thumbs directory and cache DB on first start; the
       photos path must exist (a missing one only logs a scan error).
@@ -257,6 +269,8 @@ class PhotoGallery < Formula
     assert_match "--cache-thumbnails", help
     assert_match "--workers-info", help
     assert_match "--workers-thumb", help
+    assert_match "client authentication", help
+    assert_match(/readonly=true does not restrict WebDAV/, help)
     assert_match "18028", caveats
 
     version_out = shell_output("#{bin}/photo-gallery --version")
@@ -283,6 +297,10 @@ class PhotoGallery < Formula
     # loopback posture, and the service default collection visible.
     assert_match "ffmpeg@6", caveats
     assert_match(/NO authentication/, caveats)
+    assert_match "client authentication", caveats
+    assert_match(/readonly=true` does not restrict WebDAV/, caveats)
+    refute_match(/readonly=true blocks changes/, caveats)
+    refute_match(/unless a collection is readonly/, caveats)
     assert_match "127.0.0.1:18028", caveats
     assert_match "photo-gallery/photos", caveats
     assert_match("/webdav", caveats)
