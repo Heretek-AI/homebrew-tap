@@ -683,6 +683,36 @@ relocate_phanpy() {
 }
 relocate_phanpy
 
+# MantisBT standalone relocation. The Homebrew keg is the PHP source
+# tree under libexec/app plus a self-locating text launcher; there
+# is no ELF anywhere in the keg. Only three baked absolute paths
+# need rewriting for a standalone host:
+#   * MANTISBT_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx).
+#   * MANTISBT_PHP_FPM: the keg's php@8.5 sbin path -> "php-fpm" from
+#     PATH (the host must provide PHP 8.1-8.5 php-fpm with the mysqli
+#     or pgsql, mbstring and fileinfo extensions).
+#   * MANTISBT_VAR_DEFAULT: the keg var path -> <package>/var/mantisbt
+#     derived from the launcher's own real location (MANTISBT_VAR
+#     still overrides it, like PHANPY_VAR).
+# The launcher already derives libexec/app from readlink -f of its
+# own path, so no libexec rewrite is needed. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_mantisbt() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/mantisbt"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*MANTISBT_NGINX=.*|MANTISBT_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*MANTISBT_PHP_FPM=.*|MANTISBT_PHP_FPM="php-fpm"|' \
+    -e 's|^[[:space:]]*MANTISBT_VAR_DEFAULT=.*|MANTISBT_VAR_DEFAULT="${MANTISBT_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mantisbt}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/php-fpm/state paths)\n' "$launcher"
+}
+relocate_mantisbt
+
 # Mermaid Live Editor standalone relocation. The Homebrew keg is the
 # built static site under libexec/site plus a self-locating text
 # launcher; there is no ELF anywhere in the keg. Only two baked

@@ -108,6 +108,12 @@
       "configurable": true,
       "notes": "Set in the generated var/nutify/app/config/settings.txt (SERVER_HOST = 127.0.0.1, SERVER_PORT = 18039; the packaged copy under libexec/config/settings.txt is the pristine sample); the brew service starts the launcher, which materializes the runtime NUT paths file under var/nutify. Upstream default binds 0.0.0.0:5050. Renumbered from 18030 (collides with dasharr PR #191: 18030 tap-facing, 18031 internal backend) and then from 18033 (kept by the in-flight mybibliotheca wave48c leaf); the live chain is 18032 phanpy PR #198, 18034 icecast PR #197 (pushed), 18035 rybbit PR #199 (pushed; internal 18037/18038) and 18036 lemmy on main, so 18039 is the next free tap-facing port (verified against main and the open yac/photo-gallery/mermaid/dasharr/phanpy/photoview/rybbit/icecast branch registries, none of which claim 18039)."
     },
+    "mantisbt": {
+      "port": 18059,
+      "executable": "mantisbt",
+      "configurable": true,
+      "notes": "Set with MANTISBT_HOST=127.0.0.1 MANTISBT_PORT=18059 in the service environment (launcher defaults); the launcher renders an nginx config serving the PHP tree via php-fpm on a unix socket under var/mantisbt/run (no tap-facing port; the socket is internal). Upstream has no server/port default (Apache/IIS + PHP). Renumbered from 18043: error-pages (PR #222) merged to main owns 18043 permanently. 18059 is the first free tap-facing port >=18059 in the live census (verified 2026-12-16 against main and every open-PR branch registry, all remote branches, and the unpushed wave51c bookshelf/librebooking/notifuse worktree registries): 18043 error-pages (main), 18044 kanidm (main), 18045 prefetcharr (main), 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18053 hickory-dns (main), 18054 photoview (main), 18055 lightrag (main), 18056 overtalkerr (PR #248; timetracker PR #253 also claims it and is renumbering away), 18057 inbox-zero (PR #251; notifuse PR #255 also claims it and is renumbering away), 18058 immich-power-tools (PR #252); no live registry claims 18059."
+    },
     "peergos": {
       "port": 18023,
       "executable": "peergos daemon",

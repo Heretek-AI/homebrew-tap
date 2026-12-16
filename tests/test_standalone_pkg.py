@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import struct
@@ -2200,6 +2201,361 @@ class TestPackagesJson(unittest.TestCase):
         host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
         for soname in bundled_sonames:
             self.assertNotIn(soname, host_clause)
+    def test_mantisbt_php_db_and_port(self):
+        # MantisBT is a PHP web app (no binary, no bundled DB): the
+        # keg stages the source tree under libexec/app (minus the
+        # upstream release exclusions, vendor/ populated by a pinned
+        # composer install) and the launcher supervises the brew
+        # nginx + php@8.5 php-fpm pair. The database stays external
+        # (MySQL/MariaDB or PostgreSQL, created by the web
+        # installer), site config lives under var/mantisbt/config via
+        # MANTIS_CONFIG_FOLDER, and the tap port must be the next free
+        # sequential tap-facing port.
+        formula = (REPO_ROOT / "Formula" / "mantisbt.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-2.0-or-later"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('PHP_FORMULA = "php@8.5"', formula)
+        self.assertIn("depends_on PHP_FORMULA", formula)
+        # The tag archive ships no vendor/; install must populate it
+        # from the pinned composer.lock (build-only composer).
+        self.assertIn('depends_on "composer" => :build', formula)
+        self.assertIn('"vendor/autoload.php"', formula)
+        self.assertIn('libexec/"app"', formula)
+        self.assertIn("MANTIS_CONFIG_FOLDER", formula)
+        self.assertIn("config_inc.php.sample", formula)
+        self.assertIn("admin/install.php", formula)
+        self.assertIn("127.0.0.1:18059", formula)
+        # Upstream's own release exclude_list (build/, tests/,
+        # docbook/, composer files, VCS/CI files) stays out of the keg.
+        self.assertIn("excluded = %w[", formula)
+        for excluded in (".github", "build", "tests", "docbook", "composer.json"):
+            self.assertIn(excluded, formula)
+        # A relative MANTISBT_VAR must be canonicalized after mkdir
+        # and before the php-fpm/nginx spawns: both resolve relative
+        # config/socket paths against their prefix/working directory.
+        canonicalize = 'MANTISBT_VAR_DIR="$(cd "$MANTISBT_VAR" && pwd -P)"'
+        self.assertIn(canonicalize, formula)
+        self.assertLess(
+            formula.index('mkdir -p "$MANTISBT_VAR/config"'),
+            formula.index(canonicalize),
+        )
+        self.assertLess(
+            formula.index(canonicalize),
+            formula.index('"$MANTISBT_PHP_FPM" -y'),
+        )
+        # REST base64 attachments write through
+        # realpath(sys_get_temp_dir()) upstream, which upload_tmp_dir
+        # does not move; open_basedir would then block the write.
+        # Both settings must point at the same tree inside var.
+        self.assertIn(
+            'php_admin_value[upload_tmp_dir] = "$run_fpm/upload-tmp"', formula
+        )
+        self.assertIn('php_admin_value[sys_temp_dir] = "$run_fpm/upload-tmp"', formula)
+        # Supervision must not use `wait -n` (Bash 4.3+): macOS's
+        # system bash 3.2, selected by the env-bash shebang there,
+        # rejects wait options and would kill both daemons at
+        # startup. The launcher polls with kill -0 instead.
+        self.assertIsNone(re.search(r"(?m)^\s*wait\s+-n\b", formula))
+        self.assertIn('kill -0 "$pid"', formula)
+        self.assertIn('wait "$exited_pid"', formula)
+        # Root starts run the php-fpm workers as nobody (php-fpm
+        # rejects a root pool user), with matching ownership/mode
+        # for the socket and the seeded config.
+        self.assertIn('fpm_user="nobody"', formula)
+        self.assertIn("id -gn nobody", formula)
+        self.assertIn("listen.owner = $fpm_user", formula)
+        self.assertIn("listen.mode = 0660", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["mantisbt"]
+        # No explicit version line: brew audit flags one redundant
+        # with the version scanned from the release-<version> tag URL,
+        # so the packages entry must match the tag in the formula URL
+        # (sync_packages_entry derives it via _release_version). Do
+        # not pin the literal version here: an autobump to the next
+        # release tag updates formula and registry together and must
+        # keep passing; the tag comparison below still fails on any
+        # formula/registry disagreement.
+        self.assertIsNone(re.search(r'(?m)^\s*version\s+"', formula))
+        self.assertIn(f"/tags/release-{entry['version']}.tar.gz", formula)
+        self.assertEqual(entry["binaries"], ["bin/mantisbt"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["mantisbt"]["repo"])
+        self.assertEqual(pins["packages"]["mantisbt"]["track"], "release")
+        self.assertEqual(pins["packages"]["mantisbt"]["branch"], "master")
+        # Port agreement: registry, formula service and launcher
+        # default must all be 18059, distinct from every other
+        # registered tap-facing port.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        mantisbt_port = int(ports["services"]["mantisbt"]["port"])
+        self.assertEqual(mantisbt_port, 18059)
+        service = re.search(r'MANTISBT_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), mantisbt_port)
+        launcher_default = re.search(r"MANTISBT_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), mantisbt_port)
+        for name, cfg in ports["services"].items():
+            if name != "mantisbt":
+                self.assertNotEqual(mantisbt_port, int(cfg["port"]), name)
+        # The listed binary is a shell launcher over a text-only keg,
+        # so the publish job must build it --script-only, and the
+        # standalone builder must relocate the baked nginx/php-fpm/
+        # var paths. Relocation is exercised for real (phanpy
+        # pattern): the invocation must exist at top level, and
+        # running the extracted relocate_mantisbt on a launcher
+        # carrying the formula's own generated assignments must
+        # rewrite all three -- including when indented.
+        workflow = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "mantisbt" ]', workflow)
+        # The shadow job re-validates the extracted tarball in a
+        # separate step with its own script-only case list; mantisbt
+        # must be in both lists or re-validation rejects the
+        # text-only package for shipping no ELF binaries.
+        build_workflow = WORKFLOW.read_text(encoding="utf-8")
+        # Union-tolerant: sibling branches may append their own
+        # names to the same alternation (inbox-zero did on rebase),
+        # so match the case line, not the exact alternation text.
+        script_only_case = re.search(
+            r"(?m)^[^\S\n]*[^\n#]*mantisbt[^\n#]*\) script_only=1",
+            build_workflow,
+        )
+        self.assertIsNotNone(
+            script_only_case,
+            "mantisbt must stay in the shadow script-only case list",
+        )
+        self.assertIn("- mantisbt", build_workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_mantisbt\s*$")
+        func = re.search(r"(?ms)^relocate_mantisbt\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("MANTISBT_NGINX", "MANTISBT_PHP_FPM", "MANTISBT_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "mantisbt"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
+                script = stage / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_mantisbt\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('MANTISBT_NGINX="nginx"', relocated)
+                self.assertIn('MANTISBT_PHP_FPM="php-fpm"', relocated)
+                self.assertIn('MANTISBT_VAR_DEFAULT="${MANTISBT_VAR:-', relocated)
+                self.assertIn('/var/mantisbt}"', relocated)
+                self.assertNotIn("__NGINX__", relocated)
+                self.assertNotIn("__PHP_FPM__", relocated)
+                self.assertNotIn("__VAR__", relocated)
+
+    def _prepare_mantisbt_root_stage(self, stage: Path):
+        # Extract the real launcher from the formula and build a stub
+        # nginx/php-fpm + fake UID-0 id/chown environment on `stage`;
+        # shared by the root-worker and umask-077 regressions so the
+        # fixture boilerplate is not duplicated.
+        formula = (REPO_ROOT / "Formula" / "mantisbt.rb").read_text(encoding="utf-8")
+        heredoc = re.search(
+            r"(?ms)^\s*\(libexec/\"mantisbt\"\)\.write <<~'EOS'\n(.*?)^    EOS$",
+            formula,
+        )
+        self.assertIsNotNone(heredoc)
+        launcher_text = (
+            "\n".join(
+                line[6:] if line.startswith(" " * 6) else line
+                for line in heredoc.group(1).splitlines()
+            )
+            + "\n"
+        )
+        # Match the formula renderer's escaping for baked path values
+        # so temporary paths containing $, quotes, backticks or
+        # backslashes stay literal under `set -u` in generated shell.
+        def escape(value: object) -> str:
+            return (
+                str(value)
+                .replace("\\", "\\\\")
+                .replace('"', '\\"')
+                .replace("$", "\\$")
+                .replace("`", "\\`")
+            )
+        libexec = stage / "libexec"
+        (libexec / "app" / "config").mkdir(parents=True)
+        (libexec / "app" / "config" / "config_inc.php.sample").write_text(
+            "<?php // stub sample\n", encoding="utf-8"
+        )
+        (libexec / "nginx-mime.types").write_text("types {}\n", encoding="utf-8")
+
+        def stub(name: str, body: str) -> Path:
+            path = stage / name
+            path.write_text(body, encoding="utf-8")
+            path.chmod(0o755)
+            return path
+
+        stub_fpm = stub(
+            "stub-php-fpm",
+            "#!/usr/bin/env bash\nwhile (($#)); do\n"
+            '  case "$1" in -y) cat "$2"; shift 2 ;; *) shift ;; esac\n'
+            "done\nexec sleep 30\n",
+        )
+        stub_nginx = stub(
+            "stub-nginx",
+            "#!/usr/bin/env bash\nwhile (($#)); do\n"
+            '  case "$1" in -c) cat "$2"; shift 2 ;; *) shift ;; esac\n'
+            "done\n",
+        )
+        fakebin = stage / "fakebin"
+        fakebin.mkdir()
+        chown_log = stage / "chown.log"
+        stub(
+            str(fakebin / "id"),
+            '#!/bin/sh\ncase "$*" in\n'
+            '  "-u") echo 0 ;;\n'
+            '  "-un") echo root ;;\n'
+            '  "-gn nobody") echo nogroup ;;\n'
+            '  "-gn") echo root ;;\n'
+            "  *) exit 1 ;;\n"
+            "esac\n",
+        )
+        stub(
+            str(fakebin / "chown"),
+            f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {shlex.quote(str(chown_log))}\nexit 0\n",
+        )
+        var = stage / "var"
+        launcher = libexec / "mantisbt"
+        launcher.write_text(
+            launcher_text.replace("__VERSION__", "0.0.0-test")
+            .replace("__NGINX__", escape(stub_nginx))
+            .replace("__PHP_FPM__", escape(stub_fpm))
+            .replace("__VAR__", escape(var)),
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
+        env = dict(os.environ)
+        env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
+        env["MANTISBT_VAR"] = str(var)
+        return launcher, var, env, chown_log
+
+    def test_mantisbt_launcher_root_workers(self):
+        # CodeRabbit PR #250: a root start (the documented
+        # standalone-in-LXC deployment) must not render a root
+        # php-fpm pool (php-fpm rejects it), and the supervision
+        # must work under a Bash without `wait -n`. Exercise the
+        # real extracted launcher with a fake UID-0 `id` (and a
+        # recording fake `chown`, so the check runs unprivileged)
+        # plus stub daemons: the nginx stub exits immediately, so
+        # the supervisor's poll loop must reap it, stop the php-fpm
+        # stub, and exit 0 -- all with nobody workers rendered.
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td).resolve()
+            launcher, var, env, chown_log = self._prepare_mantisbt_root_stage(stage)
+            result = run([str(launcher)], env=env, timeout=60)
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            # Root start: nobody workers, never root, with a socket
+            # the pinned nginx worker (also nobody) can reach.
+            self.assertIn("user = nobody", output)
+            self.assertIn("group = nogroup", output)
+            self.assertNotIn("user = root", output)
+            self.assertIn("listen.owner = nobody", output)
+            self.assertIn("listen.group = nogroup", output)
+            self.assertIn("listen.mode = 0660", output)
+            # nginx does not infer the worker group from the user; the
+            # directive must carry the resolved primary group too.
+            self.assertIn("user nobody nogroup;", output)
+            self.assertIn(
+                'php_admin_value[sys_temp_dir] = "'
+                + str(var)
+                + '/run/php-fpm/upload-tmp"',
+                output,
+            )
+            # The seeded config keeps its owner-only mode in the
+            # render path and is handed to the worker user.
+            self.assertTrue((var / "config" / "config_inc.php").is_file())
+            chown_calls = chown_log.read_text(encoding="utf-8")
+            self.assertIn("nobody:nogroup", chown_calls)
+            self.assertIn(str(var / "config" / "config_inc.php"), chown_calls)
+            self.assertIn(str(var / "run" / "php-fpm" / "sessions"), chown_calls)
+
+    def test_mantisbt_root_launcher_umask_077_traversal(self):
+        # CodeRabbit PR #250: a root first start under umask 077
+        # previously left root-owned 0700 state ancestors that nobody
+        # workers could not traverse (restarts did not repair them).
+        # Run the real launcher with fake UID 0 and umask 077 and check
+        # the launcher-owned directories are 0755 while the seeded
+        # config stays 0600.
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td).resolve()
+            launcher, var, env, chown_log = self._prepare_mantisbt_root_stage(stage)
+            result = run(
+                [str(launcher)],
+                env=env,
+                timeout=60,
+                preexec_fn=lambda: os.umask(0o077),
+            )
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertIn("user nobody nogroup;", output)
+            for rel in (
+                "config",
+                "uploads",
+                "run",
+                "run/nginx",
+                "run/php-fpm",
+                "run/php-fpm/upload-tmp",
+                "run/php-fpm/sessions",
+            ):
+                mode = (var / rel).stat().st_mode & 0o777
+                self.assertEqual(
+                    mode,
+                    0o755,
+                    f"{rel} must be traversable by nobody workers (mode {oct(mode)})",
+                )
+            config_mode = (var / "config" / "config_inc.php").stat().st_mode & 0o777
+            self.assertEqual(config_mode, 0o600)
+            self.assertIn("nobody:nogroup", chown_log.read_text(encoding="utf-8"))
+
+    def test_mantisbt_readme_seed_and_disk_guidance(self):
+        # CodeRabbit PR #250 (README section, hand-written prose
+        # outside the generated blocks): the standalone archive has
+        # no seeded config until the launcher first starts, so the
+        # docs must tell readers to start before editing (or copy
+        # from the sample); and on-disk uploads need
+        # $g_absolute_path_default_upload_folder with a trailing
+        # slash, not just the DISK method and the uploads folder.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        section = readme.split("### mantisbt", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("start the launcher once", section)
+        self.assertIn("until that first start", section)
+        self.assertIn("$g_absolute_path_default_upload_folder", section)
+        self.assertIn("trailing slash", section)
+        # The installer-seeded administrator/root login must be changed
+        # before the TLS proxy exposes the service; use US "afterward".
+        self.assertIn("default `administrator` account", section)
+        self.assertIn("password `root`", section)
+        self.assertIn("change that password", section)
+        self.assertIn("before exposing the service", section)
+        self.assertIn("Afterward remove `libexec/app/admin`", section)
+        self.assertNotIn("afterwards", section)
 
     def test_dasharr_layout_and_ports(self):
         # Dasharr's Rust backend serves only the API, so the keg mirrors

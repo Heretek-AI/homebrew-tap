@@ -517,6 +517,22 @@
         ]
       }
     },
+    "mantisbt": {
+      "binaries": [
+        "bin/mantisbt"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/mantisbt",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/mantisbt",
+          "--help"
+        ]
+      }
+    },
     "yac-reader-library": {
       "binaries": [
         "bin/YACReaderLibraryServer"

@@ -147,6 +147,16 @@ end
 """
 
 
+SAMPLE_MANTISBT_FORMULA = """class Mantisbt < Formula
+  desc "PHP-based bug tracker with MySQL, MariaDB or PostgreSQL database"
+  homepage "https://mantisbt.org"
+  url "https://github.com/mantisbt/mantisbt/archive/refs/tags/release-2.29.0.tar.gz"
+  sha256 "add7abd6322914832c5b3c0f534c42078663e54594f994f8d6c7594f6d627cb2"
+  license "GPL-2.0-or-later"
+end
+"""
+
+
 class TestUpdateFormulae(unittest.TestCase):
     def _write_formula(self, tmpdir: str, name: str, content: str) -> Path:
         formula_file = Path(tmpdir) / name
@@ -1244,6 +1254,163 @@ end
                 )
             self.assertFalse(changed)
             self.assertEqual(formula_file.read_text(encoding="utf-8"), pypi_formula)
+    def test_update_upstream_release_formula_mantisbt_release_tag(self):
+        # MantisBT tags are release-<version> (no GitHub Release
+        # objects) and brew derives the version from the tag URL (an
+        # explicit version line is audit-redundant), so the bump must
+        # strip the release- prefix via _release_version (which
+        # sync_packages_entry relies on to derive the version) and
+        # advance url and checksum together.
+        new_tag = "release-2.29.1"
+        new_digest = "c" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": new_tag, "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(f"/tags/{new_tag}.tar.gz", updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("2.29.0", updated)
+            self.assertEqual(update_formulae._url_derived_version(updated), "2.29.1")
+        self.assertEqual(update_formulae._release_version(new_tag), "2.29.1")
+
+    def test_update_upstream_release_formula_tag_only_fallback(self):
+        # CodeRabbit PR #250: mantisbt/mantisbt publishes release-*
+        # tags with no Release objects, so /releases/latest 404s and
+        # a targeted autobump would record no change. The updater must
+        # fall back to the tags API (the same source the formula
+        # livecheck tracks) and record the discovered tag as an
+        # update. urllib raises HTTPError (code 404) for the 404.
+        import urllib.error
+
+        new_tag = "release-2.29.1"
+        new_digest = "d" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    side_effect=urllib.error.HTTPError(
+                        "https://api.github.com/repos/mantisbt/mantisbt/releases/latest",
+                        404,
+                        "Not Found",
+                        {},
+                        None,
+                    ),
+                ),
+                patch(
+                    "update_formulae.get_repo_tags",
+                    return_value=[
+                        {"name": new_tag},
+                        {"name": "release-2.29.0"},
+                    ],
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(f"/tags/{new_tag}.tar.gz", updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("2.29.0", updated)
+            self.assertEqual(update_formulae._url_derived_version(updated), "2.29.1")
+
+    def test_update_upstream_release_formula_tag_only_fallback_picks_newest(self):
+        # Tags-API order is newest-first but not contractual; the
+        # fallback must order numeric tags itself so an unsorted page
+        # still selects the newest tag.
+        import urllib.error
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    side_effect=urllib.error.HTTPError(
+                        "https://api.github.com/repos/mantisbt/mantisbt/releases/latest",
+                        404,
+                        "Not Found",
+                        {},
+                        None,
+                    ),
+                ),
+                patch(
+                    "update_formulae.get_repo_tags",
+                    return_value=[
+                        {"name": "release-2.28.0"},
+                        {"name": "release-2.30.0"},
+                        {"name": "release-2.29.1"},
+                    ],
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value="e" * 64,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("/tags/release-2.30.0.tar.gz", updated)
+
+    def test_update_upstream_release_formula_tag_only_no_tags_means_no_change(self):
+        # A tag-only upstream with no tags at all still records no
+        # change (and must not download anything).
+        import urllib.error
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    side_effect=urllib.error.HTTPError(
+                        "https://api.github.com/repos/mantisbt/mantisbt/releases/latest",
+                        404,
+                        "Not Found",
+                        {},
+                        None,
+                    ),
+                ),
+                patch("update_formulae.get_repo_tags", return_value=[]),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                ) as mock_download,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                )
+            self.assertFalse(changed)
+            mock_download.assert_not_called()
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"),
+                SAMPLE_MANTISBT_FORMULA,
+            )
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
