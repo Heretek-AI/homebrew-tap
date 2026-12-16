@@ -1078,6 +1078,20 @@ end
         self.assertEqual(pins["packages"]["tryton"]["branch"], "develop")
         self.assertIs(pins["packages"]["tryton"]["autoupdate"], False)
 
+    def test_config_empty_when_all_packages_opt_out(self):
+        # An all-disabled ledger is still a successfully parsed ledger:
+        # returning an empty config must not fall back to hardcoded
+        # entries (which would re-enable opted-out packages).
+        ledger = json.dumps(
+            {"packages": {"disabled": {"autoupdate": False, "repo": "x/y"}}}
+        )
+        with (
+            patch("update_formulae.os.path.exists", return_value=True),
+            patch("builtins.open", return_value=io.StringIO(ledger)),
+        ):
+            config = update_formulae.load_config_from_ledger()
+        self.assertEqual(config, {})
+
     def test_update_upstream_commit_formula_refuses_non_github_archive_url(self):
         # A PyPI sdist formula has no GitHub commit-archive url to
         # replace; rewriting only its first sha256 would leave url and

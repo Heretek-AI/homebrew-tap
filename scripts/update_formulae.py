@@ -65,8 +65,7 @@ def load_config_from_ledger():
                     "formulae": [f"{pdata.get('formula', name)}.rb"],
                 }
                 cfg[name] = entry
-            if cfg:
-                return cfg
+            return cfg
         except Exception:
             pass
 
