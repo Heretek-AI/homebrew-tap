@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -32,8 +33,110 @@ def launcher_source() -> str:
     return textwrap.dedent(match.group(1))
 
 
+def admin_helper_source() -> str:
+    text = FORMULA.read_text(encoding="utf-8")
+    match = re.search(r"<<~'KOHAADMIN'\n(.*?)\n\s*KOHAADMIN\n", text, re.DOTALL)
+    assert match, "missing KOHAADMIN heredoc in Formula/koha.rb"
+    return textwrap.dedent(match.group(1))
+
+
+def formula_staging_block() -> str:
+    text = FORMULA.read_text(encoding="utf-8")
+    match = re.search(
+        r'^    koha_src = libexec/"koha-src"\n'
+        r"    koha_src\.mkpath\n"
+        r"    excluded = %w\[debian skel t xt\]\.freeze\n"
+        r".*?"
+        r'^    rm_r koha_src/"\.git" if \(koha_src/"\.git"\)\.exist\?\n',
+        text,
+        re.DOTALL | re.MULTILINE,
+    )
+    assert match, "missing Koha source staging block in Formula/koha.rb"
+    return textwrap.dedent(match.group(0))
+
+
 def make_template(root: Path, name: str, body: str) -> None:
     (root / "share/koha/templates" / name).write_text(body, encoding="utf-8")
+
+
+class TestKohaFormulaStaging(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if shutil.which("ruby") is None:
+            raise unittest.SkipTest("requires ruby")
+
+    def test_install_staging_uses_pathname_enumeration_and_exclusions(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "src"
+            (src / "debian").mkdir(parents=True)
+            (src / "skel").mkdir(parents=True)
+            (src / "t").mkdir(parents=True)
+            (src / "xt").mkdir(parents=True)
+            (src / "C4").mkdir(parents=True)
+            (src / "misc/release_notes").mkdir(parents=True)
+            (src / "misc/translator/po").mkdir(parents=True)
+            (src / "debian/control").write_text("Package: koha\n", encoding="utf-8")
+            (src / "skel/example").write_text("skel\n", encoding="utf-8")
+            (src / "t/test.t").write_text("1;\n", encoding="utf-8")
+            (src / "xt/test.t").write_text("1;\n", encoding="utf-8")
+            (src / "C4/Context.pm").write_text(
+                "package C4::Context; 1;\n", encoding="utf-8"
+            )
+            (src / "Koha.pm").write_text("package Koha; 1;\n", encoding="utf-8")
+            (src / "misc/release_notes/26.11.00.md").write_text(
+                "notes\n", encoding="utf-8"
+            )
+            (src / "misc/translator/po/en.po").write_text(
+                'msgid "x"\n', encoding="utf-8"
+            )
+            (src / "misc/translator/translate.pl").write_text(
+                "#!/usr/bin/perl\n1;\n", encoding="utf-8"
+            )
+            (src / "misc/koha-install-log").write_text("log\n", encoding="utf-8")
+
+            block = root / "staging_block.rb"
+            block.write_text(formula_staging_block(), encoding="utf-8")
+            harness = root / "harness.rb"
+            harness.write_text(
+                "require 'pathname'\n"
+                "require 'fileutils'\n"
+                "root = ARGV.fetch(0)\n"
+                "buildpath = Pathname.new(File.join(root, 'src'))\n"
+                "libexec = Pathname.new(File.join(root, 'libexec'))\n"
+                "def cp_r(src, dst)\n"
+                "  FileUtils.cp_r(src.to_s, dst.to_s)\n"
+                "end\n"
+                "def rm_r(path)\n"
+                "  FileUtils.rm_rf(path.to_s)\n"
+                "end\n"
+                "eval(File.read(ARGV.fetch(1)), binding, ARGV.fetch(1))\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["ruby", str(harness), str(root), str(block)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
+            staged = root / "libexec/koha-src"
+            self.assertTrue((staged / "C4/Context.pm").is_file())
+            self.assertTrue((staged / "Koha.pm").is_file())
+            self.assertTrue((staged / "misc/koha-install-log").is_file())
+            self.assertTrue((staged / "misc/translator/translate.pl").is_file())
+            for excluded in (
+                "debian",
+                "skel",
+                "t",
+                "xt",
+                "misc/release_notes",
+                "misc/translator/po",
+            ):
+                self.assertFalse(
+                    (staged / excluded).exists(),
+                    f"unexpectedly staged excluded path {excluded}",
+                )
 
 
 class TestKohaLauncherRuntime(unittest.TestCase):
@@ -329,6 +432,41 @@ class TestKohaLauncherRuntime(unittest.TestCase):
                 (var / "etc/koha-conf.xml").read_text(encoding="utf-8"),
             )
 
+    def test_setup_escapes_xml_text_values_and_keeps_password_file_plain(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cli = self.build_package(root)
+            env_file = root / "koha.env"
+            values = {
+                "KOHA_DB_PASS": "a<b",
+                "KOHA_ZEBRA_PASS": "z<ebra>",
+                "KOHA_ENCRYPTION_KEY": "key<>\"'",
+                "KOHA_API_SECRET": "api<secret>",
+                "KOHA_BCRYPT_SETTINGS": "$2a$10$bcrypt<settings>",
+            }
+            # koha_value_safe rejects '&' in raw input values, so the
+            # encryption-key case uses '<' and '>' only.
+            self.write_env(env_file, values)
+            result = self.run_koha(cli, ["setup"], {"KOHA_ENV_FILE": str(env_file)})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("configuration ready", result.stdout)
+
+            var = root / "var/koha"
+            conf_text = (var / "etc/koha-conf.xml").read_text(encoding="utf-8")
+            parsed = ET.fromstring(conf_text)
+            self.assertEqual(parsed.findtext(".//pass"), "a<b")
+            self.assertEqual(parsed.findtext(".//zebrapass"), "z<ebra>")
+            self.assertEqual(parsed.findtext(".//encryption_key"), "key<>\"'")
+            self.assertEqual(parsed.findtext(".//api_secret_passphrase"), "api<secret>")
+            self.assertEqual(
+                parsed.findtext(".//bcrypt_settings"), "$2a$10$bcrypt<settings>"
+            )
+            # The Zebra password file is plaintext key:hash, not XML.
+            self.assertEqual(
+                (var / "etc/zebradb/zebra.passwd").read_text(encoding="utf-8"),
+                "kohauser:z<ebra>\n",
+            )
+
     def test_env_and_value_validation_fail_closed_without_secret_echo(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -466,6 +604,142 @@ class TestKohaLauncherRuntime(unittest.TestCase):
             self.assertIn("<database>library</database>", conf)
             self.assertIn("<user>kohauser</user>", conf)
             self.assertIn("<index_name>koha_library</index_name>", conf)
+
+
+class TestKohaAdminInitDbGuard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if shutil.which("perl") is None:
+            raise unittest.SkipTest("requires perl")
+
+    def build_helper(self, root: Path) -> tuple[Path, Path]:
+        helper = root / "koha-admin.pl"
+        helper.write_text(admin_helper_source(), encoding="utf-8")
+        stubs = root / "lib"
+        (stubs / "C4").mkdir(parents=True)
+        (stubs / "Koha/Patron").mkdir(parents=True)
+        (stubs / "C4/Context.pm").write_text(
+            "package C4::Context;\n"
+            "use strict;\n"
+            "use warnings;\n"
+            "sub dbh { return bless {}, 'KohaTest::DBH'; }\n"
+            "sub preference {\n"
+            "  my ($class, $name) = @_;\n"
+            "  return $ENV{KOHA_TEST_VERSION} if $name eq 'Version';\n"
+            "  return undef;\n"
+            "}\n"
+            "sub config { return $ENV{KOHA_TEST_INTRANETDIR}; }\n"
+            "package KohaTest::DBH;\n"
+            "sub selectrow_array { return $ENV{KOHA_TEST_TABLE_COUNT}; }\n"
+            "1;\n",
+            encoding="utf-8",
+        )
+        (stubs / "C4/Installer.pm").write_text(
+            "package C4::Installer;\n"
+            "use strict;\n"
+            "use warnings;\n"
+            "sub new { return bless {}, shift; }\n"
+            "sub load_db_schema {\n"
+            "  my $marker = $ENV{KOHA_TEST_SCHEMA_MARKER};\n"
+            "  if (defined $marker) {\n"
+            "    open my $fh, '>>', $marker or die $!;\n"
+            '    print {$fh} "load_db_schema\\n";\n'
+            "    close $fh;\n"
+            "  }\n"
+            "  return $ENV{KOHA_TEST_SCHEMA_ERROR};\n"
+            "}\n"
+            "sub set_marcflavour_syspref { return 1; }\n"
+            "sub load_sql_in_order { return ('en', []); }\n"
+            "sub set_version_syspref { return 1; }\n"
+            "sub set_languages_syspref { return 1; }\n"
+            "1;\n",
+            encoding="utf-8",
+        )
+        for package in (
+            "Koha",
+            "Koha::Database",
+            "Koha::Libraries",
+            "Koha::Library",
+            "Koha::Patrons",
+            "Koha::Patron",
+            "Koha::Patron::Categories",
+            "Koha::Patron::Category",
+        ):
+            path = stubs / f"{package.replace('::', '/')}.pm"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"package {package};\n1;\n", encoding="utf-8")
+        mysql = root / "koha-src/installer/data/mysql"
+        (mysql / "en/mandatory").mkdir(parents=True)
+        (mysql / "en/mandatory/mandatory.sql").write_text("-- stub\n", encoding="utf-8")
+        (mysql / "en/marcflavour/marc21/mandatory").mkdir(parents=True)
+        (mysql / "en/marcflavour/marc21/mandatory/marc21.sql").write_text(
+            "-- stub\n", encoding="utf-8"
+        )
+        return helper, stubs
+
+    def run_init_db(
+        self, helper: Path, stubs: Path, root: Path, extra_env: dict | None = None
+    ) -> tuple[subprocess.CompletedProcess, Path]:
+        marker = root / "schema-loads.txt"
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("KOHA_TEST_") and not k.startswith("PERL5LIB")
+        }
+        env.update(
+            {
+                "PERL5LIB": str(stubs),
+                "KOHA_TEST_INTRANETDIR": str(root / "koha-src"),
+                "KOHA_TEST_SCHEMA_MARKER": str(marker),
+            }
+        )
+        env.update(extra_env or {})
+        result = subprocess.run(
+            ["perl", str(helper), "init-db"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+        return result, marker
+
+    def test_only_verified_empty_database_gets_schema_initialization(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            helper, stubs = self.build_helper(root)
+
+            fresh, marker = self.run_init_db(
+                helper, stubs, root, {"KOHA_TEST_TABLE_COUNT": "0"}
+            )
+            self.assertEqual(fresh.returncode, 0, fresh.stderr)
+            self.assertIn("database schema initialized", fresh.stdout)
+            self.assertEqual(marker.read_text(encoding="utf-8"), "load_db_schema\n")
+
+            for label, extra in (
+                ("partial", {"KOHA_TEST_TABLE_COUNT": "12"}),
+                ("unknown", {}),
+                ("nonnumeric", {"KOHA_TEST_TABLE_COUNT": "many"}),
+                ("unversioned", {"KOHA_TEST_TABLE_COUNT": "100"}),
+            ):
+                marker.unlink(missing_ok=True)
+                result, marker = self.run_init_db(helper, stubs, root, extra)
+                self.assertNotEqual(result.returncode, 0, label)
+                self.assertIn("refusing", result.stderr, label)
+                self.assertFalse(marker.exists(), f"{label} called load_db_schema")
+
+            marker.unlink(missing_ok=True)
+            initialized, marker = self.run_init_db(
+                helper,
+                stubs,
+                root,
+                {
+                    "KOHA_TEST_TABLE_COUNT": "100",
+                    "KOHA_TEST_VERSION": VERSION,
+                },
+            )
+            self.assertEqual(initialized.returncode, 0, initialized.stderr)
+            self.assertIn("already initialized", initialized.stdout)
+            self.assertFalse(marker.exists())
 
 
 if __name__ == "__main__":

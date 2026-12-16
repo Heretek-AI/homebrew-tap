@@ -55,14 +55,14 @@ class Koha < Formula
     koha_src = libexec/"koha-src"
     koha_src.mkpath
     excluded = %w[debian skel t xt].freeze
-    Dir[buildpath/"*"].each do |path|
+    Pathname.glob(buildpath/"*").each do |path|
       name = path.basename.to_s
       next if excluded.include?(name)
 
       if name == "misc"
         misc = koha_src/"misc"
         misc.mkpath
-        Dir[path/"*"].each do |child|
+        Pathname.glob(path/"*").each do |child|
           child_name = child.basename.to_s
           next if %w[release_notes].include?(child_name)
 
@@ -70,7 +70,7 @@ class Koha < Formula
             # Keep the translator scripts but skip the 702 MB PO
             # catalogue (English templates are installed).
             (misc/"translator").mkpath
-            Dir[child/"*"].each do |entry|
+            Pathname.glob(child/"*").each do |entry|
               next if entry.basename.to_s == "po"
 
               cp_r entry, misc/"translator"/entry.basename
@@ -242,7 +242,7 @@ class Koha < Formula
       # are hex (or htpasswd bcrypt), which only contains $./A-Za-z0-9.
       koha_value_safe() {
         local name="$1" value="$2"
-        if [[ -z "$value" || "$value" == *$'\n'* || "$value" == *'|'* || "$value" == *'&'* || "$value" == *'\'* ]]; then
+        if [[ -z "$value" || "$value" == *$'\n'* || "$value" == *'|'* || "$value" == *'&'* || "$value" == *\\* ]]; then
           koha_die "unsafe ${name} value (must be non-empty single-line without | & or backslash)"
         fi
       }
@@ -308,7 +308,27 @@ class Koha < Formula
         fi
       }
 
+      # Escape XML text for a sed replacement expression. koha_value_safe
+      # already rejects '&', '|', newline and backslash, but values may
+      # still contain '<' or '>'; the emitted entities contain '&', which
+      # sed would interpret as the matched placeholder unless escaped.
+      koha_xml_sed_escape() {
+        local value="$1"
+        shopt -u patsub_replacement 2>/dev/null || true
+        value="${value//&/&amp;}"
+        value="${value//</&lt;}"
+        value="${value//>/&gt;}"
+        value="${value//&/\\&}"
+        printf '%s' "$value"
+      }
+
       koha_render_koha_conf() {
+        local db_pass zebra_pass bcrypt_settings encryption_key api_secret
+        db_pass="$(koha_xml_sed_escape "$KOHA_DB_PASS")"
+        zebra_pass="$(koha_xml_sed_escape "$KOHA_ZEBRA_PASS")"
+        bcrypt_settings="$(koha_xml_sed_escape "$KOHA_BCRYPT_SETTINGS")"
+        encryption_key="$(koha_xml_sed_escape "$KOHA_ENCRYPTION_KEY")"
+        api_secret="$(koha_xml_sed_escape "$KOHA_API_SECRET")"
         local sed_args=(
           -e "s|__DB_TYPE__|mysql|g"
           -e "s|__ELASTICSEARCH_INDEX_____DB_NAME__|koha_${KOHA_DB_NAME}|g"
@@ -316,7 +336,7 @@ class Koha < Formula
           -e "s|__DB_HOST__|${KOHA_DB_HOST}|g"
           -e "s|__DB_PORT__|${KOHA_DB_PORT}|g"
           -e "s|__DB_USER__|${KOHA_DB_USER}|g"
-          -e "s|__DB_PASS__|${KOHA_DB_PASS}|g"
+          -e "s|__DB_PASS__|${db_pass}|g"
           -e "s|__DB_USE_TLS__|no|g"
           -e "s|__DB_TLS_CA_CERTIFICATE__||g"
           -e "s|__DB_TLS_CLIENT_CERTIFICATE__||g"
@@ -342,7 +362,7 @@ class Koha < Formula
           -e "s|__ZEBRA_MARC_FORMAT__|marc21|g"
           -e "s|__ZEBRA_LANGUAGE__|en|g"
           -e "s|__ZEBRA_USER__|kohauser|g"
-          -e "s|__ZEBRA_PASS__|${KOHA_ZEBRA_PASS}|g"
+          -e "s|__ZEBRA_PASS__|${zebra_pass}|g"
           -e "s|__ZEBRA_AUTH_CFG__|zebra-authorities-dom.cfg|g"
           -e "s|__ZEBRA_BIB_CFG__|zebra-biblios-dom.cfg|g"
           -e "s|__AUTH_RETRIEVAL_CFG__|marc21-retrieval-info-auth-dom.xml|g"
@@ -359,10 +379,10 @@ class Koha < Formula
           -e "s|__SMTP_PASSWORD__||g"
           -e "s|__SMTP_DEBUG__|0|g"
           -e "s|__FONT_DIR__|/usr/share/fonts/truetype/dejavu|g"
-          -e "s|__BCRYPT_SETTINGS__|${KOHA_BCRYPT_SETTINGS}|g"
-          -e "s|__ENCRYPTION_KEY__|${KOHA_ENCRYPTION_KEY}|g"
-          -e "s|__API_SECRET__|${KOHA_API_SECRET}|g"
-          -e "s|<api_secret_passphrase>CHANGEME</api_secret_passphrase>|<api_secret_passphrase>${KOHA_API_SECRET}</api_secret_passphrase>|g"
+          -e "s|__BCRYPT_SETTINGS__|${bcrypt_settings}|g"
+          -e "s|__ENCRYPTION_KEY__|${encryption_key}|g"
+          -e "s|__API_SECRET__|${api_secret}|g"
+          -e "s|<api_secret_passphrase>CHANGEME</api_secret_passphrase>|<api_secret_passphrase>${api_secret}</api_secret_passphrase>|g"
           -e "s|<upload_path></upload_path>|<upload_path>${KOHA_VAR}/uploads</upload_path>|g"
           -e "s|<tmp_path></tmp_path>|<tmp_path>${KOHA_VAR}/tmp</tmp_path>|g"
         )
@@ -570,14 +590,18 @@ class Koha < Formula
           my $count = $dbh->selectrow_array(
               q{SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()}
           );
-          $count //= 0;
-          if ( $count >= 70 ) {
-              my $version = eval { C4::Context->preference('Version') };
-              if ($version) {
-                  print "koha: database schema already initialized (Version $version)\n";
-                  exit 0;
+          koha_fail("could not determine existing table count for the selected database; refusing to initialize")
+              unless defined $count && $count =~ /\A\d+\z/;
+          unless ( $count == 0 ) {
+              if ( $count >= 70 ) {
+                  my $version = eval { C4::Context->preference('Version') };
+                  if ($version) {
+                      print "koha: database schema already initialized (Version $version)\n";
+                      exit 0;
+                  }
+                  koha_fail("database has $count tables but no Koha Version preference; refusing to overwrite");
               }
-              koha_fail("database has $count tables but no Koha Version preference; refusing to overwrite");
+              koha_fail("database has $count existing tables; refusing to initialize against a nonempty database");
           }
           my $installer = C4::Installer->new;
           my $error     = $installer->load_db_schema;
