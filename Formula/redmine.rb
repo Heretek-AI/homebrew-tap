@@ -16,7 +16,7 @@ class Redmine < Formula
   end
 
   # Build-only toolchain for the native gems in the production bundle
-  # (none of it is needed at runtime):
+  # (none of them are linked at runtime):
   #   * commonmarker 2.x compiles a Rust extension whose rb-sys build
   #     script runs bindgen, which needs libclang from the keg-only
   #     llvm formula. cargo/rustc come from the keg-only rust formula:
@@ -24,7 +24,11 @@ class Redmine < Formula
   #     `bundle install`, a network fetch bottles must not depend on.
   #   * nokogiri builds its packaged libxml2/libxslt from .tar.xz
   #     archives and mini_portile2 shells out to xzcat from the
-  #     keg-only xz formula.
+  #     keg-only xz formula — but no vendored .so links liblzma, so
+  #     after the build xz is uninstalled by test-bot and must not be
+  #     a runtime dependency (`brew linkage --test` in PR #230 flagged
+  #     the stale opt/xz/lib/liblzma.5.dylib reference that a runtime
+  #     declaration would leave behind).
   # Declaring them (instead of relying on whatever the builder image
   # happens to carry) puts their bin dirs on the build PATH, so the
   # bundle install is hermetic and identical on Linux and macOS. Both
@@ -36,11 +40,23 @@ class Redmine < Formula
   depends_on "xz" => :build
 
   # The pg gem links libpq when it builds from source (the precompiled
-  # linux gem bundles its own libpq copy); declare it runtime-side so
-  # the bottle builders install it and its pg_config is on hand during
-  # `bundle install` instead of only on developer machines that happen
-  # to have libpq linked already.
+  # linux gem bundles its own libpq copy) and the from-source puma
+  # extension links the packaged openssl@4; declare both runtime-side
+  # so the bottle builders install them and their headers/pg_config
+  # are on hand during `bundle install` instead of only on developer
+  # machines that happen to have them linked already. (Without the
+  # openssl@4 declaration `brew linkage --test` flags it as an
+  # indirect dependency with linkage — seen in both PR #230 bottle
+  # logs — and without libpq the from-source pg build has nothing to
+  # link.) The natively compiled extensions resolve only against these
+  # declared runtime libraries plus libruby itself: they carry no
+  # reference to the xz, llvm, rust or zlib-ng-compat build cells, so
+  # none of those may be declared runtime-side (test-bot uninstalls
+  # build-only kegs after bottling; any remaining reference then
+  # fails `brew linkage --test`, as the stale liblzma reference did
+  # on macOS in PR #230).
   depends_on "libpq"
+  depends_on "openssl@4"
 
   # The packaged gems are built for ruby@3.4 (the keg-only 3.4 line;
   # Redmine 7.0.4 accepts Ruby >= 3.2, < 4.1, and 3.4 keeps the native
@@ -119,6 +135,12 @@ class Redmine < Formula
     RUBY
 
     ENV["BUNDLE_WITHOUT"] = "development:test"
+    # Install the bundle into the buildpath tree so it can be staged
+    # into the keg below: BUNDLE_PATH must be an absolute path, and an
+    # out-of-tree directory would never reach the keg (the bundle
+    # install in PR #230 wrote outside buildpath, the staged
+    # redmine-app/vendor carried no bundle at all, and the test's
+    # puma/pg .so glob matched nothing on macOS).
     ENV["BUNDLE_PATH"] = (buildpath/"vendor/bundle").to_s
     bundle = ruby.dirname/"bundle"
     system bundle, "install", "--jobs=4"
@@ -490,16 +512,17 @@ class Redmine < Formula
     # 1. Dynamic Linker & ABI Audit on representative native gems.
     #    (The pg extension lives at lib/3.4/pg_ext.so in the
     #    precompiled gem and at lib/pg_ext.so in a from-source build,
-    #    so glob the vendored bundle rather than one layout.)
-    puma_so = Dir[libexec/"redmine-app/vendor/bundle/**/puma_http11.so"].first
-    pg_so = Dir[libexec/"redmine-app/vendor/bundle/**/pg_ext.so"].first
-    [puma_so, pg_so].each do |so|
-      assert so, "expected a vendored native gem extension in the keg"
+    #    so glob the vendored bundle rather than one layout; on macOS
+    #    the extensions are .bundle files, on Linux .so.)
+    puma_ext = Dir[libexec/"redmine-app/vendor/bundle/**/puma_http11.{so,bundle}"].first
+    pg_ext = Dir[libexec/"redmine-app/vendor/bundle/**/pg_ext.{so,bundle}"].first
+    [puma_ext, pg_ext].each do |ext|
+      assert ext, "expected a vendored native gem extension in the keg"
       if OS.linux?
-        out = shell_output("ldd #{so} 2>&1")
+        out = shell_output("ldd #{ext} 2>&1")
         refute_match(/not found/, out)
       elsif OS.mac?
-        out = shell_output("otool -L #{so}")
+        out = shell_output("otool -L #{ext}")
         refute_match(/not found/, out)
       end
     end
