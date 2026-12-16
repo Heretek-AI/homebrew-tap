@@ -739,6 +739,73 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- prefetcharr", workflow)
 
+    def test_notifuse_registration_and_port(self):
+        # Notifuse is a Go + PostgreSQL email-marketing server
+        # whose binary resolves console/dist,
+        # notification_center/dist and the web-analytics SDK
+        # relative to its working directory (the fider /app
+        # pattern), so the keg mirrors that tree under
+        # libexec/notifuse-app and bin/notifuse cds there. Tap
+        # port 18061 is the first free port at or above 18061 in
+        # the live census (renumbered from 18056: overtalkerr
+        # PR #248 claims 18056; 18055 lightrag PR #241). Migrations are
+        # compiled into the binary and run at startup, so there
+        # is deliberately no migrate step. v45.1 is BUSL-1.1 for
+        # the main work and AGPL-3.0-or-later for
+        # web_analytics_sdk/ only.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["notifuse"]
+        formula = (REPO_ROOT / "Formula" / "notifuse.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "notifuse")
+        self.assertEqual(entry["repo"], "Notifuse/notifuse")
+        self.assertEqual(
+            entry["binaries"], ["bin/notifuse", "libexec/notifuse-app/server"]
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["notifuse"]["repo"])
+        self.assertEqual(pins["packages"]["notifuse"]["track"], "release")
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["notifuse"]["port"], 18061)
+        self.assertIs(ports["services"]["notifuse"]["configurable"], True)
+        self.assertIn("18055 lightrag (PR #241", ports["services"]["notifuse"]["notes"])
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["notifuse"]["binaries"],
+            ["bin/notifuse", "libexec/notifuse-app/server"],
+        )
+        self.assertIn('license all_of: ["BUSL-1.1", "AGPL-3.0-or-later"]', formula)
+        self.assertIn('depends_on "node@22" => :build', formula)
+        self.assertIn('libexec/"notifuse-app"', formula)
+        self.assertIn("GeoLite2-City.mmdb", formula)
+        self.assertIn("SECRET_KEY", formula)
+        self.assertIn("DB_SSLMODE=disable", formula)
+        self.assertIn("PostgreSQL 17 or newer", formula)
+        self.assertIn("18061", formula)
+        self.assertNotIn("18055", formula)
+        self.assertIn("18061", entry["note"])
+        self.assertIn("18061", ports["services"]["notifuse"]["notes"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- notifuse", workflow)
+
     def test_phanpy_static_site_and_port(self):
         # Phanpy is a pure static Vite/Preact PWA (hash-based URLs,
         # no server process, database, or server-side state), built
