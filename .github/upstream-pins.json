@@ -62,6 +62,44 @@
         }
       }
     },
+    "gamevault": {
+      "formula": "gamevault",
+      "remote": "https://github.com/Phalcode/gamevault-backend.git",
+      "repo": "Phalcode/gamevault-backend",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "db894d6398e5b812507e0a22cb82ad0780ac2f30263a493ce2f9ffbd58f911c6",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "17.2.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node server; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node server; no Vulkan backend upstream"
+        }
+      }
+    },
     "cal-com": {
       "formula": "cal-com",
       "remote": "https://github.com/calcom/cal.com.git",
