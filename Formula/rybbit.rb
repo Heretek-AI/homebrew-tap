@@ -475,12 +475,24 @@ class Rybbit < Formula
           rybbit_cleanup() {
             local pid
             local job_pids
+            local seen_pids=" "
             job_pids="$(jobs -p)"
-            # Word-splitting $job_pids is intended: it is a
-            # newline-separated list of bare PIDs.
+            # Signal each child once: the PID variables duplicate
+            # the `jobs -p` entries, and a second SIGTERM would make
+            # the backend force-exit immediately instead of draining
+            # its queues (upstream shutdown handling). `jobs -p` is
+            # retained so cleanup still covers a child terminated
+            # between its spawn and its PID assignment. Word-splitting
+            # $job_pids is intended: it is a newline-separated list
+            # of bare PIDs.
             # shellcheck disable=SC2086
             for pid in "$backend_pid" "$client_pid" "$frontend_pid" $job_pids; do
-              [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
+              [[ -n "$pid" ]] || continue
+              case "$seen_pids" in
+                *" $pid "*) continue ;;
+              esac
+              seen_pids="$seen_pids$pid "
+              kill "$pid" 2>/dev/null || true
             done
           }
           trap rybbit_cleanup EXIT
