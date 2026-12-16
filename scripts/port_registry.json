@@ -36,6 +36,12 @@
       "configurable": true,
       "notes": "Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435."
     },
+    "itop": {
+      "port": 18050,
+      "executable": "itop",
+      "configurable": true,
+      "notes": "Set with ITOP_HOST=127.0.0.1 ITOP_PORT=18050 in the service environment (launcher defaults); the launcher renders an nginx + php-fpm config serving the mutable web tree materialized at var/itop/web, with php-fpm on a unix socket under var/itop/run/php-fpm.sock (not a tap-facing port). Upstream has no server/port knob (Apache/IIS/nginx+PHP-FPM with an external MariaDB/MySQL, documented upstream). Renumbered from 18043 under the parent ruling for the 18043 collision: the live chain is 18040 keila (PR #207), 18041 claper (PR #209), 18042 taggarr (PR #208), 18043 error-pages (PR #222, earliest pushed, keeps it), 18044 kanidm (main), 18045 prefetcharr (PR #226, pushed, reserved-only), 18046 whisper-asr-webservice (PR #223, renumbered, pushed), 18047 soularr (PR #224, renumber in flight), 18048 gamehub-backlog (renumber in flight) and 18049 stremio-service (in flight), so 18050 is the next free sequential tap-facing port (verified live at push time against main (18039 nutify, 18053 hickory-dns, 18054 photoview) and all open-PR branch registries plus wave50c sibling registries; 18037/18038 are rybbit's internal ports, 18022 is openregex's internal backend port)."
+    },
     "hickory-dns": {
       "port": 18053,
       "executable": "hickory-dns",

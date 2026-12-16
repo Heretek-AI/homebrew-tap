@@ -21,6 +21,7 @@ from update_formulae import (
     asset_role,
     find_latest_release_with_assets,
     find_matching_asset,
+    generic_asset_role,
     is_asset_allowed,
     sd_asset_role,
 )
@@ -371,6 +372,50 @@ class TestUpdateFormulae(unittest.TestCase):
             sd_asset_role("sd-master-6b3edaa-bin-Darwin-macOS-26.7.2-arm64.zip"),
         )
 
+    def test_generic_asset_role_strips_itop_build_number(self):
+        self.assertEqual(
+            generic_asset_role("iTop-3.3.0-1-21956.zip"),
+            generic_asset_role("iTop-3.3.0-2-21957.zip"),
+        )
+
+    def test_replace_release_assets_matches_itop_build_change(self):
+        content = (
+            '  url "https://github.com/Combodo/iTop/releases/download/'
+            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+            '  version "3.3.0-1"\n'
+            f'  sha256 "{"a" * 64}"\n'
+        )
+        updated, matched = update_formulae._replace_release_assets_for_repo(
+            content,
+            "Combodo/iTop",
+            "3.3.0-2",
+            {"iTop-3.3.0-2-21957.zip": "b" * 64},
+        )
+        self.assertEqual(matched, 1)
+        self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+        self.assertIn(f'sha256 "{"b" * 64}"', updated)
+        # The matched replacement must also advance the pinned explicit
+        # version: URL+sha alone would leave version "3.3.0-1" claiming
+        # the old release while serving the new asset.
+        self.assertIn('version "3.3.0-2"', updated)
+        self.assertNotIn('version "3.3.0-1"', updated)
+
+    def test_replace_release_assets_preserves_versionless_formula(self):
+        content = (
+            '  url "https://github.com/Combodo/iTop/releases/download/'
+            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+            f'  sha256 "{"a" * 64}"\n'
+        )
+        updated, matched = update_formulae._replace_release_assets_for_repo(
+            content,
+            "Combodo/iTop",
+            "3.3.0-2",
+            {"iTop-3.3.0-2-21957.zip": "b" * 64},
+        )
+        self.assertEqual(matched, 1)
+        self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+        self.assertNotIn("version ", updated)
+
     def test_find_matching_asset_respects_rules(self):
         rules = update_formulae.get_asset_rules("rocmfpx.rb")
         asset_shas = {
@@ -476,6 +521,88 @@ end
             self.assertIn("a" * 64, updated)
             self.assertIn("v2.3.0/colibri-v2.3.0-linux-x86_64.tar.gz", updated)
             self.assertIn("b" * 64, updated)
+
+    def test_update_multi_asset_release_formula_advances_explicit_version(self):
+        # Thread 40E0 (CodeRabbit PR #228): the multi-asset caller shares
+        # _replace_release_assets_for_repo with the upstream-release asset
+        # fallback, so when the matched-release replacement advances an
+        # explicit version line to the release version, a versioned
+        # multi-asset formula must end up on the new tag too — not keep
+        # serving the new assets while claiming the old version.
+        sample_itop = (
+            '  url "https://github.com/Combodo/iTop/releases/download/'
+            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+            '  version "3.3.0-1"\n'
+            f'  sha256 "{"a" * 64}"\n'
+        )
+        fake_release = {
+            "tag_name": "3.3.0-2",
+            "assets": [
+                {
+                    "name": "iTop-3.3.0-2-21957.zip",
+                    "browser_download_url": "https://github.com/Combodo/iTop/releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip",
+                    "digest": "sha256:" + "b" * 64,
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "itop.rb", sample_itop)
+            with patch("update_formulae.get_latest_release", return_value=fake_release):
+                changed = update_formulae.update_multi_asset_release_formula(
+                    str(formula_file),
+                    "Combodo/iTop",
+                    dry_run=False,
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+            self.assertIn(f'sha256 "{"b" * 64}"', updated)
+            self.assertIn('version "3.3.0-2"', updated)
+            self.assertNotIn('version "3.3.0-1"', updated)
+
+    def test_update_upstream_release_formula_advances_explicit_asset_version(self):
+        # Thread 40E0 (CodeRabbit PR #228): the upstream-release fallback
+        # also routes release-asset pairs for the same repo through
+        # _replace_release_assets_for_repo, so a versioned formula whose
+        # only change is a release asset must still advance its explicit
+        # version line to the matched release (here 3.3.0-1 -> 3.3.0-2).
+        sample_itop = (
+            '  url "https://github.com/Combodo/iTop/releases/download/'
+            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+            '  version "3.3.0-1"\n'
+            f'  sha256 "{"a" * 64}"\n'
+        )
+        fake_release = {
+            "tag_name": "3.3.0-2",
+            "name": "3.3.0-2",
+            "assets": [
+                {
+                    "name": "iTop-3.3.0-2-21957.zip",
+                    "browser_download_url": "https://github.com/Combodo/iTop/releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip",
+                    "digest": "sha256:" + "b" * 64,
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "itop.rb", sample_itop)
+            with (
+                patch("update_formulae.get_latest_release", return_value=fake_release),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value="c" * 64,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file),
+                    "Combodo/iTop",
+                    dry_run=False,
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+            self.assertIn(f'sha256 "{"b" * 64}"', updated)
+            self.assertIn('version "3.3.0-2"', updated)
+            self.assertNotIn('version "3.3.0-1"', updated)
 
     def test_update_upstream_release_formula_phanpy_version_between_url_and_sha(self):
         # CodeRabbit PR #198: phanpy carries an explicit version line
