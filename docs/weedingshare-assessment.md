@@ -129,14 +129,22 @@ plus the live docs site and a listen-address probe (§3), on
   and the expected project path resolves inside it
   (`Memtly.Core/Memtly.Core.csproj`, `net10.0`). A resource stage
   into `buildpath/Memtly.Core` would satisfy the frontend
-  `CheckMemtlyCoreExists` hard-error path — but it does not survive
-  the submodule `npm ci` step: upstream's `Memtly.Core.csproj`
-  (`NpmInstall`, `BuildAssetsProd`) shells out to `npm ci` inside the
-  staged Core directory, the unhardened network fetch the hardening
-  test cannot see (§5). Combined with the tap's first `.NET` runtime
+  `CheckMemtlyCoreExists` hard-error path — but the submodule build
+  still shells out to `npm ci`: upstream's `Memtly.Core.csproj`
+  (`NpmInstall`, `BuildAssetsProd`) runs `npm ci` inside the staged
+  Core directory during `dotnet build` (§5). A formula CAN shape that
+  fetch via `npm_config_maxsockets` / `npm_config_fetch_retries` /
+  `npm_config_fetch_retry_mintimeout` in the install env (MSBuild
+  `Exec` inherits process env), so the fetch is not inherently
+  unhardened — but the hardening test scans `Formula/*.rb` for
+  literal flags and cannot inspect that process, so env-var shaping
+  does not satisfy the test's literal flag requirement (honest
+  limitation, same class as `tap_pkg_update` latest-resolution).
+  Combined with the tap's first `.NET` runtime
   precedent, the un-anchored loopback port (§3), and the
   secret-refusing launcher invention (§4), this is rejected alongside
-  the git-clone shape — not as a genuine standalone path.
+  the git-clone shape — not as a genuine standalone path, and the
+  npm fetch is not itself the standalone rejection reason.
 - **A git-clone formula is mechanically possible and still rejected.**
   Homebrew's `GitDownloadStrategy` does recurse submodules when
   `.gitmodules` is present (verified in the installed brew source,
@@ -235,12 +243,15 @@ for the installer alternative; not the sole verdict.
   targets run `npm ci` (`NpmInstall`) and `npm run production`
   (`BuildAssetsProd`) in the Core project directory during
   `dotnet build` — upstream's Dockerfile installs Node 22 for
-  exactly this. A formula cannot apply this tap's npm fetch
-  hardening (`--maxsockets 1`, fetch retries; `CONTRIBUTING.md`) to
-  an `Exec` inside a submodule project file without patching
-  upstream build files, and the hardening test scans
-  `Formula/*.rb`, so the unhardened `npm ci` would be invisible to
-  it. NuGet restore (`--locked-mode` in the Dockerfile, lockfiles
+  exactly this. A formula CAN shape that fetch via
+  `npm_config_maxsockets` / `npm_config_fetch_retries` /
+  `npm_config_fetch_retry_mintimeout` in the install env (MSBuild
+  `Exec` inherits process env, no upstream-file patch needed) — but
+  the hardening test scans `Formula/*.rb` for literal flags and
+  cannot inspect that process, so env-var shaping does not satisfy
+  the test's literal flag requirement (same class as
+  `tap_pkg_update` latest-resolution). NuGet restore
+  (`--locked-mode` in the Dockerfile, lockfiles
   shipped) and npm both need build-time network.
 - **State is content-root-relative** (`UseContentRoot(cwd)`;
   `./config/memtly.db`, uploads/thumbnails under the working
@@ -255,10 +266,14 @@ for the installer alternative; not the sole verdict.
   the archive's `Memtly.Core/` is empty and the csproj hard-errors
   without the submodule. This is the tap-standard shape; its
   insufficiency is the first blocker. A pinned `Memtly.Core` archive
-  staged as a resource would supply the missing sources but still
-  leaves the unhardened submodule `npm ci`, the first-`.NET`
-  precedent, the un-anchored port, and the secret-refusing launcher
-  (§§3–5).
+  staged as a resource would supply the missing sources, and the
+  submodule `npm ci` fetch CAN be shaped from the formula via
+  `npm_config_*` env (see §2) — it is not inherently unhardened and
+  is not the standalone rejection reason. What still blocks is the
+  combination of the first-`.NET` precedent, the un-anchored port,
+  and the secret-refusing launcher (§§3–5), plus the honest
+  limitation that env-var shaping does not satisfy the hardening
+  test's literal flag requirement.
 - **Git clone + submodule build + `ASPNETCORE_URLS` loopback env:**
   the clone mechanism exists in brew, but the env override is
   verified ignored (§3). No supported loopback bind exists.
@@ -266,7 +281,8 @@ for the installer alternative; not the sole verdict.
   expressible in the abstract, rejected in fact — it combines this
   tap's first git+submodule formula (no `sha256` pinning story),
   a source-patched listen port with no registry-anchorable
-  declaration, the invisible unhardened submodule `npm ci`, the
+  declaration, the submodule `npm ci` whose env-var shaping does not
+  satisfy the hardening test's literal flag requirement, the
   first `dotnet@10` runtime dependency, and a secret-refusing
   launcher upstream does not define (§§2–5). That is inventing a
   loopback path, not finding a genuine one.
