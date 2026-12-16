@@ -3186,6 +3186,69 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotIn("/opt/brew", text)
                 self.assertIn("readlink -f", text)
 
+    def test_airconnect_standalone_registration_and_reserved_port(self):
+        # AirConnect installs the pinned 1.12.7 upstream release zip
+        # (airupnp/aircast prebuilt ELFs behind self-locating wrappers).
+        # It is a LAN multicast daemon with no web UI or fixed HTTP
+        # port, so tap port 18108 is reserved-only in the registry
+        # (configurable: false; nothing listens on 18108).
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("airconnect", data["packages"])
+        entry = data["packages"]["airconnect"]
+        formula = (REPO_ROOT / "Formula" / "airconnect.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "airconnect")
+        self.assertEqual(entry["repo"], "philippe44/AirConnect")
+        self.assertEqual(entry["version"], "1.12.7")
+        self.assertEqual(
+            entry["binaries"],
+            [
+                "bin/airupnp",
+                "bin/aircast",
+                "libexec/airupnp.real",
+                "libexec/aircast.real",
+            ],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn('license "MIT"', formula)
+        self.assertIn(
+            "https://github.com/philippe44/AirConnect/releases/download/1.12.7/AirConnect-1.12.7.zip",
+            formula,
+        )
+        self.assertIn(
+            'sha256 "f8181e02005e09783c6ead3204430c4538d5257454781bb4a208ac3ce1530cc1"',
+            formula,
+        )
+        self.assertIn("port = 18108", formula)
+        self.assertIn("no web UI", formula)
+        self.assertIn("UDP 5353", formula)
+        self.assertIn("wait -n", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["airconnect"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["airconnect"]["formula"])
+        self.assertEqual(pins["packages"]["airconnect"]["track"], "release")
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        service = ports["services"]["airconnect"]
+        self.assertEqual(service["port"], 18108)
+        self.assertIs(service["configurable"], False)
+        self.assertIn("Reserved only", service["notes"])
+        # No other registered service may claim 18108.
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18108
+        }
+        self.assertEqual(claimed, {"airconnect": 18108})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- airconnect", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_airconnect()", builder)
+        self.assertIn("AIRCONNECT_CONFIG_DEFAULT=", builder)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -7073,6 +7136,127 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "nutify").read_text(encoding="utf-8"), original
             )
+
+    def test_relocate_airconnect_nondefault_prefix(self):
+        # AirConnect's wrappers bake var/config defaults from the keg's
+        # non-default build prefix; relocation must rewrite both launcher
+        # defaults to the package-relative <root>/var/airconnect paths
+        # (config and state), leave the source keg untouched, and keep the
+        # bin/ symlinks relative inside the tarball.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir(parents=True)
+            (prefix / "share" / "airconnect").mkdir(parents=True)
+            originals = {}
+            for name in ("airupnp", "aircast"):
+                launcher = prefix / "libexec" / name
+                text = (
+                    "#!/usr/bin/env bash\n"
+                    'AIRCONNECT_SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"\n'
+                    'AIRCONNECT_ROOT="$(cd "$(dirname -- "${AIRCONNECT_SELF}")/.." && pwd -P)"\n'
+                    'AIRCONNECT_VAR_DEFAULT="/opt/brew/var/airconnect"\n'
+                    f'AIRCONNECT_CONFIG_DEFAULT="/opt/brew/etc/airconnect/{name}.xml"\n'
+                )
+                launcher.write_text(text, encoding="utf-8")
+                launcher.chmod(0o755)
+                originals[name] = text
+                (prefix / "bin" / name).symlink_to(Path("../libexec") / name)
+                (prefix / "share" / "airconnect" / f"{name}.xml").write_text(
+                    f"<{name}><common><enabled>1</enabled></common></{name}>\n",
+                    encoding="utf-8",
+                )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "airconnect",
+                    "--version",
+                    "1.12.7",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name in ("airupnp", "aircast"):
+                extracted = (out / "extracted" / "libexec" / name).read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn(
+                    'AIRCONNECT_VAR_DEFAULT="${AIRCONNECT_ROOT}/var/airconnect"',
+                    extracted,
+                )
+                self.assertIn(
+                    "AIRCONNECT_CONFIG_DEFAULT="
+                    f'"${{AIRCONNECT_ROOT}}/var/airconnect/{name}.xml"',
+                    extracted,
+                )
+                self.assertNotIn("/opt/brew", extracted)
+                self.assertEqual(
+                    (prefix / "libexec" / name).read_text(encoding="utf-8"),
+                    originals[name],
+                )
+                self.assertEqual(
+                    os.readlink(out / "extracted" / "bin" / name),
+                    f"../libexec/{name}",
+                )
+
+    def test_relocate_airconnect_symlinked_libexec(self):
+        # Parity with openregex/nutify: an absolute symlinked libexec is
+        # materialized before editing so only the staged launcher changes
+        # and the caller's original launcher stays byte-identical.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'AIRCONNECT_VAR_DEFAULT="/opt/brew/var/airconnect"\n'
+                'AIRCONNECT_CONFIG_DEFAULT="/opt/brew/etc/airconnect/airupnp.xml"\n'
+            )
+            launcher = real_libexec / "airupnp"
+            launcher.write_text(original, encoding="utf-8")
+            launcher.chmod(0o755)
+            (prefix / "bin" / "airupnp").symlink_to(prefix / "libexec" / "airupnp")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "airconnect",
+                    "--version",
+                    "1.12.7",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "airupnp").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'AIRCONNECT_VAR_DEFAULT="${AIRCONNECT_ROOT}/var/airconnect"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(launcher.read_text(encoding="utf-8"), original)
 
     def test_relocate_icecast_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --

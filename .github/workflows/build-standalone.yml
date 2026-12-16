@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder)
         type: choice
         options:
           - libosmos
@@ -70,6 +70,7 @@ on:
           - thirteen-footladder
           - deepdetect
           - artwork-uploader-for-plex
+          - airconnect
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)

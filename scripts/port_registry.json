@@ -373,6 +373,12 @@
       "executable": "artlite-server",
       "configurable": true,
       "notes": "Set with ARTLITE_HOST=127.0.0.1 ARTLITE_PORT=18160 in the service environment (wrapper defaults passed to upstream as --host/--port; explicit --host/--port flags win). Router mode serves every GGUF model under var/artlite/models (ARTLITE_MODELS_DIR override; upstream default ~/.artlite/models) and the server API has no API key by default. Upstream default is 127.0.0.1:8080. Renumbered from 18065 to 18160 to resolve a wave53c port collision: crucible (PR #264) moved from 18065 to 18159 and glass-keep (PR #274) keeps 18065 because its ProxmoxVE installer already targets 18065. 18160 is the next free sequential tap-facing port after 18159. Requires an AMD XDNA 2 NPU (/dev/accel/accel0, amdxdna), Python 3.12-3.14, uv, cmake >= 3.20, a C++23 compiler, pkg-config and libdrm development files for first-run uv sync; no models are bundled."
+    },
+    "airconnect": {
+      "port": 18108,
+      "executable": "airupnp / aircast",
+      "configurable": false,
+      "notes": "Reserved only: AirConnect is an AirPlay discovery/bridge daemon with no web UI or fixed management HTTP listener, so nothing binds 18108. It listens for mDNS on UDP 5353, opens the UPnP discovery socket at/above UDP 49152, and allocates dynamic RTSP/HTTP/RTP ports per bridged player; it must sit on the same LAN segment as the players and AirPlay clients (multicast/NAT requirements are documented in the formula caveats). AirConnect has no host/port knob for 18108; upstream -b selects the network interface/UPnP port. 18108 is registry bookkeeping only (assigned by the issue #552 wave), not a tap-facing bind."
     }
   }
 }

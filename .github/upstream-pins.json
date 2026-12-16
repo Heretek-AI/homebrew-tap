@@ -378,44 +378,6 @@
       },
       "timeout_minutes": 90
     },
-    "artlite": {
-      "formula": "artlite",
-      "remote": "https://github.com/artlite-project/artlite.git",
-      "repo": "artlite-project/artlite",
-      "branch": "main",
-      "track": "commit",
-      "formula_sha256": "9a19199592a269320f30a4f9cbb916424b7b4247983db818d7662bf132066ebb",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Artlite targets AMD XDNA 2 NPUs only; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only NPU inference engine; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Runs on the XDNA 2 NPU through amdxdna (/dev/accel/accel0), not ROCm GPUs"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "No Vulkan backend upstream"
-        }
-      },
-      "timeout_minutes": 120
-    },
     "lemmy": {
       "formula": "lemmy",
       "remote": "https://github.com/LemmyNet/lemmy.git",
@@ -1656,6 +1618,44 @@
         }
       }
     },
+    "artlite": {
+      "formula": "artlite",
+      "remote": "https://github.com/artlite-project/artlite.git",
+      "repo": "artlite-project/artlite",
+      "branch": "main",
+      "track": "commit",
+      "formula_sha256": "9a19199592a269320f30a4f9cbb916424b7b4247983db818d7662bf132066ebb",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Artlite targets AMD XDNA 2 NPUs only; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only NPU inference engine; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Runs on the XDNA 2 NPU through amdxdna (/dev/accel/accel0), not ROCm GPUs"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      },
+      "timeout_minutes": 120
+    },
     "tryton": {
       "formula": "tryton",
       "remote": "https://github.com/tryton/trytond.git",
@@ -2566,6 +2566,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Node/Python agent control center; no Vulkan backend upstream"
+        }
+      }
+    },
+    "airconnect": {
+      "formula": "airconnect",
+      "remote": "https://github.com/philippe44/AirConnect.git",
+      "repo": "philippe44/AirConnect",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "8cae161e6ad5f714c6a9333ddf13ff96ff0ddf054b6db3882652e276700ce150",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "1.12.7",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C audio bridge; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "C audio bridge; Linux standalone package only (macOS binaries ship in the upstream zip but the standalone pipeline is Linux)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "C audio bridge; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "C audio bridge; no Vulkan backend upstream"
         }
       }
     }

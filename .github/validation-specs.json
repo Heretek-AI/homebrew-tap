@@ -100,25 +100,6 @@
         "no_device_ok_regex": "(?i)(\"ready\":\\s*false|not initialized|no GPU|no .*device|absent|failed)"
       }
     },
-    "artlite": {
-      "binaries": [
-        "bin/artlite-server",
-        "bin/artlite-cli",
-        "bin/artlite-bench",
-        "bin/artlite-probe"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/artlite-server",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/artlite-server",
-          "--help"
-        ]
-      }
-    },
     "project-maya": {
       "binaries": [
         "bin/maya",
@@ -716,6 +697,25 @@
         ]
       }
     },
+    "artlite": {
+      "binaries": [
+        "bin/artlite-server",
+        "bin/artlite-cli",
+        "bin/artlite-bench",
+        "bin/artlite-probe"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/artlite-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/artlite-server",
+          "--help"
+        ]
+      }
+    },
     "tryton": {
       "binaries": [
         "bin/trytond",
@@ -1068,6 +1068,25 @@
         ],
         "help_cmd": [
           "bin/openhands",
+          "--help"
+        ]
+      }
+    },
+    "airconnect": {
+      "binaries": [
+        "bin/airupnp",
+        "bin/aircast",
+        "libexec/airupnp.real",
+        "libexec/aircast.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/airupnp",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/airupnp",
           "--help"
         ]
       }

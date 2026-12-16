@@ -1872,6 +1872,55 @@ relocate_minecraft_server() {
 }
 relocate_minecraft_server
 
+# AirConnect standalone relocation. The Homebrew keg carries the upstream
+# airupnp/aircast ELFs as libexec/*.real behind self-locating shell
+# launchers (libexec/airupnp, libexec/aircast symlinked from bin/), plus
+# the pkgshare samples and an airconnect-service supervisor. Only the two
+# baked absolute config/state defaults in the launchers need rewriting:
+#   * AIRCONNECT_VAR_DEFAULT: the keg var/airconnect path ->
+#     <package>/var/airconnect derived from the launcher's own root.
+#   * AIRCONNECT_CONFIG_DEFAULT: the keg etc/airconnect/<bridge>.xml path
+#     -> <package>/var/airconnect/<bridge>.xml (the standalone analogue of
+#     the editable etc config; the launcher seeds it from share/airconnect
+#     on first use and never overwrites an existing file).
+# The launcher already resolves its real binary/sample from its own root,
+# and the supervisor self-locates its root, so no other baked path ships.
+# The builder inventories and $ORIGIN-rewrites both .real ELFs (their only
+# DT_NEEDEDs are the host glibc loader libraries).
+relocate_airconnect() {
+  [[ "$PACKAGE" == "airconnect" ]] || return 0
+  local keg="$STAGE_DIR"
+  local name launcher
+  # Normalize a symlinked libexec before editing (openregex/peergos
+  # parity): `cp -a` staging preserves an absolute link verbatim, and
+  # sed -i through it would rewrite the caller's original launcher
+  # instead of the staged copy.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  for name in airupnp aircast; do
+    launcher="$keg/libexec/$name"
+    [[ -f "$launcher" ]] || continue
+    if [[ -L "$launcher" ]]; then
+      local resolved_launcher
+      resolved_launcher="$(readlink -f -- "$launcher")"
+      rm -f -- "$launcher"
+      cp -a -- "$resolved_launcher" "$launcher"
+    fi
+    # shellcheck disable=SC2016 # ${...} must reach the file literally
+    sed -i \
+      -e "s|^AIRCONNECT_VAR_DEFAULT=.*|AIRCONNECT_VAR_DEFAULT=\"\${AIRCONNECT_ROOT}/var/airconnect\"|" \
+      -e "s|^AIRCONNECT_CONFIG_DEFAULT=.*|AIRCONNECT_CONFIG_DEFAULT=\"\${AIRCONNECT_ROOT}/var/airconnect/${name}.xml\"|" \
+      "$launcher"
+    printf 'relocated: %s (standalone config/state paths)\n' "$launcher"
+  done
+}
+relocate_airconnect
+
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
   # --package name and relocate_icecast keys off libexec/icecast, so a

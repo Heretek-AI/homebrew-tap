@@ -224,6 +224,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | Formula | Installed commands | Options |
 | :--- | :--- | :--- |
 | `artwork-uploader-for-plex` | `artwork-uploader-for-plex` | None |
+| `airconnect` | `airupnp`, `aircast` | None |
 | `bluesky-pds` | `bluesky-pds` | None |
 | `cal-com` | `cal-com` | None |
 | `crawlab` | `crawlab` (`crawlab server`) | None |
@@ -299,6 +300,23 @@ The keg holds only locked upstream source, shell wrappers and metadata (`libexec
 The brew service binds `127.0.0.1:18160` (tap port registry; upstream defaults to `127.0.0.1:8080`). `ARTLITE_HOST`/`ARTLITE_PORT` override the wrapper defaults and explicit `--host`/`--port` flags win. The models directory defaults to `$(brew --prefix)/var/artlite/models` (`ARTLITE_MODELS_DIR` overrides; upstream default `~/.artlite/models`), the JIT build cache to `$(brew --prefix)/var/artlite/cache` (`ARTLITE_CACHE_DIR`). Router mode loads models on demand from that directory; no models are downloaded by default and no models are bundled. Logs go to `$(brew --prefix)/var/log/artlite.log`. The API has no API key by default: keep it on loopback or a trusted network, and put a TLS reverse proxy in front before exposing it. The NPU driver and `/dev/accel/accel0` belong to the host; this formula performs no passthrough, and the service sets `LimitMEMLOCK=infinity` (the host/LXC hard locked-memory limit may still need raising, e.g. `lxc.prlimit.memlock`). There is no NPU hardware live test in tap CI: formula tests cover the text-keg layout, wrapper help/version/status and no-bootstrap path only.
 
 The standalone package (`artlite-<version>-linux-x86_64.tar.zst`) ships the same text keg with package-relative wrappers, resolves `python3` (3.12–3.14) and `uv` from PATH, and sets `ARTLITE_ALLOW_ROOT=1` so root/LXC consumers can run first-run setup (the Homebrew keg keeps the root refusal). The target host must provide `uv`, `cmake` ≥ 3.20, a C++23 compiler, `pkg-config` and `libdrm` development files, plus Python 3.12–3.14 (or let uv fetch a managed 3.13 when the system interpreter lacks headers); models and cache default under `<package>/var/artlite`. This is the package consumed by the ProxmoxVE Artlite LXC installer (`tap_pkg_install artlite`).
+
+### airconnect
+
+**Upstream:** [philippe44/AirConnect](https://github.com/philippe44/AirConnect)
+**Purpose:** AirPlay bridge to UPnP/DLNA, Sonos/Heos and Chromecast players: `airupnp` exposes UPnP/Sonos players and `aircast` exposes Chromecast players as virtual AirPlay devices on the LAN.
+**Platforms/backends:** Linux (x86_64/aarch64 dynamic binaries) and macOS (x86_64/arm64 static binaries), CPU only. The formula installs the pinned upstream `1.12.7` release zip (`AirConnect-1.12.7.zip`, sha256 verified); the Linux dynamic binaries link only the system glibc loader libraries.
+**Options:** None. Editable XML configurations live at `$(brew --prefix)/etc/airconnect/airupnp.xml` and `aircast.xml`, seeded once from the pristine samples in `share/airconnect/` and preserved across upgrades.
+**Commands:** `airupnp`, `aircast` (both accept `--version`/`--help` from the launcher and forward all upstream options; the brew service runs both through `airconnect-service`).
+
+```bash
+airupnp --help
+airupnp -l 1000:2000 -Z -x "$(brew --prefix)/etc/airconnect/airupnp.xml"
+aircast -Z -x "$(brew --prefix)/etc/airconnect/aircast.xml"
+brew services start heretek-ai/tap/airconnect
+```
+
+AirConnect is a LAN multicast daemon, not a web application: there is no web UI, fixed management HTTP port, database, or login, and the tap's reserved port = 18108 is registry bookkeeping only (nothing binds it). It listens for mDNS on UDP 5353, opens the UPnP discovery socket at/above UDP 49152, and allocates dynamic RTSP/HTTP/RTP ports per bridged player (the daemon starts a per-stream audio HTTP server on a dynamic port in that range); the host/container must sit on the same LAN segment as the players and AirPlay clients (NAT, client isolation or multicast-filtering switches hide players). There is no web/TLS management endpoint to front. The brew service supervises both bridges (Bash 3.2 compatible, no `wait -n`), logging to `$(brew --prefix)/var/log/airconnect.log`; set `AIRCONNECT_SERVICES=airupnp` or `aircast` to run only one under your own supervisor. On stand-alone/Proxmox hosts, Avahi on the same segment needs `disallow-other-stacks=no` in `/etc/avahi/avahi-daemon.conf` or it claims UDP 5353 exclusively. Licence: MIT (bundled third-party components keep their own upstream licences). The standalone package (`airconnect-1.12.7-linux-x86_64.tar.zst`) ships the same launchers and `$ORIGIN/../lib`-RPATH ELFs for root consumption inside LXCs; relocation rewrites the baked config/state defaults to `<package>/var/airconnect`.
 ### bluesky-pds
 
 **Upstream:** [bluesky-social/pds](https://github.com/bluesky-social/pds)
