@@ -630,6 +630,26 @@ class WhisperAsrWebservice < Formula
         PRESERVE_READY=1
       fi
 
+      # Ownership check under the exclusive lock, before creating any file:
+      # a pre-existing runtime directory with files but neither .managed nor
+      # a valid state.json (for example an unrelated cpu directory) must not
+      # be claimed or made deletable by --reset. New/empty directories and
+      # interrupted managed setups (.managed or valid state.json) remain
+      # retryable.
+      if [[ -e "$STATE" ]]; then
+        if [[ ! -d "$STATE" ]]; then
+          printf 'whisper-asr-webservice-setup: refusing non-directory runtime path: %s\n' "$STATE" >&2
+          exit 1
+        fi
+        if [[ ! -f "$MANAGED" ]]; then
+          if [[ ! -f "$STATE_JSON" ]] || ! state_metadata_valid; then
+            if [[ -n "$(ls -A "$STATE" 2>/dev/null || true)" ]]; then
+              printf 'whisper-asr-webservice-setup: refusing to manage unmanaged runtime at %s\n' "$STATE" >&2
+              exit 1
+            fi
+          fi
+        fi
+      fi
       mkdir -p "$STATE/cache/uv" "$STATE/tmp"
       # tee runs in a process substitution, so its exit status can never
       # fail the setup: an unwritable setup.log would otherwise leave a
@@ -912,7 +932,7 @@ class WhisperAsrWebservice < Formula
       it (a legacy cpu/api_key is migrated before reset deletes the
       directory). Create it atomically after setup, for example:
         runtime_dir=#{runtime_dir}
-        (umask 077 && tmp="$(mktemp -- "$runtime_dir/api_key.XXXXXX")" && printf '%s\n' 'YOUR_API_KEY' > "$tmp" && mv -- "$tmp" "$runtime_dir/api_key")
+        (umask 077 && tmp="$(mktemp -- "$runtime_dir/api_key.XXXXXX")" && printf '%s\n' 'YOUR_API_KEY' > "$tmp" && { mv -T -- "$tmp" "$runtime_dir/api_key" || { rm -f -- "$tmp"; exit 1; }; })
       A missing file means no key-file auth; an existing empty or
       whitespace-only file is rejected at launch. To disable
       authentication, remove the api_key file.

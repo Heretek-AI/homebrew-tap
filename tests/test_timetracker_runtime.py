@@ -73,9 +73,13 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import textwrap
+import types
 import unittest
+import urllib.parse
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FORMULA = REPO_ROOT / "Formula" / "timetracker.rb"
@@ -100,8 +104,12 @@ FAKE_VENV_PYTHON = textwrap.dedent(
       printf 'PREFERRED_URL_SCHEME=%s\\n' "${PREFERRED_URL_SCHEME:-}"
       printf 'ARGV=%s\\n' "$*"
     } >"$FAKE_PYTHON_MARKER"
-    db_path="${DATABASE_URL#sqlite:///}"
-    : >"$db_path"
+    case "${DATABASE_URL}" in
+      sqlite:///*)
+        db_path="${DATABASE_URL#sqlite:///}"
+        [[ "${db_path}" == ":memory:" ]] || : >"$db_path"
+        ;;
+    esac
     """
 )
 
@@ -401,6 +409,65 @@ class TestTimetrackerRuntime(unittest.TestCase):
         self.assertFalse((self.keg_libexec / "rel-state").exists())
         self.assertFalse((self.keg_libexec / "rel-data").exists())
         self.assertFalse((self.keg_libexec / "rel-uploads").exists())
+
+    def test_relative_sqlite_database_url_resolved_from_launch_dir(self) -> None:
+        # Flask-SQLAlchemy resolves relative sqlite:/// paths under
+        # instance_path while preflight and backup use cwd; anchor a
+        # relative override at the caller's directory before cd into
+        # libexec so all three open the same database file.
+        caller = self.root / "sqlite-caller"
+        caller.mkdir()
+        result = self.run_launcher(
+            cwd=caller,
+            env={
+                "SECRET_KEY": "a" * 48,
+                "TIMETRACKER_VAR": str(self.root / "sqlite-var"),
+                "DATABASE_URL": "sqlite:///ledger.db",
+            },
+            umask=0o022,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        marker = self.read_marker(self.id().rsplit(".", 1)[-1])
+        expected = caller / "ledger.db"
+        self.assertEqual(marker["DATABASE_URL"], f"sqlite:///{expected}")
+        self.assertTrue(expected.is_file())
+        self.assertFalse((self.keg_libexec / "ledger.db").exists())
+
+    def test_sqlite_memory_absolute_and_postgres_urls_preserved(self) -> None:
+        caller = self.root / "url-preserve-caller"
+        caller.mkdir()
+        cases = (
+            ("sqlite-memory", "sqlite:///:memory:", "sqlite:///:memory:"),
+            (
+                "sqlite-absolute",
+                f"sqlite:///{caller / 'abs.db'}",
+                f"sqlite:///{caller / 'abs.db'}",
+            ),
+            (
+                "postgres-encoded",
+                "postgresql+psycopg2://tt:p%40ss%2Fword@db.example:5432/tt?sslmode=require",
+                "postgresql+psycopg2://tt:p%40ss%2Fword@db.example:5432/tt?sslmode=require",
+            ),
+        )
+        for label, value, expected in cases:
+            with self.subTest(case=label):
+                result = self.run_launcher(
+                    cwd=caller,
+                    env={
+                        "SECRET_KEY": "a" * 48,
+                        "TIMETRACKER_VAR": str(self.root / f"url-preserve-{label}"),
+                        "DATABASE_URL": value,
+                    },
+                    umask=0o022,
+                )
+                self.assertEqual(
+                    result.returncode, 0, result.stdout + result.stderr
+                )
+                marker = self.read_marker(self.id().rsplit(".", 1)[-1])
+                self.assertEqual(marker["DATABASE_URL"], expected)
+        self.assertTrue((caller / "abs.db").is_file())
+        self.assertFalse((caller / ":memory:").exists())
+        self.assertFalse((self.keg_libexec / ":memory:").exists())
 
     def test_symlink_parent_refs_resolve_physically(self) -> None:
         # A path like link/../state must follow the filesystem: link is a
@@ -810,8 +877,125 @@ class TestTimetrackerRuntime(unittest.TestCase):
         self.assertIn("pg_restore", caveats)
         self.assertIn("service PATH", caveats)
         self.assertIn("SQLite users do not", caveats)
+        # Linux systemd Environment= expansion requires %% for percent-
+        # encoded PostgreSQL passwords; direct shell launches keep %.
+        self.assertIn("%%40", caveats)
+        self.assertIn("systemd", caveats)
+        self.assertIn("single-%", caveats)
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("### timetracker\n", readme)
         section = readme.split("### timetracker\n", 1)[1].split("\n### ", 1)[0]
         self.assertIn("pg_dump", section)
         self.assertIn("pg_restore", section)
+        self.assertIn("%%40", section)
+        self.assertIn("systemd", section)
+        for var in (
+            "SESSION_COOKIE_SECURE=true",
+            "WTF_CSRF_SSL_STRICT=true",
+            "PREFERRED_URL_SCHEME=https",
+        ):
+            with self.subTest(readme_var=var):
+                self.assertIn(var, section)
+
+    def test_formula_backports_task_report_scope_checks(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        self.assertIn('inreplace libexec/"app/routes/reports.py"', source)
+        self.assertIn("scoped = _task_report_scope(project_id, user_id)", source)
+        self.assertIn("elif allowed_project_ids is not None:", source)
+        match = re.search(
+            r"task_scope_helper = <<~PY\n(.*?)\n    PY\n",
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "missing _task_report_scope helper")
+        helper = textwrap.dedent(match.group(1))
+
+        class FakeUser:
+            def __init__(self, user_id: int, *, admin: bool = False, can_view_all: bool = False):
+                self.id = user_id
+                self.is_admin = admin
+                self._can_view_all = can_view_all
+
+            def has_permission(self, name: str) -> bool:
+                return name == "view_all_time_entries" and self._can_view_all
+
+        allowed_by_user = {1: None, 7: {11}, 8: None}
+
+        def get_allowed_project_ids(user):
+            return allowed_by_user[user.id]
+
+        def user_can_access_project(user, project_id):
+            allowed = allowed_by_user[user.id]
+            return allowed is None or project_id in allowed
+
+        scope_module = types.ModuleType("app.utils.scope_filter")
+        scope_module.get_allowed_project_ids = get_allowed_project_ids
+        scope_module.user_can_access_project = user_can_access_project
+        fake_modules = {
+            "app": types.ModuleType("app"),
+            "app.utils": types.ModuleType("app.utils"),
+            "app.utils.scope_filter": scope_module,
+        }
+        ns = {"current_user": FakeUser(7), "_": lambda msg: msg}
+        with mock.patch.dict(sys.modules, fake_modules):
+            exec(helper, ns)
+            scope = ns["_task_report_scope"]
+
+            project_id, user_id, err, allowed = scope(None, None)
+            self.assertIsNone(err)
+            self.assertEqual(user_id, 7)
+            self.assertEqual(allowed, {11})
+            self.assertEqual(project_id, None)
+
+            project_id, user_id, err, allowed = scope(12, None)
+            self.assertIsNotNone(err)
+            self.assertIsNone(allowed)
+
+            project_id, user_id, err, allowed = scope(None, 99)
+            self.assertIsNotNone(err)
+            self.assertIsNone(allowed)
+
+            ns["current_user"] = FakeUser(1, admin=True)
+            project_id, user_id, err, allowed = scope(None, 99)
+            self.assertIsNone(err)
+            self.assertEqual(user_id, 99)
+            self.assertIsNone(allowed)
+
+    def test_formula_backup_restore_normalize_postgres_dsn(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        self.assertIn('inreplace libexec/"app/utils/backup.py", backup_pg_old, backup_pg_new', source)
+        self.assertIn('inreplace libexec/"app/utils/backup.py", restore_pg_old, restore_pg_new', source)
+        self.assertIn('"--dbname",', source)
+        match = re.search(
+            r"backup_libpq_helper = <<~PY\n(.*?)\n    PY\n",
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "missing libpq helper")
+        helper = textwrap.dedent(match.group(1))
+        ns = {
+            "os": os,
+            "urlparse": urllib.parse.urlparse,
+            "quote": urllib.parse.quote,
+            "unquote": urllib.parse.unquote,
+        }
+        exec(helper, ns)
+        normalize = ns["_postgres_libpq_uri_and_password"]
+        for encoded, expected_password, expected_uri in (
+            (
+                "postgresql+psycopg2://tt:p%40ss%2Fword@dbhost:5432/tt?sslmode=require",
+                "p@ss/word",
+                "postgresql://tt@dbhost:5432/tt?sslmode=require",
+            ),
+            (
+                "postgresql://tt:plainpass@dbhost:5432/tt?sslmode=verify-full",
+                "plainpass",
+                "postgresql://tt@dbhost:5432/tt?sslmode=verify-full",
+            ),
+        ):
+            with self.subTest(password=expected_password):
+                uri, password = normalize(encoded)
+                self.assertEqual(password, expected_password)
+                self.assertEqual(uri, expected_uri)
+                self.assertNotIn(expected_password, uri)
+                self.assertNotIn("%40", uri)

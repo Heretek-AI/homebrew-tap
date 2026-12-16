@@ -299,6 +299,281 @@ class Timetracker < Formula
     ].join("\n")
     inreplace libexec/"app/utils/backup.py", backup_restore_old, backup_restore_new
 
+    # --- Backup/restore use the same libpq URI as startup preflight -----
+    # Upstream's in-app backup and restore pass the still-percent-encoded
+    # password from urlparse() as PGPASSWORD and drop URI options such as
+    # sslmode. Normalize the SQLAlchemy driver suffix once into a
+    # passwordless libpq URI (password reaches pg_dump/pg_restore through
+    # PGPASSWORD percent-decoded) so preflight, backup and restore agree.
+    backup_libpq_helper = <<~PY
+      def _postgres_libpq_uri_and_password(database_url):
+          """Return a passwordless libpq URI and percent-decoded password.
+
+          Normalize the SQLAlchemy driver suffix once, preserve connection
+          options such as sslmode, and keep the password out of argv/logs.
+          """
+          normalized = (database_url or "").strip()
+          if normalized.startswith("postgresql+") and "://" in normalized:
+              normalized = "postgresql://" + normalized.split("://", 1)[1]
+          elif normalized.startswith("postgres://"):
+              normalized = "postgresql://" + normalized[len("postgres://") :]
+          parsed = urlparse(normalized)
+          host = parsed.hostname or os.getenv("POSTGRES_HOST", "db")
+          port = parsed.port or int(os.getenv("POSTGRES_PORT", "5432"))
+          user = unquote(parsed.username) if parsed.username else os.getenv("POSTGRES_USER", "timetracker")
+          password = (
+              unquote(parsed.password)
+              if parsed.password
+              else os.getenv("POSTGRES_PASSWORD", "timetracker")
+          )
+          dbname = (
+              unquote(parsed.path.lstrip("/"))
+              if parsed.path and parsed.path != "/"
+              else os.getenv("POSTGRES_DB", "timetracker")
+          )
+          host_part = f"[{host}]" if ":" in host else host
+          netloc = f"{quote(user, safe='')}@{host_part}"
+          if port:
+              netloc += f":{port}"
+          uri = f"postgresql://{netloc}/{quote(dbname, safe='')}"
+          if parsed.query:
+              uri += f"?{parsed.query}"
+          return uri, password
+    PY
+    inreplace libexec/"app/utils/backup.py",
+              "from urllib.parse import urlparse",
+              "from urllib.parse import quote, unquote, urlparse"
+    inreplace libexec/"app/utils/backup.py",
+              [
+                '    if isinstance(uri, str) and (uri.startswith("postgresql") or uri.startswith("postgres")):',
+                '        return "postgresql", uri, None',
+                "    # Default/fallback",
+                '    return "unknown", uri, None',
+              ].join("\n"),
+              [
+                '    if isinstance(uri, str) and (uri.startswith("postgresql") or uri.startswith("postgres")):',
+                '        return "postgresql", uri, None',
+                "    # Default/fallback",
+                '    return "unknown", uri, None',
+                "",
+                backup_libpq_helper,
+              ].join("\n")
+    backup_pg_old = [
+      "        elif db_type == \"postgresql\":",
+      "            # Use parsed connection parameters (avoid SQLAlchemy driver suffix in URI)",
+      '            database_url = os.getenv("DATABASE_URL", db_uri)',
+      "            parsed = urlparse(database_url) if database_url else None",
+      '            host = parsed.hostname if parsed and parsed.hostname else os.getenv("POSTGRES_HOST", "db")',
+      '            port = parsed.port if parsed and parsed.port else int(os.getenv("POSTGRES_PORT", "5432"))',
+      "            user = parsed.username if parsed and parsed.username else " \
+      'os.getenv("POSTGRES_USER", "timetracker")',
+      "            password = parsed.password if parsed and parsed.password else " \
+      'os.getenv("POSTGRES_PASSWORD", "timetracker")',
+      '            dbname = parsed.path.lstrip("/") if parsed and parsed.path else ' \
+      'os.getenv("POSTGRES_DB", "timetracker")',
+      "",
+      '            tmp_db_artifact = os.path.join(tmp_dir, "db.dump")',
+      "            pg_dump_cmd = [",
+      '                "pg_dump",',
+      '                "--format=custom",',
+      '                "-h",',
+      "                host,",
+      '                "-p",',
+      "                str(port),",
+      '                "-U",',
+      "                user,",
+      '                "-d",',
+      "                dbname,",
+      '                f"--file={tmp_db_artifact}",',
+      "            ]",
+    ].join("\n")
+    backup_pg_new = [
+      "        elif db_type == \"postgresql\":",
+      "            # Same normalized libpq URI as startup preflight: strip the",
+      "            # SQLAlchemy driver suffix once, preserve options such as sslmode,",
+      "            # and pass the percent-decoded password via PGPASSWORD.",
+      '            database_url = os.getenv("DATABASE_URL", db_uri)',
+      "            libpq_uri, password = _postgres_libpq_uri_and_password(database_url)",
+      "",
+      '            tmp_db_artifact = os.path.join(tmp_dir, "db.dump")',
+      "            pg_dump_cmd = [",
+      '                "pg_dump",',
+      '                "--format=custom",',
+      '                "--dbname",',
+      "                libpq_uri,",
+      '                f"--file={tmp_db_artifact}",',
+      "            ]",
+    ].join("\n")
+    inreplace libexec/"app/utils/backup.py", backup_pg_old, backup_pg_new
+    restore_pg_old = [
+      "        elif db_type == \"postgresql\":",
+      '            src_dump = os.path.join(tmp_dir, "db.dump")',
+      "            if not os.path.exists(src_dump):",
+      '                return False, "Backup does not contain db.dump for PostgreSQL restore"',
+      "",
+      '            database_url = os.getenv("DATABASE_URL", db_uri)',
+      "            parsed = urlparse(database_url) if database_url else None",
+      '            host = parsed.hostname if parsed and parsed.hostname else os.getenv("POSTGRES_HOST", "db")',
+      '            port = parsed.port if parsed and parsed.port else int(os.getenv("POSTGRES_PORT", "5432"))',
+      "            user = parsed.username if parsed and parsed.username else " \
+      'os.getenv("POSTGRES_USER", "timetracker")',
+      "            password = parsed.password if parsed and parsed.password else " \
+      'os.getenv("POSTGRES_PASSWORD", "timetracker")',
+      '            dbname = parsed.path.lstrip("/") if parsed and parsed.path else ' \
+      'os.getenv("POSTGRES_DB", "timetracker")',
+      "",
+      "            pg_restore_cmd = [",
+      '                "pg_restore",',
+      '                "--clean",',
+      '                "--if-exists",',
+      '                "--no-owner",',
+      '                "-h",',
+      "                host,",
+      '                "-p",',
+      "                str(port),",
+      '                "-U",',
+      "                user,",
+      '                "-d",',
+      "                dbname,",
+      "                src_dump,",
+      "            ]",
+    ].join("\n")
+    restore_pg_new = [
+      "        elif db_type == \"postgresql\":",
+      '            src_dump = os.path.join(tmp_dir, "db.dump")',
+      "            if not os.path.exists(src_dump):",
+      '                return False, "Backup does not contain db.dump for PostgreSQL restore"',
+      "",
+      '            database_url = os.getenv("DATABASE_URL", db_uri)',
+      "            libpq_uri, password = _postgres_libpq_uri_and_password(database_url)",
+      "",
+      "            pg_restore_cmd = [",
+      '                "pg_restore",',
+      '                "--clean",',
+      '                "--if-exists",',
+      '                "--no-owner",',
+      '                "--dbname",',
+      "                libpq_uri,",
+      "                src_dump,",
+      "            ]",
+    ].join("\n")
+    inreplace libexec/"app/utils/backup.py", restore_pg_old, restore_pg_new
+
+    # --- Task reports enforce time and project scope -------------------
+    # Upstream v5.24.0 /reports/tasks and /reports/task/export/excel only
+    # require login + reports module: task totals sum every user's time
+    # entries and ignore subcontractor project scope. Upstream fixed both
+    # paths on develop for 5.24.1, but no v5.24.1 tag is published yet, so
+    # backport the same _task_report_scope() checks onto the pinned tree.
+    task_scope_helper = <<~PY
+      def _task_report_scope(project_id, user_id):
+          """Apply can_view_all / project scope for task reports.
+
+          Returns (project_id, user_id, error_msg, allowed_project_ids).
+          """
+          from app.utils.scope_filter import get_allowed_project_ids, user_can_access_project
+
+          can_view_all = current_user.is_admin or current_user.has_permission("view_all_time_entries")
+          if user_id and not can_view_all and user_id != current_user.id:
+              return project_id, user_id, _("You do not have permission to view other users' time entries"), None
+          if not can_view_all:
+              user_id = current_user.id
+          if project_id and not user_can_access_project(current_user, project_id):
+              return project_id, user_id, _("You do not have permission to view this project"), None
+          allowed_project_ids = get_allowed_project_ids(current_user)
+          return project_id, user_id, None, allowed_project_ids
+    PY
+    inreplace libexec/"app/routes/reports.py",
+              [
+                '@reports_bp.route("/reports/tasks")',
+                "@login_required",
+                '@module_enabled("reports")',
+                "def task_report():",
+              ].join("\n"),
+              [
+                task_scope_helper,
+                "",
+                '@reports_bp.route("/reports/tasks")',
+                "@login_required",
+                '@module_enabled("reports")',
+                "def task_report():",
+              ].join("\n")
+    reports_scope_checks = [
+      "    scoped = _task_report_scope(project_id, user_id)",
+      "    if scoped[2]:",
+      '        flash(scoped[2], "error")',
+    ]
+    inreplace libexec/"app/routes/reports.py",
+              [
+                '        flash(_("Invalid date format"), "error")',
+                '        return render_template("reports/task_report.html", projects=projects, users=users)',
+                "",
+                "    # Base tasks query: all tasks that have time entries within the date range",
+              ].join("\n"),
+              [
+                '        flash(_("Invalid date format"), "error")',
+                '        return render_template("reports/task_report.html", projects=projects, users=users)',
+                "",
+                *reports_scope_checks,
+                '        return render_template("reports/task_report.html", projects=projects, users=users)',
+                "    project_id, user_id, _scope_err, allowed_project_ids = scoped",
+                "",
+                "    # Base tasks query: all tasks that have time entries within the date range",
+              ].join("\n")
+    inreplace libexec/"app/routes/reports.py",
+              [
+                "    if project_id:",
+                "        tasks_query = tasks_query.filter(TimeEntry.project_id == project_id)",
+                "",
+                "    # Optional: only tasks that have time entries by a specific user",
+              ].join("\n"),
+              [
+                "    if project_id:",
+                "        tasks_query = tasks_query.filter(TimeEntry.project_id == project_id)",
+                "    elif allowed_project_ids is not None:",
+                "        tasks_query = tasks_query.filter(TimeEntry.project_id.in_(allowed_project_ids or []))",
+                "",
+                "    # Optional: only tasks that have time entries by a specific user",
+              ].join("\n")
+    inreplace libexec/"app/routes/reports.py",
+              [
+                '        flash(_("Invalid date format"), "error")',
+                '        return redirect(url_for("reports.task_report"))',
+                "",
+                "    # Get tasks: all tasks that have time entries within the date range (eager load to avoid N+1)",
+              ].join("\n"),
+              [
+                '        flash(_("Invalid date format"), "error")',
+                '        return redirect(url_for("reports.task_report"))',
+                "",
+                *reports_scope_checks,
+                '        return redirect(url_for("reports.task_report"))',
+                "    project_id, user_id, _scope_err, allowed_project_ids = scoped",
+                "",
+                "    # Get tasks: all tasks that have time entries within the date range (eager load to avoid N+1)",
+              ].join("\n")
+    inreplace libexec/"app/routes/reports.py",
+              [
+                "    if project_id:",
+                "        tasks_query = tasks_query.filter(TimeEntry.project_id == project_id)",
+                "",
+                "    if user_id:",
+                "        tasks_query = tasks_query.filter(TimeEntry.user_id == user_id)",
+                "",
+                "    task_ids_subq = tasks_query.with_entities(Task.id).distinct()",
+              ].join("\n"),
+              [
+                "    if project_id:",
+                "        tasks_query = tasks_query.filter(TimeEntry.project_id == project_id)",
+                "    elif allowed_project_ids is not None:",
+                "        tasks_query = tasks_query.filter(TimeEntry.project_id.in_(allowed_project_ids or []))",
+                "",
+                "    if user_id:",
+                "        tasks_query = tasks_query.filter(TimeEntry.user_id == user_id)",
+                "",
+                "    task_ids_subq = tasks_query.with_entities(Task.id).distinct()",
+              ].join("\n")
+
     # --- Upload stores and template images follow UPLOAD_FOLDER --------
     # Upstream keeps several upload stores in local constants instead of
     # UPLOAD_FOLDER: project/quote/client/comment/chat attachments,
@@ -670,6 +945,31 @@ class Timetracker < Formula
       # the same var tree (upstream defaults backups to
       # <UPLOAD_FOLDER>/backups).
       export DATABASE_URL="${DATABASE_URL:-sqlite:///${var_root}/timetracker.db}"
+      # Anchor a relative file-backed SQLite URL at the caller's directory
+      # before cd below: Flask-SQLAlchemy resolves sqlite:/// paths under
+      # instance_path while preflight and backup use the working
+      # directory, so a relative override would otherwise name different
+      # database files. Absolute URLs, in-memory databases and PostgreSQL
+      # URLs are preserved unchanged.
+      case "${DATABASE_URL}" in
+        sqlite:///*)
+          sqlite_path="${DATABASE_URL#sqlite:///}"
+          case "${sqlite_path}" in
+            ""|:memory:)
+              ;;
+            /*)
+              ;;
+            *)
+              requested_database_url="${DATABASE_URL}"
+              if ! sqlite_path="$(normalize_path "${sqlite_path}")"; then
+                printf 'timetracker: cannot resolve DATABASE_URL path: %s\\n' "${requested_database_url}" >&2
+                exit 1
+              fi
+              export DATABASE_URL="sqlite:///${sqlite_path}"
+              ;;
+          esac
+          ;;
+      esac
       # Upstream InstallationConfig resolves its config directory from
       # INSTALLATION_CONFIG_DIR, else DATA_DIR, else /data; /data is not
       # writable by an unprivileged brew user, so default DATA_DIR under
@@ -855,6 +1155,15 @@ class Timetracker < Formula
       database/user on your PostgreSQL 16 server and override in
       the same env file:
         DATABASE_URL=postgresql+psycopg2://timetracker:<password>@dbhost:5432/timetracker
+      In the Linux brew-services workflow, Homebrew writes env-file
+      values verbatim into the generated systemd unit's Environment=
+      lines and systemd expands percent specifiers, so a percent-encoded
+      character in the password (for example %40 for @) must be doubled
+      as %%40 in timetracker.env; an unknown single-percent specifier is
+      rejected and the assignment dropped, silently falling back to
+      SQLite. Keep ordinary single-% encoding when launching timetracker
+      directly from a shell (or with a launchd user service on macOS,
+      which does not perform systemd specifier expansion).
       Apply that override BEFORE first start if you want PostgreSQL
       data; switching DATABASE_URL later starts a fresh empty
       database (back up #{var}/timetracker first). Migrations run
@@ -965,9 +1274,9 @@ class Timetracker < Formula
     assert_match 'export TIMETRACKER_LOGOS_DIR="${var_root}/uploads-logos"', launcher
     assert_match "pwd -P", launcher
     assert_match "normalize_path", launcher
-    assert_match 'DATA_DIR="$(normalize_path "${DATA_DIR}")"', launcher
-    assert_match 'UPLOAD_FOLDER="$(normalize_path "${UPLOAD_FOLDER}")"', launcher
-    assert_match 'LOG_FILE="$(normalize_path "${LOG_FILE}")"', launcher
+    assert_match 'DATA_DIR="$(normalize_path "${requested_data_dir}")"', launcher
+    assert_match 'UPLOAD_FOLDER="$(normalize_path "${requested_upload_folder}")"', launcher
+    assert_match 'LOG_FILE="$(normalize_path "${requested_log_file}")"', launcher
     # Upload stores and the structured JSON log persist under UPLOAD_FOLDER
     # / LOG_FILE rather than the versioned keg.
     paths_py = (libexec/"app/utils/paths.py").read
