@@ -1125,8 +1125,10 @@ class Soularr < Formula
     assert_match "invalid SCRIPT_INTERVAL", bad_interval
     # A disabled WebUI leaves the port unused: the daemon must start
     # the worker loop instead of exiting on the unused port. Run it
-    # briefly in the background and check the worker starts (the stub
-    # needs a config to enter the scan that writes worker.pid).
+    # briefly in the background and check the worker started (the
+    # launcher's lockrun acquires the brew lock for the effective var
+    # dir; upstream's own .soularr.lock marker is disabled with
+    # --no-lock-file, so the dedicated lock name is the signal).
     disabled_var = testpath/"disabled"
     disabled_var.mkpath
     (disabled_var/"config.ini").write("[Lidarr]\napi_key = x\n")
@@ -1138,8 +1140,12 @@ class Soularr < Formula
       err: [:child, :out],
     )
     begin
-      sleep 15
-      assert_path_exists disabled_var/"worker.pid"
+      lock_path = disabled_var/".soularr.brew.lock"
+      30.times do
+        break if lock_path.exist?
+        sleep 1
+      end
+      assert_path_exists lock_path
     ensure
       Process.kill("TERM", pid)
       Process.wait(pid)
