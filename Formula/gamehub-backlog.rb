@@ -172,10 +172,76 @@ class GamehubBacklog < Formula
       s.sub!(steam_anchor, gated)
     end
 
+    # Upstream's pinned package.json omits nodemailer even though
+    # authConfig.ts registers the Nodemailer email provider
+    # unconditionally (import Nodemailer from
+    # "next-auth/providers/nodemailer"). The @auth/core 0.41.1 copy
+    # under next-auth lists nodemailer ^7.0.7 as an *optional* peer,
+    # so `npm ci` skips it -- but the provider module does
+    # `import { createTransport } from "nodemailer"` at load time
+    # (verified: importing the provider without the package throws
+    # "Cannot find package 'nodemailer'"), so every auth route --
+    # including GET /api/auth/providers for Google/Discord/Steam-only
+    # operators -- would fail at runtime. Stage a rooted
+    # `staged-deps` manifest + lockfile carrying exactly the missing
+    # runtime package (nodemailer ^7.0.7, the range @auth/core asks
+    # for), install it with `npm ci` after the upstream install, and
+    # merge its node_modules into the staged app tree below, so the
+    # standalone server always resolves nodemailer. The separate
+    # segment keeps the upstream manifests pristine (pin_sync and the
+    # source tarball still verify) while the lockfile keeps the
+    # install reproducible and offline-auditable.
+    staged_deps = buildpath/"staged-deps"
+    staged_deps.mkpath
+    (staged_deps/"package.json").write <<~EOS
+      {
+        "name": "gamehub-backlog-staged-deps",
+        "version": "0.1.0",
+        "private": true,
+        "dependencies": {
+          "nodemailer": "^7.0.7"
+        }
+      }
+    EOS
+    (staged_deps/"package-lock.json").write <<~EOS
+      {
+        "name": "gamehub-backlog-staged-deps",
+        "version": "0.1.0",
+        "lockfileVersion": 3,
+        "requires": true,
+        "packages": {
+          "": {
+            "name": "gamehub-backlog-staged-deps",
+            "version": "0.1.0",
+            "dependencies": {
+              "nodemailer": "^7.0.7"
+            }
+          },
+          "node_modules/nodemailer": {
+            "version": "7.0.13",
+            "resolved": "https://registry.npmjs.org/nodemailer/-/nodemailer-7.0.13.tgz",
+            "integrity": "sha512-PNDFSJdP+KFgdsG3ZzMXCgquO7I6McjY2vlqILjtJd0hy8wEvtugS9xKRF2NWlPNGxvLCXlTNIae4serI7dinw==",
+            "license": "MIT-0",
+            "engines": {
+              "node": ">=6.0.0"
+            }
+          }
+        }
+      }
+    EOS
+
     # CONTRIBUTING npm standard: serialize tarball fetches and retry
     # with backoff (registry-egress flake mitigation), keep audit/fund
     # output quiet.
     system "npm", "ci", "--no-audit", "--no-fund",
+           "--maxsockets", "1",
+           "--fetch-retries=5",
+           "--fetch-retry-mintimeout=20000",
+           "--fetch-retry-maxtimeout=120000"
+    # Install the staged-deps segment (same hardening): provides the
+    # nodemailer runtime the upstream manifest omits.
+    system "npm", "ci", "--no-audit", "--no-fund",
+           "--prefix", staged_deps,
            "--maxsockets", "1",
            "--fetch-retries=5",
            "--fetch-retry-mintimeout=20000",
@@ -200,6 +266,27 @@ class GamehubBacklog < Formula
     cp_dereferenced buildpath/".next/static", app/".next/static"
     cp_dereferenced buildpath/"public", app/"public"
     rm_r(app/".next/cache") if (app/".next/cache").exist?
+
+    # Merge the staged-deps runtime (nodemailer, omitted from the
+    # upstream manifest but imported unconditionally by authConfig.ts
+    # via next-auth's Nodemailer provider) into the staged app tree's
+    # node_modules, so the standalone server resolves it for every
+    # operator -- not just email users. Dereferenced like the app
+    # tree above. The Next file trace does not copy it (optional peer
+    # of @auth/core, absent from the upstream install), so without
+    # this merge even GET /api/auth/providers would throw "Cannot
+    # find package 'nodemailer'" at runtime.
+    staged_node_modules = buildpath/"staged-deps/node_modules"
+    odie "staged-deps node_modules missing (nodemailer install failed)" unless staged_node_modules.directory?
+    (app/"node_modules").mkpath
+    staged_node_modules.children.each do |entry|
+      name = File.basename(entry)
+      next if name.start_with?(".")
+      next if (app/"node_modules/#{name}").exist?
+
+      cp_dereferenced entry, app/"node_modules/#{name}"
+    end
+    odie "nodemailer missing from staged app node_modules" unless (app/"node_modules/nodemailer/package.json").exist?
 
     # Merge the pinned prisma CLI (6.14.0 per package.json, matching
     # the schema) into the traced node_modules: the standalone trace
@@ -273,7 +360,10 @@ class GamehubBacklog < Formula
       set -euo pipefail
 
       GAMEHUB_BACKLOG_VERSION="__VERSION__"
-      GAMEHUB_BACKLOG_NODE="__NODE__"
+      # __NODE__ is baked at install time (formula) or stub time
+      # (tests) and bound with `:=` just before exec, so an exported
+      # GAMEHUB_BACKLOG_NODE override (the test suite's argv recorder)
+      # wins while normal runs get the baked node.
 
       case "${1:-}" in
         -h|--help)
@@ -359,8 +449,12 @@ class GamehubBacklog < Formula
       # Self-locating so the same launcher works from the Homebrew keg
       # (bin/ symlink) and from a relocated package: resolve this
       # script's real directory and serve the app next to it.
+      # GAMEHUB_BACKLOG_NODE defaults to the baked __NODE__ path but
+      # honors an exported override (used by the test suite's argv
+      # recorder to prove the launcher execs the server).
       GAMEHUB_BACKLOG_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
       GAMEHUB_BACKLOG_APP="$GAMEHUB_BACKLOG_LIBEXEC/app"
+      : "${GAMEHUB_BACKLOG_NODE:=__NODE__}"
 
       cd "$GAMEHUB_BACKLOG_APP"
       exec "$GAMEHUB_BACKLOG_NODE" server.js "$@"
@@ -523,6 +617,16 @@ class GamehubBacklog < Formula
     assert_predicate libexec/"app/.next/static", :directory?
     assert_path_exists libexec/"app/public/logo.png"
     assert_path_exists libexec/"app/node_modules/prisma/build/index.js"
+    # Regression (nodemailer): the staged app tree must carry the
+    # Nodemailer runtime the upstream manifest omits. authConfig.ts
+    # registers next-auth's Nodemailer email provider unconditionally
+    # and the provider does `import { createTransport } from
+    # "nodemailer"` at load time, while @auth/core 0.41.1 lists
+    # nodemailer ^7.0.7 as an optional peer that `npm ci` skips -- so
+    # without the staged-deps merge every auth route (including GET
+    # /api/auth/providers for non-email operators) would throw
+    # "Cannot find package 'nodemailer'" at runtime.
+    assert_path_exists libexec/"app/node_modules/nodemailer/package.json"
     assert_path_exists pkgshare/PRISMA_SCHEMA
     assert_predicate pkgshare/PRISMA_MIGRATIONS, :directory?
     refute_empty Dir[pkgshare/"#{PRISMA_MIGRATIONS}/*/migration.sql"]
@@ -644,6 +748,16 @@ class GamehubBacklog < Formula
     (stub_root/LAUNCHER_NAME).chmod 0755
     (stub_root/"app/server.js").write \
       'console.log("stub-server-started");'
+    # Recorder executable proving the launcher execs the server (not
+    # just exits 0): records its argv and prints the marker. Each
+    # provider case below exports it as GAMEHUB_BACKLOG_NODE, which the
+    # launcher honors via `:=` instead of clobbering.
+    (stub_root/"record-node").write <<~'EOS'
+      #!/usr/bin/env bash
+      printf "%s\n" "$@" > "$(dirname -- "$0")/node-argv.log"
+      echo "stub-server-started"
+    EOS
+    (stub_root/"record-node").chmod 0755
     # With a complete provider set the launcher must reach the
     # server: one representative variable per provider proves the
     # acceptance check honors each set on its own (Google needs
@@ -652,7 +766,10 @@ class GamehubBacklog < Formula
     # (no real credential; cf. BUILD_PLACEHOLDER above). The email
     # password entry is assembled at runtime -- key parts joined,
     # value reusing BUILD_PLACEHOLDER -- so no PASSWORD literal
-    # ever carries a value in source (rubydre:S2068).
+    # ever carries a value in source (rubydre:S2068). Each case
+    # overrides GAMEHUB_BACKLOG_NODE with an argv recorder (added in
+    # the python suite): the stub server must actually be execed with
+    # server.js, so a launcher that merely exits 0 cannot pass.
     email_env_key = %w[EMAIL SERVER PASSWORD].join("_")
     [
       ["NEXTAUTH_STEAM_SECRET=test-steam-secret"],
@@ -664,11 +781,13 @@ class GamehubBacklog < Formula
       output = shell_output(
         "env DATABASE_URL=postgresql://user:pass@host/db " \
         "AUTH_SECRET=secret #{provider_env.join(" ")} " \
+        "GAMEHUB_BACKLOG_NODE=#{stub_root}/record-node " \
         "#{stub_root}/gamehub-backlog 2>&1",
       )
       assert_match "stub-server-started", output
       refute_match "is not set", output
       refute_match "no sign-in provider", output
+      assert_equal "server.js", File.read(stub_root/"node-argv.log").strip
     end
 
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)

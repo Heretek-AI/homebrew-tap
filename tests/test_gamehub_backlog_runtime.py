@@ -81,6 +81,12 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temp.name)
         cls.body = _launcher_body()
+        # The launcher execs $GAMEHUB_BACKLOG_NODE (python replaces it
+        # with /bin/true at stub time); refusal tests never reach the
+        # exec, so a vacuous target is fine there. Acceptance tests
+        # below override the node with a recorder executable that
+        # proves the launcher actually reached the server invocation
+        # (recording its arguments) instead of exiting silently.
         cls.launcher = cls.root / "gamehub-backlog"
         cls.launcher.write_text(
             cls.body.replace("__VERSION__", "0.1.0.0-test").replace(
@@ -106,6 +112,19 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
             type(self).launcher.read_text(encoding="utf-8"), encoding="utf-8"
         )
         launcher.chmod(0o755)
+        # Recorder executable proving the launcher reached the server
+        # invocation: records its argv (proving server.js was passed)
+        # and exits 0. Acceptance tests point GAMEHUB_BACKLOG_NODE at
+        # this instead of /bin/true, so a launcher that merely exits 0
+        # without execing the server cannot pass.
+        recorder = keg / "record-node"
+        recorder.write_text(
+            "#!/usr/bin/env bash\n"
+            'printf "%s\\n" "$@" > "$(dirname -- "$0")/node-argv.log"\n'
+            'echo "stub-server-started"\n',
+            encoding="utf-8",
+        )
+        recorder.chmod(0o755)
         return launcher
 
     def run_launcher(
@@ -138,10 +157,14 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         }
         run_env.update(env or {})
         keg = launcher.parent
+        # GAMEHUB_BACKLOG_NODE defaults to /bin/true (refusal paths
+        # never reach the exec); acceptance tests override it via env
+        # with the argv recorder.
+        run_env.setdefault("GAMEHUB_BACKLOG_NODE", "/bin/true")
         return subprocess.run(
             [str(launcher)],
             cwd=keg / "app",
-            env={**run_env, "GAMEHUB_BACKLOG_NODE": "/bin/true"},
+            env=run_env,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -235,9 +258,22 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         ):
             with self.subTest(provider=label):
                 launcher = self.stub_keg(f"keg-{label}")
-                result = self.run_launcher(launcher, self.base_env(**provider))
+                recorder = launcher.parent / "record-node"
+                result = self.run_launcher(
+                    launcher,
+                    self.base_env(**provider, GAMEHUB_BACKLOG_NODE=str(recorder)),
+                )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertNotIn("no sign-in provider", result.stderr + result.stdout)
+                # The launcher must actually exec the server (not just
+                # exit 0): the recorder proves it ran with server.js.
+                self.assertIn("stub-server-started", result.stdout + result.stderr)
+                argv_log = launcher.parent / "node-argv.log"
+                self.assertTrue(
+                    argv_log.exists(),
+                    "recorder node never ran: launcher did not exec the server",
+                )
+                self.assertIn("server.js", argv_log.read_text(encoding="utf-8"))
 
     # (c) IGDB default: trailing slash, overrideable --------------------
 
