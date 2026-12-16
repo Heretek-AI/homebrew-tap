@@ -2,6 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "version": 1,
   "defaults": {
+    "mybibliotheca": {
+      "binaries": [
+        "bin/mybibliotheca"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "tier1": {
       "check_linkage": true,
       "forbidden_strings": [
