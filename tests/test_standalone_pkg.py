@@ -7030,7 +7030,7 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- apache-superset", workflow)
         self.assertRegex(workflow, r"apache\-superset[^\n)]*\)")
-        self.assertRegex(workflow, r"\|apache\-superset[^\n)]*\)")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])apache\\-superset(?![A-Za-z0-9_.-]))[^\\n]*\\)')
         composite = (
             REPO_ROOT
             / ".github"
