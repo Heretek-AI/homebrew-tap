@@ -15,8 +15,8 @@ class ProjectMaya < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "520fbac3bdeddf2323d2d160f771a01263b7ad79b711b0da6bb7826c2c63c198"
-    sha256 cellar: :any, x86_64_linux: "a51251327811c2ddfd7d67b13ab0e277a95fcf3de957de4cb96089892ef4a17c"
+    manifest_sha256 "a9adfeadb5082a79e3bce50fea007eb1de309d299f34222d8904f19782e7660c"
+    sha256 cellar: :any, x86_64_linux: "2045d7d2b5fe914e3fbec4c2fc897f35e19cde55a0cc28b16b14bcc3bf5ed645"
   end
 
   option "with-wave64", "HIP kernels for Wave64 GPUs (gfx906;gfx908;gfx942;gfx950)"
