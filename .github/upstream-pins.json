@@ -1311,6 +1311,45 @@
           "reason": "Go HTTP server; no Vulkan backend upstream"
         }
       }
+    },
+    "taggarr": {
+      "formula": "taggarr",
+      "remote": "https://github.com/BassHous3/taggarr.git",
+      "repo": "BassHous3/taggarr",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "b745259fe5ae9c44a98c9c584c94a2a98aa833bfc69c093678dab5628f349e84",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "0.4.23",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python media scanner; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Python media scanner; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python media scanner; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python media scanner; no Vulkan backend upstream"
+        }
+      }
     }
+
   }
 }

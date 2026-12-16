@@ -180,6 +180,13 @@
       "executable": "error-pages",
       "configurable": true,
       "notes": "Set with HTTP_ADDR=127.0.0.1 HTTP_PORT=18043 in the service environment. Upstream default is 0.0.0.0:8080. 18043 is the next free sequential tap-facing port after taggarr 18042 (PR #208; 18040 keila PR #207, 18041 claper PR #209, 18039 nutify on main, 18044 kanidm on main; 18030/18031 are dasharr PR #191 tap-facing/internal, 18033 mybibliotheca PR #206, 18034 icecast PR #197, 18035 rybbit PR #199 with internal 18037/18038, 18036 lemmy on main; verified against main and all open-PR registries, none claim 18043)."
+    },
+    "taggarr": {
+      "port": 18042,
+      "executable": "taggarr",
+      "configurable": false,
+      "notes": "Reserved only: the pinned stable 0.4.23 daemon binds no socket (periodic Sonarr scan; upstream's stable Docker image exposes no port), so nothing currently listens on 18042. Held for upstream's beta web UI (0.6.1b UI_PORT knob, but hardcoded 0.0.0.0 bind) if it stabilizes. Renumbered twice: from 18040 (keila keeps 18040, PR #207, MERGEABLE, earlier, per ruling), then from 18041 (claper claimed 18041, PR #209, pushed after taggarr's first renumber census) \u2014 taggarr takes the next free tap-facing port. Live chain at renumber: main 18024/18026/18027/18032(phanpy, merged)/18036/18039/18044/18053/18054; open branches yac-reader-library 18025 (PR #181), photo-gallery 18028 (PR #184), mermaid-live-editor 18029 (PR #185), dasharr 18030 (PR #191; 18031 internal backend), mybibliotheca 18033 (PR #206), icecast 18034 (PR #197), rybbit 18035 (PR #199; 18037/18038 internal backend/client), keila 18040 (PR #207), claper 18041 (PR #209) \u2014 leaving 18042 next (verified against main and each branch registry + formula port constants; fix/nutify-patelf-nonelf PR #210 claims no port)."
     }
+
   }
 }

@@ -581,6 +581,15 @@
           "--help"
         ]
       }
+    },
+    "taggarr": {
+      "binaries": [
+        "bin/taggarr"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
+
   }
 }
