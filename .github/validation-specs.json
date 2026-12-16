@@ -18,6 +18,14 @@
     }
   },
   "formulas": {
+    "mybibliotheca": {
+      "binaries": [
+        "bin/mybibliotheca"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "rocm-runtime": {
       "binaries": [],
       "runtime": {

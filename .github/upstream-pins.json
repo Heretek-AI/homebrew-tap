@@ -492,6 +492,44 @@
         }
       }
     },
+    "mybibliotheca": {
+      "formula": "mybibliotheca",
+      "remote": "https://github.com/pickles4evaaaa/mybibliotheca.git",
+      "repo": "pickles4evaaaa/mybibliotheca",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "d5e1a2447acc7bee071f58e22c4fcedb81a4fb668f2eb4d06dd39334ba09d0ff",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v3.0.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Python web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "peergos": {
       "formula": "peergos",
       "remote": "https://github.com/Peergos/web-ui.git",
