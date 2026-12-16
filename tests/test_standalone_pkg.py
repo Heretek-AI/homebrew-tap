@@ -38,6 +38,11 @@ TAR = shutil.which("tar")
 MAIN_C = "int demo_answer(void){return 42;}\nint main(void){return demo_answer()==42?0:1;}\n"
 LIB_C = "int demo_answer(void){return 42;}\n"
 FAKE_RPATH = "/home/" + "linuxbrew/.linuxbrew/opt/rocm-runtime/lib"
+MERMAID_ORIGINAL = (
+    "#!/usr/bin/env bash\n"
+    'MERMAID_LIVE_EDITOR_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+    'MERMAID_LIVE_EDITOR_VAR_DEFAULT="/opt/brew/var/mermaid-live-editor"\n'
+)
 
 
 def run(cmd, **kwargs):
@@ -557,7 +562,7 @@ class TestPackagesJson(unittest.TestCase):
         openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
         backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
         self.assertIsNotNone(backend)
-        self.assertNotEqual(18029, int(backend.group(1)))
+        self.assertNotEqual(int(backend.group(1)), 18029)
         # The listed binary is a shell launcher over a text-only keg,
         # so the publish job must build it --script-only, and the
         # standalone builder must relocate the baked nginx/var paths.
@@ -1517,6 +1522,24 @@ class TestWorkflow(unittest.TestCase):
 class TestScriptOnlyAndTraversal(unittest.TestCase):
     """Regression tests for Threads 10/11/12/13/14 and Sonar S8707/S8705."""
 
+    def _assert_mermaid_relocated(self, tmp, original_path):
+        out = tmp / "out"
+        result = run(
+            ["bash", str(BUILD), "--package", "mermaid-live-editor",
+             "--version", "2.0.67.20261210152954-gitccd5ad2",
+             "--input-dir", str(tmp / "prefix"), "--out-dir", str(out), "--script-only"]
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        extracted = (out / "extracted" / "libexec" / "mermaid-live-editor").read_text(encoding="utf-8")
+        self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', extracted)
+        self.assertIn(
+            'MERMAID_LIVE_EDITOR_VAR_DEFAULT="${MERMAID_LIVE_EDITOR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mermaid-live-editor}"',
+            extracted,
+        )
+        self.assertNotIn("/opt/brew", extracted)
+        # The caller's original launcher must be untouched.
+        self.assertEqual(original_path.read_text(encoding="utf-8"), MERMAID_ORIGINAL)
+
     def test_script_only_real_build_passes(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -2106,30 +2129,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
             tool.chmod(0o755)
             (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
-            original = (
-                "#!/usr/bin/env bash\n"
-                'MERMAID_LIVE_EDITOR_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
-                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="/opt/brew/var/mermaid-live-editor"\n'
-            )
-            (real_libexec / "mermaid-live-editor").write_text(original, encoding="utf-8")
-            out = tmp / "out"
-            result = run(
-                ["bash", str(BUILD), "--package", "mermaid-live-editor",
-                 "--version", "2.0.67.20261210152954-gitccd5ad2",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "mermaid-live-editor").read_text(encoding="utf-8")
-            self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', extracted)
-            self.assertIn(
-                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="${MERMAID_LIVE_EDITOR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mermaid-live-editor}"',
-                extracted,
-            )
-            self.assertNotIn("/opt/brew", extracted)
-            # The caller's original launcher must be untouched.
-            self.assertEqual(
-                (real_libexec / "mermaid-live-editor").read_text(encoding="utf-8"), original
-            )
+            original_path = real_libexec / "mermaid-live-editor"
+            original_path.write_text(MERMAID_ORIGINAL, encoding="utf-8")
+            self._assert_mermaid_relocated(tmp, original_path)
 
     def test_relocate_mermaid_symlinked_launcher_materialized(self):
         # Parity with openregex/gamevault: a symlinked
@@ -2147,30 +2149,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
             tool.chmod(0o755)
             real_launcher = tmp / "real-mermaid-live-editor"
-            original = (
-                "#!/usr/bin/env bash\n"
-                'MERMAID_LIVE_EDITOR_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
-                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="/opt/brew/var/mermaid-live-editor"\n'
-            )
-            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.write_text(MERMAID_ORIGINAL, encoding="utf-8")
             real_launcher.chmod(0o755)
             (prefix / "libexec" / "mermaid-live-editor").symlink_to(real_launcher)
-            out = tmp / "out"
-            result = run(
-                ["bash", str(BUILD), "--package", "mermaid-live-editor",
-                 "--version", "2.0.67.20261210152954-gitccd5ad2",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "mermaid-live-editor").read_text(encoding="utf-8")
-            self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', extracted)
-            self.assertIn(
-                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="${MERMAID_LIVE_EDITOR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mermaid-live-editor}"',
-                extracted,
-            )
-            self.assertNotIn("/opt/brew", extracted)
-            # The caller's original launcher must be untouched.
-            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+            self._assert_mermaid_relocated(tmp, real_launcher)
 
     def test_relocate_nutify_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
