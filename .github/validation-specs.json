@@ -1108,6 +1108,22 @@
           "--help"
         ]
       }
+    },
+    "wygiwyh": {
+      "binaries": [
+        "bin/wygiwyh"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/wygiwyh",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/wygiwyh",
+          "--help"
+        ]
+      }
     }
   }
 }

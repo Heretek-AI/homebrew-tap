@@ -4157,6 +4157,104 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("--public", section)
         self.assertIn("uvx", section)
 
+    def test_wygiwyh_standalone_registration_and_port(self):
+        # WYGIWYH is a Django app (Vite frontend, external PostgreSQL,
+        # uv.lock-pinned cp314 wheels, gunicorn + procrastinate worker in
+        # the upstream single container) with a source-built standalone
+        # package. The tap port 18116 is the wave54c assignment; it must
+        # agree across registry, formula service block and launcher.
+        formula = (REPO_ROOT / "Formula" / "wygiwyh.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('depends_on "python@3.14"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('libexec/"app"', formula)
+        self.assertIn('buildpath/"frontend/build", libexec/"frontend"', formula)
+        self.assertIn('libexec/"site-packages"', formula)
+        self.assertIn("compilemessages", formula)
+        self.assertIn("collectstatic", formula)
+        self.assertIn("WYGIWYH_ATTACHMENT_MEDIA_ROOT", formula)
+        self.assertIn("manage.py procrastinate worker", formula)
+        self.assertIn("PostgreSQL is external and not bundled", formula)
+        self.assertIn("wygiwyh.env", formula)
+        self.assertIn("0644", formula)
+
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["wygiwyh"]
+        self.assertEqual(entry["formula"], "wygiwyh")
+        self.assertEqual(entry["repo"], "eitchtee/WYGIWYH")
+        self.assertEqual(entry["version"], "0.28.0")
+        self.assertEqual(entry["binaries"], ["bin/wygiwyh"])
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["wygiwyh"]
+        self.assertEqual(pin["formula"], "wygiwyh")
+        self.assertEqual(pin["repo"], "eitchtee/WYGIWYH")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "0.28.0")
+        self.assertEqual(pin["variants"]["cuda"]["status"], "excluded")
+
+        explicit = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/eitchtee/WYGIWYH/archive/refs/tags/([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "wygiwyh formula URL tag not found")
+        resolved = explicit.group(1) if explicit else entry["version"]
+        self.assertEqual(resolved, url_tag.group(1))
+        self.assertEqual(entry["version"], url_tag.group(1))
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["wygiwyh"]["port"]), 18116)
+        self.assertTrue(ports["services"]["wygiwyh"]["configurable"])
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18116
+        }
+        self.assertEqual(claimed, {"wygiwyh": 18116})
+        # The formula service block and launcher default both bind 18116.
+        service = re.search(r'WYGIWYH_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18116)
+        launcher_default = re.search(r"WYGIWYH_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18116)
+
+        workflow = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "wygiwyh" ]', workflow)
+        wf = WORKFLOW.read_text(encoding="utf-8")
+        self.assertRegex(wf, r"(?m)^\s+- wygiwyh\s*$")
+        self.assertRegex(wf, r"\|wygiwyh(?:\|[A-Za-z0-9_.-]+)*\)")
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_wygiwyh()", builder)
+        self.assertIn("WYGIWYH_PYTHON=", builder)
+        self.assertIn("WYGIWYH_VAR_DEFAULT=", builder)
+
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["wygiwyh"]
+        self.assertEqual(spec["binaries"], ["bin/wygiwyh"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/wygiwyh", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/wygiwyh", "--help"])
+
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:
@@ -8320,6 +8418,55 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("unsafe --binaries entry", result.stderr)
+
+    def test_relocate_wygiwyh_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg relocates the baked
+        # python@3.14 path to python3.14 from PATH and the var default to
+        # <package>/var/wygiwyh (WYGIWYH_VAR still overrides at runtime).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "wygiwyh"
+            tool.write_text("#!/bin/sh\necho w\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "wygiwyh").write_text(
+                "#!/usr/bin/env bash\n"
+                'WYGIWYH_VERSION="0.28.0"\n'
+                'WYGIWYH_PYTHON="/opt/brew/opt/python@3.14/bin/python3.14"\n'
+                'WYGIWYH_VAR_DEFAULT="/opt/brew/var/wygiwyh"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "wygiwyh",
+                    "--version",
+                    "0.28.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "wygiwyh").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('WYGIWYH_PYTHON="python3.14"', extracted)
+            self.assertIn(
+                'WYGIWYH_VAR_DEFAULT="${WYGIWYH_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/wygiwyh}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
 
 
 @unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")

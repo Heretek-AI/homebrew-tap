@@ -2644,6 +2644,44 @@
           "reason": "Upstream has an experimental optional Vulkan build (DLLAMA_VULKAN=1 with glslc/libvulkan); this tap CPU formula does not package it"
         }
       }
+    },
+    "wygiwyh": {
+      "formula": "wygiwyh",
+      "remote": "https://github.com/eitchtee/WYGIWYH.git",
+      "repo": "eitchtee/WYGIWYH",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "6ead37155062255c6562a9ac09d91df9ab6dfbfce3669fa8b6ae0e6e83a7e5d5",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "0.28.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Django/Python web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Django/Python web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Django/Python web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

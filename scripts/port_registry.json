@@ -314,6 +314,24 @@
       "configurable": true,
       "notes": "Set server-ip=127.0.0.1 and server-port=18138 in the editable var/minecraft-server/server.properties (the pkgshare copy is the pristine packaged sample; the launcher seeds the editable copy on first run and the LXC installer pins it at /opt/minecraft-server/var/minecraft-server/server.properties); the launcher cds there and runs `java -jar share/minecraft-server/server.jar nogui`. Upstream's default is 0.0.0.0:25565. The Java Edition protocol has no TLS listener (plain TCP); query and RCON are disabled in the sample. Assigned port 18138 for ProxmoxVE issue #412; the tap reserved_range now covers 18000-18199 so wave54c-assigned ports validate alongside the earlier 180xx services."
     },
+    "deepdetect": {
+      "port": 18144,
+      "executable": "deepdetect-serve",
+      "configurable": true,
+      "notes": "Set with DEEPDETECT_HOST=127.0.0.1 DEEPDETECT_PORT=18144 in the service environment (launcher defaults). The service is a loopback HTTP facade over the official deepdetect-cpu Python wheel runtime: upstream v0.30.2 publishes no standalone Linux dede server binary (the C++ dede REST server is Docker-only, default localhost:8080) and the official wheel provides the embedded runtime plus the deepdetect CLI. First launch creates a Python 3.12 venv under var/deepdetect/cpu (pinned wheel SHA256 + PyTorch 2.12.1 CPU, network required). 18144 is the wave54c assigned port (reserved range extended to 18000-18199); front public use with a TLS reverse proxy."
+    },
+    "artwork-uploader-for-plex": {
+      "port": 18151,
+      "executable": "artwork-uploader-for-plex",
+      "configurable": true,
+      "notes": "Assigned wave54c port 18151 (outside the older 18000-18099 sequential block). Set with ARTWORK_UPLOADER_HOST=127.0.0.1 and ARTWORK_UPLOADER_PORT=18151 in the service environment (launcher defaults; the launcher passes --port 18151). Upstream core/constants.py hardcodes DEFAULT_WEB_HOST = 0.0.0.0 and port 4567 with no --host flag or env knob, so the formula patches the staged artwork_uploader.py to honor ARTWORK_UPLOADER_HOST with a 127.0.0.1 default. Authentication is OFF upstream by default; enable Basic Auth/OIDC in the web UI before exposing beyond loopback and front public use with a TLS reverse proxy. Plex is external (base URL/token from the UI); state lives under var/artwork-uploader-for-plex (config.json mode 600 holds the Plex token, OIDC secret, webhook token and auth hash)."
+    },
+    "openhands": {
+      "port": 18148,
+      "executable": "openhands",
+      "configurable": true,
+      "notes": "Set with PORT=18148 OH_BIND_HOST=127.0.0.1 in the service environment (launcher defaults; upstream's Docker/ingress default is 8000). The keg is the built Agent Canvas static frontend plus launcher; the agent-server (1.69.0) and automation (1.40.0) services are fetched from PyPI by uvx on first launch. Internal loopback ports are 18149 (agent-server), 18150 (automation), 18152 (static frontend, distinct from artwork-uploader-for-plex's tap port 18151) and 19149 (bundled editor, reached under /vscode on the same origin); none is tap-facing. 18148 is the wave54c assigned port outside the former 18000-18099 sub-range (reserved_range extended to 18199 for the parallel wave allocation)."
+    },
     "mantisbt": {
       "port": 18059,
       "executable": "mantisbt",
@@ -350,24 +368,6 @@
       "configurable": true,
       "notes": "Set with THIRTEEN_FOOTLADDER_HOST=127.0.0.1 THIRTEEN_FOOTLADDER_PORT=18156 in the service environment (launcher defaults; gunicorn --bind 127.0.0.1:18156 portable:app, one worker). Upstream Docker default binds 0.0.0.0:5000. Python Flask app with CPython 3.13 wheels; unauthenticated arbitrary-URL fetcher and paywall-bypass proxy (Googlebot UA + Freedium/archive fallbacks), so keep loopback and front with TLS reverse proxy plus access control if exposed. Homebrew formula/package key is thirteen-footladder because formula class names cannot start with a digit; ProxmoxVE script slug remains 13-footladder. Port 18156 is the wave54c assigned reserved-range port (range extended to 18000-18199 for this wave)."
     },
-    "deepdetect": {
-      "port": 18144,
-      "executable": "deepdetect-serve",
-      "configurable": true,
-      "notes": "Set with DEEPDETECT_HOST=127.0.0.1 DEEPDETECT_PORT=18144 in the service environment (launcher defaults). The service is a loopback HTTP facade over the official deepdetect-cpu Python wheel runtime: upstream v0.30.2 publishes no standalone Linux dede server binary (the C++ dede REST server is Docker-only, default localhost:8080) and the official wheel provides the embedded runtime plus the deepdetect CLI. First launch creates a Python 3.12 venv under var/deepdetect/cpu (pinned wheel SHA256 + PyTorch 2.12.1 CPU, network required). 18144 is the wave54c assigned port (reserved range extended to 18000-18199); front public use with a TLS reverse proxy."
-    },
-    "artwork-uploader-for-plex": {
-      "port": 18151,
-      "executable": "artwork-uploader-for-plex",
-      "configurable": true,
-      "notes": "Assigned wave54c port 18151 (outside the older 18000-18099 sequential block). Set with ARTWORK_UPLOADER_HOST=127.0.0.1 and ARTWORK_UPLOADER_PORT=18151 in the service environment (launcher defaults; the launcher passes --port 18151). Upstream core/constants.py hardcodes DEFAULT_WEB_HOST = 0.0.0.0 and port 4567 with no --host flag or env knob, so the formula patches the staged artwork_uploader.py to honor ARTWORK_UPLOADER_HOST with a 127.0.0.1 default. Authentication is OFF upstream by default; enable Basic Auth/OIDC in the web UI before exposing beyond loopback and front public use with a TLS reverse proxy. Plex is external (base URL/token from the UI); state lives under var/artwork-uploader-for-plex (config.json mode 600 holds the Plex token, OIDC secret, webhook token and auth hash)."
-    },
-    "openhands": {
-      "port": 18148,
-      "executable": "openhands",
-      "configurable": true,
-      "notes": "Set with PORT=18148 OH_BIND_HOST=127.0.0.1 in the service environment (launcher defaults; upstream's Docker/ingress default is 8000). The keg is the built Agent Canvas static frontend plus launcher; the agent-server (1.69.0) and automation (1.40.0) services are fetched from PyPI by uvx on first launch. Internal loopback ports are 18149 (agent-server), 18150 (automation), 18152 (static frontend, distinct from artwork-uploader-for-plex's tap port 18151) and 19149 (bundled editor, reached under /vscode on the same origin); none is tap-facing. 18148 is the wave54c assigned port outside the former 18000-18099 sub-range (reserved_range extended to 18199 for the parallel wave allocation)."
-    },
     "artlite": {
       "port": 18160,
       "executable": "artlite-server",
@@ -385,6 +385,12 @@
       "executable": "distributed-llama",
       "configurable": true,
       "notes": "Set with DLLAMA_HOST=127.0.0.1 DLLAMA_PORT=18135 in the service environment (launcher defaults; dllama-api also accepts --host/--port). Upstream dllama-api default is 0.0.0.0:9990. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. Model weights and tokenizers are not bundled (operator-supplied DLLAMA_MODEL/DLLAMA_TOKENIZER). Assigned 18135 for ProxmoxVE issue #416 in the wave54c extended reserve 18100-18199; the original 18000-18099 block is held by earlier waves."
+    },
+    "wygiwyh": {
+      "port": 18116,
+      "executable": "wygiwyh",
+      "configurable": true,
+      "notes": "Set with WYGIWYH_HOST=127.0.0.1 WYGIWYH_PORT=18116 in the service environment (launcher defaults; gunicorn binds that address, and the procrastinate worker shares the database rather than a socket). Upstream Docker default is 0.0.0.0:8000. Requires an external PostgreSQL and operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD via the service env file; the launcher runs migrate/setup_users/setup_oauth at start. Port 18116 is the wave54c tap assignment (reserved range extended to 18199 for the wave54c batch)."
     }
   }
 }
