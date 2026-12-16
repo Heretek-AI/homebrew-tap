@@ -35,6 +35,9 @@ def load_workflow(name: str) -> dict:
 # The tap reserves ports listed in scripts/port_registry.json
 # ``reserved_range`` (currently 18000-18199); only ports in that range count
 # as tap-facing declarations. That keeps external-service ports (PostgreSQL 5432,
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``); only ports in that range count as tap-facing
+# declarations. That keeps external-service ports (PostgreSQL 5432,
 # Redis 6379, NUT upsd 3493, IPFS 5001), internal backend ports named
 # ``*_BACKEND_PORT``, and quoted upstream defaults out of the check,
 # while any formula accidentally binding another reserved-range port is
@@ -59,6 +62,7 @@ RESERVED_RANGE = tuple(
         "reserved_range", [18000, 18099]
     )
 )
+RESERVED_RANGE = (18000, 18199)
 # A token is an internal backend port when BACKEND appears in its own
 # identifier (OPENREGEX_BACKEND_PORT), in the env key directly attached to
 # the value, or in the sentence immediately introducing `127.0.0.1:<port>`

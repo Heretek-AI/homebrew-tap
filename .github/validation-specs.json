@@ -517,22 +517,6 @@
         ]
       }
     },
-    "mantisbt": {
-      "binaries": [
-        "bin/mantisbt"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/mantisbt",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/mantisbt",
-          "--help"
-        ]
-      }
-    },
     "yac-reader-library": {
       "binaries": [
         "bin/YACReaderLibraryServer"
@@ -709,6 +693,22 @@
         ],
         "help_cmd": [
           "bin/icecast",
+          "--help"
+        ]
+      }
+    },
+    "mantisbt": {
+      "binaries": [
+        "bin/mantisbt"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/mantisbt",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/mantisbt",
           "--help"
         ]
       }
@@ -908,6 +908,14 @@
         "bin/bookshelf",
         "libexec/bookshelf",
         "libexec/bin/Readarr"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
+    "grimmory": {
+      "binaries": [
+        "bin/grimmory"
       ],
       "cpu": {
         "required_libs": []

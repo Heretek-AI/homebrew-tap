@@ -4902,6 +4902,137 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
+    def test_relocate_grimmory_rewrites_java_and_var_defaults(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "grimmory").mkdir(parents=True)
+            (prefix / "share" / "grimmory" / "grimmory.jar").write_bytes(b"jar")
+            launcher = prefix / "bin" / "grimmory"
+            original = (
+                "#!/bin/bash\n"
+                'GRIMMORY_JAVA="${GRIMMORY_JAVA:-/opt/brew/opt/openjdk@25/bin/java}"\n'
+                'GRIMMORY_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"\n'
+                'GRIMMORY_VAR="${GRIMMORY_VAR:-/opt/brew/var/grimmory}"\n'
+                'exec "$GRIMMORY_JAVA" -jar "$GRIMMORY_ROOT/share/grimmory/grimmory.jar" "$@"\n'
+            )
+            launcher.write_text(original, encoding="utf-8")
+            launcher.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "grimmory",
+                    "--version",
+                    "3.6.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "bin" / "grimmory").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('GRIMMORY_JAVA="${GRIMMORY_JAVA:-java}"', extracted)
+            self.assertIn(
+                'GRIMMORY_VAR="${GRIMMORY_VAR:-$GRIMMORY_ROOT/var/grimmory}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_grimmory_symlinked_bin_rejected(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_bin = tmp / "real-bin"
+            real_bin.mkdir()
+            original = (
+                '#!/bin/bash\nGRIMMORY_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+            )
+            (real_bin / "grimmory").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "grimmory",
+                    "--version",
+                    "3.6.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            self.assertEqual(
+                (real_bin / "grimmory").read_text(encoding="utf-8"), original
+            )
+
+    def test_relocate_grimmory_symlinked_launcher_materialized(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "grimmory").mkdir(parents=True)
+            (prefix / "share" / "grimmory" / "grimmory.jar").write_bytes(b"jar")
+            real_launcher = tmp / "real-grimmory"
+            original = (
+                "#!/bin/bash\n"
+                'GRIMMORY_JAVA="${GRIMMORY_JAVA:-/opt/brew/opt/openjdk@25/bin/java}"\n'
+                'GRIMMORY_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"\n'
+                'GRIMMORY_VAR="${GRIMMORY_VAR:-/opt/brew/var/grimmory}"\n'
+                'exec "$GRIMMORY_JAVA" -jar "$GRIMMORY_ROOT/share/grimmory/grimmory.jar" "$@"\n'
+            )
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "bin" / "grimmory").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "grimmory",
+                    "--version",
+                    "3.6.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "bin" / "grimmory").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('GRIMMORY_JAVA="${GRIMMORY_JAVA:-java}"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
     def test_relocate_yac_reader_library_patches_datadir(self):
         # The keg ELF bakes DATADIR=<keg>/share and resolves its web-UI
         # docroot from it (DATADIR/yacreader/server/docroot) with no
@@ -6895,6 +7026,163 @@ class TestValidatorSelection(unittest.TestCase):
             result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Homebrew prefix", result.stderr)
+
+
+class TestGrimmoryRegistration(unittest.TestCase):
+    """Registration + standalone-shape checks for the Grimmory package."""
+
+    FORMULA = REPO_ROOT / "Formula" / "grimmory.rb"
+    SPECS = REPO_ROOT / ".github" / "validation-specs.json"
+    PORTS = REPO_ROOT / "scripts" / "port_registry.json"
+    ACTION = (
+        REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+    )
+    README = REPO_ROOT / "README.md"
+
+    def test_package_and_pins_registration(self):
+        packages = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))["packages"]
+        entry = packages["grimmory"]
+        self.assertEqual(entry["formula"], "grimmory")
+        self.assertEqual(entry["repo"], "grimmory-tools/grimmory")
+        formula = self.FORMULA.read_text(encoding="utf-8")
+        # CodeRabbit PR #260: derive the release tag from the formula URL
+        # (as fider/stump/claper do) instead of hardcoding 3.6.0: the
+        # release updater rewrites the formula URL and syncs packages.json
+        # from it, so a bump would otherwise fail this test.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertIn(
+            "https://github.com/grimmory-tools/grimmory/releases/download/"
+            f"v{derived}/grimmory.jar",
+            formula,
+        )
+        self.assertEqual(entry["version"], derived)
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/grimmory"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("Java >= 25", entry["note"])
+        self.assertIn("MariaDB", entry["note"])
+        self.assertNotIn("PostgreSQL", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))["packages"]
+        pin = pins["grimmory"]
+        self.assertEqual(pin["repo"], "grimmory-tools/grimmory")
+        self.assertEqual(pin["track"], "release")
+        self.assertIsInstance(pin["timeout_minutes"], int)
+        self.assertGreater(pin["timeout_minutes"], 0)
+        cpu = pin["variants"]["cpu"]
+        self.assertEqual(cpu["status"], "enabled")
+        self.assertEqual(cpu["backend"], "cpu")
+        # Historical value: it may legitimately lag the formula until the
+        # publish workflow records a successful build (PR #260).
+        self.assertIsInstance(cpu["last_built_commit"], str)
+        self.assertTrue(cpu["last_built_commit"])
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][variant]["status"], "excluded")
+
+        specs = json.loads(self.SPECS.read_text(encoding="utf-8"))["formulas"]
+        self.assertEqual(
+            specs["grimmory"],
+            {"binaries": ["bin/grimmory"], "cpu": {"required_libs": []}},
+        )
+
+    def test_port_registry_and_formula_structure(self):
+        registry = json.loads(self.PORTS.read_text(encoding="utf-8"))
+        service = registry["services"]["grimmory"]
+        self.assertEqual(service["port"], 18102)
+        self.assertEqual(service["executable"], "grimmory")
+        self.assertTrue(service["configurable"])
+        self.assertGreaterEqual(registry["reserved_range"][1], 18102)
+
+        formula = self.FORMULA.read_text(encoding="utf-8")
+        self.assertRegex(
+            formula,
+            r'(?m)^\s*url\s+"https://github\.com/grimmory-tools/grimmory/'
+            r'releases/download/v[0-9][^"/]*/grimmory\.jar"$',
+        )
+        self.assertRegex(formula, r'(?m)^\s*sha256\s+"[0-9a-f]{64}"$')
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('depends_on "openjdk@25"', formula)
+        self.assertIn('depends_on "ffmpeg"', formula)
+        self.assertIn('depends_on "kepubify"', formula)
+        self.assertIn('SERVER_PORT:         "18102"', formula)
+        self.assertIn("--enable-preview", formula)
+        self.assertIn("--enable-native-access=ALL-UNNAMED", formula)
+        self.assertIn('root_url "https://ghcr.io/v2/heretek-ai/tap"', formula)
+
+    def test_runtime_limits_and_defaults_documented(self):
+        # CodeRabbit PR #260 regressions: the pinned jar carries PDFium
+        # natives only for linux-x64 and only the MariaDB JDBC driver,
+        # and upstream defaults ALLOWED_ORIGINS to "*" (all origins).
+        formula = self.FORMULA.read_text(encoding="utf-8")
+        self.assertIn(
+            "PDF metadata and page rendering are unsupported on macOS", formula
+        )
+        self.assertNotIn("pdfium4j.library.path", formula)
+        self.assertIn("unset allows all origins (*)", formula)
+        self.assertNotIn("same-origin only", formula)
+        self.assertIn("MariaDB database is required", formula)
+        self.assertNotIn("MariaDB or PostgreSQL", formula)
+        self.assertNotIn("MariaDB/PostgreSQL", formula)
+        self.assertNotIn("for PostgreSQL use", formula)
+        self.assertNotIn("jdbc:postgresql", formula)
+
+        packages = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))["packages"]
+        self.assertIn("MariaDB", packages["grimmory"]["note"])
+        self.assertNotIn("PostgreSQL", packages["grimmory"]["note"])
+        registry = json.loads(self.PORTS.read_text(encoding="utf-8"))
+        notes = registry["services"]["grimmory"]["notes"]
+        self.assertIn("MariaDB", notes)
+        self.assertNotIn("PostgreSQL", notes)
+
+        readme = self.README.read_text(encoding="utf-8")
+        section = readme.split("### grimmory\n", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("PDF", section)
+        self.assertIn("unsupported on macOS", section)
+        self.assertNotIn("pdfium4j.library.path", section)
+        self.assertIn("all origins", section)
+        self.assertIn("MariaDB", section)
+        self.assertNotIn("PostgreSQL", section)
+        port_lines = [
+            line
+            for line in readme.splitlines()
+            if line.startswith("| [`grimmory`](#grimmory) | `grimmory` |")
+        ]
+        self.assertEqual(len(port_lines), 1)
+        self.assertIn("MariaDB", port_lines[0])
+        self.assertNotIn("PostgreSQL", port_lines[0])
+
+    def test_script_only_workflow_lists_and_readme_section(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        options_block = workflow.split("options:\n", 1)[1].split(
+            "\n        required: true", 1
+        )[0]
+        self.assertIn("          - grimmory\n", options_block)
+        case_match = re.search(
+            r"case \"\$\{PACKAGE\}\" in\n(.*?)\n\s+esac", workflow, re.S
+        )
+        self.assertNotIn(case_match.group(1), ("", None))
+        self.assertRegex(
+            workflow, r"kyojin\|[^\n]*\|peergos\|grimmory\|[^\n]*\) script_only=1"
+        )
+        action = self.ACTION.read_text(encoding="utf-8")
+        self.assertIn(
+            '[ "${PACKAGE}" = "grimmory" ]',
+            action,
+        )
+        readme = self.README.read_text(encoding="utf-8")
+        self.assertIn("### grimmory\n", readme)
+        self.assertIn("grimmory-tools/grimmory", readme)
+        self.assertIn("127.0.0.1:18102", readme)
 
 
 if __name__ == "__main__":
