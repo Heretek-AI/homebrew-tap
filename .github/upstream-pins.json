@@ -2263,6 +2263,44 @@
           "reason": "Node.js/Vue static web application; no Vulkan backend upstream"
         }
       }
+    },
+    "linuxgsm": {
+      "formula": "linuxgsm",
+      "remote": "https://github.com/GameServerManagers/LinuxGSM.git",
+      "repo": "GameServerManagers/LinuxGSM",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 45,
+      "formula_sha256": "e33fd3b100c8e0183d828c45b310552aabbb0d6942f9051663538fa7e7e1ca6f",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v26.6.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

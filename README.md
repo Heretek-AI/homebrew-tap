@@ -750,6 +750,26 @@ curl http://127.0.0.1:18059/
 ```
 
 A database is required and is not bundled: create a MySQL/MariaDB (upstream default, `mysqli`) or PostgreSQL (`pgsql`) database and user first, then start the launcher once (`mantisbt`, or `brew services start mantisbt`) so it seeds `var/mantisbt/config/config_inc.php` from the packaged sample (mode 0600, never overwritten on upgrade; pristine sample in `share/mantisbt/config_inc.php.sample`) -- the file does not exist in a fresh standalone archive until that first start, or copy it from the sample yourself -- then edit the seeded file with the DB credentials and a random `$g_crypto_master_salt`, and run `/admin/install.php` once to create the schema; the installer creates the default `administrator` account with password `root`, so change that password (or replace the account) immediately before exposing the service through your TLS reverse proxy. Afterward remove `libexec/app/admin` (or block `/admin/` at your proxy) per upstream's live-site requirement, repeating after every upgrade. The php-fpm pool points upstream's `MANTIS_CONFIG_FOLDER` at `var/mantisbt/config`, so `custom_*_inc.php` customisations live there too; attachments default to database storage (on-disk uploads need `$g_file_upload_method = DISK` plus `$g_absolute_path_default_upload_folder = 'var/mantisbt/uploads/'` with a trailing slash, and the `var/mantisbt/uploads/` folder). The brew service binds `127.0.0.1:18059` (`MANTISBT_HOST`/`MANTISBT_PORT`, overridable via the service env file in the caveats); upstream has no server/port of its own, so front the loopback port with your own TLS reverse proxy and set `$g_path` to the public URL. The standalone package (`mantisbt-2.29.0-linux-x86_64.tar.zst`) carries the same launcher and PHP tree for root consumption inside LXCs: the host must provide `nginx` and PHP 8.1-8.5 `php-fpm` (with mysqli/pgsql, mbstring, fileinfo, tokenizer: editing non-string dashboard configuration settings calls PHP token_get_all) on PATH (relocation rewrites the baked paths to them and defaults the var tree to `<package>/var/mantisbt`); edit the seeded config there and provide the external database as above.
+
+### linuxgsm
+
+**Upstream:** [GameServerManagers/LinuxGSM](https://github.com/GameServerManagers/LinuxGSM) ([linuxgsm.com](https://linuxgsm.com))
+**Purpose:** Command-line tool for deploying and managing Linux dedicated game servers (100+ game servers, with install, monitor, alert, update, backup, console and details commands).
+**Platforms/backends:** Linux, CPU only. Upstream publishes no binary release assets, only the v-tagged Bash source tree, so the formula installs the pinned `v26.6.0` source (`linuxgsm.sh`, `lgsm/modules`, `lgsm/config-default`, `lgsm/data`) as a text-only keg under `libexec/linuxgsm-src` and a self-locating `linuxgsm` wrapper.
+**Options:** None.
+**Commands:** `linuxgsm` (`--version`/`--help` read-only; `list`, `instances`, `create <servername>`, and `<servername> <command>` which runs the pinned upstream server script for that instance; a shortname such as `cs2` is accepted for `cs2server`).
+
+```bash
+linuxgsm --version
+linuxgsm list
+linuxgsm create minecraftserver
+linuxgsm minecraftserver install
+linuxgsm minecraftserver start
+linuxgsm minecraftserver details
+linuxgsm instances
+```
+
+LinuxGSM is a command-line tool, not a daemon: it opens no listening socket and has no brew service block. Tap port `18124` is reserved only in `scripts/port_registry.json`; each game server chooses its own game/query/RCON ports in its per-instance config. The wrapper stores instances under `$(brew --prefix)/var/linuxgsm/servers/<gameservername>` (override with `LINUXGSM_VAR`); each created instance gets its own pinned copy of the upstream scripts, config templates, serverlist and `lgsm/config-lgsm/<gameservername>` config directory, and existing instance directories are never overwritten. Listing servers and creating an instance are local operations; installing or updating a game server executes upstream SteamCMD/HTTP downloads and apt dependencies on request and requires network access. Per-instance secrets live in the seeded `lgsm/config-lgsm/<gameservername>/secrets-common.cfg` and `secrets-<gameservername>.cfg` files (mode 0600, placeholders only — the formula never generates, prints or embeds credentials, and there are no default credentials); edit them plus `common.cfg`/`<gameservername>.cfg` to supply RCON/admin passwords, Steam credentials and game settings. LinuxGSM refuses to run as root except for `install`/`auto-install`, so run it as a non-root user. Upstream's MIT license ships in the keg (`LICENSE.md`; the bundled game icon asset is CC BY-SA 3.0 per that file); game server binaries and their licenses are not bundled. The standalone package (`linuxgsm-26.6.0-linux-x86_64.tar.zst`) ships the same text keg with relocation rewriting the baked source/state paths to `<package>/libexec/linuxgsm-src` and `<package>/var/linuxgsm`; the host provides `bash`, `curl`, `ca-certificates` and standard Linux tools.
 ### mermaid-live-editor
 
 **Upstream:** [mermaid-js/mermaid-live-editor](https://github.com/mermaid-js/mermaid-live-editor)

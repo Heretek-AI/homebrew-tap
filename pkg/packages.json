@@ -507,6 +507,18 @@
       ],
       "libraries": [],
       "note": "Experimental browser-only Vue 3 web client for Jellyfin (jellyfin/jellyfin-vue) built from the pinned master commit 112c143f91b7c65c2d9425e4d3292cd46bb458f9 tarball (upstream's last tag is the 2023 prerelease 0.3.1 and the README states there are no stable releases yet; package.json 0.3.1). The formula mirrors upstream packaging/docker/Dockerfile: Node 24 + pnpm install --frozen-lockfile + pnpm build in packages/frontend (IS_STABLE=0, COMMIT_HASH pinned, pnpm honors the lockfile packageManager 12.15.0) into libexec/site, served by nginx (sole runtime dependency; Node/pnpm are build-only; text-only keg with no ELF). The self-locating launcher renders an nginx config under var/jellyfin-vue/run/nginx at every launch from JELLYFIN_VUE_HOST/JELLYFIN_VUE_PORT (defaults 127.0.0.1:18114; upstream Docker nginx listens on port 80) with the upstream index.html fallback, and renders /config.json no-store from DEFAULT_SERVERS, HISTORY_ROUTER_MODE and DISABLE_SERVER_SELECTION mirroring upstream packaging/docker/contents/setup.sh (or copies an operator-supplied JELLYFIN_VUE_CONFIG_FILE verbatim). Standalone relocation (relocate_jellyfin_vue in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/jellyfin-vue (JELLYFIN_VUE_VAR still overrides), so no Homebrew prefix is needed at runtime. The pristine upstream config.json sample ships at share/jellyfin-vue/config.json. No server-side accounts, database, or state: the browser talks directly to the user's Jellyfin server; accounts/preferences live in browser storage, and the browser must be able to reach that Jellyfin server (HTTPS frontend requires an HTTPS Jellyfin server; CORS or same-origin proxy otherwise). License GPL-3.0-only."
+    },
+    "linuxgsm": {
+      "formula": "linuxgsm",
+      "repo": "GameServerManagers/LinuxGSM",
+      "version": "26.6.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/linuxgsm"
+      ],
+      "libraries": [],
+      "note": "Text-only keg: pinned upstream LinuxGSM v26.6.0 Bash scripts, config templates, game icons and serverlist under libexec/linuxgsm-src, plus the self-locating bin/linuxgsm (-> libexec/linuxgsm) text wrapper. Standalone relocation (relocate_linuxgsm in pkg/build-standalone.sh) rewrites the baked source/state paths in libexec/linuxgsm-version to <package>/libexec/linuxgsm-src and <package>/var/linuxgsm (LINUXGSM_VAR still overrides); no ELF and no ROCm/GPU libraries, so no rocm_version. LinuxGSM opens no listening socket and runs no background service by itself: tap port 18124 is reserved only in scripts/port_registry.json, and each game server picks its own ports in its per-instance lgsm/config-lgsm/<gameservername>/ config. The wrapper lists servers, creates pinned per-instance copies under var/linuxgsm/servers/<gameservername> (never overwriting an existing instance directory; secret templates seeded mode 0600 with placeholders only, no generated credentials), and execs the upstream server script for `<servername> <command>`. Installing/updating game servers uses upstream network downloads (SteamCMD/HTTP mirrors/apt) and game dependencies at operator request; game files and licenses are not bundled. Upstream MIT license (LICENSE.md; bundled game icon is CC BY-SA 3.0 per that file). Host needs bash, curl, ca-certificates and standard Linux tools; LinuxGSM refuses root except install/auto-install."
     }
   }
 }

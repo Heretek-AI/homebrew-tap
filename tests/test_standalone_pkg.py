@@ -3075,6 +3075,116 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("no default credentials", section)
         self.assertIn("GPL-3.0-only", section)
 
+    def test_linuxgsm_standalone_registration_and_reserved_port(self):
+        # LinuxGSM is a text-keg CLI (pinned upstream Bash scripts plus a
+        # self-locating wrapper), not a daemon: tap port 18124 is
+        # reserved-only in the registry (prefetcharr/taggarr pattern),
+        # nothing listens locally, and the standalone build must be
+        # --script-only with relocation rewriting the baked source/state
+        # paths in linuxgsm-version.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("linuxgsm", data["packages"])
+        entry = data["packages"]["linuxgsm"]
+        formula = (REPO_ROOT / "Formula" / "linuxgsm.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "linuxgsm")
+        self.assertEqual(entry["repo"], "GameServerManagers/LinuxGSM")
+        self.assertEqual(entry["version"], "26.6.0")
+        self.assertEqual(entry["binaries"], ["bin/linuxgsm"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            'url "https://github.com/GameServerManagers/LinuxGSM/archive/refs/tags/v26.6.0.tar.gz"',
+            formula,
+        )
+        self.assertIn(
+            'sha256 "dce9ec17916c5f9e0862cd3e4eadd5286c358cdd133dcd80a162d06653bb058c"',
+            formula,
+        )
+        self.assertIn('license "MIT"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertNotRegex(formula, r"(?m)^\s*service\s+do\b")
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["linuxgsm"]["repo"])
+        self.assertEqual(pins["packages"]["linuxgsm"]["track"], "release")
+        self.assertEqual(pins["packages"]["linuxgsm"]["branch"], "master")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["linuxgsm"]["binaries"], ["bin/linuxgsm"])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["linuxgsm"]["port"], 18124)
+        self.assertIs(ports["services"]["linuxgsm"]["configurable"], False)
+        self.assertIn(
+            "nothing listens on 18124", ports["services"]["linuxgsm"]["notes"]
+        )
+        self.assertIn("18124", formula)
+        self.assertIn("reserved only", entry["note"])
+        # Script-only lists in BOTH the reusable composite action and the
+        # workflow (publish + shadow re-validation) must include linuxgsm.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "linuxgsm" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- linuxgsm", workflow)
+        self.assertIn("|claper|linuxgsm) script_only=1", workflow)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_linuxgsm\s*$")
+        func = re.search(r"(?ms)^relocate_linuxgsm\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            version_file = stage / "libexec" / "linuxgsm-version"
+            version_file.parent.mkdir(parents=True)
+            version_file.write_text(
+                "LINUXGSM_VERSION=26.6.0\n"
+                "LINUXGSM_SOURCE_DIR=/opt/brew/Cellar/linuxgsm/26.6.0/libexec/linuxgsm-src\n"
+                'LINUXGSM_VAR_ROOT="${LINUXGSM_VAR:-/opt/brew/var/linuxgsm}"\n',
+                encoding="utf-8",
+            )
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\nPACKAGE=linuxgsm\n'
+                + func.group(0)
+                + "\nrelocate_linuxgsm\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = version_file.read_text(encoding="utf-8")
+            self.assertIn("LINUXGSM_PACKAGE_ROOT=", relocated)
+            self.assertIn(
+                'LINUXGSM_SOURCE_DIR="$LINUXGSM_PACKAGE_ROOT/libexec/linuxgsm-src"',
+                relocated,
+            )
+            self.assertIn(
+                'LINUXGSM_VAR_ROOT="${LINUXGSM_VAR:-$LINUXGSM_PACKAGE_ROOT/var/linuxgsm}"',
+                relocated,
+            )
+            self.assertNotIn("/opt/brew", relocated)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`linuxgsm`](#linuxgsm) |", readme)
+        lightrag = readme.index("\n### lightrag\n")
+        mermaid = readme.index("\n### mermaid-live-editor\n")
+        linuxgsm = readme.index("\n### linuxgsm\n")
+        self.assertLess(lightrag, linuxgsm)
+        self.assertLess(linuxgsm, mermaid)
+        section = readme[linuxgsm:mermaid]
+        self.assertIn(
+            "[GameServerManagers/LinuxGSM](https://github.com/GameServerManagers/LinuxGSM)",
+            section,
+        )
+        self.assertIn("18124", section)
+
+
 
 
 class TestGenerateManifest(unittest.TestCase):
