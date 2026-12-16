@@ -129,6 +129,7 @@ def readelf_output(path: Path) -> str | None:
         ["readelf", "-d", "--", str(path)],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:
@@ -167,6 +168,7 @@ def readelf_type(path: Path) -> str | None:
         ["readelf", "-h", "--", str(path)],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:
@@ -484,11 +486,14 @@ def readelf_interp(path: Path) -> str | None:
 
     The path is passed after `--` so a leading dash can never be read as an
     option (S8705 argument injection). Static binaries have no PT_INTERP.
+    Undecodable PT_INTERP bytes are preserved via surrogateescape so the
+    allowlist rejects them instead of aborting validation (CodeRabbit #255).
     """
     result = subprocess.run(
         ["readelf", "-l", "--", str(path)],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:

@@ -297,16 +297,18 @@ class Notifuse < Formula
       DB_SSLMODE matters: the binary defaults to `require`
       (TLS), which a plain local PostgreSQL refuses, so set
       `disable` for a loopback/non-TLS database or give it a
-      TLS server. WARNING (Linux): that mode 600 is only the
-      condition for Homebrew to accept the file; it does not
-      keep the values confidential under `brew services`.
-      Homebrew merges the file's values into the generated systemd
-      user unit and installs that unit mode 0644, so any
-      local user who can traverse your home directory can read
-      SECRET_KEY and the database password from the unit. On a
-      multi-user host, do not use the brew service with real
-      secrets; run `notifuse` directly with the variables set
-      in a mode-600 file sourced by your own shell instead
+      TLS server. WARNING: that mode 600 is only the condition
+      for Homebrew to accept the file; it does not keep the
+      values confidential under `brew services`. On Linux,
+      Homebrew merges the file's values into the generated
+      systemd user unit and installs that unit mode 0644; on
+      macOS, it merges them into the generated launchd plist.
+      In either case any local user who can traverse your home
+      directory can read SECRET_KEY and the database password
+      from the unit or plist. On a multi-user host (including a
+      shared Mac), do not use the brew service with real secrets;
+      run `notifuse` directly with the variables set in a
+      mode-600 file sourced by your own shell instead
       (single-quoted values, so shell operators such as `&` in
       a password are not interpreted). On Homebrew < 6.0.15 the
       env file is ignored: upgrade Homebrew, or run `notifuse`
@@ -417,6 +419,8 @@ class Notifuse < Formula
     assert_match "notifuse.env", caveats
     assert_match "chmod 600", caveats
     assert_match(/generated\s+systemd/, caveats)
+    assert_match "generated launchd plist", caveats
+    assert_match "shared Mac", caveats
     assert_match "DB_SSLMODE=disable", caveats
     assert_match "PostgreSQL 17 or newer", caveats
     assert_match "Business Source License 1.1", caveats

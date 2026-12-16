@@ -209,7 +209,7 @@ def compile_static_prefix(tmp: Path) -> Path | None:
         return None
     return prefix
 
-def write_minimal_static_elf(path: Path, interp: str | None) -> None:
+def write_minimal_static_elf(path: Path, interp: str | bytes | None) -> None:
     """Write a minimal EXEC with no .dynamic section and optional PT_INTERP.
 
     Models a statically linked EXEC that still carries a PT_INTERP header,
@@ -220,7 +220,10 @@ def write_minimal_static_elf(path: Path, interp: str | None) -> None:
     phoff = 64
     phentsize = 56
     data_off = phoff + phentsize * phnum
-    interp_bytes = interp.encode("utf-8") + b"\x00" if interp else b""
+    if isinstance(interp, bytes):
+        interp_bytes = interp + b"\x00"
+    else:
+        interp_bytes = interp.encode("utf-8") + b"\x00" if interp else b""
     e_ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + b"\x00" * 8
     ehdr = e_ident + struct.pack(
         "<HHIQQQIHHHHHH",
@@ -889,6 +892,11 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("SECRET_KEY", formula)
         self.assertIn("DB_SSLMODE=disable", formula)
         self.assertIn("PostgreSQL 17 or newer", formula)
+        self.assertIn("generated launchd plist", formula)
+        self.assertIn("shared Mac", formula)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("generated launchd plist on macOS", readme)
+        self.assertIn("shared Mac", readme)
         self.assertIn("18061", formula)
         self.assertNotIn("18055", formula)
         self.assertIn("18061", entry["note"])
@@ -2235,6 +2243,59 @@ class TestValidateStandalone(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertIn("PT_INTERP", result.stderr)
                     self.assertIn(interp, result.stderr)
+
+    def test_non_utf8_interp_rejected_without_crashing(self):
+        # CodeRabbit PR #255: readelf can emit raw non-UTF-8 PT_INTERP bytes
+        # (older GNU readelf, whereas newer versions print <FF><FE>). The
+        # validator must report an invalid interpreter instead of raising
+        # UnicodeDecodeError and aborting the whole validation.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            hidden = prefix / "libexec" / "hidden-static"
+            hidden.parent.mkdir(parents=True)
+            write_minimal_static_elf(hidden, b"/lib/\xff\xfe-ld.so")
+            fake_bin = tmp / "fake-bin"
+            fake_bin.mkdir()
+            fake_readelf = fake_bin / "readelf"
+            fake_readelf.write_bytes(
+                b"#!/bin/sh\n"
+                b'case " $* " in\n'
+                b'  *" -h "*) printf \'  Type: EXEC (Executable file)\\n\' ;;\n'
+                b'  *" -d "*) printf \'There is no dynamic section in this file.\\n\' ;;\n'
+                b'  *" -l "*) printf \'[Requesting program interpreter: /lib/\\377\\376-ld.so]\\n\' ;;\n'
+                b"esac\n"
+            )
+            fake_readelf.chmod(0o755)
+            release = tmp / "release"
+            release.mkdir()
+            raw = tmp / "full.tar"
+            packed = run([TAR, "-C", str(prefix), "-cf", str(raw), "."])
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            tarball = release / "tool-pkg-1.0.0-linux-x86_64.tar.zst"
+            comp = run([ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)])
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            generate(tarball, release, binaries="bin/tool", package="tool-pkg")
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+            result = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--allow-no-elf",
+                ],
+                env=env,
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("PT_INTERP", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertNotIn("UnicodeDecodeError", result.stderr)
 
 
 @unittest.skipUnless(
