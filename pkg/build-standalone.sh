@@ -508,6 +508,50 @@ relocate_peergos() {
 }
 relocate_peergos
 
+# Grimmory standalone relocation. The Homebrew keg is the pinned
+# grimmory.jar under share/grimmory plus the self-locating bin/grimmory
+# shell wrapper; there is no ELF anywhere in the keg. The wrapper
+# already derives the jar path from its own real location
+# (<root>/share/grimmory/grimmory.jar), which is identical in the keg
+# and standalone layouts, so the two baked Homebrew paths are the
+# PEERGOS-style java default naming the keg-only openjdk@25 keg and the
+# var root default. Rewrite GRIMMORY_JAVA to "${GRIMMORY_JAVA:-java}"
+# so the standalone host's Java >= 25 on PATH is used (GRIMMORY_JAVA
+# still overrides it at runtime) and GRIMMORY_VAR to
+# "$GRIMMORY_ROOT/var/grimmory" so state lives inside the extracted
+# package (GRIMMORY_VAR still overrides it); no Homebrew prefix
+# reference ships in the package. The rewrite runs whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX (ETCwV/
+# ETCv9 parity with kyojin/whishper/peergos).
+relocate_grimmory() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/grimmory"
+  [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before editing: `cp -a` staging preserves an
+  # absolute bin link verbatim, and `sed -i` through it would rewrite the
+  # caller's original launcher instead of the staged copy (the
+  # relativize_links containment check below runs too late, after the
+  # edit). Ordinary kegs install a real bin/ directory.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  # Materialize a symlinked launcher before editing (openregex/peergos
+  # parity): only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^GRIMMORY_JAVA=.*|GRIMMORY_JAVA="${GRIMMORY_JAVA:-java}"|' \
+    -e 's|^GRIMMORY_VAR=.*|GRIMMORY_VAR="${GRIMMORY_VAR:-$GRIMMORY_ROOT/var/grimmory}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/state paths)\n' "$launcher"
+}
+relocate_grimmory
+
 # GameVault standalone relocation. The Homebrew keg is the built
 # dist/ tree plus production node_modules (better-sqlite3/bcrypt .node
 # addons under libexec/node_modules) and a self-locating launcher;
@@ -703,6 +747,22 @@ relocate_mantisbt() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/mantisbt"
   [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked libexec/ before editing: `cp -a` staging preserves
+  # an absolute libexec link verbatim, and `sed -i` through it would edit
+  # the caller's original launcher outside the stage (the relativize_links
+  # containment check below runs too late, after the edit). Ordinary kegs
+  # install a real libexec/ directory.
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
+  # Materialize a symlinked launcher before editing (grimmory/openregex
+  # parity): only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \
     -e 's|^[[:space:]]*MANTISBT_NGINX=.*|MANTISBT_NGINX="nginx"|' \

@@ -257,18 +257,6 @@
       "libraries": [],
       "note": "Minimalistic opinionated Mastodon web client (pure static PWA: hash-based URLs, no server process, database, or server-side state) built from the pinned 2026.11.30.d173716 source tarball following upstream's documented custom-build path (Node 24: npm ci + npm run build; vite build into dist/) and served by nginx (the mermaid-live-editor pattern; upstream publishes no Docker image or nginx config). The keg stages the built site under libexec/site with a self-locating launcher that renders an nginx config (index.html fallback, compose/ entry, service-worker no-cache) under var/phanpy/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); Node is build-only. Standalone relocation (relocate_phanpy in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/phanpy (PHANPY_VAR still overrides), so no Homebrew prefix is needed at runtime. Accounts, drafts, and timelines live in the browser against the user's Mastodon instance; nothing is stored on this host. Build-time baked configuration cannot be changed at runtime without rebuilding: client name Phanpy, no canonical website URL, translations default to translang.phanpy.social (contacted only on translate), optional GIPHY/img-alt integrations disabled. Service bind: 127.0.0.1:18032 (PHANPY_HOST/PHANPY_PORT; upstream has no server port); front public use with a TLS reverse proxy."
     },
-    "mantisbt": {
-      "formula": "mantisbt",
-      "repo": "mantisbt/mantisbt",
-      "version": "2.29.0",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/mantisbt"
-      ],
-      "libraries": [],
-      "note": "PHP bug tracker (2.29.0; upstream publishes release tags with no GitHub Release assets) installed from the pinned release-2.29.0 source tarball minus upstream buildrelease.py exclusions (build/, tests/, docbook/, composer files, VCS/CI files) under libexec/app, with vendor/ populated by a pinned composer install --no-dev during the build (the tag archive ships none; composer is build-only), plus a self-locating launcher that renders nginx + php-fpm configs under var/mantisbt/run (php-fpm pool sets MANTIS_CONFIG_FOLDER=<package>/var/mantisbt/config) and supervises both processes. Text-only keg (no ELF). Standalone relocation (relocate_mantisbt in pkg/build-standalone.sh) rewrites the baked nginx/php-fpm paths to nginx/php-fpm from PATH (the host must provide nginx and PHP 8.1-8.5 php-fpm with mysqli or pgsql, mbstring and fileinfo extensions) and the var default to <package>/var/mantisbt (MANTISBT_VAR still overrides), so no Homebrew prefix is needed at runtime. An external MySQL/MariaDB or PostgreSQL database is required and is not bundled (no credentials seeded): edit the seeded var/mantisbt/config/config_inc.php (DB credentials, $g_crypto_master_salt), then run /admin/install.php once to create the schema. Service bind: 127.0.0.1:18059 (MANTISBT_HOST/MANTISBT_PORT; upstream has no server/port default); front public use with a TLS reverse proxy and set $g_path to the public URL."
-    },
     "mermaid-live-editor": {
       "formula": "mermaid-live-editor",
       "repo": "mermaid-js/mermaid-live-editor",
@@ -389,6 +377,18 @@
       ],
       "note": "C streaming media server (Ogg/Opus/WebM/MP3) built from the pinned upstream 2.5.0 source tarball (upstream publishes no Linux/macOS binaries; Homebrew core still ships 2.4.4). The self-locating launcher seeds the editable config on first run at <package>/var/icecast/icecast.xml (loopback 127.0.0.1:18034, generated source/relay/admin passwords, mode 600; the pkgshare copy is the pristine password-free sample, and relocation rewrites the baked var/libexec paths). Run ./bin/icecast (foreground; -b daemonizes) and verify with curl http://127.0.0.1:18034/status-json.xsl. Upstream icecast2 refuses to run as root (unless PID 1), so in an LXC/container or root shell create an unprivileged user owning var/icecast + var/log/icecast and launch as that user (e.g. sudo -u icecast ./bin/icecast); the launcher refuses root with this guidance. Public streaming needs an operator bind/port change plus own TLS reverse proxy or port-forward. libigloo.so.0, librhash.so.1, libtheora.so.1, libspeex.so.1, libcrypt.so.2 and the openssl@4 closure libssl.so.4 + libcrypto.so.4 are bundled under lib/ (relocation copies them from the dep kegs); every other DT_NEEDED (libxml2.so.2, libxslt.so.1, libvorbis.so.0, libogg.so.0, libtheora.so.0, libcurl.so.4, libc/libm) must resolve from the host loader path or an operator LD_LIBRARY_PATH pointed at the brewed copies."
     },
+    "mantisbt": {
+      "formula": "mantisbt",
+      "repo": "mantisbt/mantisbt",
+      "version": "2.29.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/mantisbt"
+      ],
+      "libraries": [],
+      "note": "PHP bug tracker (2.29.0; upstream publishes release tags with no GitHub Release assets) installed from the pinned release-2.29.0 source tarball minus upstream buildrelease.py exclusions (build/, tests/, docbook/, composer files, VCS/CI files) under libexec/app, with vendor/ populated by a pinned composer install --no-dev during the build (the tag archive ships none; composer is build-only), plus a self-locating launcher that renders nginx + php-fpm configs under var/mantisbt/run (php-fpm pool sets MANTIS_CONFIG_FOLDER=<package>/var/mantisbt/config) and supervises both processes. Text-only keg (no ELF). Standalone relocation (relocate_mantisbt in pkg/build-standalone.sh) rewrites the baked nginx/php-fpm paths to nginx/php-fpm from PATH (the host must provide nginx and PHP 8.1-8.5 php-fpm with mysqli or pgsql, mbstring and fileinfo extensions; the launcher also resolves versioned php-fpm8.x binaries and usual /usr/sbin locations) and the var default to <package>/var/mantisbt (MANTISBT_VAR still overrides), so no Homebrew prefix is needed at runtime. Extract the package under a directory traversable by the worker user (for example mode 0755, not root-owned 0700): the launcher verifies worker traversal of both libexec/app and the state directory before spawning and reports the inaccessible path without widening operator-owned ancestors. An external MySQL/MariaDB or PostgreSQL database is required and is not bundled (no credentials seeded): edit the seeded var/mantisbt/config/config_inc.php (DB credentials, $g_crypto_master_salt), then run /admin/install.php once to create the schema. Service bind: 127.0.0.1:18059 (MANTISBT_HOST/MANTISBT_PORT; upstream has no server/port default); front public use with a TLS reverse proxy and set $g_path to the public URL."
+    },
     "notifuse": {
       "formula": "notifuse",
       "repo": "Notifuse/notifuse",
@@ -483,6 +483,18 @@
       ],
       "libraries": [],
       "note": "Ebook and audiobook collection manager (Readarr revival) built from the pinned develop commit 3ac41f7e31427684a37138e8e539b7e6c7b73869 (upstream publishes only Docker images, no tags or releases): Yarn 1.x + webpack frontend and self-contained .NET 6 linux-x64 publish built with the dotnet@8 SDK (the .NET 6 runtime is bundled). Text launcher bin/bookshelf -> libexec/bookshelf has baked Homebrew sqlite/ICU library directories, the publish tree path and the var default; standalone relocation (relocate_bookshelf in pkg/build-standalone.sh) rewrites them to package-relative libexec/bin and <package>/var/bookshelf and drops the Homebrew library directories, so the host must resolve libsqlite3.so.0 and ICU via the system loader path. The builder inventories and $ORIGIN-rewrites every ELF under libexec/bin (including Readarr.Update). Defaults to 127.0.0.1:18153 (Readarr__Server__BindAddress/Readarr__Server__Port env; upstream default *:8787) and Hardcover metadata (METADATA_URL=https://hardcover.bookinfo.pro, HARDCOVER=true; Goodreads softcover via https://api.bookinfo.pro + HARDCOVER=false). Data (config.xml, readarr.db, logs.db, cache.db) lives under var/bookshelf by default (BOOKSHELF_DATA_DIR overrides; must be absolute), with SQLite embedded; PostgreSQL is optional and external via Readarr__Postgres__* (create readarr-main, readarr-log and readarr-cache beforehand). Complete the first-run setup in the web UI immediately, enable authentication before any non-loopback use and front the loopback port with a TLS reverse proxy; a fresh install has no authentication method and accepts anonymous requests until one is set. The built-in self-updater is disabled via package_info UpdateMethod=External; update with brew upgrade or the standalone updater. Linux x86_64 only; GPL-3.0-only."
+    },
+    "grimmory": {
+      "formula": "grimmory",
+      "repo": "grimmory-tools/grimmory",
+      "version": "3.6.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/grimmory"
+      ],
+      "libraries": [],
+      "note": "Java 25 Spring Boot digital-library server for ebooks, comics and audiobooks (successor to BookLore), installed from the pinned upstream v3.6.0 grimmory.jar release asset (the same fat jar the Docker image runs; it embeds the Angular web UI under BOOT-INF/classes/static, so the separate frontend.zip asset is not needed). Text-only keg: self-locating bin/grimmory launcher plus share/grimmory/grimmory.jar; no ELF and no JRE is bundled. Standalone relocation (relocate_grimmory in pkg/build-standalone.sh) rewrites the launcher java default to PATH java (host must provide Java >= 25, or set GRIMMORY_JAVA) and the var default to <package>/var/grimmory. Requires an operator-supplied external MariaDB database via DATABASE_URL/DATABASE_USERNAME/DATABASE_PASSWORD (never seeded; MariaDB is the only supported database because the pinned jar bundles only the MariaDB JDBC driver); Flyway migrations embedded in the jar run at startup. Defaults to loopback 127.0.0.1:18102 (SERVER_ADDRESS/SERVER_PORT; upstream Docker default 0.0.0.0:6060) with APP_PATH_CONFIG and APP_BOOKDROP_FOLDER under var/grimmory; ffprobe (ffmpeg) enables audiobook chapter extraction and kepubify enables Kobo epub-to-kepub conversion (both optional host tools). First visit opens /setup to create the initial admin; no default credentials. Licence AGPL-3.0-only."
     }
   }
 }
