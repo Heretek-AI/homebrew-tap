@@ -340,8 +340,12 @@ class Dasharr < Formula
           # killing a watcher never orphans a component (it keeps
           # holding its port) and the launcher does not return while a
           # component is still shutting down.
-          done_fifo="${TMPDIR:-/tmp}/dasharr-done-$$.fifo"
-          rm -f -- "$done_fifo"
+          # Private owner-only directory for the completion FIFO
+          # (mktemp -d is 0700 regardless of umask; a shared-/tmp name
+          # under umask 0002 would be group-writable and could be
+          # precreated or spoofed by another local user).
+          done_dir="$(mktemp -d "${TMPDIR:-/tmp}/dasharr-done.XXXXXX")" || exit 1
+          done_fifo="$done_dir/fifo"
           mkfifo "$done_fifo" || exit 1
           # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
           dasharr_cleanup() {
@@ -366,23 +370,52 @@ class Dasharr < Formula
             for pid in $pids; do
               wait "$pid" 2>/dev/null || true
             done
-            [[ -n "${done_fifo:-}" ]] && rm -f -- "$done_fifo" || true
+            if [[ -n "${done_dir:-}" ]]; then
+              rm -f -- "$done_dir/fifo" 2>/dev/null || true
+              rmdir -- "$done_dir" 2>/dev/null || true
+            fi
           }
           trap dasharr_cleanup EXIT
           trap 'exit 143' TERM
           trap 'exit 130' INT
+          # Watcher cleanup runs both on normal watcher exit and if
+          # TERM lands in the spawn-to-assignment gap: it stops the
+          # recorded component and any child job the watcher itself
+          # started (`jobs -p` catches the backgrounded component
+          # before `dasharr_comp=$!` records its PID), then reaps them.
+          # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
+          dasharr_watcher_cleanup() {
+            local pid
+            local job_pids
+            local pids=""
+            job_pids="$(jobs -p)"
+            # Word-splitting $job_pids is intended: it is a
+            # newline-separated list of bare PIDs.
+            # shellcheck disable=SC2086
+            for pid in "${dasharr_comp:-}" $job_pids; do
+              [[ -n "$pid" ]] || continue
+              case " $pids " in
+                *" $pid "*) continue ;;
+              esac
+              pids="${pids:+$pids }$pid"
+              kill "$pid" 2>/dev/null || true
+            done
+            for pid in $pids; do
+              wait "$pid" 2>/dev/null || true
+            done
+          }
           # set +e before spawning: a watcher must still report when its
           # component fails (a nonzero `wait` under `set -e` would kill
           # the watcher before its report line runs, hanging the read).
           set +e
-          ( trap '[[ -n "${dasharr_comp:-}" ]] && { kill "$dasharr_comp" 2>/dev/null || true; wait "$dasharr_comp" 2>/dev/null || true; }' EXIT
+          ( trap dasharr_watcher_cleanup EXIT
             dasharr_start_backend & dasharr_comp=$!
             wait "$dasharr_comp"
             rc=$?
             dasharr_comp=""
             echo "backend $rc" > "$done_fifo" ) &
           backend_pid=$!
-          ( trap '[[ -n "${dasharr_comp:-}" ]] && { kill "$dasharr_comp" 2>/dev/null || true; wait "$dasharr_comp" 2>/dev/null || true; }' EXIT
+          ( trap dasharr_watcher_cleanup EXIT
             dasharr_start_frontend & dasharr_comp=$!
             wait "$dasharr_comp"
             rc=$?
@@ -406,6 +439,7 @@ class Dasharr < Formula
           wait "$frontend_pid" 2>/dev/null || true
           set -e
           rm -f -- "$done_fifo"
+          rmdir -- "$done_dir" 2>/dev/null || true
           trap - EXIT INT TERM
           exit "$first_rc"
           ;;

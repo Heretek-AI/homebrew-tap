@@ -1138,11 +1138,18 @@ class TestPackagesJson(unittest.TestCase):
             'set -e\n        local run_dir="$DASHARR_VAR/run/nginx"',
             formula,
         )
+        self.assertIn("dasharr_watcher_cleanup()", formula)
+        self.assertIn("trap dasharr_watcher_cleanup EXIT", formula)
+        self.assertIn("dasharr_watcher_cleanup", formula)
+        # Completion FIFO is isolated in an owner-only mktemp -d dir
+        # (not a predictable shared-/tmp name under umask 0002).
         self.assertIn(
-            'kill "$dasharr_comp" 2>/dev/null || true; '
-            'wait "$dasharr_comp" 2>/dev/null || true',
+            'done_dir="$(mktemp -d "${TMPDIR:-/tmp}/dasharr-done.XXXXXX")"',
             formula,
         )
+        self.assertIn('done_fifo="$done_dir/fifo"', formula)
+        self.assertNotIn("dasharr-done-$$.fifo", formula)
+        self.assertIn('rmdir -- "$done_dir"', formula)
         self.assertIn("DATABASE_URL", formula)
         self.assertIn("API_KEY", formula)
         self.assertIn("127.0.0.1:18030", formula)
