@@ -601,7 +601,7 @@ The UI listens on `127.0.0.1:18015` via the brew service (`PBW_LISTEN_HOST`/`PBW
 **Options:** None.
 **Commands:** `photo-gallery` (self-locating launcher and brew service).
 
-Either run it as the brew service (default collection, below), **or** launch it manually in the foreground with your own library — not both at once, since they would contend for port 18028 and the same thumbnails directory:
+Either run it as the brew service (default collection, below), **or** launch it manually in the foreground with your own library — not both at once, since they would contend for port 18028:
 
 ```bash
 # Option A: brew service (default collection)
@@ -612,9 +612,13 @@ curl http://127.0.0.1:18028/api/health
 ```bash
 # Option B: manual foreground launch with your own collection.
 # Stop the service first so the manual server owns port 18028.
+# Use a separate thumbs directory from the service: thumbnails are keyed
+# by collection name, album and photo ID (not library path), so sharing
+# the service cache could show the wrong thumbnail when both libraries
+# contain the same relative path (e.g. 2024/IMG_0001.jpg).
 brew services stop heretek-ai/tap/photo-gallery
 photo-gallery -H 127.0.0.1 -p 18028 \
-  -c "name=Photos,path=/path/to/photos,thumbs=$(brew --prefix)/var/photo-gallery/thumbs"
+  -c "name=Photos,path=/path/to/photos,thumbs=$(brew --prefix)/var/photo-gallery/manual-thumbs"
 ```
 
 The manual server runs in the foreground, so run its health check (`curl http://127.0.0.1:18028/api/health`) from another terminal.
