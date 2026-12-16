@@ -1061,6 +1061,70 @@
         ]
       }
     },
+    "xwiki": {
+      "binaries": [
+        "bin/xwiki"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/xwiki",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/xwiki",
+          "--help"
+        ]
+      }
+    },
+    "bigbluebutton": {
+      "binaries": [
+        "bin/bigbluebutton"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/bigbluebutton",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/bigbluebutton",
+          "--help"
+        ]
+      }
+    },
+    "moodle": {
+      "binaries": [
+        "bin/moodle"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/moodle",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/moodle",
+          "--help"
+        ]
+      }
+    },
+    "sillytavern": {
+      "binaries": [
+        "bin/sillytavern"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/sillytavern",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/sillytavern",
+          "--help"
+        ]
+      }
+    },
     "artlite": {
       "binaries": [
         "bin/artlite-server",
@@ -1457,70 +1521,6 @@
         ]
       }
     },
-    "xwiki": {
-      "binaries": [
-        "bin/xwiki"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/xwiki",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/xwiki",
-          "--help"
-        ]
-      }
-    },
-    "bigbluebutton": {
-      "binaries": [
-        "bin/bigbluebutton"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/bigbluebutton",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/bigbluebutton",
-          "--help"
-        ]
-      }
-    },
-    "moodle": {
-      "binaries": [
-        "bin/moodle"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/moodle",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/moodle",
-          "--help"
-        ]
-      }
-    },
-    "sillytavern": {
-      "binaries": [
-        "bin/sillytavern"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/sillytavern",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/sillytavern",
-          "--help"
-        ]
-      }
-    },
     "hypermind": {
       "binaries": [
         "bin/hypermind"
@@ -1533,6 +1533,22 @@
         ],
         "help_cmd": [
           "bin/hypermind",
+          "--help"
+        ]
+      }
+    },
+    "apache-superset": {
+      "binaries": [
+        "bin/apache-superset"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/apache-superset",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/apache-superset",
           "--help"
         ]
       }

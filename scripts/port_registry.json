@@ -368,6 +368,30 @@
       "configurable": true,
       "notes": "Set with HTTP_BIND=127.0.0.1 HTTP_PORT=18119 in the editable per-instance env file (var/huly/huly.env for Homebrew; /opt/huly/huly.env in the LXC) consumed as Docker Compose variables; the compose nginx service publishes ${HTTP_BIND}:${HTTP_PORT}:80 and fronts the Huly UI on 127.0.0.1:18119. Upstream's sample defaults to all interfaces on port 8080. The service runs the multi-container Huly selfhost stack (13 services) via Docker Engine + Compose v2, which Homebrew does not bundle; only nginx is published, the other 12 services stay on the private Compose network. 18119 is the assigned wave54c parallel-leaf port in the extended 18100-18199 tap range."
     },
+    "xwiki": {
+      "port": 18121,
+      "executable": "xwiki",
+      "configurable": true,
+      "notes": "Set with XWIKI_HOST=127.0.0.1 XWIKI_PORT=18121 in the service environment (launcher defaults match and render CATALINA_BASE/conf/server.xml; upstream Tomcat default binds 0.0.0.0:8080). 18121 is this wave's assigned tap-facing port; the external PostgreSQL default 127.0.0.1:5432 is not tap-facing. The launcher also honours XWIKI_VAR (default var/xwiki) and DB_HOST/DB_PORT/DB_DATABASE/DB_USER/DB_PASSWORD for the external database."
+    },
+    "bigbluebutton": {
+      "port": 18112,
+      "executable": "bigbluebutton up",
+      "configurable": true,
+      "notes": "Set with BIGBLUEBUTTON_HOST=127.0.0.1 BIGBLUEBUTTON_PORT=18112 in the launcher/service environment (the rendered compose adds <host>:<port>:48087 to the nginx service next to upstream's 127.0.0.1:48087:48087 mapping). Upstream's documented external-reverse-proxy port is 48087; the fresh seed disables upstream's automatic HTTPS proxy and coturn (ENABLE_HTTPS_PROXY=false, ENABLE_COTURN=false) so the default loopback stack does not bind 80/443 or public UDP ports; enable them in the editable .env for public classrooms. The Docker Compose stack also publishes upstream 127.0.0.1:48081/48082 and host-network media ports. 18112 is the wave54c assigned port (18101-18158 range reserved for wave54c leaves; reserved_range widened accordingly)."
+    },
+    "moodle": {
+      "port": 18128,
+      "executable": "moodle",
+      "configurable": true,
+      "notes": "Set with MOODLE_HOST=127.0.0.1 MOODLE_PORT=18128 in the service environment or the mode-600 env file at var/moodle/moodle.env (MOODLE_WWWROOT carries the matching public URL); the launcher runs PHP's built-in HTTP server on MOODLE_HOST:PORT through a router at the packaged public/ web root. Moodle has no upstream default port (it is normally served by Apache/nginx on 80/443). External PostgreSQL >= 17 is required and not bundled; MOODLE_DB_PASSWORD is supplied through the mode-600 env file. 18128 is this wave's assigned tap port (outside the original 18000-18099 sequential range, which is extended to 18199)."
+    },
+    "sillytavern": {
+      "port": 18134,
+      "executable": "sillytavern",
+      "configurable": true,
+      "notes": "Set in the seeded editable config (listen: true, listenAddress.ipv4: 127.0.0.1, port: 18134, basicAuthMode: true with generated basicAuthUser admin credentials; the pkgshare copy is the seed template and default-config.yaml is the pristine upstream sample); the launcher seeds the editable copy on first run, mode 600, and passes --configPath/--dataRoot. Upstream Docker default is all interfaces on port 8000 with basicAuthMode false. Front public/LAN use with your own TLS reverse proxy (the server has no TLS listener enabled). Port 18134 is the assigned wave54c tap-facing port for issue #417; reserved_range is widened to 18000-18199 to cover the 181xx wave allocations."
+    },
     "mantisbt": {
       "port": 18059,
       "executable": "mantisbt",
@@ -512,35 +536,17 @@
       "configurable": true,
       "notes": "Set with FARMOS_HOST=127.0.0.1 FARMOS_PORT=18130 in the service environment (launcher defaults; the embedded nginx frontend proxies PHP to a php-fpm Unix socket under var/farmos/run, so no extra TCP port is opened). Upstream farmos/farmos Docker image serves Apache on port 80. Requires an external PostgreSQL/MariaDB/SQLite database (not bundled) and operator-provisioned web/sites state (settings.php, files). Port 18130 assigned by wave54c (reserved range extended to 18000-18199)."
     },
-    "xwiki": {
-      "port": 18121,
-      "executable": "xwiki",
-      "configurable": true,
-      "notes": "Set with XWIKI_HOST=127.0.0.1 XWIKI_PORT=18121 in the service environment (launcher defaults match and render CATALINA_BASE/conf/server.xml; upstream Tomcat default binds 0.0.0.0:8080). 18121 is this wave's assigned tap-facing port; the external PostgreSQL default 127.0.0.1:5432 is not tap-facing. The launcher also honours XWIKI_VAR (default var/xwiki) and DB_HOST/DB_PORT/DB_DATABASE/DB_USER/DB_PASSWORD for the external database."
-    },
-    "bigbluebutton": {
-      "port": 18112,
-      "executable": "bigbluebutton up",
-      "configurable": true,
-      "notes": "Set with BIGBLUEBUTTON_HOST=127.0.0.1 BIGBLUEBUTTON_PORT=18112 in the launcher/service environment (the rendered compose adds <host>:<port>:48087 to the nginx service next to upstream's 127.0.0.1:48087:48087 mapping). Upstream's documented external-reverse-proxy port is 48087; the fresh seed disables upstream's automatic HTTPS proxy and coturn (ENABLE_HTTPS_PROXY=false, ENABLE_COTURN=false) so the default loopback stack does not bind 80/443 or public UDP ports; enable them in the editable .env for public classrooms. The Docker Compose stack also publishes upstream 127.0.0.1:48081/48082 and host-network media ports. 18112 is the wave54c assigned port (18101-18158 range reserved for wave54c leaves; reserved_range widened accordingly)."
-    },
-    "moodle": {
-      "port": 18128,
-      "executable": "moodle",
-      "configurable": true,
-      "notes": "Set with MOODLE_HOST=127.0.0.1 MOODLE_PORT=18128 in the service environment or the mode-600 env file at var/moodle/moodle.env (MOODLE_WWWROOT carries the matching public URL); the launcher runs PHP's built-in HTTP server on MOODLE_HOST:PORT through a router at the packaged public/ web root. Moodle has no upstream default port (it is normally served by Apache/nginx on 80/443). External PostgreSQL >= 17 is required and not bundled; MOODLE_DB_PASSWORD is supplied through the mode-600 env file. 18128 is this wave's assigned tap port (outside the original 18000-18099 sequential range, which is extended to 18199)."
-    },
-    "sillytavern": {
-      "port": 18134,
-      "executable": "sillytavern",
-      "configurable": true,
-      "notes": "Set in the seeded editable config (listen: true, listenAddress.ipv4: 127.0.0.1, port: 18134, basicAuthMode: true with generated basicAuthUser admin credentials; the pkgshare copy is the seed template and default-config.yaml is the pristine upstream sample); the launcher seeds the editable copy on first run, mode 600, and passes --configPath/--dataRoot. Upstream Docker default is all interfaces on port 8000 with basicAuthMode false. Front public/LAN use with your own TLS reverse proxy (the server has no TLS listener enabled). Port 18134 is the assigned wave54c tap-facing port for issue #417; reserved_range is widened to 18000-18199 to cover the 181xx wave allocations."
-    },
     "hypermind": {
       "port": 18137,
       "executable": "hypermind",
       "configurable": true,
       "notes": "Set with HOST=127.0.0.1 PORT=18137 in the service environment (launcher defaults match). The formula applies a minimal packaging patch to src/web/server.js so the Express listener honours HOST and defaults to loopback; upstream's app.listen(PORT) has no host knob and otherwise binds all interfaces. Upstream Docker default is 0.0.0.0:3000. Stateless Node 24 service: no database, accounts, or operator secrets; the P2P node identity is generated in memory per start and counts reset on restart. Front with a TLS reverse proxy. 18137 is this wave's assigned tap port (the reserved range is extended to 18199 for the parallel 181xx assignments)."
+    },
+    "apache-superset": {
+      "port": 18126,
+      "executable": "apache-superset",
+      "configurable": true,
+      "notes": "Set with SUPERSET_BIND_ADDRESS=127.0.0.1 SUPERSET_PORT=18126 in the service environment (launcher defaults). Upstream Docker/Gunicorn default binds 0.0.0.0:8088. External PostgreSQL (metadata database; psycopg2-binary driver bundled) and Redis (cache/Celery) are required; configuration is read from var/apache-superset/superset_config.py via SUPERSET_CONFIG_PATH (mode-600 sample in pkgshare). 18126 is the wave54c assigned port for ProxmoxVE issue #436."
     }
   }
 }

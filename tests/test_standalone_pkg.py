@@ -6934,6 +6934,128 @@ class TestPackagesJson(unittest.TestCase):
             self.assertIn('HYPERMIND_NODE="node"', extracted)
             self.assertNotIn("/opt/brew", extracted)
 
+    def test_apache_superset_standalone_registration_and_port(self):
+        # Apache Superset (ProxmoxVE issue #436) installs the pinned
+        # PyPI sdist 6.1.0 with its prebuilt frontend assets and the
+        # upstream requirements/base.txt closure on CPython 3.12; it is
+        # a script-only tap package on port 18126 requiring external
+        # PostgreSQL + Redis and an operator SECRET_KEY config file.
+        formula = (REPO_ROOT / "Formula" / "apache-superset.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("class ApacheSuperset < Formula", formula)
+        # The strict audit rejects a version stanza redundant with the
+        # version scanned from the PyPI sdist URL.
+        self.assertNotIn('\n  version "', formula)
+        self.assertIn('license "Apache-2.0"', formula)
+        self.assertIn("apache_superset-6.1.0.tar.gz", formula)
+        self.assertIn(
+            "56976e5773864f906e30a689dec2641e554286e8be860ecc1e3d4ff5ff6b2e32",
+            formula,
+        )
+        self.assertIn("strategy :pypi", formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "python@3.12"', formula)
+        self.assertIn('depends_on "zlib-ng-compat"', formula)
+        self.assertIn('depends_on "uv" => :build', formula)
+        self.assertIn('depends_on "patchelf" => :build', formula)
+        self.assertIn("apache-superset-core==0.1.0", formula)
+        self.assertIn("psycopg2-binary==2.9.9", formula)
+        self.assertIn("superset_config.py.sample", formula)
+        self.assertIn("CHANGE_ME_TO_A_COMPLEX_RANDOM_SECRET", formula)
+        self.assertIn("SECRET_KEY", formula)
+        self.assertIn("SQLALCHEMY_DATABASE_URI", formula)
+        self.assertIn("RedisCache", formula)
+        self.assertIn("db upgrade", formula)
+        self.assertIn("fab create-admin", formula)
+        self.assertIn("init", formula)
+        self.assertIn("Not bundled", formula)
+        self.assertIn("PostgreSQL", formula)
+        self.assertIn("Redis", formula)
+        self.assertIn("18126", formula)
+        self.assertRegex(formula, r'SUPERSET_PORT:\s*"18126"')
+
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("apache-superset", data["packages"])
+        entry = data["packages"]["apache-superset"]
+        self.assertEqual(entry["formula"], "apache-superset")
+        self.assertEqual(entry["repo"], "apache/superset")
+        self.assertEqual(entry["version"], "6.1.0")
+        self.assertEqual(entry["binaries"], ["bin/apache-superset"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        for token in (
+            "relocate_apache_superset",
+            "CPython 3.12",
+            "PostgreSQL",
+            "Redis",
+            "6.1.0",
+        ):
+            self.assertIn(token, entry["note"])
+        self.assertIn("superset_config.py.sample", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["apache-superset"]
+        self.assertEqual(pin["formula"], "apache-superset")
+        self.assertEqual(pin["repo"], "apache/superset")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["branch"], "master")
+        self.assertGreater(pin["timeout_minutes"], 0)
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["metal"]["status"], "excluded")
+
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["apache-superset"]
+        self.assertEqual(spec["binaries"], ["bin/apache-superset"])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/apache-superset", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/apache-superset", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["apache-superset"]["port"]), 18126)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18126
+        }
+        self.assertEqual(claimed, {"apache-superset": 18126})
+
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- apache-superset", workflow)
+        self.assertRegex(workflow, r"apache\-superset[^\n)]*\)")
+        self.assertRegex(workflow, r"\|apache\-superset[^\n)]*\)")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "apache-superset" ]', composite)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_apache_superset()", builder)
+        self.assertIn("APACHE_SUPERSET_PYTHON=", builder)
+        self.assertIn("APACHE_SUPERSET_VAR_DEFAULT=", builder)
+
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`apache-superset`](#apache-superset) |", readme)
+        start = readme.index("\n### apache-superset\n")
+        bluesky = readme.index("\n### bluesky-pds\n")
+        self.assertLess(start, bluesky)
+        section = readme[start:bluesky]
+        self.assertIn("[apache/superset](https://github.com/apache/superset)", section)
+        self.assertIn("18126", section)
+        self.assertIn("superset_config.py.sample", section)
+        self.assertIn("standalone package", section)
+
+
 
 
 
@@ -11692,6 +11814,69 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertIn('XWIKI_VAR="${XWIKI_VAR:-$XWIKI_ROOT/var/xwiki}"', extracted)
             self.assertNotIn("/opt/brew", extracted)
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_apache_superset_nondefault_prefix(self):
+        # Standalone relocation rewrites the baked python@3.12 path to
+        # python3.12 from PATH and the var default to
+        # <package>/var/apache-superset (SUPERSET_VAR still overrides),
+        # leaving the launcher self-locating and the config sample intact.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            (prefix / "share" / "apache-superset").mkdir(parents=True)
+            launcher = prefix / "libexec" / "apache-superset"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'APACHE_SUPERSET_VERSION="6.1.0"\n'
+                'APACHE_SUPERSET_PYTHON="/opt/brew/opt/python@3.12/bin/python3.12"\n'
+                'APACHE_SUPERSET_VAR_DEFAULT="/opt/brew/var/apache-superset"\n',
+                encoding="utf-8",
+            )
+            (prefix / "bin" / "apache-superset").symlink_to(
+                "../libexec/apache-superset"
+            )
+            sample = prefix / "share" / "apache-superset" / "superset_config.py.sample"
+            sample.write_text('SECRET_KEY = "CHANGE_ME"\n', encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "apache-superset",
+                    "--version",
+                    "6.1.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "apache-superset").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('APACHE_SUPERSET_PYTHON="python3.12"', extracted)
+            self.assertIn(
+                'APACHE_SUPERSET_VAR_DEFAULT="${SUPERSET_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/apache-superset}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertTrue(
+                (
+                    out
+                    / "extracted"
+                    / "share"
+                    / "apache-superset"
+                    / "superset_config.py.sample"
+                ).is_file()
+            )
+
 
 
 

@@ -2529,6 +2529,158 @@
         }
       }
     },
+    "xwiki": {
+      "formula": "xwiki",
+      "remote": "https://github.com/xwiki/xwiki-platform.git",
+      "repo": "xwiki/xwiki-platform",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "826c12bcd751c469adbb98d114f1fec578cc82c6efcc18c4d4288811c0b00076",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "xwiki-platform-18.10.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Java web application (Tomcat + XWiki WAR); no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Java web application (Tomcat + XWiki WAR); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Java web application (Tomcat + XWiki WAR); no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Java web application (Tomcat + XWiki WAR); no Vulkan backend upstream"
+        }
+      }
+    },
+    "bigbluebutton": {
+      "formula": "bigbluebutton",
+      "remote": "https://github.com/bigbluebutton/docker.git",
+      "repo": "bigbluebutton/docker",
+      "branch": "bbb-4.0.3",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "eafb109f5fad04451cd0b7e270304e70752b10f84fee83f071d84ef988ef57e6",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "94534da7abf67bd47835d21e154e45ad56be60a8",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Docker Compose virtual classroom stack; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Docker Compose virtual classroom stack; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Docker Compose virtual classroom stack; no Vulkan backend upstream"
+        }
+      }
+    },
+    "moodle": {
+      "formula": "moodle",
+      "remote": "https://github.com/moodle/moodle.git",
+      "repo": "moodle/moodle",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "24ad5132bb502e1756f20e8be4b05f1bbe39e1ccec6c8a2963dfe7052dd4a0c6",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v5.3.2",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "PHP web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "PHP web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "PHP web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "PHP web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "sillytavern": {
+      "formula": "sillytavern",
+      "remote": "https://github.com/SillyTavern/SillyTavern.git",
+      "repo": "SillyTavern/SillyTavern",
+      "branch": "release",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "d16dbbe049a702619a5049bae7edc0d4326cd0cf2553d6fdf345c9268f17104e",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "1.19.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js web UI/server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js web UI/server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js web UI/server; no Vulkan backend upstream"
+        }
+      }
+    },
     "artlite": {
       "formula": "artlite",
       "remote": "https://github.com/artlite-project/artlite.git",
@@ -3443,158 +3595,6 @@
         }
       }
     },
-    "xwiki": {
-      "formula": "xwiki",
-      "remote": "https://github.com/xwiki/xwiki-platform.git",
-      "repo": "xwiki/xwiki-platform",
-      "branch": "master",
-      "track": "release",
-      "timeout_minutes": 180,
-      "formula_sha256": "826c12bcd751c469adbb98d114f1fec578cc82c6efcc18c4d4288811c0b00076",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "xwiki-platform-18.10.1",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Java web application (Tomcat + XWiki WAR); no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Java web application (Tomcat + XWiki WAR); no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Java web application (Tomcat + XWiki WAR); no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Java web application (Tomcat + XWiki WAR); no Vulkan backend upstream"
-        }
-      }
-    },
-    "bigbluebutton": {
-      "formula": "bigbluebutton",
-      "remote": "https://github.com/bigbluebutton/docker.git",
-      "repo": "bigbluebutton/docker",
-      "branch": "bbb-4.0.3",
-      "track": "commit",
-      "timeout_minutes": 60,
-      "formula_sha256": "eafb109f5fad04451cd0b7e270304e70752b10f84fee83f071d84ef988ef57e6",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "94534da7abf67bd47835d21e154e45ad56be60a8",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Docker Compose virtual classroom stack; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Docker Compose virtual classroom stack; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Docker Compose virtual classroom stack; no Vulkan backend upstream"
-        }
-      }
-    },
-    "moodle": {
-      "formula": "moodle",
-      "remote": "https://github.com/moodle/moodle.git",
-      "repo": "moodle/moodle",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 180,
-      "formula_sha256": "24ad5132bb502e1756f20e8be4b05f1bbe39e1ccec6c8a2963dfe7052dd4a0c6",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v5.3.2",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "PHP web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "PHP web application; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "PHP web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "PHP web application; no Vulkan backend upstream"
-        }
-      }
-    },
-    "sillytavern": {
-      "formula": "sillytavern",
-      "remote": "https://github.com/SillyTavern/SillyTavern.git",
-      "repo": "SillyTavern/SillyTavern",
-      "branch": "release",
-      "track": "release",
-      "timeout_minutes": 60,
-      "formula_sha256": "d16dbbe049a702619a5049bae7edc0d4326cd0cf2553d6fdf345c9268f17104e",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "1.19.1",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Node.js web UI/server; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only formula; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Node.js web UI/server; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Node.js web UI/server; no Vulkan backend upstream"
-        }
-      }
-    },
     "hypermind": {
       "formula": "hypermind",
       "remote": "https://github.com/lklynet/hypermind.git",
@@ -3630,6 +3630,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Node.js web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "apache-superset": {
+      "formula": "apache-superset",
+      "remote": "https://github.com/apache/superset.git",
+      "repo": "apache/superset",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "07dab9cec12fd86275e3c254132346f9a2c83939fdc21fff4dfb9140cd37bfd8",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "6.1.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python web application; no Vulkan backend upstream"
         }
       }
     }

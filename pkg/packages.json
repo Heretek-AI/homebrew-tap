@@ -613,6 +613,54 @@
       "libraries": [],
       "note": "Text-keg Docker Compose wrapper over hcengineering/huly-selfhost v0.7.242 (EPL-2.0): upstream publishes only a 13-service Docker Compose stack (nginx, cockroach, redpanda, minio, elastic, rekoni, transactor, collaborator, account, workspace, front, fulltext, stats) and no native binaries/release assets. The keg stages the pinned upstream compose.yml, .huly.nginx and reference files under share/huly, and bin/huly -> libexec/huly is a script-only launcher (no ELF, no container images bundled). Requires Docker Engine with the Compose v2 plugin and registry network access on the host (Homebrew does not provision a Docker daemon; the ProxmoxVE LXC installer provisions Docker). Standalone relocation (relocate_huly in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/huly (HULY_VAR still overrides); the launcher self-locates share/huly and HULY_ENV_FILE overrides the env path. First init/up generates <state>/huly.env mode 0600 with SECRET, CR_USER_PASSWORD and REDPANDA_ADMIN_PWD preserved across upgrades, and materializes compose.yml + .huly.nginx; the launcher exports HULY_VERSION=v0.7.242 so images match the package version. Defaults to loopback 127.0.0.1:18119 plain HTTP (HTTP_BIND/HTTP_PORT; upstream sample binds all interfaces on 8080); put a TLS reverse proxy in front beyond loopback and set HOST_ADDRESS/SECURE for public use. Data lives in Docker named volumes (huly_v7_elastic/files/cr_data/cr_certs/redpanda) or operator VOLUME_*_PATH dirs; MinIO internal credentials are upstream-hardcoded minioadmin/minioadmin on the private network. Upstream warns its CockroachDB/Redpanda dev settings are not production-ready; v0.7.242 needs no config migration but direct v6->v7 upgrades require the documented backup/restore migration."
     },
+    "xwiki": {
+      "formula": "xwiki",
+      "repo": "xwiki/xwiki-platform",
+      "version": "18.10.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/xwiki"
+      ],
+      "libraries": [],
+      "note": "Java enterprise wiki platform (XWiki Platform 18.10.1): script-only text keg with no ELF. The formula installs the pinned upstream xwiki-platform-distribution-war-18.10.1.war (Maven, sha256 fb393056...) pre-extracted under libexec/xwiki/webapps/ROOT, the PostgreSQL JDBC 42.7.15 driver in WEB-INF/lib, Apache Tomcat 10.1.63 as the read-only CATALINA_HOME under libexec/tomcat, and a self-locating bin/xwiki launcher; the pristine PostgreSQL hibernate.cfg.xml sample is under share/xwiki. Standalone relocation (relocate_xwiki in pkg/build-standalone.sh) rewrites XWIKI_JAVA to PATH-resolved java (the host must provide Java 25, e.g. Debian openjdk-25-jre-headless, or set XWIKI_JAVA) and XWIKI_VAR to <package>/var/xwiki. An external PostgreSQL database and role are required (no database server is bundled; only the PostgreSQL JDBC driver is packaged): supply DB_PASSWORD plus optional DB_HOST (127.0.0.1), DB_PORT (5432), DB_DATABASE (xwiki), DB_USER (xwiki), JDBC_PARAMS (default ?); the launcher fails closed naming DB_PASSWORD before creating any state. Tomcat binds XWIKI_HOST:XWIKI_PORT (default 127.0.0.1:18121; upstream Tomcat default 0.0.0.0:8080) in plain HTTP; front it with a TLS reverse proxy for non-loopback use. The launcher deploys the webapp under XWIKI_VAR/tomcat, seeds editable hibernate.cfg.xml/xwiki.cfg/xwiki.properties under XWIKI_VAR/data (mode 0600, preserved across upgrades) and seeds XWiki's permanentDirectory to XWIKI_VAR/data; first browser visit opens the Distribution Wizard to create the admin user. LibreOffice (office-document conversion) is not bundled; licence LGPL-2.1-or-later."
+    },
+    "bigbluebutton": {
+      "formula": "bigbluebutton",
+      "repo": "bigbluebutton/docker",
+      "version": "4.0.3.20261121141321-git94534da",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/bigbluebutton"
+      ],
+      "libraries": [],
+      "note": "Text-keg/script-only wrapper around the community-maintained bigbluebutton/docker stack at pinned commit 94534da7abf67bd47835d21e154e45ad56be60a8 (branch bbb-4.0.3: README reports 4.0.3 while repos/tags pins bigbluebutton v4.0.2; upstream BigBlueButton latest is 4.0.8). No ELF, binaries, runtime or container images are bundled: the keg holds the upstream docker-compose.tmpl.yml, sample.env, conf/mod/repos assets, scripts/generate-compose and a self-locating bin/bigbluebutton shell launcher. On first run the launcher seeds <var>/.env (mode 600, generated random SHARED_SECRET/RAILS_SECRET/POSTGRESQL_SECRET/LIVEKIT_SECRET/TURN_SECRET/PAGE_TOKEN_SECRET, never overwritten or printed; DOMAIN=localhost, EXTERNAL_IPv4=127.0.0.1, ENABLE_HTTPS_PROXY=false and ENABLE_COTURN=false for the loopback seed), seeds conf/bbb-html5.yml and conf/bbb-web.properties only if absent, renders upstream docker-compose.tmpl.yml with an awk renderer mirroring scripts/generate-compose (tags from repos/tags and BBB_BUILD_TAG from scripts/generate-compose; no jwilder/dockerize pull), and adds the tap mapping 127.0.0.1:18112:48087 (BIGBLUEBUTTON_HOST/BIGBLUEBUTTON_PORT override) next to upstream's 127.0.0.1:48087:48087. `bigbluebutton up` runs `docker compose up -d --no-build` (up --foreground is the brew service); the host must provide Docker Engine >= 23 with the Compose v2 plugin on PATH (not bundled), and host networking plus NET_ADMIN/SYS_NICE/SYS_RESOURCE capabilities; upstream images are pulled from Docker Hub (alangecker/bbb-docker-*, redis:8.10-alpine, postgres:16-alpine, bigbluebutton/greenlight:v3.9.0.1, collabora/code:latest, coturn/coturn:4.18.0-alpine, caddy:2.11). Standalone relocation (relocate_bigbluebutton in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/bigbluebutton (BIGBLUEBUTTON_VAR overrides; the ProxmoxVE installer pins BIGBLUEBUTTON_VAR=/opt/bigbluebutton/var/bigbluebutton and keeps the env file at /opt/bigbluebutton/bigbluebutton.env symlinked as .env so data and secrets survive updates). This is not upstream's Ubuntu-only bbb-install.sh apt stack and not a production turnkey claim: public classrooms need a public IPv4 (NAT unsupported upstream), DNS for DOMAIN, TLS (enable the bundled Caddy proxy with ENABLE_HTTPS_PROXY=true or run your own reverse proxy) and public UDP media ports (LiveKit 16384-32768, coturn 32769-65535, FreeSWITCH); Greenlight has no seeded admin account. Licence LGPL-3.0-only for the packaged docker assets; pulled images keep their own licenses."
+    },
+    "moodle": {
+      "formula": "moodle",
+      "repo": "moodle/moodle",
+      "version": "5.3.2",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/moodle"
+      ],
+      "libraries": [],
+      "note": "PHP learning management system (Moodle 5.3.2 LTS) installed from the official SHA-256-verified moodle.org release tarball (no build step; Moodle 5.3 vendors its Composer libs under public/lib). Application tree under libexec/moodle-app; text launcher (bin/moodle -> libexec/moodle) runs PHP's built-in HTTP server via a router at the packaged public/ web root or Moodle CLI commands (install-database, upgrade, cron, checks, purge-caches, admin/cli scripts). Standalone relocation (relocate_moodle in pkg/build-standalone.sh) rewrites MOODLE_PHP to PATH php and MOODLE_VAR_DEFAULT to <package>/var/moodle. Host must provide PHP >= 8.3 (8.4 recommended) with the Moodle extensions (pgsql/pdo_pgsql, gd, intl, mbstring, xml/dom/simplexml/xmlreader, zip, curl, openssl, sodium, fileinfo, iconv, ctype, zlib, json, hash, pcre, spl) and an external PostgreSQL >= 17 server (not bundled). Operator supplies MOODLE_DB_PASSWORD and optional DB settings in a mode-600 env file named by MOODLE_ENV_FILE; editable config.php is seeded once from share/moodle/config.php.sample and dataroot defaults to <package>/var/moodle/moodledata. Defaults to 127.0.0.1:18128; set MOODLE_WWWROOT to the public origin and front the loopback bind with a TLS reverse proxy. PHP's built-in server is for single-instance self-hosting; institutional scale needs nginx/Apache + PHP-FPM over the same public/ tree. Licensed GPL-3.0-or-later."
+    },
+    "sillytavern": {
+      "formula": "sillytavern",
+      "repo": "SillyTavern/SillyTavern",
+      "version": "1.19.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/sillytavern"
+      ],
+      "libraries": [],
+      "note": "SillyTavern 1.19.1 Node.js LLM roleplay web UI/server built from the pinned 1.19.1 source tarball mirroring the upstream Dockerfile (npm ci --omit=dev --ignore-scripts with fetch hardening, then node ./docker/build-lib.js) on Homebrew node@24 (package.json engines requires Node >=20; dependency tree is pure JS/WASM with no native .node addons). Text launcher (bin/sillytavern -> libexec/sillytavern) with the app tree at libexec/sillytavern-app; standalone relocation (relocate_sillytavern in pkg/build-standalone.sh) rewrites SILLYTAVERN_NODE to PATH node and the app/sample/var paths to package-relative locations, so the host must provide Node 24.x on PATH (the launcher enforces major 24). On first run the launcher seeds <package>/var/sillytavern/config.yaml (mode 600) from share/sillytavern/config.yaml (pristine upstream default remains share/sillytavern/default-config.yaml) with listen: true, listenAddress.ipv4 127.0.0.1, port 18134 (upstream Docker default 0.0.0.0:8000 with basicAuthMode false), basicAuthMode: true and a generated 64-hex basic-auth password for admin; existing configs are never overwritten. Data, backups and global extensions live under SILLYTAVERN_VAR (<package>/var/sillytavern by default; src/constants.js and src/users.js are patched to honour it). SILLYTAVERN_VAR/SILLYTAVERN_CONFIG/SILLYTAVERN_DATA override the defaults. LLM backends/API keys are external and configured in the web UI; the server speaks plain HTTP with no TLS listener, so front public/LAN use with your own TLS reverse proxy. Licence AGPL-3.0-only."
+    },
     "artlite": {
       "formula": "artlite",
       "repo": "artlite-project/artlite",
@@ -927,54 +975,6 @@
       "libraries": [],
       "note": "Drupal 10.6 farm record keeping web application installed from upstream's prebuilt farmOS-3.5.13.tar.gz release asset (web/ with Drupal core 10.6.23, the farm profile and contrib modules/themes, plus the Composer vendor/ tree and Drush 12.5.3, staged under libexec/farmos-app). Text launcher (bin/farmos -> libexec/farmos, no ELF anywhere in the keg so the publish job builds it --script-only) supervises nginx + php-fpm and provides a drush subcommand; it copies the codebase into the writable state tree FARMOS_VAR/app and keeps web/sites at FARMOS_VAR/sites via a relative symlink so settings.php, public files and private files survive updates. Standalone relocation (relocate_farmos in pkg/build-standalone.sh) rewrites the baked php/php-fpm/nginx paths to php, php-fpm and nginx from PATH and defaults state to <package>/var/farmos. The host must provide PHP 8.1+ (8.3 recommended, matching the upstream Docker image) with pdo_pgsql/pdo_mysql/pdo_sqlite, gd, xml, curl, mbstring, zip, bcmath, exif and intl, php-fpm and nginx; the optional GEOS PHP extension is not bundled. A database is external and not bundled (PostgreSQL >= 12 with pg_trgm recommended, MariaDB/MySQL or SQLite supported): create the database/user, write sites/default/settings.php (mode 0600) and run `farmos drush site:install farm` once (or use the web installer). Defaults to 127.0.0.1:18130 (FARMOS_HOST/FARMOS_PORT; upstream Docker default port 80); plain HTTP only, front with a TLS reverse proxy. Schedule `farmos drush cron` yourself and run `farmos drush updatedb -y` after upgrades."
     },
-    "xwiki": {
-      "formula": "xwiki",
-      "repo": "xwiki/xwiki-platform",
-      "version": "18.10.1",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/xwiki"
-      ],
-      "libraries": [],
-      "note": "Java enterprise wiki platform (XWiki Platform 18.10.1): script-only text keg with no ELF. The formula installs the pinned upstream xwiki-platform-distribution-war-18.10.1.war (Maven, sha256 fb393056...) pre-extracted under libexec/xwiki/webapps/ROOT, the PostgreSQL JDBC 42.7.15 driver in WEB-INF/lib, Apache Tomcat 10.1.63 as the read-only CATALINA_HOME under libexec/tomcat, and a self-locating bin/xwiki launcher; the pristine PostgreSQL hibernate.cfg.xml sample is under share/xwiki. Standalone relocation (relocate_xwiki in pkg/build-standalone.sh) rewrites XWIKI_JAVA to PATH-resolved java (the host must provide Java 25, e.g. Debian openjdk-25-jre-headless, or set XWIKI_JAVA) and XWIKI_VAR to <package>/var/xwiki. An external PostgreSQL database and role are required (no database server is bundled; only the PostgreSQL JDBC driver is packaged): supply DB_PASSWORD plus optional DB_HOST (127.0.0.1), DB_PORT (5432), DB_DATABASE (xwiki), DB_USER (xwiki), JDBC_PARAMS (default ?); the launcher fails closed naming DB_PASSWORD before creating any state. Tomcat binds XWIKI_HOST:XWIKI_PORT (default 127.0.0.1:18121; upstream Tomcat default 0.0.0.0:8080) in plain HTTP; front it with a TLS reverse proxy for non-loopback use. The launcher deploys the webapp under XWIKI_VAR/tomcat, seeds editable hibernate.cfg.xml/xwiki.cfg/xwiki.properties under XWIKI_VAR/data (mode 0600, preserved across upgrades) and seeds XWiki's permanentDirectory to XWIKI_VAR/data; first browser visit opens the Distribution Wizard to create the admin user. LibreOffice (office-document conversion) is not bundled; licence LGPL-2.1-or-later."
-    },
-    "bigbluebutton": {
-      "formula": "bigbluebutton",
-      "repo": "bigbluebutton/docker",
-      "version": "4.0.3.20261121141321-git94534da",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/bigbluebutton"
-      ],
-      "libraries": [],
-      "note": "Text-keg/script-only wrapper around the community-maintained bigbluebutton/docker stack at pinned commit 94534da7abf67bd47835d21e154e45ad56be60a8 (branch bbb-4.0.3: README reports 4.0.3 while repos/tags pins bigbluebutton v4.0.2; upstream BigBlueButton latest is 4.0.8). No ELF, binaries, runtime or container images are bundled: the keg holds the upstream docker-compose.tmpl.yml, sample.env, conf/mod/repos assets, scripts/generate-compose and a self-locating bin/bigbluebutton shell launcher. On first run the launcher seeds <var>/.env (mode 600, generated random SHARED_SECRET/RAILS_SECRET/POSTGRESQL_SECRET/LIVEKIT_SECRET/TURN_SECRET/PAGE_TOKEN_SECRET, never overwritten or printed; DOMAIN=localhost, EXTERNAL_IPv4=127.0.0.1, ENABLE_HTTPS_PROXY=false and ENABLE_COTURN=false for the loopback seed), seeds conf/bbb-html5.yml and conf/bbb-web.properties only if absent, renders upstream docker-compose.tmpl.yml with an awk renderer mirroring scripts/generate-compose (tags from repos/tags and BBB_BUILD_TAG from scripts/generate-compose; no jwilder/dockerize pull), and adds the tap mapping 127.0.0.1:18112:48087 (BIGBLUEBUTTON_HOST/BIGBLUEBUTTON_PORT override) next to upstream's 127.0.0.1:48087:48087. `bigbluebutton up` runs `docker compose up -d --no-build` (up --foreground is the brew service); the host must provide Docker Engine >= 23 with the Compose v2 plugin on PATH (not bundled), and host networking plus NET_ADMIN/SYS_NICE/SYS_RESOURCE capabilities; upstream images are pulled from Docker Hub (alangecker/bbb-docker-*, redis:8.10-alpine, postgres:16-alpine, bigbluebutton/greenlight:v3.9.0.1, collabora/code:latest, coturn/coturn:4.18.0-alpine, caddy:2.11). Standalone relocation (relocate_bigbluebutton in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/bigbluebutton (BIGBLUEBUTTON_VAR overrides; the ProxmoxVE installer pins BIGBLUEBUTTON_VAR=/opt/bigbluebutton/var/bigbluebutton and keeps the env file at /opt/bigbluebutton/bigbluebutton.env symlinked as .env so data and secrets survive updates). This is not upstream's Ubuntu-only bbb-install.sh apt stack and not a production turnkey claim: public classrooms need a public IPv4 (NAT unsupported upstream), DNS for DOMAIN, TLS (enable the bundled Caddy proxy with ENABLE_HTTPS_PROXY=true or run your own reverse proxy) and public UDP media ports (LiveKit 16384-32768, coturn 32769-65535, FreeSWITCH); Greenlight has no seeded admin account. Licence LGPL-3.0-only for the packaged docker assets; pulled images keep their own licenses."
-    },
-    "moodle": {
-      "formula": "moodle",
-      "repo": "moodle/moodle",
-      "version": "5.3.2",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/moodle"
-      ],
-      "libraries": [],
-      "note": "PHP learning management system (Moodle 5.3.2 LTS) installed from the official SHA-256-verified moodle.org release tarball (no build step; Moodle 5.3 vendors its Composer libs under public/lib). Application tree under libexec/moodle-app; text launcher (bin/moodle -> libexec/moodle) runs PHP's built-in HTTP server via a router at the packaged public/ web root or Moodle CLI commands (install-database, upgrade, cron, checks, purge-caches, admin/cli scripts). Standalone relocation (relocate_moodle in pkg/build-standalone.sh) rewrites MOODLE_PHP to PATH php and MOODLE_VAR_DEFAULT to <package>/var/moodle. Host must provide PHP >= 8.3 (8.4 recommended) with the Moodle extensions (pgsql/pdo_pgsql, gd, intl, mbstring, xml/dom/simplexml/xmlreader, zip, curl, openssl, sodium, fileinfo, iconv, ctype, zlib, json, hash, pcre, spl) and an external PostgreSQL >= 17 server (not bundled). Operator supplies MOODLE_DB_PASSWORD and optional DB settings in a mode-600 env file named by MOODLE_ENV_FILE; editable config.php is seeded once from share/moodle/config.php.sample and dataroot defaults to <package>/var/moodle/moodledata. Defaults to 127.0.0.1:18128; set MOODLE_WWWROOT to the public origin and front the loopback bind with a TLS reverse proxy. PHP's built-in server is for single-instance self-hosting; institutional scale needs nginx/Apache + PHP-FPM over the same public/ tree. Licensed GPL-3.0-or-later."
-    },
-    "sillytavern": {
-      "formula": "sillytavern",
-      "repo": "SillyTavern/SillyTavern",
-      "version": "1.19.1",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/sillytavern"
-      ],
-      "libraries": [],
-      "note": "SillyTavern 1.19.1 Node.js LLM roleplay web UI/server built from the pinned 1.19.1 source tarball mirroring the upstream Dockerfile (npm ci --omit=dev --ignore-scripts with fetch hardening, then node ./docker/build-lib.js) on Homebrew node@24 (package.json engines requires Node >=20; dependency tree is pure JS/WASM with no native .node addons). Text launcher (bin/sillytavern -> libexec/sillytavern) with the app tree at libexec/sillytavern-app; standalone relocation (relocate_sillytavern in pkg/build-standalone.sh) rewrites SILLYTAVERN_NODE to PATH node and the app/sample/var paths to package-relative locations, so the host must provide Node 24.x on PATH (the launcher enforces major 24). On first run the launcher seeds <package>/var/sillytavern/config.yaml (mode 600) from share/sillytavern/config.yaml (pristine upstream default remains share/sillytavern/default-config.yaml) with listen: true, listenAddress.ipv4 127.0.0.1, port 18134 (upstream Docker default 0.0.0.0:8000 with basicAuthMode false), basicAuthMode: true and a generated 64-hex basic-auth password for admin; existing configs are never overwritten. Data, backups and global extensions live under SILLYTAVERN_VAR (<package>/var/sillytavern by default; src/constants.js and src/users.js are patched to honour it). SILLYTAVERN_VAR/SILLYTAVERN_CONFIG/SILLYTAVERN_DATA override the defaults. LLM backends/API keys are external and configured in the web UI; the server speaks plain HTTP with no TLS listener, so front public/LAN use with your own TLS reverse proxy. Licence AGPL-3.0-only."
-    },
     "hypermind": {
       "formula": "hypermind",
       "repo": "lklynet/hypermind",
@@ -986,6 +986,18 @@
       ],
       "libraries": [],
       "note": "Node.js/Express P2P deployment counter and ephemeral chat dashboard built from the pinned v1.0.1 source tarball mirroring the upstream Dockerfile (npm ci --omit=dev on Node 24; prebuilt sodium-native and udx-native linux-x64 .node addons under libexec/app/node_modules (non-linux-x64 and Bare-runtime .bare prebuild copies are pruned)). Text launcher (bin/hypermind -> libexec/hypermind) with baked keg node path; standalone relocation (relocate_hypermind in pkg/build-standalone.sh) rewrites HYPERMIND_NODE to PATH node, and the launcher self-locates libexec/app from its own real path. The formula applies a one-line packaging patch to src/web/server.js so HOST (default 127.0.0.1) is honoured by the Express listener; upstream app.listen(PORT) otherwise binds all interfaces. Defaults to 127.0.0.1:18137 (HOST/PORT overridable); upstream Docker default is 3000. Stateless with no database, no accounts, and no operator-supplied secrets; the P2P node identity is generated in memory each start and counts reset on restart. Optional ENABLE_CHAT/ENABLE_MAP/ENABLE_THEMES and swarm tuning via environment. Host must provide Node 24.x on PATH (launcher enforces major 24); the node joins the public Hyperswarm DHT over outbound UDP/TCP, so egress and NAT/host networking matter (upstream recommends host networking)."
+    },
+    "apache-superset": {
+      "formula": "apache-superset",
+      "repo": "apache/superset",
+      "version": "6.1.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/apache-superset"
+      ],
+      "libraries": [],
+      "note": "Apache Superset (apache/superset 6.1.0) business intelligence web application: the pinned PyPI sdist carries the prebuilt React assets under superset/static/assets, so no Node/webpack build runs. The pinned requirements/base.txt closure plus apache-superset-core==0.1.0 and psycopg2-binary==2.9.9 (upstream postgres extra driver) is installed as CPython 3.12 packages under libexec/site-packages; three pure-Python sdist-only distributions build without a compiler and all native extensions are cp312 manylinux wheels, with vendored libz.so.1 ELFs pointed at the brewed zlib-ng-compat keg. Text launcher (bin/apache-superset -> libexec/apache-superset) plus a superset-cli.py shim opens the Gunicorn web server (gthread, loopback 127.0.0.1:18126 by default; upstream Docker default 0.0.0.0:8088), passes db upgrade/init/fab subcommands through to the Superset CLI, and runs Celery worker/beat. Standalone relocation (relocate_apache_superset in pkg/build-standalone.sh) rewrites APACHE_SUPERSET_PYTHON to python3.12 from PATH and APACHE_SUPERSET_VAR_DEFAULT to <package>/var/apache-superset (SUPERSET_VAR still overrides), so the host must provide CPython 3.12, base glibc/zlib/libstdc++ loader libraries, external PostgreSQL (metadata DB), and external Redis (cache/Celery). Operator configuration is a mode-600 superset_config.py seeded from share/apache-superset/superset_config.py.sample at SUPERSET_CONFIG_PATH (default <package>/var/apache-superset/superset_config.py) holding SECRET_KEY and SQLALCHEMY_DATABASE_URI; no secret is seeded or bundled and the launcher refuses placeholder SECRET_KEY/database password values. Run bin/apache-superset db upgrade, fab create-admin, and init once; Chromium for report screenshots, optional database driver extras, and the PostgreSQL/Redis servers are not bundled. License Apache-2.0 with third-party subcomponents in NOTICE (including Inter/Fira Code fonts under SIL OFL-1.1)."
     }
   }
 }

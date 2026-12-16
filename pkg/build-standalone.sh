@@ -3736,6 +3736,57 @@ relocate_moodle() {
 }
 relocate_moodle
 
+# Apache Superset standalone relocation. The Homebrew keg is the Python
+# site-packages closure under libexec/site-packages, the superset-cli.py
+# shim and the self-locating libexec/apache-superset launcher. The
+# launcher derives libexec and the packaged share/ path from its own real
+# path, and its only baked keg paths are the python@3.12 interpreter and
+# the var/apache-superset default:
+#   * APACHE_SUPERSET_PYTHON: the keg's python@3.12 opt-bin path ->
+#     "python3.12" from PATH (the host must provide CPython 3.12: the
+#     packaged wheels are cp312 builds and the launcher refuses any
+#     other minor).
+#   * APACHE_SUPERSET_VAR_DEFAULT: the keg var path ->
+#     <package>/var/apache-superset derived from the launcher's own real
+#     location (SUPERSET_VAR still overrides, like LIGHTRAG_VAR).
+# No secret or config path is baked: SUPERSET_CONFIG_PATH defaults under
+# SUPERSET_VAR and the packaged sample stays in share/apache-superset.
+# The builder inventories and $ORIGIN-rewrites every ELF under
+# libexec/site-packages (the vendored wheel extensions), keeping their
+# existing $ORIGIN/../*.libs RPATH entries and appending the package
+# lib/ entry; the validator scans every extracted ELF. Rewrites run
+# whenever the launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_apache_superset() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/apache-superset"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging
+  # preserves an absolute `libexec` (or launcher) symlink verbatim,
+  # and `sed -i` through it would rewrite the caller's original
+  # launcher instead of the staged copy (the relativize_links
+  # containment check below runs too late, after the edit).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^APACHE_SUPERSET_PYTHON=.*|APACHE_SUPERSET_PYTHON="python3.12"|' \
+    -e 's|^APACHE_SUPERSET_VAR_DEFAULT=.*|APACHE_SUPERSET_VAR_DEFAULT="${SUPERSET_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/apache-superset}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_apache_superset
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0
