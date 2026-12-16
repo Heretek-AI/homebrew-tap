@@ -5,6 +5,7 @@
 Unit tests for update_formulae.py on the latest-main formula set.
 """
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -85,6 +86,22 @@ SAMPLE_SD_FORMULA = """class StableDiffusionCpp < Formula
       url "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-975-95b3090/sd-master-95b3090-bin-Linux-Ubuntu-24.04-x86_64.zip"
       sha256 "23757b2d46edd68ec59ad252e6e3d6c1854ab01d6be5d47a06e0bc751c2eee2a"
     end
+  end
+end
+"""
+
+
+SAMPLE_PHANPY_FORMULA = """class Phanpy < Formula
+  desc "Minimalistic opinionated Mastodon web client (PWA)"
+  homepage "https://phanpy.social"
+  url "https://github.com/cheeaun/phanpy/archive/refs/tags/2026.11.30.d173716.tar.gz"
+  version "2026.11.30.d173716"
+  sha256 "fa3c0722ec91446f649a1c4a8003d01ab027aaebafea7630adec451b164cfe96"
+  license "MIT"
+
+  def install
+    ENV["PHANPY_COMMIT_HASH"] = "d173716"
+    ENV["PHANPY_COMMIT_TIME"] = "2026-11-30T09:38:05Z"
   end
 end
 """
@@ -420,6 +437,63 @@ end
             self.assertIn("a" * 64, updated)
             self.assertIn("v2.3.0/colibri-v2.3.0-linux-x86_64.tar.gz", updated)
             self.assertIn("b" * 64, updated)
+
+    def test_update_upstream_release_formula_phanpy_version_between_url_and_sha(self):
+        # CodeRabbit PR #198: phanpy carries an explicit version line
+        # between url and sha256 (Homebrew cannot derive a sane
+        # version from the 2026.11.30.<short> tag), so the
+        # url+sha256-immediately-after match missed it and the
+        # updater reported "already at <tag>". The complete pin must
+        # advance: version, URL, checksum, the baked
+        # PHANPY_COMMIT_HASH/TIME identity, and (via sync_pin_entry,
+        # as main() does) the formula_sha256 ledger entry.
+        new_tag = "2026.12.01.abcdef1"
+        new_sha = "abcdef1234567890abcdef1234567890abcdef12"
+        new_digest = "b" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "phanpy.rb", SAMPLE_PHANPY_FORMULA
+            )
+            pins = Path(tmpdir) / "upstream-pins.json"
+            pins.write_text(
+                json.dumps({"packages": {"phanpy": {"formula_sha256": "0" * 64}}}),
+                encoding="utf-8",
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": new_tag, "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+                patch(
+                    "update_formulae.get_commit",
+                    return_value=_commit_payload(new_sha, "2026-12-01T10:11:12Z"),
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "cheeaun/phanpy", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(f"/tags/{new_tag}.tar.gz", updated)
+            self.assertIn(f'version "{new_tag}"', updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertIn('ENV["PHANPY_COMMIT_HASH"] = "abcdef1"', updated)
+            self.assertIn('ENV["PHANPY_COMMIT_TIME"] = "2026-12-01T10:11:12Z"', updated)
+            self.assertNotIn("2026.11.30.d173716", updated)
+            self.assertNotIn("d173716", updated)
+            update_formulae.sync_pin_entry(str(pins), "phanpy", str(formula_file))
+            ledger = json.loads(pins.read_text(encoding="utf-8"))
+            self.assertEqual(
+                ledger["packages"]["phanpy"]["formula_sha256"],
+                hashlib.sha256(formula_file.read_bytes()).hexdigest(),
+            )
+            self.assertNotEqual(
+                ledger["packages"]["phanpy"]["formula_sha256"], "0" * 64
+            )
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"

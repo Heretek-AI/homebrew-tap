@@ -388,6 +388,15 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('libexec/"site"', formula)
         self.assertIn("npm", formula)
         self.assertIn("translang.phanpy.social", formula)
+        # The translang rebuild procedure must document the formula
+        # edit: install deletes PHANPY_TRANSLANG_INSTANCES, so merely
+        # exporting it before `brew install` cannot select a custom
+        # service (CodeRabbit PR #198).
+        self.assertIn('ENV["PHANPY_TRANSLANG_INSTANCES"] to your instance', formula)
+        self.assertIn("exporting PHANPY_TRANSLANG_INSTANCES before", formula)
+        self.assertNotIn(
+            "requires a rebuild with PHANPY_TRANSLANG_INSTANCES set", formula
+        )
         self.assertIn("127.0.0.1:18032", formula)
         # A relative PHANPY_VAR must be canonicalized after mkdir
         # and before the nginx exec: nginx resolves a relative -c
@@ -425,23 +434,68 @@ class TestPackagesJson(unittest.TestCase):
         # registered tap-facing port and from dasharr's internal
         # backend port (18031, not a tap-facing port).
         ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
-        self.assertEqual(int(ports["services"]["phanpy"]["port"]), 18032)
+        phanpy_port = int(ports["services"]["phanpy"]["port"])
+        self.assertEqual(phanpy_port, 18032)
         service = re.search(r'PHANPY_PORT:\s*"([0-9]+)"', formula)
         self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18032)
+        self.assertEqual(int(service.group(1)), phanpy_port)
         launcher_default = re.search(r"PHANPY_PORT:-([0-9]+)", formula)
         self.assertIsNotNone(launcher_default)
-        self.assertEqual(int(launcher_default.group(1)), 18032)
-        self.assertNotEqual(18032, 18031)
+        self.assertEqual(int(launcher_default.group(1)), phanpy_port)
+        # Backend-port separation must be checked against the actual
+        # reservation, not two literals (CodeRabbit PR #198): dasharr's
+        # internal backend port is recorded in the registry notes for
+        # both phanpy and nutify. Both mentions must agree, and
+        # phanpy's tap-facing port must differ from it (registered-port
+        # uniqueness itself is checked in test_repo_consistency.py).
+        backend_ports = set()
+        for svc, pattern in (
+            ("phanpy", r"(\d+) is dasharr's internal backend port"),
+            ("nutify", r"(\d+) internal backend"),
+        ):
+            match = re.search(pattern, ports["services"][svc]["notes"])
+            self.assertIsNotNone(match, svc)
+            backend_ports.add(int(match.group(1)))
+        self.assertEqual(len(backend_ports), 1, backend_ports)
+        self.assertNotEqual(phanpy_port, backend_ports.pop())
+        for name, cfg in ports["services"].items():
+            if name != "phanpy":
+                self.assertNotEqual(phanpy_port, int(cfg["port"]), name)
         # The listed binary is a shell launcher over a text-only keg,
         # so the publish job must build it --script-only, and the
         # standalone builder must relocate the baked nginx/var paths.
+        # Relocation is exercised for real (CodeRabbit PR #198): the
+        # invocation must exist at top level, and running the extracted
+        # relocate_phanpy on a launcher carrying the formula's own
+        # generated assignments must rewrite both of them -- including
+        # when those assignments are indented.
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "phanpy" ]', workflow)
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
-        self.assertIn("relocate_phanpy()", builder)
-        self.assertIn("PHANPY_NGINX=", builder)
-        self.assertIn("PHANPY_VAR_DEFAULT=", builder)
+        self.assertRegex(builder, r"(?m)^relocate_phanpy\s*$")
+        func = re.search(r"(?ms)^relocate_phanpy\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("PHANPY_NGINX", "PHANPY_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "phanpy"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text("\n".join(indent + line for line in assignments) + "\n", encoding="utf-8")
+                script = stage / "run-relocate.sh"
+                script.write_text(f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_phanpy\n", encoding="utf-8")
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('PHANPY_NGINX="nginx"', relocated)
+                self.assertIn('PHANPY_VAR_DEFAULT="${PHANPY_VAR:-', relocated)
+                self.assertIn('/var/phanpy}"', relocated)
+                self.assertNotIn("__NGINX__", relocated)
+                self.assertNotIn("__VAR__", relocated)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))

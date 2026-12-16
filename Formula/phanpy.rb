@@ -312,8 +312,12 @@ class Phanpy < Formula
       tags and no baked OAuth client URL), post translations use
       the committed default translang service at
       translang.phanpy.social (contacted only when you translate a
-      post; self-hosting your own translang instance likewise
-      requires a rebuild with PHANPY_TRANSLANG_INSTANCES set), and
+      post; to use your own translang instance instead, edit
+      Formula/phanpy.rb in your local tap before rebuilding: in
+      install, after the PHANPY_* variables are deleted, set
+      ENV["PHANPY_TRANSLANG_INSTANCES"] to your instance. Merely
+      exporting PHANPY_TRANSLANG_INSTANCES before `brew install`
+      has no effect -- install deletes it), and
       the optional GIPHY picker and img-alt generator stay disabled
       (no API keys are baked). The PWA service worker (sw.js) and
       web app manifest ship in the keg; install prompts appear once

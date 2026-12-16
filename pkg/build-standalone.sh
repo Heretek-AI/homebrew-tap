@@ -591,8 +591,8 @@ relocate_phanpy() {
   [[ -f "$launcher" ]] || return 0
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \
-    -e 's|^PHANPY_NGINX=.*|PHANPY_NGINX="nginx"|' \
-    -e 's|^PHANPY_VAR_DEFAULT=.*|PHANPY_VAR_DEFAULT="${PHANPY_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/phanpy}"|' \
+    -e 's|^[[:space:]]*PHANPY_NGINX=.*|PHANPY_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*PHANPY_VAR_DEFAULT=.*|PHANPY_VAR_DEFAULT="${PHANPY_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/phanpy}"|' \
     "$launcher"
   printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
 }
