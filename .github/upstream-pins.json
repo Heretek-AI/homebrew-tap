@@ -1845,6 +1845,44 @@
           "reason": "Static JavaScript web client; no Vulkan backend upstream"
         }
       }
+    },
+    "immich-power-tools": {
+      "formula": "immich-power-tools",
+      "remote": "https://github.com/immich-power-tools/immich-power-tools.git",
+      "repo": "immich-power-tools/immich-power-tools",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "9a3ecc2921f5b1213e2cb80c058e5ecf5a2a250c589b7686f45c7de92e6da658",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.26.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Next.js web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Next.js web application; no Metal backend upstream (Linux-only formula; upstream Docker image on macOS)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Next.js web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Next.js web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

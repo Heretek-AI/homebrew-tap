@@ -786,6 +786,22 @@
           "--help"
         ]
       }
+    },
+    "immich-power-tools": {
+      "binaries": [
+        "bin/immich-power-tools"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/immich-power-tools",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/immich-power-tools",
+          "--help"
+        ]
+      }
     }
   }
 }
