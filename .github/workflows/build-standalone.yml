@@ -130,9 +130,9 @@ jobs:
       # Isolate git from the runner's ~/.gitconfig for the whole job.
       # actions/checkout and setup-homebrew write global config with
       # plain `git config --global` (safe.directory, the token
-      # extraheader); on hosted runners that file ends up unreadable
-      # by the user brew spawns for the homebrew/core tap clone, which
-      # then dies with "warning: unable to access
+      # extraheader); the Landlock sandbox brew install runs its
+      # steps in denies reads of $HOME (deny_read_home), so the
+      # homebrew/core tap clone died with "warning: unable to access
       # '/home/runner/.gitconfig': Permission denied" + fatal exit 128
       # (runs 49690168638, 49691135109 and, after the step-level
       # attempt, 49697039660). Publishing via GITHUB_ENV here makes
@@ -284,37 +284,61 @@ jobs:
         run: |
           # Isolate git from the runner's global config. setup-homebrew
           # writes its auth header with `git config --global` into
-          # ~/.gitconfig, and when that file is unreadable by the runner
-          # user every brew-spawned git command dies with
+          # ~/.gitconfig, and brew install steps run inside Homebrew's
+          # Landlock sandbox (default on Linux), whose deny_read_home
+          # forbids reading $HOME: sandboxed git therefore died with
           # "warning: unable to access '/home/runner/.gitconfig':
           # Permission denied" + "fatal: unknown error occurred while
           # reading the configuration files" (exit 128) — deterministically
-          # failing the `brew tap homebrew/core` clone below (runs
+          # failing the homebrew/core tap clone during install (runs
           # 49690168638 and 49691135109). GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME
           # now come from the job-wide bootstrap step (above), which also
           # keeps setup-homebrew's global-config writes out of ~/.gitconfig.
-          # Belt-and-braces: (re)create the isolated files owned by this
-          # step. Git tolerates a nonexistent GIT_CONFIG_GLOBAL on read,
-          # and the tap install is a public clone/extraction needing no
-          # global config; GIT_CONFIG_NOSYSTEM alone does not help: the
-          # global config is still read.
-          : > "${GIT_CONFIG_GLOBAL}"
+          # Create the isolated files if missing, but PRESERVE their
+          # contents: setup-homebrew/checkout already wrote the token
+          # extraheader and safe.directory entries there, and truncating
+          # them made setup-homebrew's post-step token removal fail with
+          # exit 5 (key not found, run 49700834625). Git tolerates a
+          # nonexistent GIT_CONFIG_GLOBAL on read, and the tap install
+          # is a public clone/extraction needing no global config;
+          # GIT_CONFIG_NOSYSTEM alone does not help: the global config
+          # is still read.
+          : >> "${GIT_CONFIG_GLOBAL}"
           mkdir -p "${XDG_CONFIG_HOME}"
           # bin/brew re-execs through `env -i` with an allowlist that
           # strips GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME (HOME passes), so
           # brew-spawned git never sees the isolation above and would
           # still read the runner's ~/.gitconfig — run 49697039660
           # failed identically at this clone despite the step-level env
-          # from PR #195. Point HOME at a runner-owned temp home for
-          # every brew call in this step so brew-spawned git finds no
-          # global config at all. Recreate the safe.directory entries
-          # setup-homebrew/checkout put in the real global config
-          # (--file bypasses GIT_CONFIG_GLOBAL) so git operations on
-          # the brew-owned prefix and this checkout keep working.
+          # from PR #195. Point HOME at a runner-owned temp home under
+          # RUNNER_TEMP for every brew call in this step: RUNNER_TEMP
+          # is in the sandbox readable-paths list, so sandboxed git
+          # can read this .gitconfig. Recreate the safe.directory
+          # entries setup-homebrew/checkout put in the real global
+          # config (--file bypasses GIT_CONFIG_GLOBAL) so git
+          # operations on the brew-owned prefix and this checkout
+          # keep working.
+          orig_home="${HOME}"
           export HOME="${RUNNER_TEMP}/brew-home"
           mkdir -p "${HOME}"
           git config --file "${HOME}/.gitconfig" --add safe.directory "$(brew --repository)"
           git config --file "${HOME}/.gitconfig" --add safe.directory "${GITHUB_WORKSPACE}"
+          # Mirror the token extraheader into the real ~/.gitconfig
+          # (--file against the saved HOME) so setup-homebrew's
+          # post-step `git config --global --unset-all` finds the key
+          # whether or not the post step inherits GIT_CONFIG_GLOBAL:
+          # the job-wide isolation above diverted setup-homebrew's
+          # write to the RUNNER_TEMP file, and its post step failed
+          # with exit 5 in run 49700834625.
+          # git config keys are section.subsection.key with a literal
+          # dot before the key: setup-homebrew stores the token under
+          # "http.<server-url>/.extraheader" ([http "https://github.com/"]),
+          # so the read key must carry that trailing slash (a bare
+          # "http.<url>extraheader" would not match).
+          token_key="http.${GITHUB_SERVER_URL}/.extraheader"
+          if token_header="$(git config --file "${GIT_CONFIG_GLOBAL}" --get "${token_key}")"; then
+            git config --file "${orig_home}/.gitconfig" "${token_key}" "${token_header}"
+          fi
           # Point the tap at this checkout so the formula (and its pinned
           # version) are exactly what this workflow run reviewed.
           tap_link="$(brew --repository)/Library/Taps/heretek-ai/homebrew-tap"
@@ -324,6 +348,21 @@ jobs:
           mkdir -p "$(dirname "${tap_link}")"
           ln -sfn "${GITHUB_WORKSPACE}" "${tap_link}"
           export HOMEBREW_NO_INSTALL_FROM_API=1
+          # Pre-tap homebrew/core in this (unsandboxed) shell. With
+          # HOMEBREW_NO_INSTALL_FROM_API=1, brew install taps core
+          # mid-install, but that clone runs inside the Landlock
+          # sandbox, whose deny_write_homebrew_repository forbids
+          # writes under $HOMEBREW_LIBRARY — run 49700834625 died
+          # with "fatal: could not create leading directories of
+          # '/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps/
+          # homebrew/homebrew-core': Permission denied" (directory
+          # ownership/mode are irrelevant; the denial is
+          # policy-based). Tapping here first makes the sandboxed
+          # install find core already installed and skip the clone.
+          core_tap_path="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          if [ ! -d "${core_tap_path}" ]; then
+            brew tap homebrew/core
+          fi
           brew install "heretek-ai/tap/${PACKAGE}" || \
             brew install --build-from-source "heretek-ai/tap/${PACKAGE}"
           prefix="$(brew --prefix "heretek-ai/tap/${PACKAGE}")"
