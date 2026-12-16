@@ -663,7 +663,7 @@ class WebOpendronemap < Formula
                   proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
                   proxy_connect_timeout 60s;
                   proxy_read_timeout 300000s;
-                  proxy_pass http://unix:"$WEBODM_RUN_DIR/gunicorn.sock";
+                  proxy_pass "http://unix:$WEBODM_RUN_DIR/gunicorn.sock:";
               }
           }
       }

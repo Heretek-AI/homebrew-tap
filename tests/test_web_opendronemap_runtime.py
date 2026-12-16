@@ -15,10 +15,15 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import subprocess
+import sys
 import tempfile
 import textwrap
+import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -444,6 +449,144 @@ class TestLauncherRuntime(unittest.TestCase):
             self.assertIn("another instance is already using", result.stderr)
             self.assertEqual(sock.read_text(encoding="utf-8"), "live-socket")
             self.assertFalse((state / "app").exists())
+
+    @unittest.skipUnless(shutil.which("nginx"), "requires nginx")
+    def test_nginx_proxy_reaches_unix_socket_backend(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            libexec = root / "libexec"
+            libexec.mkdir()
+            (libexec / "mime.types").write_text(
+                "types {\n    text/html html;\n}\n", encoding="utf-8"
+            )
+            app = root / "app"
+            (app / "build").mkdir(parents=True)
+            media = root / "media"
+            (media / "CACHE").mkdir(parents=True)
+            (media / "settings").mkdir(parents=True)
+            state = root / "state"
+            sock = state / "run" / "gunicorn.sock"
+            sock.parent.mkdir(parents=True)
+            ready = root / "backend-ready"
+            body = launcher_body()
+            match = re.search(r"(?ms)^webodm_start_nginx\(\) \{.*?^\}\n\n", body)
+            self.assertIsNotNone(match, "webodm_start_nginx missing")
+            script = root / "run-nginx.sh"
+            script.write_text(
+                "#!/usr/bin/env bash\nset -euo pipefail\n"
+                + match.group(0)
+                + "\nwebodm_start_nginx\n",
+                encoding="utf-8",
+            )
+            probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+            probe.close()
+            nginx_path = shutil.which("nginx")
+            self.assertIsNotNone(nginx_path)
+
+            def stop(child: subprocess.Popen) -> None:
+                if child.poll() is None:
+                    child.terminate()
+                    try:
+                        child.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.communicate(timeout=5)
+                else:
+                    child.communicate()
+
+            backend: subprocess.Popen | None = None
+            proc: subprocess.Popen | None = None
+            try:
+                backend = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        textwrap.dedent(
+                            """\
+                            import os, socketserver
+                            from http.server import BaseHTTPRequestHandler
+
+                            class Handler(BaseHTTPRequestHandler):
+                                def do_GET(self):
+                                    body = b"webodm-backend-ok\\n"
+                                    self.send_response(200)
+                                    self.send_header("Content-Length", str(len(body)))
+                                    self.end_headers()
+                                    self.wfile.write(body)
+
+                                def log_message(self, *args):
+                                    pass
+
+                            class Server(socketserver.UnixStreamServer):
+                                pass
+
+                            server = Server(os.environ["BACKEND_SOCK"], Handler)
+                            ready_path = os.environ["BACKEND_READY"]
+                            with open(ready_path, "w", encoding="utf-8") as fh:
+                                fh.write("ready\\n")
+                            server.serve_forever()
+                            """
+                        ),
+                    ],
+                    env=clean_env(BACKEND_SOCK=str(sock), BACKEND_READY=str(ready)),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                proc = subprocess.Popen(
+                    ["bash", str(script)],
+                    env=clean_env(
+                        WEBODM_LIBEXEC=str(libexec),
+                        WEBODM_APP=str(app),
+                        WEBODM_MEDIA_ROOT=str(media),
+                        WEBODM_RUN_DIR=str(state / "run"),
+                        WEBODM_HOST="127.0.0.1",
+                        WEBODM_PORT=str(port),
+                        WEBODM_NGINX=nginx_path,
+                    ),
+                    cwd=root,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                deadline = time.monotonic() + 5
+                while not ready.is_file() and time.monotonic() < deadline:
+                    self.assertIsNone(
+                        backend.poll(), "disposable Unix-socket backend exited"
+                    )
+                    time.sleep(0.05)
+                self.assertTrue(ready.is_file(), "Unix-socket backend did not start")
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                deadline = time.monotonic() + 5
+                while True:
+                    self.assertIsNone(proc.poll(), "nginx exited before serving")
+                    try:
+                        with opener.open(
+                            f"http://127.0.0.1:{port}/", timeout=1
+                        ) as response:
+                            self.assertEqual(response.status, 200)
+                            self.assertEqual(response.read(), b"webodm-backend-ok\n")
+                        break
+                    except urllib.error.HTTPError as exc:
+                        exc.close()
+                        self.fail(f"request through nginx failed with HTTP {exc.code}")
+                    except (urllib.error.URLError, OSError) as exc:
+                        if time.monotonic() >= deadline:
+                            self.fail(
+                                f"request through nginx did not become ready: {exc}"
+                            )
+                        time.sleep(0.1)
+                conf = (state / "run" / "nginx" / "nginx.conf").read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn(f'proxy_pass "http://unix:{sock}:";', conf)
+            finally:
+                if proc is not None:
+                    stop(proc)
+                if backend is not None:
+                    stop(backend)
 
     def test_addnode_succeeds_while_service_instance_lock_held(self) -> None:
         import fcntl
