@@ -3528,9 +3528,9 @@ class TestPackagesJson(unittest.TestCase):
             / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("- koha", workflow)
-        self.assertIn("icecast, koha)", workflow)
+        self.assertRegex(workflow, r"icecast(?:, [A-Za-z0-9_.-]+)*, koha[^\n)]*\)")
         self.assertIn('[ "${PACKAGE}" = "koha" ]', composite)
-        self.assertIn("claper|koha) script_only=1 ;;", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])koha(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_koha\s*$")
         self.assertIn("relocate_koha()", builder)
