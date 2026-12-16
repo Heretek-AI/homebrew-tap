@@ -85,6 +85,26 @@ class ImmichPowerTools < Formula
               "output: 'standalone',",
               "output: 'standalone',\n  outputFileTracingRoot: #{JSON.generate(buildpath.to_s)},"
 
+    # Upstream builds its libsql URL by raw interpolation
+    # (`file:${DB_PATH}` in src/db/index.ts), so a launch directory
+    # containing `#` (or `?`) makes the pinned @libsql/core 0.17.4
+    # reject the URL with URL_INVALID — it splits fragments/queries
+    # before percent-decoding — and the server never boots. Encode
+    # once at the construction site with pathToFileURL (the launcher
+    # keeps exporting the literal filesystem path, which mkdir/chmod
+    # above already used). Both inputs are absolute by then (the
+    # launcher anchors APP_DB_PATH pre-cd; the fallback joins an
+    # absolute cwd), so pathToFileURL never throws. The `url`
+    # import typechecks under the pinned @types/node the file's
+    # existing `fs`/`path` imports already require.
+    inreplace buildpath/"src/db/index.ts",
+            "import * as schema from \"./schema\";",
+            "import { pathToFileURL } from \"url\";\n" \
+            "import * as schema from \"./schema\";"
+    inreplace buildpath/"src/db/index.ts",
+            "createClient({ url: `file:${DB_PATH}` })",
+            "createClient({ url: pathToFileURL(DB_PATH).href })"
+
     system "bun", "install", "--frozen-lockfile"
     system "npm", "run", "build"
 
@@ -754,7 +774,11 @@ class ImmichPowerTools < Formula
     #    endpoint to answer. DATABASE_URL points at a closed
     #    port on purpose: the pool connects lazily and /api/health
     #    does not query it, while the SQLite app database must be
-    #    created and migrated by the boot itself.
+    #    created and migrated by the boot itself. The var tree sits
+    #    under a `#` directory on purpose: upstream builds its libsql
+    #    URL by raw interpolation, so without the install-step patch
+    #    to pathToFileURL the boot throws URL_INVALID before ever
+    #    listening (CodeRabbit PR #252 fragment thread).
     require "net/http"
     require "socket"
     require "uri"
@@ -763,7 +787,7 @@ class ImmichPowerTools < Formula
     port = probe.addr[1]
     probe.close
 
-    test_var = testpath/"var"
+    test_var = testpath/"r#el"/"var"
     env = {
       "DATABASE_URL"                => "postgresql://user:pass@127.0.0.1:1/immich",
       "IMMICH_POWER_TOOLS_HOSTNAME" => "127.0.0.1",

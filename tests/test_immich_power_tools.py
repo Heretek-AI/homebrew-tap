@@ -15,6 +15,11 @@ Covers CodeRabbit PR #252 findings:
   lines, never evaluated), refuses a group/world-accessible
   credentials file, lets the environment win, and still fails
   fast naming every missing required variable.
+* A `#` (or `?`) in the launch directory must not break the
+  boot: the launcher keeps exporting the literal filesystem
+  path (mkdir/chmod act on it), while the server-side URL is
+  encoded at its construction site (pathToFileURL, patched in
+  the formula install step).
 """
 
 from __future__ import annotations
@@ -205,6 +210,30 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"appdb={launch / 'relvar-root' / 'app.db'}", result.stdout)
         self.assertEqual(mode_of(launch / "relvar-root"), 0o700)
+
+    def test_hash_in_launch_dir_keeps_literal_db_path(self) -> None:
+        # A `#` in the launch directory must survive into the
+        # exported APP_DB_PATH literally: mkdir/chmod act on the
+        # literal path, and the server-side URL encoding happens at
+        # the construction site (pathToFileURL, patched in the
+        # formula install), never by mangling this variable.
+        launch = self.root / "rel#ease-launch"
+        launch.mkdir(parents=True)
+        result = self.run_launcher(
+            self.root / "hash-var",
+            {
+                "IMMICH_URL": "http://127.0.0.1:2283",
+                "JWT_SECRET": "stub-secret",
+                "DATABASE_URL": "postgresql://user@127.0.0.1:5432/immich",
+                "APP_DB_PATH": "state/app.db",
+            },
+            umask_022=True,
+            cwd=launch,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = launch / "state" / "app.db"
+        self.assertIn(f"appdb={expected}", result.stdout)
+        self.assertEqual(mode_of(launch / "state"), 0o700)
 
     def test_credentials_file_loaded_literally_without_evaluation(self) -> None:
         var = self.root / "cred-var"
