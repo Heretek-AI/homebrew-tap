@@ -162,6 +162,12 @@
       "executable": "YACReaderLibraryServer start",
       "configurable": true,
       "notes": "Set in the seeded var/YACReader/YACReaderLibrary/YACReaderLibrary.ini ([listener] host = \"127.0.0.1\", port = 18025; the share/yac-reader-library copy is the pristine packaged sample); the service sets XDG_DATA_HOME=var so the server reads that file. Upstream has no --host flag (--port is temporary) and defaults to any-address 8080. Renumbered from 18023 after peergos (#178) merged on that port; 18022 is openregex's internal backend port, 18024 is claimed by gamevault PR #175 and 18026 is fider (#179), so yac-reader-library uses 18025."
+    },
+    "prefetcharr": {
+      "port": 18045,
+      "executable": "prefetcharr --config",
+      "configurable": false,
+      "notes": "Reserved only: prefetcharr binds no socket (periodic outbound poller toward the configured Sonarr and Jellyfin/Emby/Plex/Tautulli hosts; the only TcpListener upstream is the #[cfg(test)] fake_sonarr stub), so nothing listens on 18045; the service runs `prefetcharr --config etc/prefetcharr/config.toml`. Renumbered from 18043: three wave50 leaves pushed after this branch's first census claim 18043 (error-pages PR #222, whisper-asr-webservice PR #223, soularr PR #224). 18045 is the next free tap-facing port in the live census: main holds 18039 nutify, 18044 kanidm (held), 18053 hickory-dns and 18054 photoview; open branches claim 18040 keila (PR #207), 18041 claper (PR #209), 18042 taggarr (PR #208, likewise reserved-only for its socketless Sonarr daemon) and 18043 error-pages (PR #222) / whisper-asr-webservice (PR #223) / soularr (PR #224), plus 18028 photo-gallery (merged #184), 18030 dasharr (PR #191; 18031 internal), 18033 mybibliotheca (merged #206), 18034 icecast (PR #197) and 18035 rybbit (PR #199; 18037/18038 internal). 18022 is openregex's internal backend port."
     }
   }
 }

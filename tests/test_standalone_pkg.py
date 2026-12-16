@@ -478,6 +478,55 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertRegex(builder, r"(?m)^relocate_yac_reader_library\s*$")
 
+    def test_prefetcharr_registration_and_reserved_port(self):
+        # prefetcharr is a socketless outbound poller (Sonarr <->
+        # Jellyfin/Emby/Plex/Tautulli), so tap port 18045 is
+        # reserved-only in the registry (the taggarr pattern) and
+        # nothing listens locally. The standalone entry must match
+        # the cargo-built v1.7.1 tag pin: one binary, no ROCm, the
+        # TOML --config contract, and the stale-release livecheck
+        # (git tags, not github_latest which resolves to 0.10.0).
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["prefetcharr"]
+        formula = (REPO_ROOT / "Formula" / "prefetcharr.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "prefetcharr")
+        self.assertEqual(entry["repo"], "p-hueber/prefetcharr")
+        self.assertEqual(entry["binaries"], ["bin/prefetcharr"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["prefetcharr"]["repo"])
+        self.assertEqual(pins["packages"]["prefetcharr"]["track"], "release")
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        self.assertEqual(entry["version"], derived)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["prefetcharr"]["port"], 18045)
+        self.assertIs(ports["services"]["prefetcharr"]["configurable"], False)
+        self.assertIn("binds no socket", ports["services"]["prefetcharr"]["notes"])
+        self.assertIn('license any_of: ["MIT", "Apache-2.0"]', formula)
+        self.assertIn("strategy :git", formula)
+        self.assertNotIn("strategy :github_latest", formula)
+        self.assertIn('set_permissions "prefetcharr/config.toml", "0600"', formula)
+        self.assertIn('"--config", etc/"prefetcharr/config.toml"', formula)
+        self.assertIn("Probing Sonarr failed", formula)
+        self.assertIn("18045", formula)
+        self.assertIn("--config <path>", entry["note"])
+        self.assertIn("18045", entry["note"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- prefetcharr", workflow)
+
     def test_phanpy_static_site_and_port(self):
         # Phanpy is a pure static Vite/Preact PWA (hash-based URLs,
         # no server process, database, or server-side state), built

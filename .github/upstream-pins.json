@@ -1197,6 +1197,44 @@
           "reason": "C++/Qt comic library server; no Vulkan backend upstream"
         }
       }
+    },
+    "prefetcharr": {
+      "formula": "prefetcharr",
+      "remote": "https://github.com/p-hueber/prefetcharr.git",
+      "repo": "p-hueber/prefetcharr",
+      "branch": "latest",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "581dc37d913a2ab2545e69308c7dd0d5dbafcf1738d86dc90c36f45bc1001dc3",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.7.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Rust media poller; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Rust media poller; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Rust media poller; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

@@ -281,6 +281,18 @@
       ],
       "libraries": [],
       "note": "Qt6 C++ headless comic-library server (upstream BUILD_SERVER_STANDALONE target with the libarchive + poppler backends) built from the pinned 10.5.1 source tarball (upstream publishes no Linux binary release assets for the server). Standalone relocation (relocate_yac_reader_library in pkg/build-standalone.sh) patches the ELF's compiled-in DATADIR (the build keg share/ path, which otherwise pins the web-UI docroot under share/yacreader/server/docroot to the build machine's Homebrew Cellar) to ./share and moves the ELF to libexec/YACReaderLibraryServer behind the self-locating bin/YACReaderLibraryServer launcher; the launcher cds to the package root for `start` so ./share/yacreader/server/docroot resolves from any working directory, while other subcommands keep the caller's working directory so relative library paths resolve as invoked. The generic $ORIGIN RPATH rewrite and system-loader interpreter normalization handle the brewed RUNPATH/interpreter; the host loader path must provide the Qt6 libraries (Core, Gui, Network, Sql, Core5Compat), libpoppler-qt6, libarchive and mesa libGL (no Qt libraries are bundled; the host Qt6 installation supplies the QSQLITE driver and image-format plugins). No brew post_install runs for the standalone package: seed the loopback settings with mkdir -p <package>/var/YACReader/YACReaderLibrary and a copy of <package>/share/yac-reader-library/YACReaderLibrary.ini (host=127.0.0.1, port=18025) as YACReaderLibrary.ini there, then export XDG_DATA_HOME=<package>/var for both the server and every CLI invocation (create-library/update-library/list-libraries must use the same XDG_DATA_HOME or the service will not see the library). Front http://127.0.0.1:18025/webui/ with a TLS reverse proxy before exposing it beyond loopback."
+    },
+    "prefetcharr": {
+      "formula": "prefetcharr",
+      "repo": "p-hueber/prefetcharr",
+      "version": "1.7.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/prefetcharr"
+      ],
+      "libraries": [],
+      "note": "Rust (tokio/reqwest) Sonarr prefetch poller built from the pinned v1.7.1 source tarball with cargo (upstream publishes no binary release assets for v1.x -- only the phueber/prefetcharr Docker image; GitHub releases stop at 0.10.0). Binds no socket: it polls the configured Jellyfin/Emby/Plex/Tautulli media server and Sonarr over outbound HTTP(S) only, so tap port 18045 is reserved in scripts/port_registry.json only and nothing listens locally. Requires operator-supplied media-server and Sonarr API keys in a TOML config (never seeded): copy share/prefetcharr/config.toml to a writable location, chmod 600 it, edit the [media_server]/[sonarr] urls and api_keys, then run ./bin/prefetcharr --config <path> (the packaged sample carries placeholder keys and loopback URLs; log_dir is commented out so logs go to stderr unless you set a writable log directory). Host loader path must resolve the system libc/libm/libdl sonames; rustls-platform-verifier uses the host trust store."
     }
   }
 }

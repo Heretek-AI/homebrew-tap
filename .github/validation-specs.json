@@ -532,6 +532,22 @@
           "--help"
         ]
       }
+    },
+    "prefetcharr": {
+      "binaries": [
+        "bin/prefetcharr"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/prefetcharr",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/prefetcharr",
+          "--help"
+        ]
+      }
     }
   }
 }
