@@ -195,7 +195,15 @@ That would not be this product:
   `allow out on tun0`, or the equivalent iptables/nft `OUTPUT`
   policy, with a narrowly scoped `eth0` exception permitting
   only the VPN server endpoint (proto/port) so the tunnel can
-  establish and reconnect — deny-by-default otherwise. The
+  establish and reconnect — deny-by-default otherwise (where
+  the endpoint is a hostname rather than a literal IP, the
+  `eth0` exception must additionally permit UDP/TCP 53 to the
+  configured resolver only — the `OVERRIDE_DNS_1/2` address, or
+  the provision-time upstream resolver — since startup's
+  `nslookup` of `HEALTH_CHECK_HOST` and OpenVPN itself both
+  resolve before `tun0` exists, and reconnects re-resolve, so
+  the resolver rule is persistent rather than a one-shot
+  provision-time hole; all other DNS remains denied). The
   confinement must cover IPv6 as well as IPv4 — IPv6 egress
   deny (or disabled IPv6), since Transmission binds IPv6 by
   default and a v4-only rule set leaves v6 peer traffic
@@ -332,7 +340,21 @@ already live in the ProxmoxVE `install/` layer (cf.
   beyond the scoped VPN-endpoint/`LOCAL_NETWORK` exceptions, plus
   default-deny outbound on `eth0`/allow-out-on-`tun0` only with a
   narrowly scoped `eth0` exception for the VPN server endpoint
-  (tunnel establishment + reconnects), covering both IPv4 and
+  (tunnel establishment + reconnects), with the DNS bootstrap
+  from §2 (persistent resolver-scoped 53 on `eth0` where the
+  endpoint is a hostname), and a config-bundle bootstrap:
+  `OPENVPN_PROVIDER=IPVANISH` downloads its bundle over HTTPS
+  (`configure-openvpn.sh` fetches `configs.zip` from
+  `configs.ipvanish.com`) before OpenVPN starts, so on a fresh
+  install the installer must pre-stage the bundle as the
+  `custom` provider (mount a directory of `.ovpn` files at
+  `/etc/openvpn/custom/` with `OPENVPN_PROVIDER=custom` and
+  `OPENVPN_CONFIG` naming the file — a single-file mount
+  fails) rather than widening `eth0` for the download;
+  `OPENVPN_CONFIG_URL` single-config fetches likewise require
+  `eth0` HTTPS at provision time and must not become a standing
+  exception. No peer traffic leaves outside the tunnel in any
+  case. Covering both IPv4 and
   IPv6 (IPv6 egress deny or disabled) —
   upstream-default `ENABLE_UFW=false`, and even
   `ENABLE_UFW=true`, does not by itself provide the outbound
