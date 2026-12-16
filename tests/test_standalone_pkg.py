@@ -4355,7 +4355,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("- koito", workflow)
         self.assertIn('[ "${PACKAGE}" = "koito" ]', workflow)
         self.assertIn("koito_lib_dirs", workflow)
-        self.assertIn("koito|kyojin|whishper", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])koito(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\n]*\|)[^\n]*\)")
         action = (
             REPO_ROOT
             / ".github"
