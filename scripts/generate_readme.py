@@ -550,6 +550,7 @@ def port_registry_table(registry: dict) -> str:
         in_reserved_range = reserve_low <= port <= reserve_high
         in_reserved_range = 18000 <= port <= 18199
         in_reserved_range = reserved_low <= port <= reserved_high
+        in_reserved_range = 18000 <= port <= 18199
         return (0 if in_reserved_range else 1, port, row[1])
 
     lines = [

@@ -4077,6 +4077,79 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertIn("18140", section)
 
+    def test_farmos_standalone_registration_and_port(self):
+        # farmOS installs upstream's prebuilt farmOS-3.5.13.tar.gz Drupal
+        # 10.6 codebase (web/ + vendor/) as a text-only keg; bin/farmos
+        # is a launcher supervising nginx + php-fpm and offering drush,
+        # so the standalone publish job builds it --script-only and the
+        # builder relocates the baked php/php-fpm/nginx paths and state
+        # default. Port 18130 is the wave54c assignment (range widened to
+        # 18000-18199); the external database is not bundled.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("farmos", data["packages"])
+        entry = data["packages"]["farmos"]
+        formula = (REPO_ROOT / "Formula" / "farmos.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "farmos")
+        self.assertEqual(entry["repo"], "farmOS/farmOS")
+        self.assertEqual(entry["version"], "3.5.13")
+        self.assertEqual(entry["binaries"], ["bin/farmos"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_farmos", BUILD.read_text(encoding="utf-8"))
+        self.assertIn(
+            "5a549db3212af88a8ecf71bf607d309f74278a87a5264d19347ce67d8dc05ef9", formula
+        )
+        self.assertIn("farmOS-3.5.13.tar.gz", formula)
+        # Strict audit rejects an explicit version redundant with the URL.
+        self.assertNotRegex(formula, r"(?m)^  version ")
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "php@8.3"', formula)
+        self.assertIn('libexec/"farmos-app"', formula)
+        self.assertIn("site:install farm", formula)
+        self.assertIn("FARMOS_PORT:-18130", formula)
+        self.assertRegex(formula, r'FARMOS_PORT:\s+"18130"')
+        self.assertIn("external", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["farmos"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["farmos"]["formula"])
+        self.assertEqual(pins["packages"]["farmos"]["branch"], "4.x")
+        self.assertEqual(pins["packages"]["farmos"]["track"], "release")
+        self.assertEqual(
+            pins["packages"]["farmos"]["variants"]["cpu"]["status"], "enabled"
+        )
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(
+                pins["packages"]["farmos"]["variants"][variant]["status"], "excluded"
+            )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["farmos"]["port"]), 18130)
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18130
+        }
+        self.assertEqual(claimed, {"farmos": 18130})
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["farmos"]["binaries"], ["bin/farmos"])
+        workflow = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "farmos" ]', workflow)
+        wf_text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("          - farmos\n", wf_text)
+        self.assertIn("inbox-zero|claper|farmos) script_only=1", wf_text)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -10641,6 +10714,64 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 extracted,
             )
             self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_farmos_nondefault_prefix(self):
+        # farmOS is a text-only keg: bin/farmos symlinks to libexec/farmos
+        # with baked php/php-fpm/nginx and var paths. Relocation rewrites
+        # the three tool paths to PATH commands and the state default to
+        # <package>/var/farmos derived from the launcher's own location.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "farmos"
+            tool.write_text("#!/bin/sh\necho f\n", encoding="utf-8")
+            tool.chmod(0o755)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'FARMOS_VERSION="3.5.13"\n'
+                'FARMOS_PHP="/opt/brew/opt/php@8.3/bin/php"\n'
+                'FARMOS_PHP_FPM="/opt/brew/opt/php@8.3/sbin/php-fpm"\n'
+                'FARMOS_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'FARMOS_VAR_DEFAULT="/opt/brew/var/farmos"\n'
+            )
+            launcher = prefix / "libexec" / "farmos"
+            launcher.write_text(original, encoding="utf-8")
+            launcher.chmod(0o755)
+            (prefix / "bin" / "farmos").unlink()
+            (prefix / "bin" / "farmos").symlink_to(launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "farmos",
+                    "--version",
+                    "3.5.13",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "farmos").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('FARMOS_PHP="php"', extracted)
+            self.assertIn('FARMOS_PHP_FPM="php-fpm"', extracted)
+            self.assertIn('FARMOS_NGINX="nginx"', extracted)
+            self.assertIn(
+                'FARMOS_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/farmos"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
 
 
 

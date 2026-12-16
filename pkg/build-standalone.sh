@@ -3387,6 +3387,50 @@ relocate_brave_sync_server() {
 }
 relocate_brave_sync_server
 
+# farmOS standalone relocation. The Homebrew keg is the prebuilt upstream
+# Drupal codebase (libexec/farmos-app) plus a self-locating text launcher
+# (libexec/farmos); no ELF is bundled (script-only). Only the launcher's
+# baked tool paths and state default carry the Homebrew prefix:
+#   * FARMOS_PHP / FARMOS_PHP_FPM / FARMOS_NGINX -> php / php-fpm / nginx
+#     from PATH (the standalone host must provide them; the launcher
+#     already derives libexec/farmos-app from its own real path).
+#   * FARMOS_VAR_DEFAULT -> <package>/var/farmos derived from the
+#     launcher's own real location (FARMOS_VAR still overrides it at
+#     runtime, including through FARMOS_ENV_FILE).
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/claper),
+# so no Homebrew prefix reference ships in the standalone tarball.
+relocate_farmos() {
+  [[ "$PACKAGE" == "farmos" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/farmos"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before sed -i so only the staged copy is
+  # ever modified (openregex/gamevault/claper parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^FARMOS_PHP=.*|FARMOS_PHP="php"|' \
+    -e 's|^FARMOS_PHP_FPM=.*|FARMOS_PHP_FPM="php-fpm"|' \
+    -e 's|^FARMOS_NGINX=.*|FARMOS_NGINX="nginx"|' \
+    -e 's|^FARMOS_VAR_DEFAULT=.*|FARMOS_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/farmos"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone php/php-fpm/nginx/state paths)\n' "$launcher"
+}
+relocate_farmos
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

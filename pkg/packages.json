@@ -884,6 +884,18 @@
       ],
       "libraries": [],
       "note": "Diskover Community Edition file indexer + PHP web UI built from the pinned v2.3.5 source tarball (upstream publishes no release binaries; distribution is the tarball plus the linuxserver/diskover container image). Text-keg launcher (bin/diskover-ce -> libexec/diskover-ce): `serve` (default) runs the vendored diskover-web PHP app through PHP's built-in HTTP server on 127.0.0.1:18140, and `scan` runs the Python diskover.py indexer CLI (one-shot, schedule externally). The wheel closure from upstream requirements.txt (elasticsearch 7.13.4, confuse 1.6.0, requests 2.27.1, setuptools 75.6.0, plus transitive pins) is installed under libexec/site-packages; diskover_db.py/diskover_elasticsearch.py carry a distutils.strtobool fallback because Python 3.12 removed stdlib distutils. Standalone relocation (relocate_diskover_ce in pkg/build-standalone.sh) rewrites the baked PHP/Python paths to php/python3 from PATH and the var default to <package>/var/diskover-ce. The host must provide PHP 8 CLI with sqlite3 and curl extensions, Python 3.8-3.13 for scan (confuse 1.6.0 calls pkgutil.get_loader, removed in 3.14; Debian 13 ships python3.13), and a reachable external Elasticsearch 8.x cluster (not bundled). SQLite state (config + hashed web login) defaults to <var>/db/diskoverdb.sqlite3 mode 0600, outside the versioned keg; upstream's fixed default web login diskover/darkdata is seeded on first request and must be changed immediately in Settings. No generated application secret or env file is required. Front non-loopback binds with a TLS reverse proxy; upstream's nginx+PHP-FPM deployment is replaced by the single-process PHP built-in server for this compact package. No ROCm/GPU libraries."
+    },
+    "farmos": {
+      "formula": "farmos",
+      "repo": "farmOS/farmOS",
+      "version": "3.5.13",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/farmos"
+      ],
+      "libraries": [],
+      "note": "Drupal 10.6 farm record keeping web application installed from upstream's prebuilt farmOS-3.5.13.tar.gz release asset (web/ with Drupal core 10.6.23, the farm profile and contrib modules/themes, plus the Composer vendor/ tree and Drush 12.5.3, staged under libexec/farmos-app). Text launcher (bin/farmos -> libexec/farmos, no ELF anywhere in the keg so the publish job builds it --script-only) supervises nginx + php-fpm and provides a drush subcommand; it copies the codebase into the writable state tree FARMOS_VAR/app and keeps web/sites at FARMOS_VAR/sites via a relative symlink so settings.php, public files and private files survive updates. Standalone relocation (relocate_farmos in pkg/build-standalone.sh) rewrites the baked php/php-fpm/nginx paths to php, php-fpm and nginx from PATH and defaults state to <package>/var/farmos. The host must provide PHP 8.1+ (8.3 recommended, matching the upstream Docker image) with pdo_pgsql/pdo_mysql/pdo_sqlite, gd, xml, curl, mbstring, zip, bcmath, exif and intl, php-fpm and nginx; the optional GEOS PHP extension is not bundled. A database is external and not bundled (PostgreSQL >= 12 with pg_trgm recommended, MariaDB/MySQL or SQLite supported): create the database/user, write sites/default/settings.php (mode 0600) and run `farmos drush site:install farm` once (or use the web installer). Defaults to 127.0.0.1:18130 (FARMOS_HOST/FARMOS_PORT; upstream Docker default port 80); plain HTTP only, front with a TLS reverse proxy. Schedule `farmos drush cron` yourself and run `farmos drush updatedb -y` after upgrades."
     }
   }
 }

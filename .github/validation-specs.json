@@ -1423,6 +1423,22 @@
           "--help"
         ]
       }
+    },
+    "farmos": {
+      "binaries": [
+        "bin/farmos"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/farmos",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/farmos",
+          "--help"
+        ]
+      }
     }
   }
 }

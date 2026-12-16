@@ -3366,6 +3366,44 @@
           "reason": "Python/PHP web application; no Vulkan backend upstream"
         }
       }
+    },
+    "farmos": {
+      "formula": "farmos",
+      "remote": "https://github.com/farmOS/farmOS.git",
+      "repo": "farmOS/farmOS",
+      "branch": "4.x",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "c849aa43fc5ee8411cab1a588de4e305c316cb385a6572c59dfd5a32f1fbc60b",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "3.5.13",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "PHP/Drupal web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "PHP/Drupal web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "PHP/Drupal web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "PHP/Drupal web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

@@ -499,6 +499,12 @@
       "executable": "diskover-ce",
       "configurable": true,
       "notes": "Set with DISKOVER_CE_HOST=127.0.0.1 DISKOVER_CE_PORT=18140 in the service environment; the launcher passes them to `php -S`. Upstream's nginx sample listens on port 8000. Wave54c assigned 18140 in the extended 18100-18199 block to avoid collisions with open 180xx registrations; front non-loopback binds with a TLS reverse proxy."
+    },
+    "farmos": {
+      "port": 18130,
+      "executable": "farmos",
+      "configurable": true,
+      "notes": "Set with FARMOS_HOST=127.0.0.1 FARMOS_PORT=18130 in the service environment (launcher defaults; the embedded nginx frontend proxies PHP to a php-fpm Unix socket under var/farmos/run, so no extra TCP port is opened). Upstream farmos/farmos Docker image serves Apache on port 80. Requires an external PostgreSQL/MariaDB/SQLite database (not bundled) and operator-provisioned web/sites state (settings.php, files). Port 18130 assigned by wave54c (reserved range extended to 18000-18199)."
     }
   }
 }
