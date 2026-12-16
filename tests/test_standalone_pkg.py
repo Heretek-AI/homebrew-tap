@@ -879,6 +879,310 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
 
+    def test_lampa_static_site_and_port(self):
+        # Lampa is a pure static JS frontend (no server process,
+        # database, backend, or media library): catalog/playback
+        # run in the browser against third-party sources (default
+        # CUB API) or an optional external Lampac backend. The
+        # formula pins upstream's published yumata/lampa tree at a
+        # commit (upstream tags are stale; lampa-source's gulpfile
+        # exports no reproducible one-shot web build) and serves it
+        # with nginx, mirroring upstream's Docker httpd stage.
+        formula = (REPO_ROOT / "Formula" / "lampa.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-2.0-only"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn("cub.best", formula)
+        self.assertIn("Lampac", formula)
+        self.assertIn("127.0.0.1:18064", formula)
+        # A relative LAMPA_VAR must be canonicalized after mkdir
+        # and before the nginx exec: nginx resolves a relative -c
+        # filename against the -p prefix, so a relative run_dir
+        # would double-resolve and fail to start.
+        canonicalize = 'run_dir="$(cd "$run_dir" && pwd -P)"'
+        self.assertIn(canonicalize, formula)
+        self.assertLess(
+            formula.index('mkdir -p "$run_dir/logs"'),
+            formula.index(canonicalize),
+        )
+        self.assertLess(
+            formula.index(canonicalize),
+            formula.index('-c "$run_dir/nginx.conf"'),
+        )
+        # A symlinked LAMPA_VAR can canonicalize to a path containing
+        # `$`, which the lexical guard cannot see; the runtime guard
+        # must run after canonicalization and before mime.types is
+        # copied or nginx.conf is rendered.
+        copy_mime = formula.index('cp "$LAMPA_LIBEXEC/nginx-mime.types"')
+        self.assertLess(formula.index(canonicalize), copy_mime)
+        post_canonicalize_guard = formula[formula.index(canonicalize) : copy_mime]
+        self.assertRegex(
+            post_canonicalize_guard,
+            r'case "\$run_dir" in\n\s*\*\\\$\*\)',
+        )
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["lampa"]
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(entry["version"], match.group(1))
+        self.assertEqual(entry["binaries"], ["bin/lampa"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        # The formula URL and the version's -git<sha> suffix must name
+        # the same upstream commit: update_upstream_commit_formula
+        # rewrites both together on every commit bump. Do not compare
+        # against the cpu variant's last_built_commit -- that is
+        # historical bottle build state, not source-selection
+        # metadata, and the updater leaves it unchanged on a bump.
+        url_match = re.search(
+            r"https://github\.com/yumata/lampa/archive/([a-f0-9]{40})\.tar\.gz",
+            formula,
+        )
+        self.assertIsNotNone(url_match)
+        version_commit = re.search(
+            r"-git([a-f0-9]{7})$",
+            match.group(1),
+        )
+        self.assertIsNotNone(version_commit, match.group(1))
+        self.assertTrue(url_match.group(1).startswith(version_commit.group(1)))
+        self.assertEqual(entry["repo"], pins["packages"]["lampa"]["repo"])
+        self.assertEqual(pins["packages"]["lampa"]["track"], "commit")
+        # Port agreement: registry, formula service and launcher
+        # default must all be 18064, distinct from every other
+        # registered tap-facing port (18037/18038 are rybbit's
+        # internal backend ports, not tap-facing ports; 18055 is
+        # lightrag's on main, so lampa was renumbered).
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        lampa_port = int(ports["services"]["lampa"]["port"])
+        self.assertEqual(lampa_port, 18064)
+        service = re.search(r'LAMPA_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), lampa_port)
+        launcher_default = re.search(r"LAMPA_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), lampa_port)
+        for name, cfg in ports["services"].items():
+            if name != "lampa":
+                self.assertNotEqual(lampa_port, int(cfg["port"]), name)
+        # The listed binary is a shell launcher over a text-only keg,
+        # so the publish job must build it --script-only, and the
+        # standalone builder must relocate the baked nginx/var paths.
+        # Relocation is exercised for real: the invocation must exist
+        # at top level, and running the extracted relocate_lampa on a
+        # launcher carrying the formula's own generated assignments
+        # must rewrite both of them -- including when indented.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("|lampa) script_only=1", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_lampa\s*$")
+        func = re.search(r"(?ms)^relocate_lampa\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("LAMPA_NGINX", "LAMPA_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "lampa"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
+                script = stage / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\nINPUT_DIR="{stage}"\n'
+                    + func.group(0)
+                    + "\nrelocate_lampa\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('LAMPA_NGINX="nginx"', relocated)
+                self.assertIn('LAMPA_VAR_DEFAULT="${LAMPA_VAR:-', relocated)
+                self.assertIn('/var/lampa}"', relocated)
+                self.assertNotIn("__NGINX__", relocated)
+                self.assertNotIn("__VAR__", relocated)
+
+    def test_relocate_lampa_symlinked_libexec_readonly_source(self):
+        # CodeRabbit PR #244: if <prefix>/libexec is a symlink to a
+        # directory with mode 0555, `cp -a source/. dest/` copies that
+        # read-only mode onto the newly materialized staged libexec
+        # directory, so the subsequent sed -i rewrite fails with
+        # Permission denied. Relocation must restore owner-write on
+        # the private staged copy (not the source) and succeed.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        func = re.search(r"(?ms)^relocate_lampa\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            source_libexec = tmp / "real-libexec"
+            source_libexec.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'LAMPA_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'LAMPA_VAR_DEFAULT="/opt/brew/var/lampa"\n'
+            )
+            source_launcher = source_libexec / "lampa"
+            source_launcher.write_text(original, encoding="utf-8")
+            stage = tmp / "stage"
+            stage.mkdir()
+            (stage / "libexec").symlink_to(source_libexec, target_is_directory=True)
+            (stage / "bin").mkdir()
+            (stage / "bin" / "lampa").symlink_to("../libexec/lampa")
+            input_dir = tmp / "input"
+            input_dir.mkdir()
+            source_launcher.chmod(0o555)
+            source_libexec.chmod(0o555)
+            try:
+                script = tmp / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\nINPUT_DIR="{input_dir}"\n'
+                    + func.group(0)
+                    + "\nrelocate_lampa\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse((stage / "libexec").is_symlink())
+                self.assertTrue(
+                    (stage / "libexec").stat().st_mode & 0o200,
+                    "staged libexec directory must be owner-writable",
+                )
+                relocated = (stage / "libexec" / "lampa").read_text(encoding="utf-8")
+                self.assertIn('LAMPA_NGINX="nginx"', relocated)
+                self.assertIn('LAMPA_VAR_DEFAULT="${LAMPA_VAR:-', relocated)
+                self.assertIn('/var/lampa}"', relocated)
+                # The caller's source tree is untouched.
+                self.assertEqual(source_launcher.read_text(encoding="utf-8"), original)
+                self.assertEqual(source_libexec.stat().st_mode & 0o777, 0o555)
+            finally:
+                source_libexec.chmod(0o755)
+                source_launcher.chmod(0o755)
+
+    def test_relocate_lampa_symlinked_libexec_rebases_relative_links(self):
+        # CodeRabbit PR #244: with libexec -> share/libexec and
+        # share/libexec/site -> ../site, copying the resolved libexec
+        # to <stage>/libexec makes the relative site link resolve to
+        # <stage>/site (missing) instead of <stage>/share/site, so
+        # nginx cannot serve libexec/site. Relocation must rebase
+        # relative links in the staged copy to their staged targets
+        # and leave the caller's input tree untouched.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        func = re.search(r"(?ms)^relocate_lampa\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            (prefix / "share" / "site").mkdir(parents=True)
+            (prefix / "share" / "site" / "index.html").write_text(
+                "<html>site</html>", encoding="utf-8"
+            )
+            original = (
+                "#!/usr/bin/env bash\n"
+                'LAMPA_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'LAMPA_VAR_DEFAULT="/opt/brew/var/lampa"\n'
+            )
+            (prefix / "share" / "libexec" / "lampa").write_text(
+                original, encoding="utf-8"
+            )
+            (prefix / "share" / "libexec" / "site").symlink_to("../site")
+            (prefix / "libexec").symlink_to("share/libexec", target_is_directory=True)
+            stage = tmp / "stage"
+            shutil.copytree(prefix, stage, symlinks=True)
+            script = tmp / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\nINPUT_DIR="{prefix}"\n'
+                + func.group(0)
+                + "\nrelocate_lampa\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((stage / "libexec").is_symlink())
+            site_link = stage / "libexec" / "site"
+            self.assertTrue(site_link.is_symlink())
+            self.assertTrue((site_link / "index.html").is_file())
+            self.assertEqual(
+                (site_link / "index.html").read_text(encoding="utf-8"),
+                "<html>site</html>",
+            )
+            self.assertEqual(site_link.resolve(), (stage / "share" / "site").resolve())
+            relocated = (stage / "libexec" / "lampa").read_text(encoding="utf-8")
+            self.assertIn('LAMPA_NGINX="nginx"', relocated)
+            # The caller's source tree, including its relative links,
+            # is untouched.
+            self.assertTrue((prefix / "libexec").is_symlink())
+            self.assertEqual(os.readlink(prefix / "libexec"), "share/libexec")
+            self.assertEqual(
+                os.readlink(prefix / "share" / "libexec" / "site"), "../site"
+            )
+            self.assertEqual(
+                (prefix / "share" / "libexec" / "lampa").read_text(encoding="utf-8"),
+                original,
+            )
+
+    def test_relocate_lampa_symlinked_bin_rejected(self):
+        # CodeRabbit PR #244: if <prefix>/bin is a symlink, `cp -a`
+        # staging preserves it and the alias scan in relocate_lampa
+        # walks the caller's directory through it -- `rm -f`/`ln -s`
+        # would replace the caller's own alias with a link into the
+        # deleted stage (relativize_links below aborts only after the
+        # retarget). The build must fail before the retarget and
+        # leave the caller's alias unchanged (peergos parity).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_commands = tmp / "real-commands"
+            real_commands.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'LAMPA_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'LAMPA_VAR_DEFAULT="/opt/brew/var/lampa"\n'
+            )
+            (prefix / "libexec").mkdir()
+            (prefix / "libexec" / "lampa").write_text(original, encoding="utf-8")
+            (real_commands / "lampa").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_commands, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "lampa",
+                    "--version",
+                    "3.5.3.20261213070401-gita299315",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            # The caller's original alias must be untouched.
+            self.assertEqual(
+                (real_commands / "lampa").read_text(encoding="utf-8"), original
+            )
+
     def test_error_pages_go_server_and_port(self):
         # error-pages is a genuine zero-dependency Go HTTP server
         # (plus the upstream static-page builder), not a static-only

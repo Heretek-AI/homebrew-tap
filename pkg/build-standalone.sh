@@ -716,6 +716,148 @@ relocate_mermaid_live_editor() {
 }
 relocate_mermaid_live_editor
 
+# Lampa standalone relocation. The Homebrew keg is the pinned
+# upstream static site under libexec/site plus a self-locating text
+# launcher; there is no ELF anywhere in the keg. Only two baked
+# absolute paths need rewriting for a standalone host:
+#   * LAMPA_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx for the serving stage; no
+#     Homebrew prefix).
+#   * LAMPA_VAR_DEFAULT: the keg var path -> <package>/var/lampa
+#     derived from the launcher's own real location (LAMPA_VAR
+#     still overrides it, like BLUESKY_PDS_VAR).
+# The launcher already derives libexec/site from readlink -f of its
+# own path, so no libexec rewrite is needed. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_lampa() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/lampa"
+  [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before collecting or rewriting aliases
+  # (peergos parity): `cp -a` staging preserves a bin symlink, and
+  # the alias scan below would then walk the caller's directory
+  # through it -- `rm -f`/`ln -s` would replace the caller's own
+  # alias with a link into the deleted stage (relativize_links
+  # below aborts only after the damage). Ordinary kegs install a
+  # real bin/ directory.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  # Cache the resolved launcher (and any bin/ command alias targeting
+  # it) BEFORE replacing a symlinked libexec. A relative launcher link
+  # such as `../real-launcher` inside a symlinked libexec
+  # (-> share/libexec) resolves against the link's own directory;
+  # re-resolving after the copy into <stage>/libexec would select
+  # <stage>/real-launcher instead of <stage>/share/real-launcher.
+  # Likewise a bin/ alias pointing at the resolved source must be
+  # retargeted to the materialized copy below, or it keeps reaching
+  # the unrelocated original under share/.
+  local launcher_source input_root launcher_rel=""
+  launcher_source="$(readlink -f -- "$launcher")"
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  case "$launcher_source" in
+  "$STAGE_DIR"/*) launcher_rel="${launcher_source#"$STAGE_DIR"/}" ;;
+  "$input_root"/*) launcher_rel="${launcher_source#"$input_root"/}" ;;
+  esac
+  local -a command_aliases=()
+  local cmd cmd_source cmd_rel
+  if [[ -d "$keg/bin" ]]; then
+    for cmd in "$keg"/bin/*; do
+      [[ -L "$cmd" ]] || continue
+      cmd_source="$(readlink -f -- "$cmd" 2>/dev/null || true)"
+      [[ -n "$cmd_source" ]] || continue
+      cmd_rel=""
+      case "$cmd_source" in
+      "$STAGE_DIR"/*) cmd_rel="${cmd_source#"$STAGE_DIR"/}" ;;
+      "$input_root"/*) cmd_rel="${cmd_source#"$input_root"/}" ;;
+      esac
+      if [[ "$cmd_source" == "$launcher_source" ]] || { [[ -n "$launcher_rel" && "$cmd_rel" == "$launcher_rel" ]]; }; then
+        command_aliases+=("$cmd")
+      fi
+    done
+  fi
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    # cp -a copies the source directory's mode onto the staged
+    # destination; a 0555 source directory would leave the private
+    # copy read-only and make the sed -i rewrite below fail with
+    # Permission denied. Restore owner-write on the staged copy only.
+    chmod u+w -- "$keg/libexec"
+    # Rebase relative symlinks copied out of a symlinked libexec:
+    # a link like `site -> ../site` resolved against the original
+    # parent (e.g. share/libexec -> share/site) no longer does at
+    # the materialized top-level libexec/ (it would point at the
+    # missing top-level site). Recompute each relative link against
+    # its staged target, leaving the caller's tree untouched, and
+    # die on dangling or escaping links.
+    local new_link rel_link orig_link raw_target orig_target
+    local mapped_target link_dir new_target
+    while IFS= read -r -d '' new_link; do
+      rel_link="${new_link#"$keg/libexec"/}"
+      orig_link="$resolved_libexec/$rel_link"
+      raw_target="$(readlink -- "$new_link")"
+      # Absolute targets are relativized by relativize_links below.
+      case "$raw_target" in
+      /*) continue ;;
+      esac
+      if [[ ! -e "$orig_link" ]]; then
+        die "dangling symlink: $new_link -> $raw_target"
+      fi
+      orig_target="$(readlink -f -- "$orig_link")"
+      case "$orig_target" in
+      "$resolved_libexec" | "$resolved_libexec"/*)
+        mapped_target="$keg/libexec${orig_target#"$resolved_libexec"}"
+        ;;
+      "$keg" | "$keg"/*)
+        mapped_target="$orig_target"
+        ;;
+      "$input_root" | "$input_root"/*)
+        mapped_target="$keg${orig_target#"$input_root"}"
+        ;;
+      *)
+        die "symlink escapes staged package: $new_link -> $orig_target"
+        ;;
+      esac
+      if [[ ! -e "$mapped_target" ]]; then
+        die "dangling symlink: $new_link -> $mapped_target"
+      fi
+      link_dir="$(dirname -- "$new_link")"
+      new_target="$(realpath -ms --relative-to="$link_dir" -- "$mapped_target")"
+      rm -f -- "$new_link"
+      ln -s -- "$new_target" "$new_link"
+    done < <(find "$keg/libexec" -type l -print0 | sort -z)
+  fi
+  if [[ -L "$launcher" ]]; then
+    rm -f -- "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+  fi
+  if ((${#command_aliases[@]} > 0)); then
+    local alias
+    for alias in "${command_aliases[@]}"; do
+      rm -f -- "$alias"
+      ln -s -- "$launcher" "$alias"
+    done
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*LAMPA_NGINX=.*|LAMPA_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*LAMPA_VAR_DEFAULT=.*|LAMPA_VAR_DEFAULT="${LAMPA_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/lampa}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_lampa
+
 # YACReaderLibrary standalone relocation. The keg is a Qt6 C++ ELF
 # (bin/YACReaderLibraryServer) plus the web-UI payload under
 # share/yacreader/server/docroot and the pristine settings sample under
@@ -1495,8 +1637,8 @@ relativize_links() {
       ln -s -- "$rel_target" "$f"
       ;;
     *)
-      # Non-absolute symlink already relative to package tree
-      continue
+      # Non-absolute symlink: still verify it does not dangle or
+      # escape when resolved relative to its staged location.
       ;;
     esac
     if [[ -L "$f" && ! -e "$f" ]]; then

@@ -1807,6 +1807,44 @@
           "reason": "Python Lidarr/Slskd worker; no Vulkan backend upstream"
         }
       }
+    },
+    "lampa": {
+      "formula": "lampa",
+      "remote": "https://github.com/yumata/lampa.git",
+      "repo": "yumata/lampa",
+      "branch": "main",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "091f4ae5539a42fc1e554f760ffa4621a43380e40052a68ebabe77d8ba0b8cd2",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "a299315ae0c738e86c22c4b394dbddd7418cc699",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Static JavaScript web client; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream (static site served by nginx)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Static JavaScript web client; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Static JavaScript web client; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

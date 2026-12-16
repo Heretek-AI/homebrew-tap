@@ -253,6 +253,12 @@
       "executable": "gamehub-backlog",
       "configurable": true,
       "notes": "Set with HOSTNAME=127.0.0.1 PORT=18048 in the service environment (Next standalone server honors HOSTNAME/PORT; NEXTAUTH_URL defaults to http://127.0.0.1:18048 in the launcher). Upstream `next start` default binds all interfaces on 3000. Sequential chain verified live 2026-12-16: keila 18040 (PR #207), claper 18041 (PR #209), taggarr 18042 (PR #208), error-pages 18043 (PR #222, earliest pushed, keeps it; whisper-asr-webservice PR #223 originally pushed on 18043 and is being renumbered to 18046 by its leaf), kanidm 18044 (main), prefetcharr 18045 (main), whisper-asr-webservice 18046 (PR #223 renumber), soularr 18047 (PR #224) \u2014 so gamehub-backlog takes 18048, the next free sequential tap-facing port; stremio-service moved on to 18049 (PR #229). No live registry (main or open branch) claimed 18048 at verification time."
+    },
+    "lampa": {
+      "port": 18064,
+      "executable": "lampa",
+      "configurable": true,
+      "notes": "Set with LAMPA_HOST=127.0.0.1 LAMPA_PORT=18064 in the service environment (launcher defaults); the launcher renders an nginx config serving the pinned upstream static site with an index.html fallback. Upstream Docker default is all interfaces on port 8080 (httpd serving the published yumata/lampa tree). Renumbered twice: 18043 was claimed by error-pages PR #222 (earliest pushed, keeps the port) and 18055 by lightrag PR #241, which merged to main before this branch. The live chain at renumber time (16 Dec 2026, verified against main and every open PR branch registry) is 18043 error-pages (main), 18044 kanidm (main), 18045 prefetcharr (main, reserved-only), 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18053 hickory-dns and 18054 photoview (main), 18055 lightrag (main), 18056 overtalkerr (main), 18057 inbox-zero (PR #251), 18058 immich-power-tools (PR #252), 18059 mantisbt (PR #250), 18060 timetracker (PR #253), 18061 notifuse (PR #255), 18062 tryton (PR #254) and 18063 vaultls (PR #257), so 18064 is the next free sequential tap-facing port; no live registry claims 18064. 18022/18031/18037/18038 are internal ports of openregex/dasharr/rybbit, not tap-facing."
     }
   }
 }
