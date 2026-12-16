@@ -1800,6 +1800,19 @@ class TestShadowPublish(unittest.TestCase):
         # The composite never publishes either.
         self.assertNotIn("gh release", text)
         self.assertNotIn("contents: write", text)
+        # Regression (run 49712147232): GitHub templates every
+        # expression in a composite manifest, including prose such as
+        # input descriptions, and the secrets context is unavailable
+        # there — a literal secrets reference in a description made
+        # the runner reject the whole action ("Unrecognized
+        # named-value: 'secrets'") before any step ran. Callers pass
+        # the token at the uses: site instead (publish: real secret,
+        # shadow: dummy literal); the composite may only ever
+        # reference inputs.*.
+        self.assertNotIn("secrets.", text)
+        self.assertNotIn("${{ secrets", text)
+        publish = self._job_block("publish")
+        self.assertIn("github-token: ${{ secrets.GITHUB_TOKEN }}", publish)
 
     def test_pr_trigger_covers_formula_and_shadow_inputs(self):
         text = WORKFLOW.read_text(encoding="utf-8")

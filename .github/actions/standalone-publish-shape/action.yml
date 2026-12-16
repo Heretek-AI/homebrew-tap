@@ -20,8 +20,12 @@ inputs:
     description: >-
       Token handed to Homebrew/actions/setup-homebrew (tap cloning and
       GHCR bottle fetches). The shadow job passes a dummy literal so
-      the PR job holds no real credential; the publish job passes
-      ${{ secrets.GITHUB_TOKEN }}.
+      the PR job holds no real credential; the publish job passes its
+      GITHUB_TOKEN secret resolved at the caller uses: site. Never
+      reference the secrets context inside this file: GitHub templates
+      every expression in a composite action manifest, and the secrets
+      context is not available there (run 49712147232 failed to load
+      this action for exactly that).
     required: true
 
 outputs:
