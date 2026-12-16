@@ -120,6 +120,13 @@
       "executable": "gamevault",
       "configurable": true,
       "notes": "Set with SERVER_PORT=18024 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy. A host firewall must restrict the effective SERVER_PORT (18024 by default) to the proxy host; the proxy alone leaves the port reachable. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is fider PR #179's claim (and openregex's internal backend port), 18023 is claimed by peergos PR #178 and yac-reader-library PR #181, so gamevault uses 18024."
+    },
+    "photoview": {
+      "port": 18054,
+      "executable": "photoview",
+      "configurable": true,
+      "notes": "Set with PHOTOVIEW_LISTEN_IP=127.0.0.1 PHOTOVIEW_LISTEN_PORT=18054 in the service environment; upstream passes only the port to ListenAndServe, so the port always binds 0.0.0.0 and the IP variable only composes URLs/logging (no loopback-only bind is possible). Upstream Docker default port is 80 (4001 without the served UI). Front with a TLS reverse proxy and/or host firewall."
+
     }
   }
 }
