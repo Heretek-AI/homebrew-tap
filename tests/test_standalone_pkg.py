@@ -6754,7 +6754,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "sillytavern" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("          - sillytavern\n", workflow)
-        self.assertRegex(workflow, r"inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|sillytavern(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])sillytavern(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_sillytavern()", builder)
         self.assertIn('[[ "$PACKAGE" == "sillytavern" ]] || return 0', builder)
