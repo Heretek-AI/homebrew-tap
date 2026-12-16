@@ -431,8 +431,12 @@ already live in the ProxmoxVE `install/` layer (cf.
   165-175; the sequential multi-config path writes that file at
   lines 158-161), so a stale saved selection can override the
   env selection. The installer must therefore stage only the
-  named `.ovpn` file(s) and remove/omit `default.ovpn` when
-  selecting a named config, remove or write the intended
+  named `.ovpn` file(s) together with any certificate, key or
+  CRL files those configs reference (e.g. a `ca.crt` required by
+  a provider's `Austria-Graz-P2P.ovpn` config — `.ovpn` alone
+  leaves the CA absent and OpenVPN cannot start), while
+  excluding competing `.ovpn` files, remove/omit `default.ovpn`
+  when selecting a named config, remove or write the intended
   contents of `/data/openvpn/OPENVPN_CONFIG`, and verify the
   staged `foo.ovpn` is actually selected as `foo` (upstream
   logs `Starting OpenVPN using config foo.ovpn` at line 167 and
