@@ -6,9 +6,13 @@ Viewer" (synced from community-scripts/ProxmoxVE discussion 4136; labels
 
 Verdict: **BLOCKER — do not add a `Formula/weasis.rb`, a `pkg/packages.json`
 entry, or a service port.** Weasis is a Java Swing desktop application with
-no headless server mode. A formula here could only fake a daemon that does
-not exist, and its `test do` block cannot pass in a headless bottle builder
-or LXC. No formula was written.
+no headless server mode, so a formula here could only fake a daemon that
+does not exist. The launcher invocation tested headless (`--help` with
+`DISPLAY` unset, see Evidence) fails before any CLI handling; that alone
+does not prove every `test do` block impossible — a test could assert only
+that installed artifacts exist, without launching the viewer — but there is
+no headless server mode or server artifact for such a test to exercise.
+No formula was written.
 
 ## What Weasis is
 
@@ -18,8 +22,18 @@ launched on the workstation by a browser/EHR/RIS via the `weasis://`
 protocol and pulls studies from an external PACS/VNA over DIMSE, WADO-URI,
 or DICOMweb (QIDO-RS/WADO-RS). The server side of that integration is the
 PACS (plus optionally a separate gateway, see ViewerHub note below); the
-viewer itself is the client. Nothing in the product listens on a network
-port as a service.
+viewer itself is normally the client, initiating C-FIND/C-GET, WADO-URI
+and DICOMweb requests. It is not a standalone server and runs no persistent
+service. One transient exception matters for connectivity: for C-MOVE
+retrievals in v4.8.1 the viewer starts a temporary local DICOM Storage SCP
+listener (via `DicomListener`, started by the first series that needs it
+and stopped when the batch finishes — see `RetrieveContext` /
+`RetrieveTask`) and the PACS opens a separate inbound storage association
+back to that listener. A C-MOVE workstation must therefore accept that
+inbound PACS connection (listener AE/port come from the node
+configuration), unlike C-GET/DICOMweb where objects return over the
+viewer's own association. That transient listener is not a standalone
+server mode.
 
 ## Evidence
 
@@ -40,8 +54,13 @@ port as a service.
 - Source entry points are GUI launchers only: `AppLauncher` (Swing main
   frame, FlatLaf look-and-feel) and the Dicomizer launcher. The shared
   launch options include the `java.desktop` JDK module on every platform.
-  `-Dgosh.port=17179` is the local singleton/second-instance socket for the
-  desktop process, not a network service.
+  In v4.8.1, `WeasisLauncher.getGoshArgs` maps `-Dgosh.port=17179` (shipped
+  in `launch-options.sh` commonOptions) to a Gogo `telnetd -p 17179 start`
+  command when `gosh.args` is empty — an OSGi console socket, not a network
+  service. The separate local singleton/second-instance server instead
+  binds an automatically allocated loopback port (a `ServerSocket` on
+  `127.0.0.1`, port 0, in `Singleton`, recorded in `~/.weasis/singleton`);
+  port 17179 is not that singleton socket.
 - The `headless` occurrences in upstream source are internal test/library
   guards (for example `GraphicsEnvironment.isHeadless()` checks in cursor
   and UI-core code, and a headless measurement-library API for tests).
@@ -66,11 +85,17 @@ port as a service.
   `brew install --cask weasis` (homebrew-cask `Casks/w/weasis.rb`,
   `depends_on :macos`, installs the `.pkg` into `/Applications/Weasis.app`,
   `auto_updates true`). This tap has no `Casks/` directory; it publishes
-  headless Linux bottles and standalone LXC packages whose formulae run a
-  loopback service on a reserved `18000-18099` port and pass a headless
-  `brew test`. A Swing viewer satisfies none of that contract (see
-  `CONTRIBUTING.md` bottleable defaults and the runtime-packaging-review
-  skill: read-only commands must work without a display).
+  headless Linux bottles and standalone LXC packages. Where a formula does
+  define a service, `CONTRIBUTING.md:31` requires that `service do` block
+  to bind loopback on a reserved `18000-18099` port — but not every formula
+  has a service block (for example `Formula/rtorrent.rb:44-51` deliberately
+  has none, as an interactive TUI client). The mismatch for Weasis is
+  narrower and factual: it has no headless server mode to bottle or serve
+  in an LXC at all, and its tested launcher invocation fails headless
+  (above). The runtime-packaging-review skill does not add a no-display
+  requirement — its read-only-command rule (`.agents/skills/
+  runtime-packaging-review/SKILL.md:53`) is that `--help`/`--version`/
+  status probes create no runtime directory.
 
 Contrast `Formula/peergos.rb`: also Java, but it packages a headless HTTP
 daemon jar with a working `version`/`-help`. Weasis has no equivalent
