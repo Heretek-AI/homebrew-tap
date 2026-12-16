@@ -126,6 +126,32 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Isolate git from the runner's ~/.gitconfig for the whole job.
+      # actions/checkout and setup-homebrew write global config with
+      # plain `git config --global` (safe.directory, the token
+      # extraheader); on hosted runners that file ends up unreadable
+      # by the user brew spawns for the homebrew/core tap clone, which
+      # then dies with "warning: unable to access
+      # '/home/runner/.gitconfig': Permission denied" + fatal exit 128
+      # (runs 49690168638, 49691135109 and, after the step-level
+      # attempt, 49697039660). Publishing via GITHUB_ENV here makes
+      # those writes land in a runner-owned file under RUNNER_TEMP
+      # instead (job-level `env:` cannot use the runner context).
+      # Note bin/brew re-execs through `env -i` with an allowlist
+      # (HOME, HOMEBREW_*, non-token GITHUB_* in CI) that strips
+      # GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME before brew starts, so
+      # brew-spawned git never sees these two variables; the ingestion
+      # step therefore also repoints HOME (which does pass the filter)
+      # at a runner-owned temp home. See that step for details.
+      - name: Isolate git global config (job-wide)
+        run: |
+          : > "${RUNNER_TEMP}/gitconfig"
+          mkdir -p "${RUNNER_TEMP}/xdg-config"
+          {
+            echo "GIT_CONFIG_GLOBAL=${RUNNER_TEMP}/gitconfig"
+            echo "XDG_CONFIG_HOME=${RUNNER_TEMP}/xdg-config"
+          } >> "${GITHUB_ENV}"
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -254,8 +280,6 @@ jobs:
         env:
           PACKAGE: ${{ steps.resolve.outputs.package }}
           VERSION: ${{ steps.resolve.outputs.version }}
-          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig
-          XDG_CONFIG_HOME: ${{ runner.temp }}/xdg-config
         run: |
           # Isolate git from the runner's global config. setup-homebrew
           # writes its auth header with `git config --global` into
@@ -265,14 +289,31 @@ jobs:
           # Permission denied" + "fatal: unknown error occurred while
           # reading the configuration files" (exit 128) — deterministically
           # failing the `brew tap homebrew/core` clone below (runs
-          # 49690168638 and 49691135109). GIT_CONFIG_GLOBAL (plus
-          # XDG_CONFIG_HOME for git's XDG config fallback) redirects git
-          # to a fresh file under RUNNER_TEMP that this step owns; the
-          # tap install is a public clone/extraction needing no global
-          # config. GIT_CONFIG_NOSYSTEM alone does not help: the global
-          # config is still read.
+          # 49690168638 and 49691135109). GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME
+          # now come from the job-wide bootstrap step (above), which also
+          # keeps setup-homebrew's global-config writes out of ~/.gitconfig.
+          # Belt-and-braces: (re)create the isolated files owned by this
+          # step. Git tolerates a nonexistent GIT_CONFIG_GLOBAL on read,
+          # and the tap install is a public clone/extraction needing no
+          # global config; GIT_CONFIG_NOSYSTEM alone does not help: the
+          # global config is still read.
           : > "${GIT_CONFIG_GLOBAL}"
           mkdir -p "${XDG_CONFIG_HOME}"
+          # bin/brew re-execs through `env -i` with an allowlist that
+          # strips GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME (HOME passes), so
+          # brew-spawned git never sees the isolation above and would
+          # still read the runner's ~/.gitconfig — run 49697039660
+          # failed identically at this clone despite the step-level env
+          # from PR #195. Point HOME at a runner-owned temp home for
+          # every brew call in this step so brew-spawned git finds no
+          # global config at all. Recreate the safe.directory entries
+          # setup-homebrew/checkout put in the real global config
+          # (--file bypasses GIT_CONFIG_GLOBAL) so git operations on
+          # the brew-owned prefix and this checkout keep working.
+          export HOME="${RUNNER_TEMP}/brew-home"
+          mkdir -p "${HOME}"
+          git config --file "${HOME}/.gitconfig" --add safe.directory "$(brew --repository)"
+          git config --file "${HOME}/.gitconfig" --add safe.directory "${GITHUB_WORKSPACE}"
           # Point the tap at this checkout so the formula (and its pinned
           # version) are exactly what this workflow run reviewed.
           tap_link="$(brew --repository)/Library/Taps/heretek-ai/homebrew-tap"
