@@ -34,7 +34,7 @@ class Soularr < Formula
   # which holds both the Lidarr and Slskd API keys — plus a
   # failed-imports endpoint that deletes folders. Upstream's Docker
   # default binds 0.0.0.0:8265; the launcher defaults to loopback
-  # 127.0.0.1:18043 (tap port registry) using the upstream --host/--port
+  # 127.0.0.1:18047 (tap port registry) using the upstream --host/--port
   # flags, and the service sets the same values explicitly. Never
   # expose it unauthenticated beyond loopback (see caveats).
   #
@@ -163,7 +163,7 @@ class Soularr < Formula
       Extra args after run/webui are passed to the underlying script.
       Data dir (config.ini, logs, state): SOULARR_VAR, default the
       Homebrew var/soularr tree baked at install. The WebUI binds
-      SOULARR_HOST/SOULARR_PORT (defaults 127.0.0.1/18043; upstream
+      SOULARR_HOST/SOULARR_PORT (defaults 127.0.0.1/18047; upstream
       Docker default is 0.0.0.0:8265). Daemon knobs: SCRIPT_INTERVAL
       (default 300) and WEBUI_ENABLED (true/false, default true).
       WARNING: the WebUI has no authentication; keep it on loopback
@@ -193,7 +193,7 @@ class Soularr < Formula
       SOULARR_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
       SOULARR_VAR="${SOULARR_VAR:-$SOULARR_VAR_DEFAULT}"
       SOULARR_HOST="${SOULARR_HOST:-127.0.0.1}"
-      SOULARR_PORT="${SOULARR_PORT:-18043}"
+      SOULARR_PORT="${SOULARR_PORT:-18047}"
       SCRIPT_INTERVAL="${SCRIPT_INTERVAL:-300}"
       WEBUI_ENABLED="${WEBUI_ENABLED:-true}"
 
@@ -397,7 +397,7 @@ class Soularr < Formula
 
       Service: the brew service runs the worker once per
       SCRIPT_INTERVAL (default 300 seconds) plus the WebUI, bound to
-      127.0.0.1:18043 (tap port registry; upstream's Docker default
+      127.0.0.1:18047 (tap port registry; upstream's Docker default
       is 0.0.0.0:8265). Non-secret overrides go in the per-service
       environment file that `brew services` reads on every (re)start
       (Homebrew 6.0.15+):
@@ -413,7 +413,7 @@ class Soularr < Formula
         touch "$env_file" && chmod 600 "$env_file"
         $EDITOR "$env_file"
       Add one KEY=value line per variable (no quotes), for example:
-        SOULARR_PORT=18043
+        SOULARR_PORT=18047
         SCRIPT_INTERVAL=300
         WEBUI_ENABLED=true
       Then restart the (non-sudo) user service:
@@ -441,7 +441,7 @@ class Soularr < Formula
       WebUI only:
         soularr webui
       Verify while the service runs:
-        curl http://127.0.0.1:18043/
+        curl http://127.0.0.1:18047/
       Worker state and logs live in #{var}/soularr (soularr.log is
       the log the WebUI streams; the service's own output goes to
       #{var}/log/soularr.log). If a worker is killed mid-scan, a
@@ -465,7 +465,7 @@ class Soularr < Formula
     # var/soularr/config.ini (see caveats).
     environment_variables PATH:            std_service_path_env,
                           SOULARR_HOST:    "127.0.0.1",
-                          SOULARR_PORT:    "18043",
+                          SOULARR_PORT:    "18047",
                           SCRIPT_INTERVAL: "300",
                           WEBUI_ENABLED:   "true"
     log_path var/"log/soularr.log"
@@ -496,7 +496,7 @@ class Soularr < Formula
     refute_path_exists testpath/"var"
     help = shell_output("SOULARR_VAR=#{testpath}/var #{bin}/soularr --help")
     assert_match "Usage: soularr", help
-    assert_match "18043", help
+    assert_match "18047", help
     version_out = shell_output("SOULARR_VAR=#{testpath}/var #{bin}/soularr --version")
     assert_match "soularr #{version}", version_out
     refute_path_exists testpath/"var"
@@ -538,7 +538,7 @@ class Soularr < Formula
     # (never service env secrets), and the unauthenticated-WebUI
     # warning stay documented; the generated unit carries only the
     # non-secret knobs.
-    assert_match "18043", caveats
+    assert_match "18047", caveats
     assert_match "config.ini", caveats
     assert_match(%r{chmod 600 .*soularr/config\.ini}, caveats)
     assert_match "soularr.env", caveats
@@ -547,7 +547,7 @@ class Soularr < Formula
     if OS.linux?
       generated = service.to_systemd_unit
       assert_match "SOULARR_PORT", generated
-      assert_match "18043", generated
+      assert_match "18047", generated
       assert_match "127.0.0.1", generated
       refute_match(/api_key/, generated)
     end
