@@ -933,6 +933,22 @@ ROOT_TV_PATH=/path/to/your/TV START_RUNNING=false taggarr --dry-run
 
 Three environment variables are required before the service can start (`SONARR_API_KEY`, `SONARR_URL`, `ROOT_TV_PATH`); supply them through the per-service env file documented in `brew info heretek-ai/tap/taggarr` caveats, never in the formula. Direct one-shot execution does not read that env file, so export `SONARR_API_KEY`, `SONARR_URL` and `ROOT_TV_PATH` in your shell first (or prefix the command as shown above). The stable daemon binds no network socket — tap port `18042` is reserved only, held for a stabilized upstream web UI — so there is no endpoint to visit; it logs under `$(brew --prefix)/var/log/taggarr` (the launcher defaults `LOG_PATH` there when unset). Follow the caveats for the first run: dry run first (`DRY_RUN=true`), inspect `taggarr.json`, then make the first real scan with `WRITE_MODE=1` before restoring normal mode, because the dry run's saved season mtimes would otherwise make the next normal scan skip unchanged shows without applying tags. Upstream's beta UI release `0.6.1b` is intentionally not packaged (it binds `0.0.0.0` with no host knob, so it cannot be restricted to loopback). No standalone `.tar.zst` package is published for taggarr yet; the Homebrew install is the supported path.
 
+### gamehub-backlog
+
+**Upstream:** [goncalojbsousa/gamehub-backlog](https://github.com/goncalojbsousa/gamehub-backlog)
+**Purpose:** Game backlog tracker (Next.js 15 + Prisma): track, rate and review a video game library with IGDB catalogue data, OAuth/email sign-in, and a PostgreSQL backend.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes no tags or releases, so the formula builds the pinned commit tarball with Next standalone output enabled at build time and stages the standalone server tree plus the bundled Prisma CLI for operator migrations.
+**Options:** None.
+**Commands:** `gamehub-backlog` (service launcher).
+
+```bash
+brew install heretek-ai/tap/gamehub-backlog
+brew services start gamehub-backlog
+curl http://127.0.0.1:18048/
+```
+
+PostgreSQL is external and not bundled: provision it yourself, create the database and user, and apply the pinned schema once with the keg-local `migrate deploy` command documented in `brew info heretek-ai/tap/gamehub-backlog` caveats (idempotent; re-run after upgrades). Two variables are required before the service can start (`DATABASE_URL`, `AUTH_SECRET`) plus at least one complete sign-in provider set (Steam `NEXTAUTH_STEAM_SECRET`, Google `AUTH_GOOGLE_ID`/`AUTH_GOOGLE_SECRET`, Discord `AUTH_DISCORD_ID`/`AUTH_DISCORD_SECRET`, or email `EMAIL_SERVER_HOST`/`EMAIL_SERVER_USER`/`EMAIL_SERVER_PASSWORD`); supply them through the per-service `gamehub-backlog.env` file documented in the caveats, never in the formula. Game catalogue data comes entirely from the IGDB API, so set `IGDB_CLIENT`/`IGDB_CLIENT_SECRET` or search and game pages cannot load data (`IGDB_API_URL` defaults to `https://api.igdb.com/` when unset). The brew service binds `127.0.0.1:18048` (upstream's `next start` default is all interfaces on 3000); set `NEXTAUTH_URL` to the public URL when fronting the loopback port with your own TLS reverse proxy.
+
 ### tryton
 
 **Upstream:** [tryton/trytond](https://code.tryton.org/tryton) (trytond 8.2.5, GPL-3.0-or-later)

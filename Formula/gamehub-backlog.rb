@@ -81,7 +81,10 @@ class GamehubBacklog < Formula
     ENV["AUTH_GOOGLE_SECRET"] = "build-placeholder"
     ENV["AUTH_DISCORD_ID"] = "build-placeholder"
     ENV["AUTH_DISCORD_SECRET"] = "build-placeholder"
-    ENV["IGDB_API_URL"] = "https://api.igdb.com/v4"
+    ENV["IGDB_API_URL"] = "https://api.igdb.com/"
+    # Trailing slash required: pinned upstream IGDB service modules
+    # build endpoints as `${process.env.IGDB_API_URL}v4/games`, so a
+    # bare host would concatenate into /v4v4/games.
     ENV["IGDB_CLIENT"] = "build-placeholder"
     ENV["IGDB_CLIENT_SECRET"] = "build-placeholder"
     ENV["EMAIL_SERVER_HOST"] = "localhost"
@@ -96,15 +99,53 @@ class GamehubBacklog < Formula
     # instead of the whole development checkout (cal-com pattern).
     # Also pin outputFileTracingRoot to this builddir: Next infers
     # the workspace root from the outermost lockfile it can see, so
-    # a stray ~/package-lock.json on the builder host makes it
-    # mirror that directory into .next/standalone and server.js
-    # lands outside the tree globbed below (verified locally:
-    # /home/john/package-lock.json triggered exactly this; the
-    # cal-com formula pins turbopack.root for the same reason).
+    # a stray lockfile above the sandbox makes it mirror that
+    # unrelated directory into .next/standalone and server.js lands
+    # outside the tree globbed below (verified locally: a stray
+    # package-lock.json above the builddir triggered exactly this;
+    # the cal-com formula pins turbopack.root for the same reason).
     inreplace buildpath/"next.config.mjs",
               "const nextConfig = {",
               "const nextConfig = {\n    output: \"standalone\"," \
               "\n    outputFileTracingRoot: #{JSON.generate(buildpath.to_s)},"
+
+    # The Steam sign-in provider (authjs-steam-provider 1.0.0) throws
+    # at import time when its client secret is absent, which would
+    # take down every auth route even for operators who configure
+    # only Google, Discord, or email: the NextAuth handler evaluates
+    # the provider list before dispatch. Patch the staged upstream
+    # auth configuration so Steam registers only when its secret is
+    # present; when unset, Steam stays unregistered and the other
+    # configured providers keep working. The build runs with a
+    # throwaway secret (above) so Steam compiles in; runtime launcher
+    # selection is enforced below in the required-provider check.
+    steam_import_old = 'import SteamProvider from "authjs-steam-provider";'
+    steam_import_new = steam_import_old +
+                       "\nconst steamConfigured = " \
+                       "Boolean(process.env.NEXTAUTH_STEAM_SECRET);"
+    inreplace buildpath/"src/lib/auth/authConfig.ts",
+              steam_import_old, steam_import_new
+    steam_block_old = <<~OLD_TS.strip
+      providers: [
+          // Steam provider (authjs-steam-provider)
+          SteamProvider((req ?? new Request(`${process.env.NEXTAUTH_URL}/api/auth`)) as Request, {
+              clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,
+              callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,
+          }),
+    OLD_TS
+    steam_req = "(req ?? new Request(`${process.env.NEXTAUTH_URL}/api/auth`)) as Request"
+    steam_block_new = <<~NEW_TS.strip
+      providers: [
+          // Steam registers only when NEXTAUTH_STEAM_SECRET is set;
+          // the throw-on-missing-secret provider would otherwise
+          // reject every auth route for non-Steam operators.
+          ...(steamConfigured ? [SteamProvider(#{steam_req}, {
+              clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,
+              callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,
+          })] : []),
+    NEW_TS
+    inreplace buildpath/"src/lib/auth/authConfig.ts",
+              steam_block_old, steam_block_new
 
     # CONTRIBUTING npm standard: serialize tarball fetches and retry
     # with backoff (registry-egress flake mitigation), keep audit/fund
@@ -222,12 +263,17 @@ class GamehubBacklog < Formula
       gamehub-backlog.env service env file):
         DATABASE_URL   postgresql://user:pass@host:5432/auth_db
         AUTH_SECRET    openssl rand -base64 32
+      At least one sign-in provider must also be configured:
+        NEXTAUTH_STEAM_SECRET, Google
+        (AUTH_GOOGLE_ID/AUTH_GOOGLE_SECRET), Discord
+        (AUTH_DISCORD_ID/AUTH_DISCORD_SECRET), or email
+        (EMAIL_SERVER_HOST/EMAIL_SERVER_USER/EMAIL_SERVER_PASSWORD).
       Defaults applied here when unset: NEXTAUTH_URL=
       http://127.0.0.1:18048, HOSTNAME=127.0.0.1, PORT=18048,
-      NODE_ENV=production. Apply the database migrations once
-      before first use (command in caveats). Configure at least
-      one sign-in method (Google/Discord/Steam/email OAuth or SMTP
-      variables) and IGDB_CLIENT/IGDB_CLIENT_SECRET for game data;
+      NODE_ENV=production, IGDB_API_URL=https://api.igdb.com/.
+      Apply the database migrations once
+      before first use (command in caveats). Configure
+      IGDB_CLIENT/IGDB_CLIENT_SECRET for game data;
       see the pristine .env.example in the keg's pkgshare.
       USAGE
           exit 0
@@ -250,10 +296,40 @@ class GamehubBacklog < Formula
         exit 1
       fi
 
+      # Game data needs IGDB credentials; sign-in needs at least one
+      # configured provider. Steam registers only when
+      # NEXTAUTH_STEAM_SECRET is set (the staged upstream config
+      # skips it otherwise, since its provider throws on a missing
+      # secret); the remaining three still require their own
+      # variables, so demand at least one complete set here before
+      # the server boots, naming every gap, instead of serving a
+      # shell nobody can sign in to.
+      missing_provider=0
+      if [[ -n "${NEXTAUTH_STEAM_SECRET:-}" ]]; then
+        : # Steam configured
+      elif [[ -n "${AUTH_GOOGLE_ID:-}" && -n "${AUTH_GOOGLE_SECRET:-}" ]]; then
+        : # Google configured
+      elif [[ -n "${AUTH_DISCORD_ID:-}" && -n "${AUTH_DISCORD_SECRET:-}" ]]; then
+        : # Discord configured
+      elif [[ -n "${EMAIL_SERVER_HOST:-}" && -n "${EMAIL_SERVER_USER:-}" && -n "${EMAIL_SERVER_PASSWORD:-}" ]]; then
+        : # Email configured
+      else
+        printf 'gamehub-backlog: no sign-in provider configured (set NEXTAUTH_STEAM_SECRET, AUTH_GOOGLE_ID/AUTH_GOOGLE_SECRET, AUTH_DISCORD_ID/AUTH_DISCORD_SECRET, or EMAIL_SERVER_HOST/EMAIL_SERVER_USER/EMAIL_SERVER_PASSWORD; see formula caveats)\n' >&2
+        missing_provider=1
+      fi
+      if (( missing_provider )); then
+        exit 1
+      fi
+
       export NEXTAUTH_URL="${NEXTAUTH_URL:-http://127.0.0.1:18048}"
       export HOSTNAME="${HOSTNAME:-127.0.0.1}"
       export PORT="${PORT:-18048}"
       export NODE_ENV="${NODE_ENV:-production}"
+      # Upstream IGDB service modules build endpoints as
+      # `${process.env.IGDB_API_URL}v4/games` with no fallback: leave
+      # an operator value alone, defaulting only when unset so game
+      # search works out of the box with IGDB_CLIENT/SECRET set.
+      export IGDB_API_URL="${IGDB_API_URL:-https://api.igdb.com/}"
 
       # Self-locating so the same launcher works from the Homebrew keg
       # (bin/ symlink) and from a relocated package: resolve this
@@ -372,16 +448,22 @@ class GamehubBacklog < Formula
 
       Optional operator credentials (all documented with empty
       defaults in the pristine upstream sample at
-      #{pkgshare}/.env.example): one sign-in method must be
-      configured for users to sign in -- Google
+      #{pkgshare}/.env.example): one complete sign-in provider must
+      be configured for users to sign in -- Steam
+      (NEXTAUTH_STEAM_SECRET), Google
       (AUTH_GOOGLE_ID/AUTH_GOOGLE_SECRET), Discord
-      (AUTH_DISCORD_ID/AUTH_DISCORD_SECRET), Steam
-      (NEXTAUTH_STEAM_SECRET), or passwordless email
+      (AUTH_DISCORD_ID/AUTH_DISCORD_SECRET), or passwordless email
       (EMAIL_SERVER_HOST/EMAIL_SERVER_PORT/EMAIL_SERVER_USER/
-      EMAIL_SERVER_PASSWORD/EMAIL_FROM). Game catalogue data comes
+      EMAIL_SERVER_PASSWORD/EMAIL_FROM); the launcher refuses to
+      start until at least one set is present, and Steam sign-in is
+      available only when NEXTAUTH_STEAM_SECRET is set. Game
+      catalogue data comes
       entirely from the IGDB API, so set IGDB_CLIENT and
       IGDB_CLIENT_SECRET (Twitch developer credentials) or search
-      and game pages cannot load data. AUTH_SALT is in upstream's
+      and game pages cannot load data (the launcher defaults
+      IGDB_API_URL to https://api.igdb.com/ when unset, matching
+      upstream's `${IGDB_API_URL}v4/games` endpoint construction).
+      AUTH_SALT is in upstream's
       sample but unused by the pinned source.
     EOS
   end
@@ -476,7 +558,11 @@ class GamehubBacklog < Formula
     # Without the required secrets the launcher exits 1 naming the
     # first missing variable, and never reaches the server (the
     # cal-com refusal pattern). PostgreSQL is external, so no cold
-    # start against a real database is attempted here.
+    # start against a real database is attempted here. A complete
+    # sign-in provider is also required: with none configured the
+    # launcher refuses to start instead of serving a shell nobody
+    # can sign in to (each Steam-only-secret build placeholder is
+    # not a runtime provider).
     output = shell_output(
       "env -u DATABASE_URL -u AUTH_SECRET #{bin}/gamehub-backlog 2>&1",
       1,
@@ -490,22 +576,62 @@ class GamehubBacklog < Formula
     )
     assert_match "AUTH_SECRET is not set", output
 
-    # Regression: with both secrets present the launcher must reach
-    # the staged server. Exercise it against a stub server.js next
-    # to a copy of the launcher so the real staged tree is never
-    # started (cal-com stub pattern) and no database is needed.
+    output = shell_output(
+      "env DATABASE_URL=postgresql://user:pass@host/db " \
+      "AUTH_SECRET=secret #{bin}/gamehub-backlog 2>&1",
+      1,
+    )
+    assert_match "no sign-in provider configured", output
+
+    # Regression (IGDB): the launcher supplies an overrideable
+    # default only when unset, and never clobbers an operator value.
+    # Pinned upstream service modules build endpoints as
+    # `${process.env.IGDB_API_URL}v4/games`, so the default must
+    # carry the trailing slash (a bare host concatenates into
+    # /v4v4/games) and must compose the games URL.
+    assert_match 'IGDB_API_URL="${IGDB_API_URL:-https://api.igdb.com/}"',
+                 File.read(libexec/"gamehub-backlog")
+
+    # Regression (Steam): the staged upstream auth config must not
+    # construct SteamProvider unconditionally -- the locked 1.0.0
+    # throws on a missing secret and takes down every auth route
+    # for Google/Discord/email-only operators. The install-time
+    # patch gates Steam on NEXTAUTH_STEAM_SECRET (asserted on the
+    # formula source, since the staged tree only exists
+    # post-install) and the launcher accepts each complete
+    # non-Steam provider set on its own (pinned by the stub-server
+    # acceptance test below).
+    formula_source = File.read(__FILE__)
+    assert_match "steamConfigured = Boolean(process.env.NEXTAUTH_STEAM_SECRET)",
+                 formula_source
+    assert_match "steamConfigured ? [SteamProvider", formula_source
     stub_root = testpath/"stub-keg"
     (stub_root/"app").mkpath
     cp libexec/"gamehub-backlog", stub_root/"gamehub-backlog"
     (stub_root/"gamehub-backlog").chmod 0755
     (stub_root/"app/server.js").write \
       'console.log("stub-server-started");'
-    output = shell_output(
-      "env DATABASE_URL=postgresql://user:pass@host/db " \
-      "AUTH_SECRET=secret #{stub_root}/gamehub-backlog 2>&1",
-    )
-    assert_match "stub-server-started", output
-    refute_match "is not set", output
+    # With a complete provider set the launcher must reach the
+    # server: one representative variable per provider proves the
+    # acceptance check honors each set on its own (Google needs
+    # both ID and secret, so they travel together; same for
+    # Discord and email).
+    [
+      ["NEXTAUTH_STEAM_SECRET=steam-secret"],
+      ["AUTH_GOOGLE_ID=gid", "AUTH_GOOGLE_SECRET=gsecret"],
+      ["AUTH_DISCORD_ID=did", "AUTH_DISCORD_SECRET=dsecret"],
+      ["EMAIL_SERVER_HOST=smtp.example.com", "EMAIL_SERVER_USER=user",
+       "EMAIL_SERVER_PASSWORD=pass"],
+    ].each do |provider_env|
+      output = shell_output(
+        "env DATABASE_URL=postgresql://user:pass@host/db " \
+        "AUTH_SECRET=secret #{provider_env.join(" ")} " \
+        "#{stub_root}/gamehub-backlog 2>&1",
+      )
+      assert_match "stub-server-started", output
+      refute_match "is not set", output
+      refute_match "no sign-in provider", output
+    end
 
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
     assert_equal version.to_s, manifest["version"]
