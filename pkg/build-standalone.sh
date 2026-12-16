@@ -1132,12 +1132,29 @@ relocate_icecast() {
       esac
       sample_chain="$sample_dir/icecast.xml"
     fi
+    # Resolve each link relative to the directory containing it (a
+    # chained target like ../assets/config + ../icecast.xml must be
+    # interpreted against the chain, not against share/ -- resolving
+    # both parents from share/ would select the wrong source). A
+    # cycle (icecast.xml -> a.xml -> icecast.xml) never settles on a
+    # real file; abort loudly instead of looping forever. realpath
+    # -m canonicalises without touching the filesystem, so missing
+    # loop members cannot escape the error branch below.
+    local sample_seen=":"
     while [[ -L "$sample_chain" ]]; do
+      case ":$sample_seen:" in
+      *":$sample_chain:"*)
+        echo "build-standalone: error: cyclic sample symlink chain at $sample_chain" >&2
+        return 1
+        ;;
+      esac
+      sample_seen="$sample_seen$sample_chain:"
       sample_link_text="$(readlink -- "$sample_chain")"
       case "$sample_link_text" in
       /*) sample_chain="$sample_link_text" ;;
       *) sample_chain="$(dirname -- "$sample_chain")/$sample_link_text" ;;
       esac
+      sample_chain="$(realpath -m -- "$sample_chain")"
     done
     resolved_sample_src="$sample_chain"
   fi

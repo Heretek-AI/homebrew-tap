@@ -270,8 +270,12 @@ class Icecast < Formula
       # creating fresh.xml, even when the selected config carries
       # placeholders. -c consumes its filename so a version-looking
       # filename (e.g. -c -V) is never mistaken for the option; `--`
-      # ends option parsing (a later -V is a filename). The -h/--help
-      # and $1 cases above already returned; this scan covers the rest.
+      # ends option parsing (a later -V is a filename). Upstream exits
+      # at the FIRST version option (icecast 2.5.0 prints only the
+      # short version for `-c clean.xml -V -v`), so the scan stops
+      # selecting once a kind is set while still consuming later -c
+      # filenames. The -h/--help and $1 cases above already returned;
+      # this scan covers the rest.
       ICECAST_VERSION_KIND=""
       ICECAST_SKIP_NEXT=0
       ICECAST_SEEN_DASHDASH=0
@@ -291,10 +295,14 @@ class Icecast < Formula
             ICECAST_SKIP_NEXT=1
             ;;
           -v | --version)
-            ICECAST_VERSION_KIND="short"
+            if [[ -z "$ICECAST_VERSION_KIND" ]]; then
+              ICECAST_VERSION_KIND="short"
+            fi
             ;;
           -V)
-            ICECAST_VERSION_KIND="full"
+            if [[ -z "$ICECAST_VERSION_KIND" ]]; then
+              ICECAST_VERSION_KIND="full"
+            fi
             ;;
         esac
       done
@@ -315,12 +323,23 @@ class Icecast < Formula
       # an explicit -c anywhere in argv wins over ICECAST_CONFIG and
       # the seeded default, so the file checked below is exactly the
       # file handed to upstream. (Upstream parses -c during option
-      # parsing; the last -c wins.)
+      # parsing; the last -c wins.) A pending -c consumes its operand
+      # BEFORE the `--` check: `--` only ends option parsing when it
+      # is not itself a -c filename, so `-c -- -c bad.xml` selects
+      # bad.xml (the file upstream loads) instead of the default.
       ICECAST_HAS_CONFIG_C=0
       ICECAST_EFFECTIVE_CONFIG=""
       ICECAST_PREV_ARG=""
       ICECAST_SEEN_DASHDASH_C=0
       for ICECAST_ARG in "$@"; do
+        if [[ "$ICECAST_PREV_ARG" == "-c" ]]; then
+          if [[ "$ICECAST_SEEN_DASHDASH_C" -eq 0 ]]; then
+            ICECAST_HAS_CONFIG_C=1
+            ICECAST_EFFECTIVE_CONFIG="$ICECAST_ARG"
+          fi
+          ICECAST_PREV_ARG="$ICECAST_ARG"
+          continue
+        fi
         if [[ "$ICECAST_SEEN_DASHDASH_C" -eq 1 ]]; then
           ICECAST_PREV_ARG="$ICECAST_ARG"
           continue
@@ -332,10 +351,6 @@ class Icecast < Formula
             continue
             ;;
         esac
-        if [[ "$ICECAST_PREV_ARG" == "-c" ]]; then
-          ICECAST_HAS_CONFIG_C=1
-          ICECAST_EFFECTIVE_CONFIG="$ICECAST_ARG"
-        fi
         ICECAST_PREV_ARG="$ICECAST_ARG"
       done
       if [[ "$ICECAST_HAS_CONFIG_C" -eq 0 ]]; then
@@ -642,6 +657,29 @@ class Icecast < Formula
       "echo \"status=$status\"; exit $status", 1)
     assert_match(/placeholder password/, dash_guard_out)
     assert_includes dash_guard_out, "-config.xml"
+
+    # 2d. First version option wins (upstream exits at the first one):
+    #     `-c clean.xml -V -v` prints build info, `-c clean.xml -v
+    #     -V` prints only the short version. Both run before any
+    #     config write (nothing seeded under the fresh paths).
+    first_v_capital = testpath/"first-v-capital/icecast.xml"
+    assert_match(/Icecast #{version}/,
+                shell_output("ICECAST_CONFIG=#{first_v_capital} #{bin}/icecast -c #{clean_default} -V -v 2>&1"))
+    refute_path_exists first_v_capital
+    first_v_short = testpath/"first-v-short/icecast.xml"
+    short_out = shell_output("ICECAST_CONFIG=#{first_v_short} #{bin}/icecast -c #{clean_default} -v -V 2>&1")
+    assert_match(/^Icecast #{Regexp.escape(version)}\s*$/, short_out.strip)
+    refute_path_exists first_v_short
+
+    # 2e. `-c -- -c bad.xml` is refused: `--` is the operand of the
+    #     first -c (upstream reads it as that -c's filename), so the
+    #     guard must check bad.xml -- the file the server would load
+    #     -- and not the clean default. Mirrors the `-c bad.xml`
+    #     refusal above.
+    dashdash_c_out = shell_output(
+      "ICECAST_CONFIG=#{clean_default} #{bin}/icecast -c -- -c #{bad_c_config} 2>&1", 1)
+    assert_match(/placeholder password/, dashdash_c_out)
+    assert_includes dashdash_c_out, bad_c_config.to_s
 
     # 3. Placeholder guard: launching with the pristine sample as the
     #    config must refuse to start (a verbatim copy still carries

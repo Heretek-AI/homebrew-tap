@@ -3671,6 +3671,130 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(ext_var.stat().st_mode), 0o555)
             self.assertEqual(stat.S_IMODE(ext_libfile.stat().st_mode), 0o444)
 
+    def test_relocate_icecast_sample_alias_chain(self):
+        # The sample must be resolved BEFORE either parent directory
+        # is materialized: share/icecast -> assets/config with its
+        # icecast.xml -> ../icecast.xml selects the chained target
+        # (share/assets/icecast.xml), not share/icecast.xml. The
+        # relative targets resolve from the directory containing each
+        # link, not from share/.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            (prefix / "share" / "assets" / "config").mkdir(parents=True)
+            (prefix / "share" / "assets" / "icecast.xml").write_text(
+                "CHAINED-SAMPLE\n", encoding="utf-8"
+            )
+            (prefix / "share" / "assets" / "config" / "icecast.xml").symlink_to(
+                "../icecast.xml"
+            )
+            (prefix / "share" / "icecast").symlink_to(
+                "assets/config", target_is_directory=True
+            )
+            (prefix / "libexec" / "icecast").write_text(
+                "#!/bin/bash\n"
+                'ICECAST_REAL_BIN="/opt/brew/opt/icecast/libexec/icecast.real"\n'
+                'ICECAST_SAMPLE="/opt/brew/opt/icecast/share/icecast/icecast.xml"\n'
+                'ICECAST_VAR_DEFAULT="/opt/brew/var/icecast"\n',
+                encoding="utf-8",
+            )
+            (prefix / "libexec" / "icecast").chmod(0o755)
+            (prefix / "bin" / "icecast").symlink_to(prefix / "libexec" / "icecast")
+            for dep, lib in (
+                ("libigloo", "libigloo.so.0"),
+                ("rhash", "librhash.so.1"),
+                ("theora", "libtheora.so.1"),
+                ("speex", "libspeex.so.1"),
+                ("libxcrypt", "libcrypt.so.2"),
+                ("openssl@4", "libssl.so.4"),
+                ("openssl@4", "libcrypto.so.4"),
+            ):
+                dep_dir = prefix / "opt" / dep / "lib"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                (dep_dir / lib).write_bytes(b"stub")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "icecast",
+                    "--version",
+                    "2.5.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            staged = out / "extracted" / "share" / "icecast" / "icecast.xml"
+            self.assertTrue(staged.is_file())
+            self.assertFalse(staged.is_symlink())
+            self.assertEqual(staged.read_text(encoding="utf-8"), "CHAINED-SAMPLE\n")
+
+    def test_relocate_icecast_cyclic_sample_link_fails(self):
+        # A cyclic sample chain (icecast.xml -> a.xml -> icecast.xml)
+        # must fail promptly with a clear error instead of looping
+        # forever; a valid relative link still resolves (control).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            (prefix / "share" / "icecast").mkdir(parents=True)
+            (prefix / "share" / "icecast" / "icecast.xml").symlink_to("a.xml")
+            (prefix / "share" / "icecast" / "a.xml").symlink_to("icecast.xml")
+            (prefix / "libexec" / "icecast").write_text(
+                "#!/bin/bash\n"
+                'ICECAST_REAL_BIN="/opt/brew/opt/icecast/libexec/icecast.real"\n'
+                'ICECAST_SAMPLE="/opt/brew/opt/icecast/share/icecast/icecast.xml"\n'
+                'ICECAST_VAR_DEFAULT="/opt/brew/var/icecast"\n',
+                encoding="utf-8",
+            )
+            (prefix / "libexec" / "icecast").chmod(0o755)
+            (prefix / "bin" / "icecast").symlink_to(prefix / "libexec" / "icecast")
+            for dep, lib in (
+                ("libigloo", "libigloo.so.0"),
+                ("rhash", "librhash.so.1"),
+                ("theora", "libtheora.so.1"),
+                ("speex", "libspeex.so.1"),
+                ("libxcrypt", "libcrypt.so.2"),
+                ("openssl@4", "libssl.so.4"),
+                ("openssl@4", "libcrypto.so.4"),
+            ):
+                dep_dir = prefix / "opt" / dep / "lib"
+                dep_dir.mkdir(parents=True, exist_ok=True)
+                (dep_dir / lib).write_bytes(b"stub")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "icecast",
+                    "--version",
+                    "2.5.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ],
+                timeout=120,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cyclic sample", result.stdout + result.stderr)
+
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
         # prefix either; a /opt/brew-built keg still relocates.
