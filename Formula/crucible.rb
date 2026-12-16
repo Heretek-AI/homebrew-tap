@@ -81,7 +81,13 @@ class Crucible < Formula
                 "build/flashnext/lib/libcrucible_inkling2.so",
                 "build/flashnext/lib/libcrucible_deepseekv41.so"
 
-    runtime_rpath = "#{formula_opt_lib("rocm-runtime")}:#{HOMEBREW_PREFIX}/lib"
+    # Plugins are loaded both from lib/ and through upstream's
+    # lib/crucible/ discovery symlinks. glibc expands $ORIGIN from the
+    # directory of the path used to open the object, which is lib/crucible
+    # for the symlink alias, so keep $ORIGIN/.. (lib/) as well as $ORIGIN
+    # (the co-installed lib/ layout) in the plugin RPATH. The standalone
+    # builder preserves $ORIGIN-relative entries during relocation.
+    runtime_rpath = "$ORIGIN:$ORIGIN/..:#{formula_opt_lib("rocm-runtime")}:#{HOMEBREW_PREFIX}/lib"
     installed_plugins = plugin_families.map { |family| lib/"libcrucible_#{family}.so" }
     installed_plugins.each do |plugin|
       odie("crucible: built plugin missing: #{plugin}") unless plugin.exist?
@@ -174,8 +180,10 @@ class Crucible < Formula
 
       The standalone package (pkg/packages.json, target ProxmoxVE tap-pkg)
       ships bin/crucible plus lib/libcrucible_*.so and lib/crucible/ symlinks
-      with $ORIGIN/../lib / $ORIGIN RPATHs, co-installed rocm-runtime
-      libraries for root consumption inside LXCs, and no Homebrew prefix
+      with $ORIGIN/../lib / $ORIGIN RPATHs (the plugins keep $ORIGIN and
+      $ORIGIN/.. so the lib/crucible/ discovery symlinks also resolve the
+      co-installed rocm-runtime libraries in lib/), co-installed
+      rocm-runtime libraries for root consumption inside LXCs, and no Homebrew prefix
       coupling. The ProxmoxVE installer mounts the model under
       /opt/crucible/models and runs crucible-serve with CRUCIBLE_PORT (default
       8790 upstream; set CRUCIBLE_PORT=18159 to match the tap port) and

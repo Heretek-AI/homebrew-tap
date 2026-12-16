@@ -130,25 +130,37 @@ class Linuxgsm < Formula
           printf '%s\n' "$dir"
           return 0
         fi
-        mkdir -p "$root"
+        if ! mkdir -p -- "$root"; then
+          fail "could not create instance root: $root"
+        fi
         tmp="$root/.$server.tmp.$$"
-        rm -rf -- "$tmp"
-        mkdir -p "$tmp/lgsm/tmp" "$tmp/lgsm/lock" "$tmp/log" "$tmp/serverfiles"
-        cp -R "$src/lgsm/modules" "$src/lgsm/config-default" "$src/lgsm/data" "$tmp/lgsm/"
-        cp "$src/linuxgsm.sh" "$tmp/$server"
-        cp "$src/linuxgsm.sh" "$tmp/lgsm/tmp/linuxgsm.sh"
-        mkdir -p "$tmp/lgsm/config-lgsm/$server"
-        cp "$src/lgsm/config-default/config-lgsm/common-template.cfg" "$tmp/lgsm/config-lgsm/$server/common.cfg"
-        cp "$src/lgsm/config-default/config-lgsm/secrets-common-template.cfg" "$tmp/lgsm/config-lgsm/$server/secrets-common.cfg"
-        cp "$src/lgsm/config-default/config-lgsm/instance-template.cfg" "$tmp/lgsm/config-lgsm/$server/$server.cfg"
-        cp "$src/lgsm/config-default/config-lgsm/secrets-instance-template.cfg" "$tmp/lgsm/config-lgsm/$server/secrets-$server.cfg"
-        sed -i \
-          -e "s/shortname=\"core\"/shortname=\"$shortname\"/g" \
-          -e "s/gameservername=\"core\"/gameservername=\"$server\"/g" \
-          "$tmp/$server"
-        chmod 0755 "$tmp/$server" "$tmp/lgsm/tmp/linuxgsm.sh"
-        chmod 0600 "$tmp/lgsm/config-lgsm/$server/secrets-common.cfg" "$tmp/lgsm/config-lgsm/$server/secrets-$server.cfg"
-        mv -- "$tmp" "$dir"
+        if ! rm -rf -- "$tmp"; then
+          fail "could not clear temporary instance tree: $tmp"
+        fi
+        if ! {
+          mkdir -p -- "$tmp/lgsm/tmp" "$tmp/lgsm/lock" "$tmp/log" "$tmp/serverfiles" &&
+          cp -R -- "$src/lgsm/modules" "$src/lgsm/config-default" "$src/lgsm/data" "$tmp/lgsm/" &&
+          cp -- "$src/linuxgsm.sh" "$tmp/$server" &&
+          cp -- "$src/linuxgsm.sh" "$tmp/lgsm/tmp/linuxgsm.sh" &&
+          mkdir -p -- "$tmp/lgsm/config-lgsm/$server" &&
+          cp -- "$src/lgsm/config-default/config-lgsm/common-template.cfg" "$tmp/lgsm/config-lgsm/$server/common.cfg" &&
+          cp -- "$src/lgsm/config-default/config-lgsm/secrets-common-template.cfg" "$tmp/lgsm/config-lgsm/$server/secrets-common.cfg" &&
+          cp -- "$src/lgsm/config-default/config-lgsm/instance-template.cfg" "$tmp/lgsm/config-lgsm/$server/$server.cfg" &&
+          cp -- "$src/lgsm/config-default/config-lgsm/secrets-instance-template.cfg" "$tmp/lgsm/config-lgsm/$server/secrets-$server.cfg" &&
+          sed -i \
+            -e "s/shortname=\"core\"/shortname=\"$shortname\"/g" \
+            -e "s/gameservername=\"core\"/gameservername=\"$server\"/g" \
+            "$tmp/$server" &&
+          chmod 0755 "$tmp/$server" "$tmp/lgsm/tmp/linuxgsm.sh" &&
+          chmod 0600 "$tmp/lgsm/config-lgsm/$server/secrets-common.cfg" "$tmp/lgsm/config-lgsm/$server/secrets-$server.cfg"
+        }; then
+          rm -rf -- "$tmp"
+          fail "could not initialize instance: $server"
+        fi
+        if ! mv -T -- "$tmp" "$dir"; then
+          rm -rf -- "$tmp"
+          [[ -d "$dir" ]] || fail "could not create instance: $server"
+        fi
         printf '%s\n' "$dir"
       }
 
@@ -217,10 +229,10 @@ class Linuxgsm < Formula
       then run upstream commands through the wrapper:
         linuxgsm --version
         linuxgsm list
-        linuxgsm create minecraftserver
-        linuxgsm minecraftserver install
-        linuxgsm minecraftserver start
-        linuxgsm minecraftserver details
+        linuxgsm create mcserver
+        linuxgsm mcserver install
+        linuxgsm mcserver start
+        linuxgsm mcserver details
         linuxgsm instances
 
       Instances live under #{var}/linuxgsm/servers/<gameservername>
