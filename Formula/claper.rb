@@ -151,7 +151,14 @@ class Claper < Formula
     # itself; keep the explicit install so a missing JS toolchain fails
     # at the install step rather than inside the assets task.
     system "mix", "deps.get", "--only", "prod"
-    system "npm", "install", *std_npm_args(prefix: false)
+    # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
+    # fetches and retry with backoff; mitigation for registry egress
+    # flakes (fider/dasharr precedent), not a cure for runner outages.
+    system "npm", "install", *std_npm_args(prefix: false),
+           "--maxsockets", "1",
+           "--fetch-retries=5",
+           "--fetch-retry-mintimeout=20000",
+           "--fetch-retry-maxtimeout=120000"
     system "mix", "compile"
     system "mix", "assets.deploy"
     system "mix", "release", "--overwrite"
