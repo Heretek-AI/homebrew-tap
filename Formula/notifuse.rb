@@ -306,15 +306,23 @@ class Notifuse < Formula
       In either case any local user who can traverse your home
       directory can read SECRET_KEY and the database password
       from the unit or plist. On a multi-user host (including a
-      shared Mac), do not use the brew service with real secrets;
-      run `notifuse` directly with the variables set in a
-      mode-600 file sourced by your own shell instead
-      (single-quoted values, so shell operators such as `&` in
-      a password are not interpreted). On Homebrew < 6.0.15 the
-      env file is ignored: upgrade Homebrew, or run `notifuse`
-      directly with the variables set in your shell instead of
-      via the service. Optional: NOTIFUSE_LICENSE_KEY (see the
-      licence note above), GEOIP_DB_PATH (see below).
+      shared Mac), do not use the brew service with real secrets.
+      If the service was started, stop it first and remove any
+      generated launchd plist or systemd user unit that remains:
+        brew services stop heretek-ai/tap/notifuse
+        rm -f ~/Library/LaunchAgents/{homebrew.mxcl,sh.brew}.notifuse.plist
+        rm -f ~/.config/systemd/user/{homebrew.,sh.brew.}notifuse.service
+      Then run `notifuse` directly from your own shell with the
+      variables in a mode-600 file (single-quoted values, so shell
+      operators such as `&` in a password are not interpreted),
+      exported to the process and bound to loopback on the tap
+      port:
+        set -a; . "$env_file"; set +a
+        SERVER_HOST=127.0.0.1 SERVER_PORT=18061 notifuse
+      On Homebrew < 6.0.15 the env file is ignored: upgrade
+      Homebrew, or use the same exported-shell direct run above
+      instead of via the service. Optional: NOTIFUSE_LICENSE_KEY
+      (see the licence note above), GEOIP_DB_PATH (see below).
 
       The brew service binds 127.0.0.1:18061 (SERVER_HOST /
       SERVER_PORT in the service environment; upstream defaults
@@ -421,6 +429,9 @@ class Notifuse < Formula
     assert_match(/generated\s+systemd/, caveats)
     assert_match "generated launchd plist", caveats
     assert_match "shared Mac", caveats
+    assert_match "brew services stop heretek-ai/tap/notifuse", caveats
+    assert_match "set -a; . \"$env_file\"; set +a", caveats
+    assert_match "SERVER_HOST=127.0.0.1 SERVER_PORT=18061 notifuse", caveats
     assert_match "DB_SSLMODE=disable", caveats
     assert_match "PostgreSQL 17 or newer", caveats
     assert_match "Business Source License 1.1", caveats

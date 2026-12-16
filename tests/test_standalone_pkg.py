@@ -897,6 +897,26 @@ class TestPackagesJson(unittest.TestCase):
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("generated launchd plist on macOS", readme)
         self.assertIn("shared Mac", readme)
+        # Direct-run guidance for multi-user hosts must stop an
+        # existing service, remove any generated unit/plist left
+        # behind, export the sourced variables, and bind loopback
+        # on the tap port instead of upstream's 0.0.0.0:8080.
+        for text in (formula, readme):
+            self.assertIn("brew services stop heretek-ai/tap/notifuse", text)
+            self.assertIn("set -a; . \"$env_file\"; set +a", text)
+            self.assertIn(
+                "SERVER_HOST=127.0.0.1 SERVER_PORT=18061 notifuse", text
+            )
+            self.assertIn(
+                "~/Library/LaunchAgents/"
+                "{homebrew.mxcl,sh.brew}.notifuse.plist",
+                text,
+            )
+            self.assertIn(
+                "~/.config/systemd/user/"
+                "{homebrew.,sh.brew.}notifuse.service",
+                text,
+            )
         self.assertIn("18061", formula)
         self.assertNotIn("18055", formula)
         self.assertIn("18061", entry["note"])
