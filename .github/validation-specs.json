@@ -632,6 +632,23 @@
         ]
       }
     },
+    "vaultls": {
+      "binaries": [
+        "bin/vaultls",
+        "libexec/vaultls-backend"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/vaultls",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/vaultls",
+          "--help"
+        ]
+      }
+    },
     "redmine": {
       "binaries": [
         "bin/redmine"
