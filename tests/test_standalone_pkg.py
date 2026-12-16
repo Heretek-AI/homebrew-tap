@@ -4236,7 +4236,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "wygiwyh" ]', workflow)
         wf = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(wf, r"(?m)^\s+- wygiwyh\s*$")
-        self.assertRegex(wf, r"\|wygiwyh(?:\|[A-Za-z0-9_.-]+)*\)")
+        self.assertRegex(wf, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])wygiwyh(?![A-Za-z0-9_.-]))[^\n]*\)")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
