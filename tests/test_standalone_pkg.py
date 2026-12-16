@@ -5569,7 +5569,7 @@ class TestPackagesJson(unittest.TestCase):
 
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- brave-sync-server\n", workflow)
-        self.assertRegex(workflow, r"brave\-sync\-server(?:\|[A-Za-z0-9_.-]+)*\)")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])brave\-sync\-server(?![A-Za-z0-9_.-]))[^\n]*\)")
         self.assertNotIn("brave-sync-server|", workflow)
         composite = (
             REPO_ROOT
@@ -10104,10 +10104,7 @@ class TestTldrawStandaloneRegistration(unittest.TestCase):
             / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "tldraw" ]', composite)
-        self.assertIn(
-            '[ "${PACKAGE}" = "tldraw" ]; then\n          extra_args+=(--script-only)',
-            composite,
-        )
+        self.assertRegex(composite, '\\[ "\\$\\{PACKAGE\\}" = "tldraw" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)')
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_tldraw()", builder)
         self.assertIn("TLDRAW_NODE=", builder)
