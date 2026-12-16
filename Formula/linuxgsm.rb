@@ -229,10 +229,10 @@ class Linuxgsm < Formula
       then run upstream commands through the wrapper:
         linuxgsm --version
         linuxgsm list
-        linuxgsm create minecraftserver
-        linuxgsm minecraftserver install
-        linuxgsm minecraftserver start
-        linuxgsm minecraftserver details
+        linuxgsm create mcserver
+        linuxgsm mcserver install
+        linuxgsm mcserver start
+        linuxgsm mcserver details
         linuxgsm instances
 
       Instances live under #{var}/linuxgsm/servers/<gameservername>

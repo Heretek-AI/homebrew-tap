@@ -19,6 +19,7 @@ SERVERLIST = (
     "shortname,gameservername,gamename,os\n"
     "ac,acserver,Assetto Corsa,ubuntu-26.04\n"
     "cs2,cs2server,Counter-Strike 2,ubuntu-26.04\n"
+    "mc,mcserver,Minecraft,ubuntu-26.04\n"
 )
 
 
@@ -148,6 +149,30 @@ class TestLinuxgsmRuntime(unittest.TestCase):
         self.assertEqual(again.stdout.strip(), str(instance))
         self.assertTrue(marker.is_file())
         self.assertEqual(script.read_text(encoding="utf-8"), first)
+
+    def test_minecraft_uses_supported_mcserver_lookup_key(self) -> None:
+        # CodeRabbit PR #264: upstream serverlist.csv lists Minecraft as
+        # shortname mc / gameservername mcserver; minecraftserver is not a
+        # lookup key and the wrapper rejected it before upstream ran.
+        formula = FORMULA.read_text(encoding="utf-8")
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        for text, label in ((formula, "formula"), (readme, "README")):
+            self.assertNotIn("minecraftserver", text, label)
+            for line in (
+                "linuxgsm create mcserver",
+                "linuxgsm mcserver install",
+                "linuxgsm mcserver start",
+                "linuxgsm mcserver details",
+            ):
+                self.assertIn(line, text, f"{label} missing {line!r}")
+        created = self.run_wrapper("create", "mcserver")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        instance = self.state / "servers" / "mcserver"
+        self.assertEqual(created.stdout.strip(), str(instance))
+        self.assertTrue((instance / "mcserver").is_file())
+        rejected = self.run_wrapper("create", "minecraftserver")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("unknown game server", rejected.stderr)
 
     def test_create_rejects_unknown_or_unsafe_server_names(self) -> None:
         for name in ("nosuchserver", "../escape", "CS2", "cs2;rm"):

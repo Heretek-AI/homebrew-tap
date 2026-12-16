@@ -3956,13 +3956,25 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(pins["packages"]["crucible"]["track"], "commit")
         self.assertEqual(pins["packages"]["crucible"]["branch"], "main")
         self.assertEqual(entry["rocm_version"], pins["rocm"]["pinned_version"])
+        # Derive version and source commit from the live formula so a
+        # consistent commit bump (formula + registry + pins) still passes;
+        # never freeze the current pin or compare source selection with
+        # historical last_built_commit.
         explicit = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
         self.assertIsNotNone(explicit)
-        self.assertEqual(entry["version"], explicit.group(1))
-        self.assertEqual(entry["version"], "0.44.32.20261216101800-git9dfc8dc")
-        self.assertIn(
-            "/archive/9dfc8dc7debf950ebaa06aa4653cc9f94b174d65.tar.gz", formula
+        formula_version = explicit.group(1)
+        self.assertEqual(entry["version"], formula_version)
+        url_match = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/jaedync/crucible-strix-halo/archive/'
+            r'([0-9a-f]{40})\.tar\.gz"',
+            formula,
         )
+        self.assertIsNotNone(url_match, "formula must pin a commit archive URL")
+        source_commit = url_match.group(1)
+        version_commit = re.search(r"-git([0-9a-f]{7,40})$", formula_version)
+        self.assertIsNotNone(version_commit, formula_version)
+        self.assertTrue(source_commit.startswith(version_commit.group(1)))
+        self.assertIn(f"/archive/{source_commit}.tar.gz", formula)
         families = ["qwen4", "flashnext", "glm5next", "inkling2", "deepseekv41"]
         self.assertEqual(entry["binaries"], ["bin/crucible"])
         self.assertEqual(
@@ -6121,26 +6133,42 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             java_stub = tmp / "java-stub"
             java_stub.write_text(
                 "#!/bin/sh\n"
+                'printf "ARGS=%s\\n" "$*"\n'
                 'printf "DATABASE_URL=%s\\n" "${DATABASE_URL:-}"\n'
-                'printf "DATABASE_USERNAME=%s\\n" "${DATABASE_USERNAME:-}"\n',
+                'printf "DATABASE_USERNAME=%s\\n" "${DATABASE_USERNAME:-}"\n'
+                'printf "DATABASE_PASSWORD=%s\\n" "${DATABASE_PASSWORD:-}"\n',
                 encoding="utf-8",
             )
             java_stub.chmod(0o755)
             env = dict(os.environ)
             env.pop("DATABASE_URL", None)
             env.pop("DATABASE_USERNAME", None)
+            env.pop("DATABASE_PASSWORD", None)
+            env.pop("GRIMMORY_SECRETS_FILE", None)
+            env.pop("XDG_CONFIG_HOME", None)
+            env.pop("HOMEBREW_XDG_CONFIG_HOME", None)
+            env["HOME"] = str(tmp / "home")
             env["GRIMMORY_JAVA"] = str(java_stub)
             env["GRIMMORY_VAR"] = str(tmp / "var")
             default = run([str(launcher)], env=env)
             self.assertEqual(default.returncode, 0, default.stderr)
+            # Upstream's Base64 CVE mitigation is passed independently of
+            # the replaceable GRIMMORY_JAVA_OPTS word list.
+            self.assertIn(
+                "--enable-preview --enable-native-access=ALL-UNNAMED "
+                "-XX:-UseBASE64Intrinsics",
+                default.stdout,
+            )
             self.assertIn(
                 "DATABASE_URL=jdbc:mariadb://127.0.0.1:3306/grimmory",
                 default.stdout,
             )
             self.assertIn("DATABASE_USERNAME=grimmory", default.stdout)
+            self.assertIn("DATABASE_PASSWORD=\n", default.stdout)
             overrides = dict(env)
             overrides["DATABASE_URL"] = "jdbc:mariadb://db.example:3307/custom"
             overrides["DATABASE_USERNAME"] = "customuser"
+            overrides["GRIMMORY_JAVA_OPTS"] = "-Xmx1g"
             overridden = run([str(launcher)], env=overrides)
             self.assertEqual(overridden.returncode, 0, overridden.stderr)
             self.assertIn(
@@ -6148,6 +6176,39 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 overridden.stdout,
             )
             self.assertIn("DATABASE_USERNAME=customuser", overridden.stdout)
+            self.assertIn("-XX:-UseBASE64Intrinsics", overridden.stdout)
+            self.assertIn("-Xmx1g", overridden.stdout)
+
+            # DATABASE_PASSWORD is loaded inside the launcher from the
+            # private secrets file (Homebrew service env files are copied
+            # into the mode-0644 systemd unit); explicit exported values
+            # still win, and CRLF lines are tolerated.
+            secret = tmp / "home" / ".homebrew" / "services" / "grimmory.secrets"
+            secret.parent.mkdir(parents=True)
+            secret.write_text("DATABASE_PASSWORD=from-secrets-file\r\n", encoding="utf-8")
+            secret.chmod(0o600)
+            loaded = run([str(launcher)], env=env)
+            self.assertEqual(loaded.returncode, 0, loaded.stderr)
+            self.assertIn("DATABASE_PASSWORD=from-secrets-file\n", loaded.stdout)
+            shell_override = dict(env)
+            shell_override["DATABASE_PASSWORD"] = "from-shell"
+            shell_wins = run([str(launcher)], env=shell_override)
+            self.assertEqual(shell_wins.returncode, 0, shell_wins.stderr)
+            self.assertIn("DATABASE_PASSWORD=from-shell\n", shell_wins.stdout)
+            custom_secret = tmp / "custom.secrets"
+            custom_secret.write_text("DATABASE_PASSWORD=from-custom-file\n", encoding="utf-8")
+            custom_env = dict(env)
+            custom_env["GRIMMORY_SECRETS_FILE"] = str(custom_secret)
+            custom = run([str(launcher)], env=custom_env)
+            self.assertEqual(custom.returncode, 0, custom.stderr)
+            self.assertIn("DATABASE_PASSWORD=from-custom-file\n", custom.stdout)
+
+            # Docs direct secrets to the private file, not grimmory.env.
+            readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+            for label, text in (("formula", formula), ("README", readme)):
+                self.assertIn("grimmory.secrets", text, label)
+                self.assertIn("GRIMMORY_SECRETS_FILE", text, label)
+            self.assertIn("never from the Homebrew service env file", readme)
 
     def test_relocate_grimmory_symlinked_bin_rejected(self):
         if not ZSTD:
