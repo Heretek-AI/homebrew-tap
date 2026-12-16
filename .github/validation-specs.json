@@ -770,6 +770,22 @@
           "--help"
         ]
       }
+    },
+    "lampa": {
+      "binaries": [
+        "bin/lampa"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/lampa",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/lampa",
+          "--help"
+        ]
+      }
     }
   }
 }

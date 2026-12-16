@@ -716,6 +716,91 @@ relocate_mermaid_live_editor() {
 }
 relocate_mermaid_live_editor
 
+# Lampa standalone relocation. The Homebrew keg is the pinned
+# upstream static site under libexec/site plus a self-locating text
+# launcher; there is no ELF anywhere in the keg. Only two baked
+# absolute paths need rewriting for a standalone host:
+#   * LAMPA_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx for the serving stage; no
+#     Homebrew prefix).
+#   * LAMPA_VAR_DEFAULT: the keg var path -> <package>/var/lampa
+#     derived from the launcher's own real location (LAMPA_VAR
+#     still overrides it, like BLUESKY_PDS_VAR).
+# The launcher already derives libexec/site from readlink -f of its
+# own path, so no libexec rewrite is needed. The rewrites run whenever
+# the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds).
+relocate_lampa() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/lampa"
+  [[ -f "$launcher" ]] || return 0
+  # Cache the resolved launcher (and any bin/ command alias targeting
+  # it) BEFORE replacing a symlinked libexec. A relative launcher link
+  # such as `../real-launcher` inside a symlinked libexec
+  # (-> share/libexec) resolves against the link's own directory;
+  # re-resolving after the copy into <stage>/libexec would select
+  # <stage>/real-launcher instead of <stage>/share/real-launcher.
+  # Likewise a bin/ alias pointing at the resolved source must be
+  # retargeted to the materialized copy below, or it keeps reaching
+  # the unrelocated original under share/.
+  local launcher_source input_root launcher_rel=""
+  launcher_source="$(readlink -f -- "$launcher")"
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  case "$launcher_source" in
+  "$STAGE_DIR"/*) launcher_rel="${launcher_source#"$STAGE_DIR"/}" ;;
+  "$input_root"/*) launcher_rel="${launcher_source#"$input_root"/}" ;;
+  esac
+  local -a command_aliases=()
+  local cmd cmd_source cmd_rel
+  if [[ -d "$keg/bin" ]]; then
+    for cmd in "$keg"/bin/*; do
+      [[ -L "$cmd" ]] || continue
+      cmd_source="$(readlink -f -- "$cmd" 2>/dev/null || true)"
+      [[ -n "$cmd_source" ]] || continue
+      cmd_rel=""
+      case "$cmd_source" in
+      "$STAGE_DIR"/*) cmd_rel="${cmd_source#"$STAGE_DIR"/}" ;;
+      "$input_root"/*) cmd_rel="${cmd_source#"$input_root"/}" ;;
+      esac
+      if [[ "$cmd_source" == "$launcher_source" ]] || { [[ -n "$launcher_rel" && "$cmd_rel" == "$launcher_rel" ]]; }; then
+        command_aliases+=("$cmd")
+      fi
+    done
+  fi
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    rm -f -- "$launcher"
+    cp -a -- "$launcher_source" "$launcher"
+  fi
+  if ((${#command_aliases[@]} > 0)); then
+    local alias
+    for alias in "${command_aliases[@]}"; do
+      rm -f -- "$alias"
+      ln -s -- "$launcher" "$alias"
+    done
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^[[:space:]]*LAMPA_NGINX=.*|LAMPA_NGINX="nginx"|' \
+    -e 's|^[[:space:]]*LAMPA_VAR_DEFAULT=.*|LAMPA_VAR_DEFAULT="${LAMPA_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/lampa}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_lampa
+
+
 # YACReaderLibrary standalone relocation. The keg is a Qt6 C++ ELF
 # (bin/YACReaderLibraryServer) plus the web-UI payload under
 # share/yacreader/server/docroot and the pristine settings sample under

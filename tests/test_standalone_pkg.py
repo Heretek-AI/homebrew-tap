@@ -879,6 +879,99 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
 
+    def test_lampa_static_site_and_port(self):
+        # Lampa is a pure static JS frontend (no server process,
+        # database, backend, or media library): catalog/playback
+        # run in the browser against third-party sources (default
+        # CUB API) or an optional external Lampac backend. The
+        # formula pins upstream's published yumata/lampa tree at a
+        # commit (upstream tags are stale; lampa-source's gulpfile
+        # exports no reproducible one-shot web build) and serves it
+        # with nginx, mirroring upstream's Docker httpd stage.
+        formula = (REPO_ROOT / "Formula" / "lampa.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-2.0-only"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn("a299315ae0c738e86c22c4b394dbddd7418cc699", formula)
+        self.assertIn("cub.best", formula)
+        self.assertIn("Lampac", formula)
+        self.assertIn("127.0.0.1:18064", formula)
+        # A relative LAMPA_VAR must be canonicalized after mkdir
+        # and before the nginx exec: nginx resolves a relative -c
+        # filename against the -p prefix, so a relative run_dir
+        # would double-resolve and fail to start.
+        canonicalize = 'run_dir="$(cd "$run_dir" && pwd -P)"'
+        self.assertIn(canonicalize, formula)
+        self.assertLess(
+            formula.index('mkdir -p "$run_dir/logs"'),
+            formula.index(canonicalize),
+        )
+        self.assertLess(
+            formula.index(canonicalize),
+            formula.index('-c "$run_dir/nginx.conf"'),
+        )
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["lampa"]
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(entry["version"], match.group(1))
+        self.assertEqual(entry["binaries"], ["bin/lampa"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["lampa"]["repo"])
+        self.assertEqual(pins["packages"]["lampa"]["track"], "commit")
+        # Port agreement: registry, formula service and launcher
+        # default must all be 18064, distinct from every other
+        # registered tap-facing port (18037/18038 are rybbit's
+        # internal backend ports, not tap-facing ports; 18055 is
+        # lightrag's on main, so lampa was renumbered).
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        lampa_port = int(ports["services"]["lampa"]["port"])
+        self.assertEqual(lampa_port, 18064)
+        service = re.search(r'LAMPA_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), lampa_port)
+        launcher_default = re.search(r"LAMPA_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), lampa_port)
+        for name, cfg in ports["services"].items():
+            if name != "lampa":
+                self.assertNotEqual(lampa_port, int(cfg["port"]), name)
+        # The listed binary is a shell launcher over a text-only keg,
+        # so the publish job must build it --script-only, and the
+        # standalone builder must relocate the baked nginx/var paths.
+        # Relocation is exercised for real: the invocation must exist
+        # at top level, and running the extracted relocate_lampa on a
+        # launcher carrying the formula's own generated assignments
+        # must rewrite both of them -- including when indented.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('|lampa) script_only=1', workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_lampa\s*$")
+        func = re.search(r"(?ms)^relocate_lampa\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("LAMPA_NGINX", "LAMPA_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "lampa"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text("\n".join(indent + line for line in assignments) + "\n", encoding="utf-8")
+                script = stage / "run-relocate.sh"
+                script.write_text(f'STAGE_DIR="{stage}"\nINPUT_DIR="{stage}"\n' + func.group(0) + "\nrelocate_lampa\n", encoding="utf-8")
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('LAMPA_NGINX="nginx"', relocated)
+                self.assertIn('LAMPA_VAR_DEFAULT="${LAMPA_VAR:-', relocated)
+                self.assertIn('/var/lampa}"', relocated)
+                self.assertNotIn("__NGINX__", relocated)
+                self.assertNotIn("__VAR__", relocated)
+
     def test_error_pages_go_server_and_port(self):
         # error-pages is a genuine zero-dependency Go HTTP server
         # (plus the upstream static-page builder), not a static-only
