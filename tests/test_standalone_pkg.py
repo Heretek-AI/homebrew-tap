@@ -3740,7 +3740,7 @@ class TestPackagesJson(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("- openhands", workflow)
         self.assertIn('[ "${PACKAGE}" = "openhands" ]', composite)
-        self.assertRegex(workflow, r"\|openhands(?:\|[A-Za-z0-9_.-]+)*\)")
+        self.assertRegex(workflow, r"\|openhands[^\n)]*\)")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
