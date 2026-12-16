@@ -1,7 +1,6 @@
 """Regression tests for Formula/redmine.rb bottle-linkage layout (PR #230).
 
-Covers the two genuine defects behind the macOS + Linux bottle
-failures at head 9c72448:
+Covers the defects behind the macOS + Linux bottle failures:
 
 1. The vendored bundle must be staged from *inside* buildpath.
    ``BUNDLE_PATH`` is absolute; an out-of-tree directory never reaches
@@ -17,11 +16,17 @@ failures at head 9c72448:
 
 3. Native extensions may only link kegs declared as runtime
    dependencies: test-bot uninstalls build-only kegs after bottling,
-   and ``brew linkage --test`` fails on any stale reference (macOS
-   broke on ``opt/xz/lib/liblzma.5.dylib``) or any linked-but-
-   undeclared keg (``openssl@4``/``zlib-ng-compat`` flagged as
-   indirect dependencies with linkage). ``llvm``/``rust``/``xz`` must
-   stay ``=> :build`` while ``libpq``/``openssl@4`` are runtime.
+   and ``brew linkage --test`` fails on any stale reference or any
+   linked-but-undeclared keg. Run 49766661067 proved the nokogiri
+   source build (packaged libxml2) links liblzma + libz — readelf -d
+   shows ``NEEDED liblzma.so.5`` (RUNPATH at the xz Cellar) and
+   ``NEEDED libz.so.1`` (RUNPATH at the zlib-ng-compat opt prefix) —
+   so ``xz`` is an unconditional runtime dep (ronn-ng precedent) and
+   ``zlib-ng-compat`` is Linux-only (mikutter/rtorrent precedent;
+   macOS satisfies libz from /usr/lib). ``llvm``/``rust`` stay
+   ``=> :build`` while
+   ``libpq``/``openssl@4``/``xz`` (+ Linux ``zlib-ng-compat``) are
+   runtime.
 """
 
 from __future__ import annotations
@@ -93,8 +98,9 @@ class TestRedmineBundleLayout(unittest.TestCase):
 
 
 class TestRedmineLinkageDeps(unittest.TestCase):
-    RUNTIME_LINKED = {"libpq", "openssl@4"}
-    BUILD_ONLY = {"llvm", "rust", "xz"}
+    RUNTIME_LINKED = {"libpq", "openssl@4", "xz"}
+    LINUX_RUNTIME_LINKED = {"zlib-ng-compat"}
+    BUILD_ONLY = {"llvm", "rust"}
 
     def test_build_toolchain_stays_build_only(self) -> None:
         text = source()
@@ -115,5 +121,34 @@ class TestRedmineLinkageDeps(unittest.TestCase):
             self.RUNTIME_LINKED <= runtime_depends(text),
             f"{sorted(self.RUNTIME_LINKED)} are linked by the vendored "
             "native extensions and must be runtime deps (else brew "
-            "linkage --test reports indirect dependencies with linkage)",
+            "linkage --test reports indirect dependencies with linkage "
+            "or broken references once build-only kegs are uninstalled)",
         )
+
+    def test_xz_is_not_build_only(self) -> None:
+        # The prior leaf kept xz => :build ("no vendored .so links
+        # liblzma — readelf-verified"); run 49766661067 disproved it:
+        # the nokogiri source build NEEDs liblzma.so.5, so a build-only
+        # xz leaves a broken opt/xz reference after test-bot uninstalls
+        # it (macOS) and an indirect-with-linkage hit (Linux).
+        text = source()
+        self.assertNotIn("xz", build_depends(text))
+        self.assertIn("xz", runtime_depends(text))
+
+    def test_zlib_ng_compat_is_linux_runtime_dep(self) -> None:
+        # The nokogiri source build NEEDs libz.so.1, which resolves to
+        # the brewed zlib-ng-compat on Linux (flagged as an indirect
+        # dependency with linkage in run 49766661067). On macOS the
+        # link is satisfied by the system /usr/lib/libz, so the dep is
+        # on_linux only (mikutter/rtorrent precedent).
+        text = source()
+        linux_block = re.search(
+            r"on_linux\s+do(.*?)^\s*end", text, re.DOTALL | re.MULTILINE
+        )
+        self.assertIsNotNone(linux_block, "on_linux block not found")
+        self.assertIn(
+            'depends_on "zlib-ng-compat"',
+            linux_block.group(1),
+            "zlib-ng-compat must be a Linux runtime dep",
+        )
+        self.assertNotIn("zlib-ng-compat", build_depends(text))

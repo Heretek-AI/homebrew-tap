@@ -15,29 +15,26 @@ class Redmine < Formula
     root_url "https://ghcr.io/v2/heretek-ai/tap"
   end
 
-  # Build-only toolchain for the native gems in the production bundle
-  # (none of them are linked at runtime):
+  # Build-only toolchain for the native gems in the production bundle:
   #   * commonmarker 2.x compiles a Rust extension whose rb-sys build
   #     script runs bindgen, which needs libclang from the keg-only
   #     llvm formula. cargo/rustc come from the keg-only rust formula:
   #     without it on PATH rb-sys rustup-installs a toolchain during
   #     `bundle install`, a network fetch bottles must not depend on.
-  #   * nokogiri builds its packaged libxml2/libxslt from .tar.xz
-  #     archives and mini_portile2 shells out to xzcat from the
-  #     keg-only xz formula — but no vendored .so links liblzma, so
-  #     after the build xz is uninstalled by test-bot and must not be
-  #     a runtime dependency (`brew linkage --test` in PR #230 flagged
-  #     the stale opt/xz/lib/liblzma.5.dylib reference that a runtime
-  #     declaration would leave behind).
-  # Declaring them (instead of relying on whatever the builder image
-  # happens to carry) puts their bin dirs on the build PATH, so the
-  # bundle install is hermetic and identical on Linux and macOS. Both
-  # hosted bottle failures of PR #230 traced here: macOS died with
-  # "MiniPortile#xzcat_exe': xzcat not found" and Linux with "Unable
-  # to find libclang" from bindgen in commonmarker's rb-sys.
+  #   * mini_portile2 shells out to xzcat from the xz formula to
+  #     unpack nokogiri's packaged libxml2/libxslt archives, so xz
+  #     must be on the build PATH (PR #230's first macOS failure was
+  #     "MiniPortile#xzcat_exe': xzcat not found"); xz is additionally
+  #     a runtime dependency (see below), which also covers the build
+  #     PATH need.
+  # Declaring the build-only half (instead of relying on whatever the
+  # builder image happens to carry) puts their bin dirs on the build
+  # PATH, so the bundle install is hermetic and identical on Linux
+  # and macOS. The other hosted bottle failure of PR #230 traced
+  # here too: Linux died with "Unable to find libclang" from bindgen
+  # in commonmarker's rb-sys.
   depends_on "llvm" => :build
   depends_on "rust" => :build
-  depends_on "xz" => :build
 
   # The pg gem links libpq when it builds from source (the precompiled
   # linux gem bundles its own libpq copy) and the from-source puma
@@ -48,13 +45,9 @@ class Redmine < Formula
   # openssl@4 declaration `brew linkage --test` flags it as an
   # indirect dependency with linkage — seen in both PR #230 bottle
   # logs — and without libpq the from-source pg build has nothing to
-  # link.) The natively compiled extensions resolve only against these
-  # declared runtime libraries plus libruby itself: they carry no
-  # reference to the xz, llvm, rust or zlib-ng-compat build cells, so
-  # none of those may be declared runtime-side (test-bot uninstalls
-  # build-only kegs after bottling; any remaining reference then
-  # fails `brew linkage --test`, as the stale liblzma reference did
-  # on macOS in PR #230).
+  # link.) The from-source extensions additionally resolve liblzma
+  # and libz against the runtime xz / zlib-ng-compat declarations
+  # below (nokogiri's packaged libxml2), plus libruby itself.
   depends_on "libpq"
   depends_on "openssl@4"
 
@@ -63,6 +56,28 @@ class Redmine < Formula
   # gem ABI off the moving default `ruby`). The launcher refuses any
   # other Ruby minor, mirroring the node-major guard in gamevault.
   depends_on "ruby@3.4"
+
+  # The nokogiri source build compiles its packaged libxml2 against
+  # the brewed xz and zlib: the resulting nokogiri.so NEEDs
+  # liblzma.so.5 (RUNPATH at the xz Cellar) and libz.so.1 (RUNPATH at
+  # the zlib-ng-compat opt prefix) — verified with readelf -d/ldd on
+  # a local ruby@3.4 bundle install (PR #230 run 49766661067 flagged
+  # exactly these two: macOS broke on
+  # opt/xz/lib/liblzma.5.dylib once test-bot uninstalled the
+  # build-only xz keg, and Linux reported both xz and
+  # zlib-ng-compat as indirect dependencies with linkage). They are
+  # therefore runtime dependencies, not build-only: test-bot
+  # uninstalls build-only kegs after bottling and `brew linkage
+  # --test` fails on any surviving reference. The xz declaration is
+  # unconditional (ronn-ng precedent: its nokogiri bundle likewise
+  # carries a runtime `depends_on "xz"`); zlib-ng-compat is Linux-only
+  # (mikutter/rtorrent precedent: on macOS the system /usr/lib/libz
+  # satisfies the link, and the formula is keg-only
+  # shadowed_by_macos there).
+  depends_on "xz"
+  on_linux do
+    depends_on "zlib-ng-compat"
+  end
 
   # Upstream publishes only a source tarball (no binary assets and no
   # GitHub release assets; the GitHub repository is a bare tag mirror),
