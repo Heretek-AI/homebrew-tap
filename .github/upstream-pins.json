@@ -1007,6 +1007,44 @@
           "reason": "Python UPS monitoring web application; no Vulkan backend upstream"
         }
       }
+    },
+    "phanpy": {
+      "formula": "phanpy",
+      "remote": "https://github.com/cheeaun/phanpy.git",
+      "repo": "cheeaun/phanpy",
+      "branch": "production",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "c3b7f01642bcbf964b8cbf13a611bde418ace616729aacc3921da35c2970bc2a",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "2026.11.30.d173716",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js/Preact static web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "No Metal backend upstream (static site served by nginx)"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js/Preact static web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js/Preact static web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

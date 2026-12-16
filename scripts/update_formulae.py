@@ -569,11 +569,64 @@ def update_upstream_release_formula(
     url_and_sha = re.compile(
         r'(url\s+")https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
     )
-    content, _replacements = url_and_sha.subn(
+    content, replacements = url_and_sha.subn(
         lambda m: f"{m.group(1)}{tarball_url}{m.group(2)}{sha256_digest}{m.group(3)}",
         content,
         count=1,
     )
+
+    if not replacements:
+        # Phanpy carries an explicit version line between the tag-archive
+        # url and its sha256 (Homebrew cannot derive a sane version from
+        # the 2026.11.30.<short> tag), which breaks the immediate-pair
+        # match above. Rewrite url, version and sha256 together.
+        url_version_sha = re.compile(
+            r'(url\s+")https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+'
+            r'("\s*\n\s*version\s+")[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
+        )
+        new_version = _release_version(tag_name)
+        content, replacements = url_version_sha.subn(
+            lambda m: (
+                f"{m.group(1)}{tarball_url}{m.group(2)}{new_version}"
+                f"{m.group(3)}{sha256_digest}{m.group(4)}"
+            ),
+            content,
+            count=1,
+        )
+
+    if replacements:
+        # Phanpy bakes the release commit identity (the tarball has no
+        # .git for vite.config.js to read): advance PHANPY_COMMIT_HASH
+        # (preserving the existing short-hash length) and
+        # PHANPY_COMMIT_TIME to the tagged commit so the bump does not
+        # ship the previous release's identity.
+        hash_match = re.search(r'ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*"([^"]+)"', content)
+        if hash_match:
+            commit_data = get_commit(repo, tag_name, token)
+            commit_sha = commit_data.get("sha", "")
+            if commit_sha:
+                short_sha = commit_sha[: len(hash_match.group(1))]
+                content = re.sub(
+                    r'(ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*")[^"]+(")',
+                    lambda m: f"{m.group(1)}{short_sha}{m.group(2)}",
+                    content,
+                    count=1,
+                )
+                raw_date = (
+                    commit_data.get("commit", {}).get("committer", {}).get("date", "")
+                )
+                date_match = re.match(
+                    r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})",
+                    raw_date,
+                )
+                if date_match:
+                    iso_time = "{}-{}-{}T{}:{}:{}Z".format(*date_match.groups())
+                    content = re.sub(
+                        r'(ENV\["PHANPY_COMMIT_TIME"\]\s*=\s*")[^"]+(")',
+                        lambda m: f"{m.group(1)}{iso_time}{m.group(2)}",
+                        content,
+                        count=1,
+                    )
 
     # Also update any paired GitHub release binary assets for the same repo
     # (e.g. basalt, which uses a tag archive on arm64 and a release asset on x64).

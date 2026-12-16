@@ -467,6 +467,22 @@
           "--help"
         ]
       }
+    },
+    "phanpy": {
+      "binaries": [
+        "bin/phanpy"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/phanpy",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/phanpy",
+          "--help"
+        ]
+      }
     }
   }
 }
