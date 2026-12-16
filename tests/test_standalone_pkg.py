@@ -584,7 +584,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "minecraft-server" ]', action)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(workflow, r"(?m)^\s+- minecraft-server\s*$")
-        self.assertRegex(workflow, r"minecraft\-server(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])minecraft\-server(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -776,13 +776,8 @@ class TestPackagesJson(unittest.TestCase):
         # list; the text keg has no ELF, so it must list whisper too
         # or validate-standalone.py fails it without --allow-no-elf.
         # (Union with main's inbox-zero entry; both must be listed.)
-        self.assertRegex(
-            workflow, r"whisper\-asr\-webservice(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
-        )
-        self.assertRegex(
-            workflow,
-            r"inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|whisper\-asr\-webservice",
-        )
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])whisper\-asr\-webservice(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whisper\-asr\-webservice(?![A-Za-z0-9_.-]))[^\n]*\)")
 
     def test_stump_standalone_registration_and_pinned_binary(self):
         # Stump installs the pinned upstream v0.1.16 binary bundle
@@ -1311,7 +1306,7 @@ class TestPackagesJson(unittest.TestCase):
         # launcher carrying the formula's own generated assignments
         # must rewrite both of them -- including when indented.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"\|lampa(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])lampa(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -2774,10 +2769,7 @@ class TestPackagesJson(unittest.TestCase):
         # so it must be in both --script-only lists: the workflow's
         # validation step and the shared publish/shadow composite action.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(
-            workflow,
-            r"(?m)^\s*.*mermaid-live-editor\|inbox-zero\|claper\|dasharr[^\n]*\)",
-        )
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])dasharr(?![A-Za-z0-9_.-]))[^\n]*\)")
         composite = (
             REPO_ROOT
             / ".github"
@@ -2947,7 +2939,7 @@ class TestPackagesJson(unittest.TestCase):
         }
         self.assertEqual(claimed, {"thirteen-footladder": 18156})
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"thirteen\-footladder(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])thirteen\-footladder(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         self.assertIn("- thirteen-footladder", workflow)
         composite = (
             REPO_ROOT
@@ -3331,7 +3323,7 @@ class TestPackagesJson(unittest.TestCase):
 
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("          - distributed-llama\n", workflow)
-        self.assertIn("distributed-llama)", workflow.split("description:", 1)[1])
+        self.assertRegex(workflow.split("description:", 1)[1], r"distributed\-llama[^\n)]*\)")
         # Native ELF binaries are present, so the publish job must NOT
         # force --script-only for this package.
         composite = (
@@ -3578,7 +3570,7 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("jellyfin-vue", workflow)
         self.assertRegex(workflow, r"(?m)^\s*- jellyfin-vue$")
-        self.assertRegex(workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])jellyfin\-vue(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         action = (
             REPO_ROOT
             / ".github"
@@ -3706,7 +3698,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "linuxgsm" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- linuxgsm", workflow)
-        self.assertRegex(workflow, r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])linuxgsm(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_linuxgsm\s*$")
         func = re.search(r"(?ms)^relocate_linuxgsm\(\) \{.*?^\}", builder)
@@ -3926,7 +3918,7 @@ class TestPackagesJson(unittest.TestCase):
         )
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- artwork-uploader-for-plex", workflow)
-        self.assertRegex(workflow, r"artwork\-uploader\-for\-plex(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])artwork\-uploader\-for\-plex(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         composite = (
             REPO_ROOT
             / ".github"
@@ -4142,7 +4134,7 @@ class TestPackagesJson(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("- openhands", workflow)
         self.assertIn('[ "${PACKAGE}" = "openhands" ]', composite)
-        self.assertRegex(workflow, r"\|openhands[^\n)]*\)")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])openhands(?![A-Za-z0-9_.-]))[^\n]*\)")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -8644,7 +8636,7 @@ class TestGrimmoryRegistration(unittest.TestCase):
             r"case \"\$\{PACKAGE\}\" in\n(.*?)\n\s+esac", workflow, re.S
         )
         self.assertNotIn(case_match.group(1), ("", None))
-        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])grimmory(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         action = self.ACTION.read_text(encoding="utf-8")
         self.assertIn(
             '[ "${PACKAGE}" = "grimmory" ]',

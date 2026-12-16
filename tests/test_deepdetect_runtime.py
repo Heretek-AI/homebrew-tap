@@ -156,10 +156,7 @@ class TestDeepdetectFormulaStructure(unittest.TestCase):
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text()
         self.assertRegex(workflow, r"(?m)^\s+- deepdetect\s*$")
-        self.assertRegex(
-            workflow,
-            r"claper(?:\|[A-Za-z0-9_.-]+)*\|deepdetect(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
-        )
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])deepdetect(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         self.assertRegex(workflow, r"deepdetect[^\n)]*\)")
 
     def test_bootstrap_pins_and_fail_closed_guards(self) -> None:
