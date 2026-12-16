@@ -445,6 +445,21 @@ brew services start heretek-ai/tap/hickory-dns
 
 The service listens on `127.0.0.1:18053` (an unprivileged port; upstream defaults to `0.0.0.0:53`, which needs privileges a Homebrew service does not have) and logs to `$(brew --prefix)/var/log/hickory-dns.log`. A standalone package (see `pkg/packages.json`) ships the same binary with a `$ORIGIN/../lib` RPATH for root consumption inside LXCs.
 
+### icecast
+
+**Upstream:** [icecast.org](https://icecast.org/) (source: [xiph/icecast-server](https://gitlab.xiph.org/xiph/icecast-server))
+**Purpose:** Streaming media (audio/video) server for Ogg (Vorbis/Theora), Opus, WebM and MP3 streams: a source encoder connects with the `source` credentials and listeners fetch the mountpoints it publishes.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes no Linux/macOS binaries, so the formula builds the pinned upstream 2.5.0 source tarball with its full format set.
+**Options:** None.
+**Commands:** `icecast` (foreground server; `-b` daemonizes; `-c <file>` selects the config; `-v`/`--version` prints the version; `-V` prints build info; `--export-database` exports the runtime database).
+
+```bash
+brew services start heretek-ai/tap/icecast
+curl http://127.0.0.1:18034/status-json.xsl
+```
+
+The brew service binds `127.0.0.1:18034` (tap port registry; upstream defaults to all interfaces on port 8000). The editable configuration lives at `$(brew --prefix)/var/icecast/icecast.xml`, seeded on first start from the password-free sample at `$(brew --prefix)/share/icecast/icecast.xml` with generated source, relay and admin passwords (mode 600); the launcher refuses to start while a placeholder password or generate marker remains. Running on the loopback bind suits local/private use; for public streaming edit `<bind-address>`/`<port>` and front the port with your own TLS reverse proxy (listener and source traffic is plain HTTP until you add it). Upstream icecast2 refuses to run as root (unless PID 1); in an LXC/container create an unprivileged user owning `var/icecast` + `var/log/icecast` and launch as that user. Logs go to `var/log/icecast/`; the web status pages are at `/status.xsl` and `/status-json.xsl`, and `/admin/` uses the `admin` credentials from the config. The standalone package (`icecast-2.5.0-linux-x86_64.tar.zst`) ships the same launcher and server binary with `$ORIGIN/../lib` RPATHs plus the bundled `libigloo`/`librhash`/`libtheora`/`libspeex`/`libcrypt`/`openssl@4` closure for root consumption inside LXCs (see `pkg/packages.json`).
+
 ### inbox-zero
 
 **Upstream:** [elie222/inbox-zero](https://github.com/elie222/inbox-zero)
