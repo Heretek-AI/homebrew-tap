@@ -115,7 +115,9 @@ class Readur < Formula
 
     # Pristine upstream environment reference for operators; never used
     # as a runtime config (credentials must be supplied by the operator).
-    cp buildpath/".env.example", pkgshare/".env.example"
+    # pkgshare.install creates pkgshare on a clean keg and keeps the
+    # .env.example basename.
+    pkgshare.install buildpath/".env.example"
 
     # Self-locating launcher: resolves its real libexec directory through
     # the bin/readur symlink and cds there so the Rust binary finds the

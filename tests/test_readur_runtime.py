@@ -296,5 +296,24 @@ class TestReadurLauncher(unittest.TestCase):
         self.assertIn("MIT", section)
 
 
+class TestReadurFormulaPackaging(unittest.TestCase):
+    def test_env_example_staging_creates_pkgshare(self) -> None:
+        install_block = (
+            formula_source()
+            .split("  def install\n", 1)[1]
+            .split("\n  post_install_steps do", 1)[0]
+        )
+        self.assertIn(
+            'pkgshare.install buildpath/".env.example"',
+            install_block,
+            "stage .env.example with pkgshare.install so a clean keg creates pkgshare",
+        )
+        self.assertNotRegex(
+            install_block,
+            r"(?m)^\s*cp\s+buildpath/\"\.env\.example\",\s*pkgshare/",
+            "bare cp into pkgshare fails with ENOENT when pkgshare does not exist",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
