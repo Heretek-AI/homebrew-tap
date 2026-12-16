@@ -104,6 +104,18 @@ class Bookshelf < Formula
     (isolated_home/".npmrc").write ""
     ENV["YARN_CACHE_FOLDER"] = (buildpath/".yarn-cache").to_s
 
+    # .NET 8.0.32+ resolves OS named-mutex backing files under
+    # XDG_RUNTIME_DIR when set, otherwise the passwd home directory
+    # (dotnet/runtime#135726). Homebrew's sandbox replaces HOME with the
+    # build-local isolated_home, and the publish runner's passwd home is
+    # unavailable inside the sandbox, so dotnet's first-run
+    # "NuGet-Migrations" mutex fails with IOException unless a writable
+    # non-symlink runtime dir is provided explicitly.
+    runtime_dir = buildpath/".runtime"
+    runtime_dir.mkpath
+    runtime_dir.chmod 0700
+    ENV["XDG_RUNTIME_DIR"] = runtime_dir.to_s
+
     # node@24 is keg-only; yarn/webpack must resolve this node.
     ENV.prepend_path "PATH", (formula_opt_bin("node@24")/"node").dirname
 

@@ -747,6 +747,22 @@ relocate_mantisbt() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/mantisbt"
   [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked libexec/ before editing: `cp -a` staging preserves
+  # an absolute libexec link verbatim, and `sed -i` through it would edit
+  # the caller's original launcher outside the stage (the relativize_links
+  # containment check below runs too late, after the edit). Ordinary kegs
+  # install a real libexec/ directory.
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
+  # Materialize a symlinked launcher before editing (grimmory/openregex
+  # parity): only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
   sed -i \
     -e 's|^[[:space:]]*MANTISBT_NGINX=.*|MANTISBT_NGINX="nginx"|' \

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -2423,6 +2424,10 @@ class TestPackagesJson(unittest.TestCase):
             '  case "$1" in -c) cat "$2"; shift 2 ;; *) shift ;; esac\n'
             "done\n",
         )
+        # The stage root must be traversable by the simulated nobody
+        # worker (a real TemporaryDirectory is mode 0700); the launcher
+        # verifies package/state ancestor traversal before spawning.
+        stage.chmod(0o755)
         fakebin = stage / "fakebin"
         fakebin.mkdir()
         chown_log = stage / "chown.log"
@@ -2431,6 +2436,8 @@ class TestPackagesJson(unittest.TestCase):
             '#!/bin/sh\ncase "$*" in\n'
             '  "-u") echo 0 ;;\n'
             '  "-un") echo root ;;\n'
+            '  "-u nobody") echo 65534 ;;\n'
+            '  "-G nobody") echo 65534 ;;\n'
             '  "-gn nobody") echo nogroup ;;\n'
             '  "-gn") echo root ;;\n'
             "  *) exit 1 ;;\n"
@@ -2465,28 +2472,36 @@ class TestPackagesJson(unittest.TestCase):
         # plus stub daemons: the nginx stub exits immediately, so
         # the supervisor's poll loop must reap it, stop the php-fpm
         # stub, and exit 0 -- all with nobody workers rendered.
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
             stage = Path(td).resolve()
             launcher, var, env, chown_log = self._prepare_mantisbt_root_stage(stage)
             result = run([str(launcher)], env=env, timeout=60)
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
+            # Read the rendered configs from the state tree instead of
+            # stub stdout: nginx may exit before php-fpm prints its config.
+            fpm_conf = (var / "run" / "php-fpm" / "php-fpm.conf").read_text(
+                encoding="utf-8"
+            )
+            nginx_conf = (var / "run" / "nginx" / "nginx.conf").read_text(
+                encoding="utf-8"
+            )
             # Root start: nobody workers, never root, with a socket
             # the pinned nginx worker (also nobody) can reach.
-            self.assertIn("user = nobody", output)
-            self.assertIn("group = nogroup", output)
-            self.assertNotIn("user = root", output)
-            self.assertIn("listen.owner = nobody", output)
-            self.assertIn("listen.group = nogroup", output)
-            self.assertIn("listen.mode = 0660", output)
+            self.assertIn("user = nobody", fpm_conf)
+            self.assertIn("group = nogroup", fpm_conf)
+            self.assertNotIn("user = root", fpm_conf)
+            self.assertIn("listen.owner = nobody", fpm_conf)
+            self.assertIn("listen.group = nogroup", fpm_conf)
+            self.assertIn("listen.mode = 0660", fpm_conf)
             # nginx does not infer the worker group from the user; the
             # directive must carry the resolved primary group too.
-            self.assertIn("user nobody nogroup;", output)
+            self.assertIn("user nobody nogroup;", nginx_conf)
             self.assertIn(
                 'php_admin_value[sys_temp_dir] = "'
                 + str(var)
                 + '/run/php-fpm/upload-tmp"',
-                output,
+                fpm_conf,
             )
             # The seeded config keeps its owner-only mode in the
             # render path and is handed to the worker user.
@@ -2503,7 +2518,7 @@ class TestPackagesJson(unittest.TestCase):
         # Run the real launcher with fake UID 0 and umask 077 and check
         # the launcher-owned directories are 0755 while the seeded
         # config stays 0600.
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
             stage = Path(td).resolve()
             launcher, var, env, chown_log = self._prepare_mantisbt_root_stage(stage)
             result = run(
@@ -2514,7 +2529,10 @@ class TestPackagesJson(unittest.TestCase):
             )
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
-            self.assertIn("user nobody nogroup;", output)
+            nginx_conf = (var / "run" / "nginx" / "nginx.conf").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("user nobody nogroup;", nginx_conf)
             for rel in (
                 "config",
                 "uploads",
@@ -2534,6 +2552,193 @@ class TestPackagesJson(unittest.TestCase):
             self.assertEqual(config_mode, 0o600)
             self.assertIn("nobody:nogroup", chown_log.read_text(encoding="utf-8"))
 
+    def test_mantisbt_php_fpm_versioned_binary_resolved(self):
+        # CodeRabbit PR #260: Ubuntu 24.04 ships /usr/sbin/php-fpm8.3
+        # with no bare php-fpm alias; the standalone launcher must find
+        # a versioned php-fpm8.x binary instead of exiting at preflight.
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            stage = Path(td).resolve()
+            launcher, var, env, _chown_log = self._prepare_mantisbt_root_stage(stage)
+            text = launcher.read_text(encoding="utf-8")
+            stub_fpm = str(stage / "stub-php-fpm")
+            self.assertIn(stub_fpm, text)
+            launcher.write_text(
+                text.replace(stub_fpm, "php-fpm"), encoding="utf-8"
+            )
+            versioned_bin = stage / "versioned-bin"
+            versioned_bin.mkdir()
+            marker = stage / "versioned-fpm.marker"
+            # The fixture nginx stub exits immediately; make it wait (bounded)
+            # for the versioned PHP-FPM stub's marker before exiting so the
+            # launcher cannot race ahead and terminate FPM before it records
+            # the resolved executable.
+            (stage / "stub-nginx").write_text(
+                "#!/usr/bin/env bash\n"
+                "while (($#)); do\n"
+                '  case "$1" in -c) cat "$2"; shift 2 ;; *) shift ;; esac\n'
+                "done\n"
+                f"for _ in {{1..200}}; do\n"
+                f"  [ -f {shlex.quote(str(marker))} ] && break\n"
+                "  sleep 0.05\n"
+                "done\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            (stage / "stub-nginx").chmod(0o755)
+            versioned = versioned_bin / "php-fpm8.3"
+            versioned.write_text(
+                "#!/usr/bin/env bash\n"
+                f"printf '%s\\n' \"$0\" > {shlex.quote(str(marker))}\n"
+                "exec sleep 30\n",
+                encoding="utf-8",
+            )
+            versioned.chmod(0o755)
+            env["PATH"] = (
+                f"{versioned_bin}:{stage / 'fakebin'}:/usr/bin:/bin"
+            )
+            result = run([str(launcher)], env=env, timeout=60)
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertTrue(marker.is_file(), output)
+            self.assertIn("php-fpm8.3", marker.read_text(encoding="utf-8"))
+
+    def test_mantisbt_worker_ancestor_traversal_reported(self):
+        # CodeRabbit PR #260: a root start must verify both libexec/app
+        # and the state tree are traversable by the worker identity
+        # before spawning, reporting the inaccessible ancestor without
+        # widening operator-owned permissions.
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            tmp = Path(td).resolve()
+            # TemporaryDirectory defaults to 0700; the launcher checks the
+            # package path before the state path, so keep the shared outer
+            # tmp traversable while the per-case locked/outer ancestors stay
+            # 0700 to exercise each traversal diagnostic.
+            tmp.chmod(0o755)
+            # State path under an operator-owned 0700 ancestor.
+            stage = tmp / "state-case"
+            launcher, _var, env, _chown = self._prepare_mantisbt_root_stage(stage)
+            locked = stage / "locked"
+            locked.mkdir()
+            locked.chmod(0o700)
+            env["MANTISBT_VAR"] = str(locked / "var")
+            result = run([str(launcher)], env=env, timeout=60)
+            output = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0, output)
+            self.assertIn("cannot traverse", output)
+            self.assertIn(str(locked), output)
+            self.assertEqual(locked.stat().st_mode & 0o777, 0o700)
+            self.assertFalse((locked / "var" / "run" / "nginx" / "nginx.conf").exists())
+            # Package tree under an operator-owned 0700 ancestor.
+            outer = tmp / "app-case"
+            outer.mkdir()
+            outer.chmod(0o700)
+            stage2 = outer / "stage"
+            launcher2, _var2, env2, _chown2 = self._prepare_mantisbt_root_stage(stage2)
+            result2 = run([str(launcher2)], env=env2, timeout=60)
+            output2 = result2.stdout + result2.stderr
+            self.assertNotEqual(result2.returncode, 0, output2)
+            self.assertIn("cannot traverse", output2)
+            self.assertIn(str(outer), output2)
+            self.assertEqual(outer.stat().st_mode & 0o777, 0o700)
+
+    def test_mantisbt_direct_sigterm_reaps_both_daemons(self):
+        # CodeRabbit PR #260: SIGTERM to the direct launcher must send
+        # TERM to both daemons, wait for them with a bounded shutdown and
+        # reap both before exiting, preserving the signal status (143).
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            stage = Path(td).resolve()
+            launcher, _var, env, _chown = self._prepare_mantisbt_root_stage(stage)
+            for name, stub_path in (
+                ("fpm", stage / "stub-php-fpm"),
+                ("nginx", stage / "stub-nginx"),
+            ):
+                ready = stage / f"{name}.ready"
+                stopped = stage / f"{name}.stopped"
+                pid_file = stage / f"{name}.pid"
+                stub_path.write_text(
+                    "#!/usr/bin/env bash\n"
+                    "exec >/dev/null 2>&1\n"
+                    f"printf '%s\\n' \"$$\" > {shlex.quote(str(pid_file))}\n"
+                    f"trap 'sleep 0.4; touch {shlex.quote(str(stopped))}; exit 0' TERM\n"
+                    f"touch {shlex.quote(str(ready))}\n"
+                    "while :; do sleep 0.1; done\n",
+                    encoding="utf-8",
+                )
+                stub_path.chmod(0o755)
+            proc = subprocess.Popen(
+                [str(launcher)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if (stage / "fpm.ready").exists() and (
+                        stage / "nginx.ready"
+                    ).exists():
+                        break
+                    time.sleep(0.05)
+                self.assertTrue((stage / "fpm.ready").exists())
+                self.assertTrue((stage / "nginx.ready").exists())
+                proc.terminate()
+                _stdout, stderr = proc.communicate(timeout=15)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            self.assertEqual(proc.returncode, 143, stderr)
+            self.assertTrue((stage / "fpm.stopped").exists())
+            self.assertTrue((stage / "nginx.stopped").exists())
+            for name in ("fpm", "nginx"):
+                pid = int((stage / f"{name}.pid").read_text(encoding="utf-8"))
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+
+    def test_relocate_mantisbt_symlinked_libexec_rejected(self):
+        # CodeRabbit PR #260: a symlinked <prefix>/libexec must be
+        # rejected before sed -i edits the launcher through the link, so
+        # the caller's external original launcher stays unchanged.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'MANTISBT_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'MANTISBT_PHP_FPM="/opt/brew/opt/php@8.5/sbin/php-fpm"\n'
+                'MANTISBT_VAR_DEFAULT="/opt/brew/var/mantisbt"\n'
+            )
+            real_launcher = real_libexec / "mantisbt"
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "mantisbt",
+                    "--version",
+                    "2.29.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked libexec", result.stderr)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
     def test_mantisbt_readme_seed_and_disk_guidance(self):
         # CodeRabbit PR #250 (README section, hand-written prose
         # outside the generated blocks): the standalone archive has
@@ -2548,6 +2753,14 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("until that first start", section)
         self.assertIn("$g_absolute_path_default_upload_folder", section)
         self.assertIn("trailing slash", section)
+        # CodeRabbit PR #260: disk-upload example must use an absolute
+        # persistent uploads path, not a cwd-relative 'var/mantisbt/uploads/'.
+        self.assertIn("$(brew --prefix)/var/mantisbt/uploads/", section)
+        self.assertIn("<package>/var/mantisbt/uploads/", section)
+        self.assertIn("substitute the actual", section)
+        self.assertIn("traversable", section)
+        self.assertIn("php-fpm8.x", section)
+        self.assertIn("libexec/app", section)
         # The installer-seeded administrator/root login must be changed
         # before the TLS proxy exposes the service; use US "afterward".
         self.assertIn("default `administrator` account", section)
@@ -2766,6 +2979,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(launcher_default)
         self.assertEqual(int(launcher_default.group(1)), 18153)
         self.assertIn("127.0.0.1:18153", formula)
+        # .NET 8.0.32+ named mutexes (NuGet first-run migration) require a
+        # writable non-symlink XDG_RUNTIME_DIR under the Homebrew sandbox.
+        self.assertIn('runtime_dir = buildpath/".runtime"', formula)
+        self.assertIn('ENV["XDG_RUNTIME_DIR"] = runtime_dir.to_s', formula)
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_bookshelf() {", builder)
         self.assertRegex(builder, r"(?m)^relocate_bookshelf\s*$")
@@ -5116,6 +5333,64 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertNotIn("/opt/brew", extracted)
             # The caller's original launcher must be untouched.
             self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+
+    def test_grimmory_launcher_database_defaults_and_overrides(self):
+        # CodeRabbit PR #260: direct and standalone launchers must export
+        # the documented MariaDB defaults (matching the brew service)
+        # while preserving explicit DATABASE_URL/DATABASE_USERNAME.
+        formula = (REPO_ROOT / "Formula" / "grimmory.rb").read_text(
+            encoding="utf-8"
+        )
+        heredoc = re.search(
+            r'(?ms)^\s*\(bin/"grimmory"\)\.write <<~EOS\n(.*?)^    EOS$', formula
+        )
+        self.assertIsNotNone(heredoc)
+        launcher_text = (
+            "\n".join(
+                line[6:] if line.startswith(" " * 6) else line
+                for line in heredoc.group(1).splitlines()
+            )
+            + "\n"
+        )
+        launcher_text = launcher_text.replace(
+            '#{formula_opt_bin("openjdk@25")}/java', "/opt/brew/java"
+        ).replace('#{var}/grimmory', "/opt/brew/var/grimmory")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td).resolve()
+            (tmp / "bin").mkdir()
+            launcher = tmp / "bin" / "grimmory"
+            launcher.write_text(launcher_text, encoding="utf-8")
+            launcher.chmod(0o755)
+            java_stub = tmp / "java-stub"
+            java_stub.write_text(
+                "#!/bin/sh\n"
+                'printf "DATABASE_URL=%s\\n" "${DATABASE_URL:-}"\n'
+                'printf "DATABASE_USERNAME=%s\\n" "${DATABASE_USERNAME:-}"\n',
+                encoding="utf-8",
+            )
+            java_stub.chmod(0o755)
+            env = dict(os.environ)
+            env.pop("DATABASE_URL", None)
+            env.pop("DATABASE_USERNAME", None)
+            env["GRIMMORY_JAVA"] = str(java_stub)
+            env["GRIMMORY_VAR"] = str(tmp / "var")
+            default = run([str(launcher)], env=env)
+            self.assertEqual(default.returncode, 0, default.stderr)
+            self.assertIn(
+                "DATABASE_URL=jdbc:mariadb://127.0.0.1:3306/grimmory",
+                default.stdout,
+            )
+            self.assertIn("DATABASE_USERNAME=grimmory", default.stdout)
+            overrides = dict(env)
+            overrides["DATABASE_URL"] = "jdbc:mariadb://db.example:3307/custom"
+            overrides["DATABASE_USERNAME"] = "customuser"
+            overridden = run([str(launcher)], env=overrides)
+            self.assertEqual(overridden.returncode, 0, overridden.stderr)
+            self.assertIn(
+                "DATABASE_URL=jdbc:mariadb://db.example:3307/custom",
+                overridden.stdout,
+            )
+            self.assertIn("DATABASE_USERNAME=customuser", overridden.stdout)
 
     def test_relocate_grimmory_symlinked_bin_rejected(self):
         if not ZSTD:
