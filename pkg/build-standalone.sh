@@ -683,6 +683,116 @@ relocate_mermaid_live_editor() {
 }
 relocate_mermaid_live_editor
 
+# YACReaderLibrary standalone relocation. The keg is a Qt6 C++ ELF
+# (bin/YACReaderLibraryServer) plus the web-UI payload under
+# share/yacreader/server/docroot and the pristine settings sample under
+# share/yac-reader-library. The generic pass already rewrites the brewed
+# RUNPATH to $ORIGIN entries and normalizes the Homebrew-loader PT_INTERP
+# to the system loader, and the validator passes on that alone -- but the
+# ELF also bakes DATADIR (the build keg's .../Cellar/yac-reader-library/
+# <version>/share) as its only other Homebrew-prefix string. On Linux
+# that macro is the web-UI docroot (DATADIR/yacreader + ./server/docroot,
+# persisted unconditionally to the [docroot] path on every start, with no
+# environment or config override), so a brew-less standalone host would
+# serve a broken Web UI even though the binary starts. (The remaining
+# DATADIR uses are inert here: the keg ships no .qm translations in
+# either layout, and the config-dir search helper has no caller in the
+# server binary. QT_ADDITIONAL_PACKAGES_PREFIX_PATH and the mesa libGL
+# selection are build-time configure/link inputs only; the runtime
+# DT_NEEDED sonames resolve from the host loader path.)
+# Rewrite that one NUL-terminated string in place to ./share (same file
+# size, NUL-padded, so the QString(const char*) read stops at the new
+# terminator), move the ELF to libexec/, and leave a self-locating
+# bin/ launcher: it cds to the package root for `start` so
+# ./share/yacreader/server/docroot resolves from any working directory,
+# while every other subcommand keeps the caller's working directory so
+# relative library paths resolve as invoked. Fail the build if the
+# baked string is not present exactly once, so a future keg/upstream
+# change cannot silently ship the broken docroot again. The loopback
+# settings seed (share/yac-reader-library/YACReaderLibrary.ini into
+# var/ under an operator-set XDG_DATA_HOME) stays an operator step
+# documented in pkg/packages.json; no brew post_install runs here.
+relocate_yac_reader_library() {
+  local keg="$STAGE_DIR"
+  local elf="$keg/bin/YACReaderLibraryServer"
+  [[ -f "$elf" ]] || return 0
+  # Reject a symlinked bin/ before editing (peergos parity): `cp -a`
+  # staging preserves an absolute bin link verbatim, and editing through
+  # it would rewrite the caller's original binary instead of the staged
+  # copy (relativize_links below runs too late). Ordinary kegs install
+  # a real bin/ directory.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  # Materialize a symlinked binary before patching (openregex parity):
+  # only the staged copy is ever modified.
+  if [[ -L "$elf" ]]; then
+    local resolved_elf
+    resolved_elf="$(readlink -f -- "$elf")"
+    rm -f -- "$elf"
+    cp -a -- "$resolved_elf" "$elf"
+  fi
+  python3 - "$elf" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+with open(path, "rb") as handle:
+    data = handle.read()
+matches = [
+    match
+    for match in re.finditer(rb"(?<=\x00)(/[ -~]*?/share)\x00", data)
+    if b"yac-reader-library" in match.group(1)
+]
+if len(matches) != 1:
+    sys.exit(
+        "build-standalone: yac-reader-library: expected exactly one baked "
+        f"DATADIR share string in {path}, found {len(matches)}"
+    )
+match = matches[0]
+original = match.group(1)
+replacement = b"./share"
+if len(replacement) >= len(original):
+    sys.exit(
+        "build-standalone: yac-reader-library: baked DATADIR "
+        f"{original!r} is too short to patch to ./share"
+    )
+patched = (
+    data[: match.start(1)]
+    + replacement
+    + b"\x00" * (len(original) - len(replacement) + 1)
+    + data[match.end() :]
+)
+with open(path, "wb") as handle:
+    handle.write(patched)
+print(f"relocated: DATADIR {original.decode('ascii')} -> ./share in {path}")
+PY
+  local libexec_elf="$keg/libexec/YACReaderLibraryServer"
+  if [[ -e "$libexec_elf" ]]; then
+    die "unexpected libexec/YACReaderLibraryServer already present in staged package: $libexec_elf"
+  fi
+  mkdir -p "$keg/libexec"
+  mv -- "$elf" "$libexec_elf"
+  cat >"$elf" <<'EOF'
+#!/usr/bin/env bash
+# Standalone launcher for the YACReaderLibrary ELF in libexec/ (see
+# relocate_yac_reader_library in pkg/build-standalone.sh). The ELF's
+# compiled-in DATADIR is ./share, so `start` -- which resolves the
+# web-UI docroot as ./share/yacreader/server/docroot relative to the
+# working directory -- runs from the package root; every other
+# subcommand keeps the caller's working directory so relative library
+# paths resolve exactly as invoked.
+YAC_PACKAGE_ROOT="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"
+if [[ "${1:-}" == "start" ]]; then
+  cd "$YAC_PACKAGE_ROOT" || exit 1
+fi
+exec "$YAC_PACKAGE_ROOT/libexec/YACReaderLibraryServer" "$@"
+EOF
+  chmod +x "$elf" "$libexec_elf"
+  printf 'relocated: %s (standalone launcher over libexec ELF, DATADIR=./share)\n' "$elf"
+}
+relocate_yac_reader_library
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute
