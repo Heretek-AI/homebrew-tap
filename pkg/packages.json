@@ -355,7 +355,27 @@
       ],
       "libraries": [],
       "note": "Elixir/Phoenix interactive-presentations app built from the pinned v3.3.0 source tarball mirroring the upstream Dockerfile builder stage (Elixir 1.18.4 on Erlang/OTP 28, npm assets, mix release). The release bundles its own ERTS; standalone relocation (relocate_claper in pkg/build-standalone.sh) rewrites the launcher's baked keg release-bin and storage-dir paths to package-relative locations derived from the launcher's own real path. The builder inventories and $ORIGIN-rewrites every ELF incl. the bundled ERTS (bin/ -> $ORIGIN/../lib, erts-*/bin/ -> $ORIGIN). Requires operator-supplied DATABASE_URL/SECRET_KEY_BASE (never seeded) and an external PostgreSQL >=15 (not bundled); run bin/claper migrate + bin/claper seed once, then bin/claper start. Defaults to 127.0.0.1:18041 (LISTEN_IP/PORT/BASE_URL overridable); set BASE_URL to the public URL before first use and front with a TLS reverse proxy. Erlang distribution defaults off (RELEASE_DISTRIBUTION=none); remote/stop require an explicit sname/name opt-in plus a private per-install RELEASE_COOKIE. Slide conversion additionally needs host ghostscript (gs), imagemagick (magick/convert) and libreoffice/soffice for PPT/PPTX; PDF uploads need only the first two. The host must also provide the usual glibc loader libraries for the bundled ERTS and a libcrypto.so.4 provider (OpenSSL 4): the bundled crypto NIF links libcrypto.so.4, which most distributions do not ship system-wide (Ubuntu provides only libcrypto.so.3), so copy or symlink the brewed openssl@4 libcrypto.so.4 into the host loader path (e.g. /usr/local/lib) and run ldconfig (CI's LD_LIBRARY_PATH export is build-only and does not supply it on deployment hosts; see the Formula/claper.rb caveats). Uploads land under <package>/var/claper/uploads by default."
+    },
+    "icecast": {
+      "formula": "icecast",
+      "repo": "xiph/icecast-server",
+      "version": "2.5.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/icecast",
+        "libexec/icecast.real"
+      ],
+      "libraries": [
+        "lib/libigloo.so.0",
+        "lib/librhash.so.1",
+        "lib/libtheora.so.1",
+        "lib/libspeex.so.1",
+        "lib/libcrypt.so.2",
+        "lib/libssl.so.4",
+        "lib/libcrypto.so.4"
+      ],
+      "note": "C streaming media server (Ogg/Opus/WebM/MP3) built from the pinned upstream 2.5.0 source tarball (upstream publishes no Linux/macOS binaries; Homebrew core still ships 2.4.4). The self-locating launcher seeds the editable config on first run at <package>/var/icecast/icecast.xml (loopback 127.0.0.1:18034, generated source/relay/admin passwords, mode 600; the pkgshare copy is the pristine password-free sample, and relocation rewrites the baked var/libexec paths). Run ./bin/icecast (foreground; -b daemonizes) and verify with curl http://127.0.0.1:18034/status-json.xsl. Upstream icecast2 refuses to run as root (unless PID 1), so in an LXC/container or root shell create an unprivileged user owning var/icecast + var/log/icecast and launch as that user (e.g. sudo -u icecast ./bin/icecast); the launcher refuses root with this guidance. Public streaming needs an operator bind/port change plus own TLS reverse proxy or port-forward. libigloo.so.0, librhash.so.1, libtheora.so.1, libspeex.so.1, libcrypt.so.2 and the openssl@4 closure libssl.so.4 + libcrypto.so.4 are bundled under lib/ (relocation copies them from the dep kegs); every other DT_NEEDED (libxml2.so.2, libxslt.so.1, libvorbis.so.0, libogg.so.0, libtheora.so.0, libcurl.so.4, libc/libm) must resolve from the host loader path or an operator LD_LIBRARY_PATH pointed at the brewed copies."
     }
-
   }
 }

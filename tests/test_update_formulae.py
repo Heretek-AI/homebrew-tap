@@ -776,6 +776,70 @@ end
                 formula_file.read_text(encoding="utf-8"),
             )
 
+    def test_update_upstream_release_formula_updates_xiph_tarball(self):
+        # Icecast's source URL is downloads.xiph.org, not a GitHub
+        # archive. A targeted release update must refresh that URL
+        # and its paired sha256 from the new tag (regression: the
+        # URL was never matched, so the update falsely reported
+        # "No changes needed").
+        sample_icecast = """class Icecast < Formula
+  homepage "https://icecast.org/"
+  url "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz"
+  sha256 "d9aa07c7429aec19d950ff6fd425c371f77158cd34ff220fc191b2c186c67c7a"
+  license "GPL-2.0-only"
+end
+"""
+        new_sha = "e" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "icecast.rb", sample_icecast)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "2.6.0"},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256", return_value=new_sha
+                ) as mock_sha,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "xiph/icecast-server", dry_run=False
+                )
+            mock_sha.assert_called_with(
+                "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"
+            )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("icecast-2.6.0.tar.gz", updated)
+            self.assertIn(new_sha, updated)
+            self.assertNotIn("2.5.0", updated)
+
+    def test_update_upstream_release_formula_unmatched_url_fails_explicitly(self):
+        # A formula whose source URL matches neither the GitHub
+        # tag-archive nor the Xiph pattern was never checked; the
+        # update must fail explicitly, not report "already at".
+        sample_other = """class Other < Formula
+  homepage "https://example.com/other"
+  url "https://example.com/other-1.0.0.tar.gz"
+  sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  license "MIT"
+end
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "other.rb", sample_other)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "1.1.0"},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256", return_value="b" * 64
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "example/other", dry_run=False
+                )
+            self.assertFalse(changed)
+
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
         with tempfile.TemporaryDirectory() as tmpdir:

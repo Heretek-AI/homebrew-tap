@@ -735,6 +735,34 @@ def update_upstream_release_formula(
             content, repo, tag_name, asset_shas
         )
 
+    # Xiph.org source tarballs (e.g. icecast: downloads.xiph.org) are
+    # not GitHub archives, so neither rewrite above matches them. The
+    # GitHub tag here (e.g. "2.6.0", "v2.6.0") names that tarball
+    # directly: icecast-<ver>.tar.gz on downloads.xiph.org. Refresh the
+    # URL and its paired sha256 from the new tag; never check the
+    # (absent) GitHub URL for a checksum this path never downloaded.
+    if not replacements and "https://downloads.xiph.org/" in content:
+        xiph_url = (
+            "https://downloads.xiph.org/releases/icecast/"
+            f"icecast-{tag_name.lstrip('v')}.tar.gz"
+        )
+        print(f"[*] Computing SHA256 for Xiph tarball {xiph_url}...")
+        xiph_sha256 = download_and_compute_sha256(xiph_url)
+        xiph_and_sha = re.compile(
+            r'(url\s+")https://downloads\.xiph\.org/[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
+        )
+        content, _xreplacements = xiph_and_sha.subn(
+            lambda m: f"{m.group(1)}{xiph_url}{m.group(2)}{xiph_sha256}{m.group(3)}",
+            content,
+            count=1,
+        )
+        if _xreplacements == 0:
+            print(
+                f"[-] Failed to update Xiph source URL in {formula_path}: "
+                "no downloads.xiph.org url+sha256 pair matched"
+            )
+            return False
+
     if content != original_content:
         if dry_run:
             print(
@@ -745,6 +773,18 @@ def update_upstream_release_formula(
                 f.write(content)
             print(f"[OK] Updated {formula_path} to {tag_name}")
         return True
+    elif not replacements and "https://downloads.xiph.org/" not in content:
+        # Neither the GitHub tag-archive nor a Xiph tarball URL was
+        # matched: this formula's source URL was never checked, so
+        # reporting "already at <tag>" would be a false clean result.
+        # Fail explicitly instead (a targeted `--repo` update must
+        # either refresh these URLs or error).
+        print(
+            f"[-] Failed to update {formula_path}: no GitHub tag-archive "
+            f"or downloads.xiph.org source URL matched release {tag_name}; "
+            "the formula URL was not checked"
+        )
+        return False
     else:
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
         return False
