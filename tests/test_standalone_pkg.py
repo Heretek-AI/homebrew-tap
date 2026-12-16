@@ -305,8 +305,26 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(entry["binaries"], ["bin/stump_server"])
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
-        self.assertIn("/v0.1.16/linux-build-results.zip", formula)
-        self.assertEqual(entry["version"], "0.1.16")
+        # CodeRabbit PR #183: derive the version from the formula
+        # URL (as fider does) instead of hardcoding 0.1.16: the
+        # release updater rewrites the formula tag and syncs
+        # packages.json from it, so a bump would otherwise fail
+        # this test despite being consistent.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertIn(f"/v{derived}/linux-build-results.zip", formula)
+        self.assertEqual(entry["version"], derived)
+        # CodeRabbit PR #183: stump.db holds bcrypt password hashes,
+        # so var/stump must be enforced owner-only (0700) on install
+        # and upgrade, not left at the umask default (cf. kanidm).
+        self.assertIn('set_permissions "stump", "0700"', formula)
         self.assertIn("18027", formula)
         self.assertIn("PDFIUM_PATH", formula)
         self.assertIn("STUMP_CLIENT_DIR", entry["note"])

@@ -69,6 +69,12 @@ class Stump < Formula
 
   post_install_steps do
     mkdir_p "stump", base: :var
+    # stump.db holds bcrypt password hashes; keep the state dir
+    # owner-only regardless of umask (also tightens pre-existing
+    # dirs on upgrade). set_permissions is the post_install_steps
+    # DSL form (cf. kanidm/bluesky-pds); (var/"stump").chmod is
+    # not available inside this BasicObject DSL block.
+    set_permissions "stump", "0700", recursive: false, base: :var
   end
 
   def caveats
