@@ -438,7 +438,14 @@ already live in the ProxmoxVE `install/` layer (cf.
   relative `ca`/`cert`/`key`/`crl-verify`/`tls-auth`/`tls-crypt`
   paths to the staged absolute files (OpenVPN resolves relative
   directives from its working directory `/`, not the config
-  file's directory), while
+  file's directory — but upstream v5.5.2 then modifies the
+  selected config by default and rewrites staged nested paths
+  such as `/etc/openvpn/custom/certs/ca.crt` to
+  `/etc/openvpn/custom/ca.crt`, with nested `tls-crypt` paths
+  affected the same way, breaking the staged file: the installer
+  must disable those two upstream path modifications or stage the
+  referenced files where those rewrites expect them, and verify
+  the final config after upstream modifies it), while
   excluding competing `.ovpn` files, remove/omit `default.ovpn`
   when selecting a named config, remove or write the intended
   contents of `/data/openvpn/OPENVPN_CONFIG`, and verify the
