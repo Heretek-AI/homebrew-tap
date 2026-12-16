@@ -451,6 +451,12 @@
       "executable": "tldraw",
       "configurable": true,
       "notes": "Set with TLDRAW_HOST=127.0.0.1 TLDRAW_PORT=18113 in the service environment (launcher defaults); one Node 24 process serves the built tldraw client and the sync/upload/unfurl API. Upstream's simple-server-example hardcodes 127.0.0.1:5858 and runs the Vite dev client separately; the formula's documented packaging shims read TLDRAW_HOST/TLDRAW_PORT/TLDRAW_STATIC_DIR and serve the production client from the same origin. 18113 is this package's assigned port in the new 18101+ block; the reserved_range upper bound is extended from 18099 to 18199 so the registry and consistency checks cover it."
+    },
+    "mythtv": {
+      "port": 18146,
+      "executable": "mythbackend",
+      "configurable": true,
+      "notes": "Set with MYTHTV_HOST=127.0.0.1 MYTHTV_PORT=18146 MYTHTV_PROTOCOL_PORT=18147 in the service environment (mythbackend launcher defaults, passed as session -O overrides for ListenOnAllIps=0, AllowLinkLocal=0, IPv6Support=0, BackendServerIP/BackendStatusPort/BackendServerPort/MasterServerName). 18146 is the assigned tap-facing loopback port (HTTP status and services API, GET /Status/GetStatus); the Myth protocol listener on 127.0.0.1:18147 is internal and not tap-facing. Upstream defaults bind all interfaces on 6544 (status) and 6543 (protocol). MySQL/MariaDB and config.xml credentials are external/operator-supplied; the backend is headless (no mythfrontend GUI)."
     }
   }
 }

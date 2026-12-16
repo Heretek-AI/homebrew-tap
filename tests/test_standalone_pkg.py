@@ -3576,6 +3576,332 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18118", section)
         self.assertIn("koha init-db", section)
 
+    def test_mythtv_standalone_registration_and_pinned_source(self):
+        # MythTV v36.0 is source-only upstream (no GitHub release assets):
+        # the formula builds the headless backend suite from the pinned
+        # tarball (with the Frontend.cmake/CTest source fixes) and the
+        # standalone launchers bind loopback 18146 status/services API +
+        # loopback 18147 internal protocol.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("mythtv", data["packages"])
+        entry = data["packages"]["mythtv"]
+        self.assertEqual(entry["formula"], "mythtv")
+        self.assertEqual(entry["repo"], "MythTV/mythtv")
+        self.assertEqual(
+            entry["binaries"],
+            [
+                "bin/mythbackend",
+                "bin/mythtv-setup",
+                "bin/mythfilldatabase",
+                "bin/mythmetadatalookup",
+                "bin/mythexternrecorder",
+                "bin/mythfilerecorder",
+                "bin/mythffmpeg",
+                "bin/mythffprobe",
+            ],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        formula = (REPO_ROOT / "Formula" / "mythtv.rb").read_text(encoding="utf-8")
+        # Derive the expected pin from the formula instead of freezing
+        # the initial version/tag/digest literals: a synchronized bump
+        # must keep the registry and ledger consistent, not fail this
+        # test on stale literals. The source digest must stay a
+        # well-formed sha256 paired with the URL.
+        url_pin = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/MythTV/mythtv/archive/refs/tags/(v[^"]+)\.tar\.gz"\s*\n\s*sha256\s+"([0-9a-f]{64})"',
+            formula,
+        )
+        self.assertIsNotNone(url_pin, "mythtv formula url+sha256 pin not found")
+        expected_tag = url_pin.group(1)
+        expected_version = expected_tag.lstrip("v")
+        self.assertTrue(expected_version, "mythtv formula tag has no version")
+        self.assertEqual(entry["version"], expected_version)
+        self.assertIn("/tags/" + expected_tag + ".tar.gz", formula)
+        # The version is derived from the pinned source URL's tag; an
+        # explicit `version` line is redundant and rejected by
+        # `brew audit --strict`.
+        self.assertIsNone(
+            re.search(r'(?m)^\s*version\s+"[^"]+"', formula),
+            "mythtv version must stay URL-derived",
+        )
+        # Regression (PR #317): Pathname#install copies into its receiver,
+        # so the ELF must be installed from bin into real_bin.
+        self.assertIn("real_bin.install bin/cmd", formula)
+        self.assertNotIn("(bin/cmd).install real_bin/cmd", formula)
+        # Regression (PR #317): caveats must document MYTHCONFDIR since
+        # `brew test` asserts that literal, and the launcher exports it.
+        caveats_block = formula[
+            formula.index("def caveats") : formula.index("service do")
+        ]
+        self.assertIn("MYTHCONFDIR", caveats_block)
+        self.assertIn("-DENABLE_FRONTEND=OFF", formula)
+        self.assertIn("-DMYTH_BUILD_PLUGINS=OFF", formula)
+        self.assertIn("-DPython3_EXECUTABLE=", formula)
+        self.assertIn("mythtv/DESCRIBE", formula)
+        self.assertIn("BUILD_TESTING OFF", formula)
+        self.assertIn("include(cmake/Frontend.cmake)", formula)
+        self.assertIn('MYTHTV_PORT: "18146"', formula)
+        self.assertIn("MYTHTV_PROTOCOL_PORT:-18147", formula)
+        self.assertIn("/Status/GetStatus", formula)
+        self.assertIn("mysql_tzinfo_to_sql", formula)
+        self.assertIn("-DENABLE_JOYSTICK_MENU=OFF", formula)
+        self.assertIn("-DENABLE_SDL2=OFF", formula)
+        self.assertIn('depends_on "vulkan-loader"', formula)
+        self.assertIn("--disable-alsa", formula)
+        self.assertIn("AllowLinkLocal=0", formula)
+        self.assertIn("IPv6Support=0", formula)
+        self.assertIn('depends_on "patchelf" => :build', formula)
+        self.assertIn('depends_on "libudfread"', formula)
+        self.assertIn('depends_on "xz"', formula)
+        self.assertIn("GPL-2.0-only", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["formula"], pins["packages"]["mythtv"]["formula"])
+        self.assertEqual(entry["repo"], pins["packages"]["mythtv"]["repo"])
+        self.assertEqual(
+            pins["packages"]["mythtv"]["variants"]["cpu"]["last_built_commit"],
+            expected_tag,
+        )
+        self.assertEqual(
+            pins["packages"]["mythtv"]["formula_sha256"],
+            hashlib.sha256(formula.encode("utf-8")).hexdigest(),
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        svc = ports["services"]["mythtv"]
+        self.assertEqual(int(svc["port"]), 18146)
+        self.assertEqual(svc["executable"], "mythbackend")
+        self.assertTrue(svc["configurable"])
+        self.assertEqual(
+            [n for n, s in ports["services"].items() if int(s["port"]) == 18146],
+            ["mythtv"],
+        )
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("- mythtv", workflow)
+        self.assertIn("icecast, mythtv)", workflow)
+        self.assertIn("mythtv_lib_dirs", workflow)
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("mythtv_lib_dirs", action)
+        self.assertIn("qt-mariadb", action)
+        # The package ships compiled ELFs under libexec, not only scripts.
+        script_only = re.search(r"extra_args\+=\(--script-only\)", action)
+        self.assertIsNotNone(script_only)
+        case_line = re.search(
+            r"if \[ \"\$\{PACKAGE\}\" = \"kyojin\".*?then", action, re.S
+        )
+        self.assertIsNotNone(case_line)
+        self.assertNotIn("mythtv", case_line.group(0))
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_mythtv()", builder)
+        self.assertIn("MYTHTV_CONFDIR_DEFAULT=", builder)
+
+    def test_relocate_mythtv_standalone_launchers(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            for cmd in ("mythbackend", "mythtv-setup"):
+                launcher = prefix / "bin" / cmd
+                launcher.write_text(
+                    "#!/usr/bin/env bash\n"
+                    'MYTHTV_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"\n'
+                    'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+                    'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+                    'export MYTHCONFDIR="${MYTHCONFDIR:-$MYTHTV_CONFDIR_DEFAULT}"\n'
+                    'exec "$MYTHTV_ROOT/libexec/mythtv/bin/' + cmd + '" "$@"\n',
+                    encoding="utf-8",
+                )
+                launcher.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "mythtv",
+                    "--version",
+                    "36.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for cmd in ("mythbackend", "mythtv-setup"):
+                extracted = (out / "extracted" / "bin" / cmd).read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn(
+                    'MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"',
+                    extracted,
+                )
+                self.assertIn(
+                    'MYTHTV_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mythtv"',
+                    extracted,
+                )
+                self.assertNotIn("/opt/brew", extracted)
+            self.assertTrue((out / "extracted" / "etc" / "mythtv").is_dir())
+            self.assertTrue((out / "extracted" / "var" / "mythtv").is_dir())
+            self.assertTrue((out / "extracted" / "var" / "log").is_dir())
+
+    def test_relocate_mythtv_rejects_external_launcher_symlink(self):
+        # CodeRabbit PR #317: an external bin/mythffprobe symlink must be
+        # rejected before relocation copies its target into the package.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        launcher_text = (
+            "#!/usr/bin/env bash\n"
+            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            valid = prefix / "bin" / "mythbackend"
+            valid.write_text(launcher_text, encoding="utf-8")
+            valid.chmod(0o755)
+            external = tmp / "external-launcher"
+            external.write_text(launcher_text, encoding="utf-8")
+            external.chmod(0o755)
+            (prefix / "bin" / "mythffprobe").symlink_to(external)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "mythtv",
+                    "--version",
+                    "36.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("launcher symlink escapes", result.stderr)
+            self.assertEqual(external.read_text(encoding="utf-8"), launcher_text)
+
+    def test_relocate_mythtv_normalizes_input_prefix_launcher_symlink(self):
+        # A legitimate absolute launcher link into the input prefix is
+        # normalized to the staged copy before relocation, leaving the
+        # original launcher untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        original = (
+            "#!/usr/bin/env bash\n"
+            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            real_launcher = prefix / "libexec" / "mythtv-setup-real"
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "bin" / "mythtv-setup").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "mythtv",
+                    "--version",
+                    "36.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "bin" / "mythtv-setup").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_mythtv_rejects_escaping_config_dirs(self):
+        # CodeRabbit PR #317: etc/var symlinks (including linked leaf
+        # directories) escaping the stage must be rejected before mkdir
+        # or chmod can create/change external directories.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        launcher_text = (
+            "#!/usr/bin/env bash\n"
+            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+        )
+        cases = (
+            ("etc", 0o755),
+            ("etc/mythtv", 0o555),
+            ("var", 0o755),
+            ("var/mythtv", 0o555),
+            ("var/log", 0o555),
+        )
+        for rel, mode in cases:
+            with self.subTest(dir_link=rel), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                launcher = prefix / "bin" / "mythbackend"
+                launcher.write_text(launcher_text, encoding="utf-8")
+                launcher.chmod(0o755)
+                external = tmp / "external"
+                external.mkdir()
+                external.chmod(mode)
+                link_path = prefix / rel
+                link_path.parent.mkdir(parents=True, exist_ok=True)
+                link_path.symlink_to(external, target_is_directory=True)
+                out = tmp / "out"
+                result = run(
+                    [
+                        "bash",
+                        str(BUILD),
+                        "--package",
+                        "mythtv",
+                        "--version",
+                        "36.0",
+                        "--input-dir",
+                        str(prefix),
+                        "--out-dir",
+                        str(out),
+                        "--dry-run",
+                        "--script-only",
+                    ]
+                )
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("directory symlink escapes", result.stderr)
+                self.assertEqual(list(external.iterdir()), [])
+                self.assertEqual(stat.S_IMODE(external.stat().st_mode), mode)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

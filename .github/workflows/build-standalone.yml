@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw, mythtv)
         type: choice
         options:
           - libosmos
@@ -89,6 +89,7 @@ on:
           - huly
           - koha
           - tldraw
+          - mythtv
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -504,6 +505,18 @@ jobs:
               yac_lib_dirs="${yac_lib_dirs:+${yac_lib_dirs}:}${dep_lib_dir}"
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
+          fi
+          # mythtv mirrors the composite build step: its ELFs link the
+          # Homebrew dep kegs (Qt6, libmariadb, codecs) with no bundled
+          # libraries, and this re-validation step has no dep LD path.
+          if [ "${PACKAGE}" = "mythtv" ]; then
+            mythtv_lib_dirs=""
+            for dep in qtbase qt-mariadb mariadb-connector-c exiv2 fontconfig freetype gnutls lame libass libbluray libsamplerate libxml2 libudfread libzip mesa openssl@4 sound-touch taglib vulkan-loader xz zlib-ng-compat aom bzip2 dav1d x264 x265; do
+              dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
+              [ -d "${dep_lib_dir}" ] || continue
+              mythtv_lib_dirs="${mythtv_lib_dirs:+${mythtv_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${mythtv_lib_dirs}"
           fi
           # claper mirrors the composite build step: the bundled ERTS
           # links brewed openssl@4/ncurses/zlib-ng-compat and this

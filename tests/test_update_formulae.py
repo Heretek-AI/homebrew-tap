@@ -11,6 +11,7 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -128,6 +129,15 @@ SAMPLE_PREFETCHARR_FORMULA = """class Prefetcharr < Formula
   url "https://github.com/p-hueber/prefetcharr/archive/refs/tags/v1.7.1.tar.gz"
   sha256 "89b45e3025bca437f015e6f1685391c19cd320ec926db0cf7979123ff6eac6d3"
   license any_of: ["MIT", "Apache-2.0"]
+end
+"""
+
+SAMPLE_MYTHTV_FORMULA = """class Mythtv < Formula
+  desc "Open source digital video recorder"
+  homepage "https://www.mythtv.org/"
+  url "https://github.com/MythTV/mythtv/archive/refs/tags/v36.0.tar.gz"
+  sha256 "0ff71418a9754e66edfba1eab6796aa62f2f773990840d85cc2f76f93273ca99"
+  license "GPL-2.0-only"
 end
 """
 
@@ -742,6 +752,49 @@ end
             self.assertIn("/tags/v1.7.2.tar.gz", updated)
             self.assertIn(f'sha256 "{new_digest}"', updated)
             self.assertNotIn("v1.7.1", updated)
+
+    def test_update_upstream_release_formula_falls_back_to_tags_without_release(self):
+        # CodeRabbit PR #317: MythTV publishes tags (v36.0) but no GitHub
+        # release objects, so both /releases/latest and /releases/tags
+        # return HTTP 404. The release updater must fall back to the tags
+        # API instead of propagating the 404 and blocking updates.
+        new_digest = "e" * 64
+        seen_urls = []
+
+        def fake_fetch_json(url, token=None):
+            seen_urls.append(url)
+            if "/releases/latest" in url:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            if url.endswith("/tags?per_page=1"):
+                return [{"name": "v36.1"}]
+            raise AssertionError(f"unexpected URL: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "mythtv.rb", SAMPLE_MYTHTV_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json", side_effect=fake_fetch_json),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "MythTV/mythtv", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("/tags/v36.1.tar.gz", updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("v36.0", updated)
+            self.assertEqual(
+                seen_urls,
+                [
+                    "https://api.github.com/repos/MythTV/mythtv/releases/latest",
+                    "https://api.github.com/repos/MythTV/mythtv/tags?per_page=1",
+                ],
+            )
 
     def test_stable_release_tag_accepts_only_plain_xyz_tags(self):
         self.assertTrue(update_formulae.is_stable_release_tag("0.4.23"))
@@ -1415,6 +1468,7 @@ end
             output = captured.getvalue()
             self.assertIn("the formula URL was not checked", output)
             self.assertNotIn("already at", output)
+
     def test_config_excludes_autoupdate_false_packages(self):
         # CodeRabbit PR #254: tryton tracks the develop branch for
         # check_upstreams change detection but must not be scheduled

@@ -1618,44 +1618,6 @@
         }
       }
     },
-    "artlite": {
-      "formula": "artlite",
-      "remote": "https://github.com/artlite-project/artlite.git",
-      "repo": "artlite-project/artlite",
-      "branch": "main",
-      "track": "commit",
-      "formula_sha256": "9a19199592a269320f30a4f9cbb916424b7b4247983db818d7662bf132066ebb",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Artlite targets AMD XDNA 2 NPUs only; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Linux-only NPU inference engine; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Runs on the XDNA 2 NPU through amdxdna (/dev/accel/accel0), not ROCm GPUs"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "No Vulkan backend upstream"
-        }
-      },
-      "timeout_minutes": 120
-    },
     "tryton": {
       "formula": "tryton",
       "remote": "https://github.com/tryton/trytond.git",
@@ -1694,6 +1656,44 @@
           "reason": "Python ERP server; no Vulkan backend upstream"
         }
       }
+    },
+    "artlite": {
+      "formula": "artlite",
+      "remote": "https://github.com/artlite-project/artlite.git",
+      "repo": "artlite-project/artlite",
+      "branch": "main",
+      "track": "commit",
+      "formula_sha256": "9a19199592a269320f30a4f9cbb916424b7b4247983db818d7662bf132066ebb",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Artlite targets AMD XDNA 2 NPUs only; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only NPU inference engine; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Runs on the XDNA 2 NPU through amdxdna (/dev/accel/accel0), not ROCm GPUs"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      },
+      "timeout_minutes": 120
     },
     "vaultls": {
       "formula": "vaultls",
@@ -3060,6 +3060,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "No Vulkan backend upstream"
+        }
+      }
+    },
+    "mythtv": {
+      "formula": "mythtv",
+      "remote": "https://github.com/MythTV/mythtv.git",
+      "repo": "MythTV/mythtv",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "bd4e04521879f3e3b5e570c9bfcb3dcedfa3e0081321c8a927734dbaa099e178",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v36.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C++/Qt DVR server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only standalone/formula build; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "C++/Qt DVR server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Headless backend build disables Vulkan; no Vulkan backend upstream"
         }
       }
     }

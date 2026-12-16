@@ -271,6 +271,22 @@ runs:
           done
           export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
         fi
+        # mythtv bundles no Qt/MariaDB/codec libraries (pkg/packages.json
+        # "libraries": []): its headless ELFs link the Homebrew dep kegs
+        # (Qt6, Qt SQL driver's libmariadb, libzip, taglib, exiv2,
+        # samplerate, SoundTouch, libudfread, libbluray, gnutls, FFmpeg
+        # codec deps) and the RUNPATH rewrite drops the brew opt paths.
+        # Export the dep keg lib dirs on LD_LIBRARY_PATH for this builder
+        # invocation only, as for yac-reader-library/claper.
+        if [ "${PACKAGE}" = "mythtv" ]; then
+          mythtv_lib_dirs=""
+          for dep in qtbase qt-mariadb mariadb-connector-c exiv2 fontconfig freetype gnutls lame libass libbluray libsamplerate libxml2 libudfread libzip mesa openssl@4 sound-touch taglib vulkan-loader xz zlib-ng-compat aom bzip2 dav1d x264 x265; do
+            dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
+            [ -d "${dep_lib_dir}" ] || continue
+            mythtv_lib_dirs="${mythtv_lib_dirs:+${mythtv_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${mythtv_lib_dirs}"
+        fi
         # claper's bundled ERTS links brewed openssl@4/ncurses/
         # zlib-ng-compat (the crypto NIF needs libcrypto.so.4, beam
         # needs libncursesw/libz) and the RUNPATH rewrite drops those

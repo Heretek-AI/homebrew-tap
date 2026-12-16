@@ -397,12 +397,49 @@ def download_and_compute_sha256(url: str, token: str = None) -> str:
     return hasher.hexdigest()
 
 
+def get_latest_tag(repo: str, token: str = None, tag: str = None) -> dict:
+    """Resolve a tag archive's tag when the repo publishes no release object.
+
+    Some release-tracked upstreams tag releases but never create GitHub
+    release objects (e.g. MythTV v36.0), so the releases endpoints return
+    HTTP 404 while /tags lists the tag. Return a release-shaped dict with
+    an empty assets list so update_upstream_release_formula can rewrite
+    the tag-archive URL and checksum. Mirrors the change detector's
+    matching tags fallback.
+    """
+    if tag and tag != "latest":
+        url = f"{GITHUB_API_BASE}/{repo}/tags?per_page=100"
+        tags = fetch_json(url, token)
+        if isinstance(tags, list):
+            for entry in tags:
+                if isinstance(entry, dict) and entry.get("name") == tag:
+                    return {"tag_name": tag, "assets": []}
+        return {}
+
+    url = f"{GITHUB_API_BASE}/{repo}/tags?per_page=1"
+    tags = fetch_json(url, token)
+    if isinstance(tags, list) and tags and isinstance(tags[0], dict):
+        tag_name = tags[0].get("name", "")
+        if tag_name:
+            return {"tag_name": tag_name, "assets": []}
+    return {}
+
+
 def get_latest_release(repo: str, token: str = None, tag: str = None) -> dict:
     if tag and tag != "latest":
         url = f"{GITHUB_API_BASE}/{repo}/releases/tags/{tag}"
     else:
         url = f"{GITHUB_API_BASE}/{repo}/releases/latest"
-    return fetch_json(url, token)
+    try:
+        return fetch_json(url, token)
+    except urllib.error.HTTPError as ex:
+        if ex.code != 404:
+            raise
+        print(
+            f"[*] No GitHub release for {repo} ({tag or 'latest'}); "
+            "falling back to tags"
+        )
+        return get_latest_tag(repo, token, tag)
 
 
 def get_commit(repo: str, ref: str, token: str = None) -> dict:

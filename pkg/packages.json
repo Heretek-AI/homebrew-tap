@@ -780,6 +780,25 @@
       ],
       "libraries": [],
       "note": "Text-only keg (no ELF): built from the pinned v5.7.0 tarball's templates/simple-server-example, upstream's self-hostable Node 24 whiteboard + sync example (tldraw.com is a multi-worker Cloudflare/PostgreSQL stack and no self-hosted server release exists). Packaging patches pin the template workspace:* SDK specs to the matching published 5.7.0 npm packages and move client/build deps to devDependencies; the built Vite client is served same-origin by the bundled Fastify server (TLDRAW_HOST/TLDRAW_PORT/TLDRAW_STATIC_DIR), rooms/assets come from env dirs, and uploaded asset filenames are base64url-encoded to block path traversal. Standalone relocation (relocate_tldraw in pkg/build-standalone.sh) rewrites TLDRAW_NODE to node from PATH (host must provide Node 24) and TLDRAW_VAR_DEFAULT to <package>/var/tldraw; state is SQLite rooms under TLDRAW_ROOMS_DIR plus uploaded assets under TLDRAW_ASSETS_DIR. Service bind: 127.0.0.1:18113 (upstream example port is 5858). Limits: example server with no authentication/accounts, hardcoded single room test-room, no rate limiting, and server-side bookmark unfurl (SSRF surface; keep on loopback). Licence: template MIT plus the non-SPDX tldraw SDK license (development free; production requires a licence key and enforcement remains); the standalone host must resolve only Node 24's built-in node:sqlite, no native addons or shared libraries."
+    },
+    "mythtv": {
+      "formula": "mythtv",
+      "repo": "MythTV/mythtv",
+      "version": "36.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/mythbackend",
+        "bin/mythtv-setup",
+        "bin/mythfilldatabase",
+        "bin/mythmetadatalookup",
+        "bin/mythexternrecorder",
+        "bin/mythfilerecorder",
+        "bin/mythffmpeg",
+        "bin/mythffprobe"
+      ],
+      "libraries": [],
+      "note": "Headless C++/Qt6 MythTV backend suite built from the pinned v36.0 source tarball (upstream publishes no GitHub release assets; ENABLE_FRONTEND=OFF, MYTH_BUILD_PLUGINS=OFF, bindings/BD-J/QtWebEngine/VAAPI/VDPAU/NVDEC/X11/Wayland/DRM/audio-off, Vulkan rendering off with Qt's Vulkan interface still linked as libvulkan). Self-locating shell wrappers in bin/ exec the compiled ELFs under libexec/mythtv/bin/ (the builder inventories and $ORIGIN-rewrites every ELF and lib/libmyth*.so); standalone relocation (relocate_mythtv in pkg/build-standalone.sh) rewrites the launcher's baked etc/mythtv and var/mythtv defaults to <package>-relative paths. The host loader path must provide Qt6 (Core, Gui, Widgets, Network, OpenGL, Sql plus the QMYSQL/QMARIADB SQL driver plugin, Xml, DBus, Test), libmariadb, libzip, taglib, libexiv2, libudfread, libbluray, libsamplerate, SoundTouch, lame, libass, libgnutls, libxml2, freetype/fontconfig, libcrypto, libvulkan, xz/liblzma and the embedded FFmpeg codec dependencies (x264, x265, aom, dav1d, bzip2, lame); no Qt or external runtime libraries are bundled. Requires an external MySQL/MariaDB server with time-zone tables loaded and operator credentials in etc/mythtv/config.xml (copied from share/mythtv/config.xml; first start initializes the mythconverg schema); tuner hardware/XMLTV/storage paths are operator-configured. Defaults to loopback 127.0.0.1:18146 HTTP status/services API plus internal Myth protocol 127.0.0.1:18147 (MYTHTV_HOST/MYTHTV_PORT/MYTHTV_PROTOCOL_PORT overridable); check GET /Status/GetStatus, front public use with a TLS reverse proxy."
     }
   }
 }

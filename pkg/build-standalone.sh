@@ -2332,6 +2332,86 @@ relocate_cloudflare_mesh() {
 }
 relocate_cloudflare_mesh
 
+# MythTV standalone relocation. The keg installs self-locating shell
+# launchers in bin/ that exec the compiled ELFs under libexec/mythtv/bin
+# (the deep-ELF RPATH rewrite reaches the package lib/ from there) and
+# export MYTHTVDIR from their own path. Only the editable config/var
+# defaults baked into each wrapper point at the build machine's
+# Homebrew etc/var, so rewrite those two anchored assignments to
+# package-relative paths derived from the launcher's own real location.
+# The config sample and package data stay under share/mythtv/; create
+# the writable etc/mythtv and var/mythtv/var/log targets a standalone
+# host has no brew post_install to seed.
+relocate_mythtv() {
+  [[ "$PACKAGE" == "mythtv" ]] || return 0
+  local keg="$STAGE_DIR"
+  local bin_dir="$keg/bin"
+  [[ -d "$bin_dir" ]] || return 0
+  if [[ -L "$bin_dir" ]]; then
+    die "symlinked bin/ directory in staged package: $bin_dir"
+  fi
+  local input_root launcher found=0 target resolved staged_source
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  for launcher in "$bin_dir"/myth*; do
+    [[ -e "$launcher" || -L "$launcher" ]] || continue
+    if [[ -L "$launcher" ]]; then
+      target="$(readlink -- "$launcher")"
+      resolved="$(readlink -f -- "$launcher" || true)"
+      if [[ -z "$resolved" || ! -f "$resolved" ]]; then
+        die "relocate_mythtv: launcher symlink does not resolve to a regular file: $launcher -> $target"
+      fi
+      # Normalize legitimate input-prefix links to their staged copy
+      # before checking containment: an absolute keg link preserved by
+      # `cp -a` resolves under the caller's input prefix, not the stage.
+      case "$resolved" in
+      "$keg"/*) staged_source="$resolved" ;;
+      "$input_root"/*) staged_source="$keg/${resolved#"$input_root"/}" ;;
+      *) die "relocate_mythtv: launcher symlink escapes input prefix and stage: $launcher -> $target" ;;
+      esac
+      case "$staged_source" in
+      "$keg"/*) ;;
+      *) die "relocate_mythtv: launcher symlink escapes staged package: $launcher -> $target" ;;
+      esac
+      [[ -f "$staged_source" ]] || die "relocate_mythtv: launcher symlink target missing from stage: $launcher -> $target"
+      rm -f -- "$launcher"
+      cp -a -- "$staged_source" "$launcher"
+      chmod u+w -- "$launcher"
+    else
+      [[ -f "$launcher" ]] || continue
+    fi
+    if grep -q '^MYTHTV_CONFDIR_DEFAULT=' "$launcher"; then
+      # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+      sed -i \
+        -e 's|^MYTHTV_CONFDIR_DEFAULT=.*|MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"|' \
+        -e 's|^MYTHTV_VAR_DEFAULT=.*|MYTHTV_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mythtv"|' \
+        "$launcher"
+      found=1
+    fi
+  done
+  if ((found == 0)); then
+    die "relocate_mythtv: no mythtv launchers found in $bin_dir"
+  fi
+  # Reject escaping etc/var directory links before mkdir/chmod: `cp -a`
+  # preserves them, and both commands follow symlinks (including a linked
+  # leaf such as etc/mythtv, var/mythtv or var/log), creating or changing
+  # directories outside the private stage.
+  local rel dir_path dir_resolved
+  for rel in etc etc/mythtv var var/mythtv var/log; do
+    dir_path="$keg/$rel"
+    if [[ -L "$dir_path" ]]; then
+      dir_resolved="$(readlink -f -- "$dir_path" 2>/dev/null || true)"
+      case "$dir_resolved" in
+      "$keg" | "$keg"/*) ;;
+      *) die "relocate_mythtv: directory symlink escapes staged package: $dir_path -> $(readlink -- "$dir_path")" ;;
+      esac
+    fi
+  done
+  mkdir -p "$keg/etc/mythtv" "$keg/var/mythtv" "$keg/var/log"
+  chmod u+w -- "$keg/etc" "$keg/etc/mythtv" "$keg/var" "$keg/var/mythtv" "$keg/var/log" 2>/dev/null || true
+  printf 'relocated: mythtv launchers (standalone conf/var defaults under %s)\n' "$keg"
+}
+relocate_mythtv
+
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
   # --package name and relocate_icecast keys off libexec/icecast, so a

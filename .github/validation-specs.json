@@ -697,6 +697,23 @@
         ]
       }
     },
+    "tryton": {
+      "binaries": [
+        "bin/trytond",
+        "bin/trytond-admin"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/trytond",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/trytond",
+          "--help"
+        ]
+      }
+    },
     "artlite": {
       "binaries": [
         "bin/artlite-server",
@@ -712,23 +729,6 @@
         ],
         "help_cmd": [
           "bin/artlite-server",
-          "--help"
-        ]
-      }
-    },
-    "tryton": {
-      "binaries": [
-        "bin/trytond",
-        "bin/trytond-admin"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/trytond",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/trytond",
           "--help"
         ]
       }
@@ -1284,6 +1284,29 @@
         ],
         "help_cmd": [
           "bin/tldraw",
+          "--help"
+        ]
+      }
+    },
+    "mythtv": {
+      "binaries": [
+        "bin/mythbackend",
+        "bin/mythtv-setup",
+        "bin/mythfilldatabase",
+        "bin/mythmetadatalookup",
+        "bin/mythexternrecorder",
+        "bin/mythfilerecorder",
+        "bin/mythffmpeg",
+        "bin/mythffprobe"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/mythbackend",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/mythbackend",
           "--help"
         ]
       }
