@@ -738,7 +738,7 @@ rewrite_rpath() {
   #            lib/ from the ELF's own directory: $ORIGIN/<../ * depth>lib
   # Symlinked commands resolve to their ELF targets; each real target is
   # rewritten once (a bin/ symlink and its libexec/ target share a path).
-  local dir="$1" mode="$2" f target rel rpath depth ups
+  local dir="$1" mode="$2" f target rel rpath depth ups elf_type existing entry kept_rpath
   [[ -d "$dir" ]] || return 0
   local -A seen=()
   while IFS= read -r -d '' f; do
@@ -754,9 +754,27 @@ rewrite_rpath() {
     if [[ -z "$rel" ]]; then
       continue
     fi
-    if ! readelf -h -- "$target" >/dev/null 2>&1; then
+    # Gate on ELF magic plus ELF type, not on `readelf -h` exit status:
+    # readelf transparently iterates `ar` archive members and exits 0 for
+    # archives (e.g. numpy's libnpymath.a), which patchelf then rejects
+    # with "not an ELF executable"; ET_REL relocatables likewise pass
+    # readelf but have no dynamic section for patchelf to rewrite. The
+    # magic check matches the inventory above and the validator, so
+    # archives ship verbatim as the inert payload data they are.
+    # EXEC/DYN are the only types patchelf rewrites; any other ELF-magic
+    # file is skipped loudly here and still rejected by the validator's
+    # whole-tree ELF scan, so no genuine ELF payload ships unchecked.
+    if ! is_elf_file "$target"; then
       continue
     fi
+    elf_type="$(readelf -h -- "$target" 2>/dev/null | sed -n 's/^[[:space:]]*Type:[[:space:]]*\([A-Za-z]*\).*/\1/p' | head -n 1)"
+    case "$elf_type" in
+    EXEC | DYN) ;;
+    *)
+      printf 'warning: skipping %s (ELF type %s; only EXEC/DYN can be patchelf-rewritten)\n' "$f" "${elf_type:-unknown}" >&2
+      continue
+      ;;
+    esac
     seen[$target]=1
     if [[ "$mode" == "deep" ]]; then
       # shellcheck disable=SC2016 # literal $ORIGIN for patchelf
@@ -777,6 +795,42 @@ rewrite_rpath() {
       esac
     else
       rpath="$2"
+    fi
+    # Preserve relocatable entries the ELF already carries (e.g. a
+    # wheel's $ORIGIN/../numpy.libs locating its bundled libraries):
+    # overwriting them strands bundled DT_NEEDED sonames and fails
+    # validation. This is an append-only merge -- keep existing
+    # $ORIGIN-relative entries, drop non-relocatable ones (absolute
+    # Homebrew-prefix paths are exactly what this rewrite exists to
+    # remove), then append the package lib/ entry unless already present.
+    if ((! DRY_RUN)); then
+      existing="$(readelf -d -- "$target" 2>/dev/null | sed -n 's/.*\(RUNPATH\|RPATH\)[^]]*\[\([^]]*\)\].*/\2/p' | head -n 1)"
+      kept_rpath=""
+      if [[ -n "$existing" ]]; then
+        # shellcheck disable=SC2206 # intentional IFS split on ':'
+        local -a entries
+        IFS=':' read -ra entries <<<"$existing"
+        for entry in "${entries[@]}"; do
+          # shellcheck disable=SC2016 # literal $ORIGIN patterns, not expansions
+          case "$entry" in
+          '$ORIGIN' | '$ORIGIN/'* | '${ORIGIN}' | '${ORIGIN}/'*)
+            [[ "$kept_rpath" == *":$entry:"* ]] && continue
+            kept_rpath+=":$entry"
+            ;;
+          "")
+            ;;
+          *)
+            printf 'warning: dropping non-relocatable rpath entry %s from %s\n' "$entry" "$f" >&2
+            ;;
+          esac
+        done
+      fi
+      kept_rpath="${kept_rpath#:}"
+      case ":$kept_rpath:" in
+      *":$rpath:"*) ;;
+      *) kept_rpath="${kept_rpath:+$kept_rpath:}$rpath" ;;
+      esac
+      rpath="$kept_rpath"
     fi
     if ((DRY_RUN)); then
       printf 'dry-run: would patchelf --set-rpath %s %s\n' "$rpath" "$f"

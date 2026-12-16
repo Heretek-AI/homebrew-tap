@@ -770,6 +770,276 @@ class TestBuildStandalone(unittest.TestCase):
             # The caller's prefix is never mutated in place.
             self.assertEqual((prefix / "bin" / "heretek-demo").stat().st_mode & 0o222, 0)
 
+    def test_ar_archive_in_prefix_does_not_break_rpath_rewrite(self):
+        # Regression (nutify standalone publish, run 49701145806): numpy
+        # wheels ship `ar` archives (numpy/_core/lib/libnpymath.a,
+        # numpy/random/lib/libnpyrandom.a) inside site-packages.
+        # `readelf -h` iterates archive members and exits 0, so the
+        # archive passed the rewrite gate and patchelf died with
+        # "not an ELF executable", aborting the build before later ELFs
+        # in find|sort order were rewritten. Archives carry no RPATH and
+        # are not ELFs (the inventory and the validator both gate on ELF
+        # magic), so the builder must ship them untouched and keep
+        # rewriting the real EXEC/DYN objects around them.
+        ar_cmd = shutil.which("ar")
+        if not ar_cmd:
+            self.skipTest("needs ar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_fixture(tmp, rpath=FAKE_RPATH)
+            fake_c = tmp / "fake.c"
+            fake_c.write_text(LIB_C, encoding="utf-8")
+            obj = run([CC, "-c", "-fPIC", "-o", str(tmp / "fake.o"), str(fake_c)])
+            self.assertEqual(obj.returncode, 0, obj.stderr)
+            site = prefix / "libexec" / "site-packages" / "numpy"
+            archives = {}
+            for rel in ("_core/lib/libnpymath.a", "random/lib/libnpyrandom.a"):
+                archive = site / rel
+                archive.parent.mkdir(parents=True, exist_ok=True)
+                packed = run([ar_cmd, "rcs", str(archive), str(tmp / "fake.o")])
+                self.assertEqual(packed.returncode, 0, packed.stderr)
+                archives[rel] = archive.read_bytes()
+            # A real shared object that sorts BETWEEN the two archives:
+            # proves the rewrite pass continues past the first archive.
+            fft_dir = site / "fft"
+            fft_dir.mkdir(parents=True, exist_ok=True)
+            later_so = fft_dir / "_pocketfft_fake.cpython-313-x86_64-linux-gnu.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(later_so),
+                    str(fake_c),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("not an ELF", result.stdout + result.stderr)
+            extracted = out / "extracted"
+            for rel, original in archives.items():
+                shipped = extracted / "libexec" / "site-packages" / "numpy" / rel
+                self.assertTrue(shipped.is_file(), rel)
+                self.assertEqual(shipped.read_bytes(), original, rel)
+            rpath = run(
+                [
+                    READELF,
+                    "-d",
+                    str(
+                        extracted
+                        / "libexec"
+                        / "site-packages"
+                        / "numpy"
+                        / "fft"
+                        / "_pocketfft_fake.cpython-313-x86_64-linux-gnu.so"
+                    ),
+                ]
+            )
+            self.assertIn("$ORIGIN/", rpath.stdout)
+            self.assertNotIn("linuxbrew", rpath.stdout)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            binaries = manifest["releases"]["1.0.0"]["linux-x86_64"]["binaries"]
+            self.assertFalse(any(str(b).endswith(".a") for b in binaries), binaries)
+            ran = run([str(extracted / "bin" / "heretek-demo")])
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+    def test_relocatable_object_skipped_by_builder_rejected_by_validator(self):
+        # An ET_REL .o has ELF magic (so it is inventoried and must not
+        # ship unchecked) but no dynamic section for patchelf to rewrite.
+        # The builder must skip it with a warning instead of dying inside
+        # patchelf; the validator then rejects the unrewritten ELF loudly.
+        # This locks in that skipping ET_REL here does not weaken the
+        # validator backstop for genuine ELF payloads.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = compile_fixture(tmp, rpath=FAKE_RPATH)
+            fake_c = tmp / "fake.c"
+            fake_c.write_text(LIB_C, encoding="utf-8")
+            stray_dir = prefix / "libexec" / "site-packages" / "numpy" / "_core" / "lib"
+            stray_dir.mkdir(parents=True, exist_ok=True)
+            obj = run(
+                [CC, "-c", "-fPIC", "-o", str(stray_dir / "stray.o"), str(fake_c)]
+            )
+            self.assertEqual(obj.returncode, 0, obj.stderr)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                ]
+            )
+            combined = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0, combined)
+            self.assertNotIn("not an ELF", combined)
+            self.assertNotIn("wrong ELF type", combined)
+            self.assertIn("stray.o", combined)
+            self.assertIn("ELF has no RUNPATH/RPATH", combined)
+
+    def test_existing_origin_rpath_entries_are_preserved(self):
+        # Regression (nutify standalone publish, run 49701145806, second
+        # failure behind the archive abort): numpy wheels locate their
+        # bundled libraries through the extension's own RPATH
+        # ($ORIGIN/../numpy.libs, or $ORIGIN on the bundled lib itself).
+        # The builder's deep pass used to overwrite that RPATH with the
+        # package lib/ entry, so bundled DT_NEEDED sonames stopped
+        # resolving. The rewrite must keep existing $ORIGIN-relative
+        # entries (dropping non-relocatable ones such as Homebrew-prefix
+        # paths) and append the package lib/ entry.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir()
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            # Bundled lib in numpy.libs with a self-relative RPATH, as
+            # the real wheel ships libscipy_openblas...so ($ORIGIN).
+            bundled_dir = prefix / "libexec" / "site-packages" / "numpy.libs"
+            bundled_dir.mkdir(parents=True)
+            bundled = bundled_dir / "libbundled.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    f"-Wl,-rpath,{FAKE_RPATH}:$ORIGIN",
+                    "-o",
+                    str(bundled),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            # Extension .so with a bundled-libs RPATH and a DT_NEEDED on
+            # the bundled soname, mirroring _multiarray_umath.
+            ext_dir = prefix / "libexec" / "site-packages" / "numpy" / "_core"
+            ext_dir.mkdir(parents=True)
+            (tmp / "ext.c").write_text(
+                "extern int demo_answer(void);\nint ext_answer(void){return demo_answer();}\n",
+                encoding="utf-8",
+            )
+            ext = ext_dir / "_fake_ext.cpython-313-x86_64-linux-gnu.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    str(tmp / "ext.c"),
+                    f"-L{bundled_dir}",
+                    "-Wl,--no-as-needed",
+                    "-l:libbundled.so",
+                    f"-Wl,-rpath,{FAKE_RPATH}:$ORIGIN/../../numpy.libs",
+                    "-o",
+                    str(ext),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            before = run([READELF, "-d", str(ext)])
+            self.assertIn("libbundled.so", before.stdout)
+            self.assertIn("$ORIGIN/../../numpy.libs", before.stdout)
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted"
+            ext_rpath = run(
+                [
+                    READELF,
+                    "-d",
+                    str(
+                        extracted
+                        / "libexec"
+                        / "site-packages"
+                        / "numpy"
+                        / "_core"
+                        / "_fake_ext.cpython-313-x86_64-linux-gnu.so"
+                    ),
+                ]
+            )
+            self.assertIn("$ORIGIN/../../numpy.libs", ext_rpath.stdout)
+            self.assertIn("$ORIGIN/../../../../lib", ext_rpath.stdout)
+            self.assertNotIn("linuxbrew", ext_rpath.stdout)
+            self.assertNotIn(FAKE_RPATH, ext_rpath.stdout)
+            bundled_rpath = run(
+                [
+                    READELF,
+                    "-d",
+                    str(
+                        extracted
+                        / "libexec"
+                        / "site-packages"
+                        / "numpy.libs"
+                        / "libbundled.so"
+                    ),
+                ]
+            )
+            self.assertIn("$ORIGIN", bundled_rpath.stdout)
+            self.assertIn("$ORIGIN/../../../lib", bundled_rpath.stdout)
+            self.assertNotIn("linuxbrew", bundled_rpath.stdout)
+            # Runtime smoke: the extracted extension must actually load
+            # its bundled library through the preserved RPATH entry.
+            probe = tmp / "probe.c"
+            probe.write_text(
+                "#include <dlfcn.h>\n"
+                "int main(void){void *h=dlopen("
+                '"'
+                + str(
+                    extracted
+                    / "libexec"
+                    / "site-packages"
+                    / "numpy"
+                    / "_core"
+                    / "_fake_ext.cpython-313-x86_64-linux-gnu.so"
+                )
+                + '"'
+                ", RTLD_NOW); return h?0:1;}\n",
+                encoding="utf-8",
+            )
+            probe_bin = tmp / "probe"
+            built = run([CC, "-o", str(probe_bin), str(probe), "-ldl"])
+            self.assertEqual(built.returncode, 0, built.stderr)
+            loaded = run([str(probe_bin)])
+            self.assertEqual(loaded.returncode, 0, loaded.stderr)
+
     def test_build_rewrites_homebrew_interp_to_system_loader(self):
         # OLl: a prefix built against the Homebrew loader must come out of
         # build-standalone.sh with the system loader as PT_INTERP (and
