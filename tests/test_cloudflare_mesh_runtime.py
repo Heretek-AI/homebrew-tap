@@ -389,7 +389,7 @@ class TestCloudflareMeshRegistration(unittest.TestCase):
 
         self.assertIn('[ "${PACKAGE}" = "cloudflare-mesh" ]', self.action)
         self.assertIn("- cloudflare-mesh", self.workflow)
-        self.assertRegex(self.workflow, r"cloudflare\-mesh(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(self.workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])cloudflare\-mesh(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         self.assertIn(
             "relocate_cloudflare_mesh", BUILD_STANDALONE.read_text(encoding="utf-8")
         )
