@@ -57,7 +57,14 @@ class PhotoGallery < Formula
 
   def install
     # --- Frontend (upstream Dockerfile frontend stage) ---
-    system "npm", "install", *std_npm_args(prefix: false)
+    # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
+    # fetches and retry with backoff; mitigation for registry egress
+    # flakes (fider/dasharr precedent), not a cure for runner outages.
+    system "npm", "install", *std_npm_args(prefix: false),
+           "--maxsockets", "1",
+           "--fetch-retries=5",
+           "--fetch-retry-mintimeout=20000",
+           "--fetch-retry-maxtimeout=120000"
     system "npm", "run", "build"
 
     # --- Server (upstream Dockerfile server stage) ---
