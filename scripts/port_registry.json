@@ -174,6 +174,12 @@
       "executable": "lightrag-server",
       "configurable": true,
       "notes": "Set with HOST=127.0.0.1 PORT=18055 in the service environment (launcher defaults; upstream --host/--port flags and env vars exist). Upstream default is 0.0.0.0:9621 with authentication off, so the loopback bind is the safe default and a non-loopback HOST requires LIGHTRAG_API_KEY or AUTH_ACCOUNTS+TOKEN_SECRET in var/lightrag/.env. 18055 is the next free sequential tap-facing port in the live census (verified 2026-12-16 against main and every open-PR branch registry): 18043 error-pages (PR #222, earliest pushed, keeps it), 18044 kanidm and 18045 prefetcharr (main), 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (renumber in flight, documented in sibling registries), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18053 hickory-dns and 18054 photoview (main); no live registry claims 18055. Renumbered from 18043 after error-pages PR #222 claimed it. 18022/18031/18037/18038 are internal ports of openregex/dasharr/rybbit, not tap-facing. An external LLM and embedding endpoint are required (operator .env under var/lightrag, mode 600); neither is bundled."
+    },
+    "error-pages": {
+      "port": 18043,
+      "executable": "error-pages",
+      "configurable": true,
+      "notes": "Set with HTTP_ADDR=127.0.0.1 HTTP_PORT=18043 in the service environment. Upstream default is 0.0.0.0:8080. 18043 is the next free sequential tap-facing port after taggarr 18042 (PR #208; 18040 keila PR #207, 18041 claper PR #209, 18039 nutify on main, 18044 kanidm on main; 18030/18031 are dasharr PR #191 tap-facing/internal, 18033 mybibliotheca PR #206, 18034 icecast PR #197, 18035 rybbit PR #199 with internal 18037/18038, 18036 lemmy on main; verified against main and all open-PR registries, none claim 18043)."
     }
   }
 }

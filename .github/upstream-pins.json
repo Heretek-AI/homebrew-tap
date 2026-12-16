@@ -1273,6 +1273,44 @@
           "reason": "Python RAG server; no Vulkan backend upstream"
         }
       }
+    },
+    "error-pages": {
+      "formula": "error-pages",
+      "remote": "https://github.com/tarampampam/error-pages.git",
+      "repo": "tarampampam/error-pages",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "26a71565f6347f3602e00b4cc5e089fa4c6fecb784c1b3e0e56d1111d5ad689e",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v4.2.8",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go HTTP server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go HTTP server; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go HTTP server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go HTTP server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
