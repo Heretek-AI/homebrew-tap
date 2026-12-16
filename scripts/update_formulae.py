@@ -744,20 +744,32 @@ def _livecheck_url(content: str) -> Optional[str]:
     return None
 
 
-def _is_allowed_bundle_livecheck_url(url: str) -> bool:
-    """Only fetch https listings from known bundle registries.
+def _validated_bundle_livecheck_url(url: str) -> Optional[str]:
+    """Rebuild a formula-declared livecheck URL from validated parts.
 
     The URL comes from formula file content, so it is validated
-    before any request: https scheme, no credentials, and an
-    allowlisted hostname.
+    before any request (https scheme, no credentials, allowlisted
+    hostname) and then reconstructed from the matched allowlist
+    hostname constant plus the parsed path/query, rather than
+    fetched verbatim.
     """
     parsed = urllib.parse.urlparse(url)
-    return (
-        parsed.scheme == "https"
-        and parsed.hostname in BUNDLE_LIVECHECK_HOSTS
-        and parsed.username is None
-        and parsed.password is None
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    host = next(
+        (allowed for allowed in BUNDLE_LIVECHECK_HOSTS if allowed == parsed.hostname),
+        None,
     )
+    if host is None:
+        return None
+    rebuilt = f"https://{host}{parsed.path}"
+    if parsed.query:
+        rebuilt += f"?{parsed.query}"
+    return rebuilt
 
 
 def _formula_current_version(content: str) -> Optional[str]:
@@ -781,11 +793,12 @@ def _bundle_latest_version(content: str, tag: str, formula_path: str) -> Optiona
     if not url:
         print(f"[-] No livecheck URL in {formula_path}; leaving unchanged")
         return None
-    if not _is_allowed_bundle_livecheck_url(url):
+    safe_url = _validated_bundle_livecheck_url(url)
+    if safe_url is None:
         print(f"[-] Livecheck URL not allowlisted in {formula_path}; leaving unchanged")
         return None
     try:
-        return _bundle_version_from_livecheck_json(fetch_json(url))
+        return _bundle_version_from_livecheck_json(fetch_json(safe_url))
     except Exception as ex:
         print(f"[-] Failed to fetch livecheck listing for {formula_path}: {ex}")
         return None

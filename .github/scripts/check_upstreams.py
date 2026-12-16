@@ -131,19 +131,31 @@ def _livecheck_url(content):
     return None
 
 
-def _is_allowed_bundle_livecheck_url(url):
-    """Only fetch https listings from known bundle registries (SSRF guard).
+def _validated_bundle_livecheck_url(url):
+    """Rebuild a formula-declared livecheck URL from validated parts.
 
     The URL comes from formula file content, so it is validated before
-    any request: https scheme, no credentials, allowlisted hostname.
+    any request (https scheme, no credentials, allowlisted hostname)
+    and then reconstructed from the matched allowlist hostname
+    constant plus the parsed path/query, rather than fetched verbatim.
     """
     parsed = urllib.parse.urlparse(url)
-    return (
-        parsed.scheme == "https"
-        and parsed.hostname in BUNDLE_LIVECHECK_HOSTS
-        and parsed.username is None
-        and parsed.password is None
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    host = next(
+        (allowed for allowed in BUNDLE_LIVECHECK_HOSTS if allowed == parsed.hostname),
+        None,
     )
+    if host is None:
+        return None
+    rebuilt = f"https://{host}{parsed.path}"
+    if parsed.query:
+        rebuilt += f"?{parsed.query}"
+    return rebuilt
 
 
 def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
@@ -165,9 +177,10 @@ def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
     livecheck_url = _livecheck_url(content)
     if not livecheck_url:
         return None, f"No livecheck URL in {formula_path}"
-    if not _is_allowed_bundle_livecheck_url(livecheck_url):
+    safe_url = _validated_bundle_livecheck_url(livecheck_url)
+    if safe_url is None:
         return None, f"Livecheck URL not allowlisted in {formula_path}"
-    req = urllib.request.Request(livecheck_url)
+    req = urllib.request.Request(safe_url)
     req.add_header("User-Agent", "Heretek-Tap-ChangeGate")
     for attempt in range(1, retries + 1):
         try:
