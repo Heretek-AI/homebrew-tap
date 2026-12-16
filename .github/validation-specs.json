@@ -606,6 +606,16 @@
         "required_libs": []
       }
     },
+    "claper": {
+      "binaries": [
+        "bin/claper",
+        "libexec/claper",
+        "libexec/release/bin/claper"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "rybbit": {
       "binaries": [
         "bin/rybbit"

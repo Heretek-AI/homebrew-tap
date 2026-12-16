@@ -342,6 +342,20 @@
       ],
       "libraries": [],
       "note": "Node/Next.js AI email assistant built from the pinned v2.30.0 source tarball mirroring the upstream Dockerfile.prod builder stage (pnpm install --shamefully-hoist --frozen-lockfile, prisma generate, DOCKER_BUILD=true next build; only sharp's .node addon and libvips ELF payloads under libexec/app, linking system libraries via baked $ORIGIN RPATHs). Text launcher (bin/inbox-zero -> libexec/inbox-zero) with baked keg node path; standalone relocation (relocate_inbox_zero in pkg/build-standalone.sh) rewrites INBOX_ZERO_NODE to PATH node, and the launcher self-locates libexec/app from its own real path. The builder inventories and $ORIGIN-rewrites every ELF (incl. the bundled Prisma schema-engine under libexec/prisma-cli, whose brewed openssl@3 RPATH the rewrite replaces -- the host must resolve libssl.so.3 via the system loader path -- and sharp's preserved $ORIGIN libvips entries). Requires operator-supplied DATABASE_URL/GOOGLE_CLIENT_ID/GOOGLE_PUBSUB_TOPIC_NAME/EMAIL_ENCRYPT_SECRET/EMAIL_ENCRYPT_SALT/DEFAULT_LLM_PROVIDER/INTERNAL_API_KEY (never seeded) and an external PostgreSQL (not bundled); apply migrations once with NODE_PATH=<package>/libexec/prisma-cli/node_modules node <package>/libexec/prisma-cli/node_modules/prisma/build/index.js migrate deploy --config <package>/share/inbox-zero/prisma.config.ts. Defaults to 127.0.0.1:18057 (PORT/HOSTNAME overridable); set NEXT_PUBLIC_BASE_URL before first start, when the launcher one-shot rewrites the NEXT_PUBLIC_* build placeholders in the extracted .next/public tree (must be writable). The BullMQ worker and compose cron loops are not bundled (default internal queue; schedule the cron endpoints externally); Redis/Upstash REST is optional and external."
+    },
+    "claper": {
+      "formula": "claper",
+      "repo": "ClaperCo/Claper",
+      "version": "3.3.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/claper",
+        "libexec/release/bin/claper"
+      ],
+      "libraries": [],
+      "note": "Elixir/Phoenix interactive-presentations app built from the pinned v3.3.0 source tarball mirroring the upstream Dockerfile builder stage (Elixir 1.18.4 on Erlang/OTP 28, npm assets, mix release). The release bundles its own ERTS; standalone relocation (relocate_claper in pkg/build-standalone.sh) rewrites the launcher's baked keg release-bin and storage-dir paths to package-relative locations derived from the launcher's own real path. The builder inventories and $ORIGIN-rewrites every ELF incl. the bundled ERTS (bin/ -> $ORIGIN/../lib, erts-*/bin/ -> $ORIGIN). Requires operator-supplied DATABASE_URL/SECRET_KEY_BASE (never seeded) and an external PostgreSQL >=15 (not bundled); run bin/claper migrate + bin/claper seed once, then bin/claper start. Defaults to 127.0.0.1:18041 (LISTEN_IP/PORT/BASE_URL overridable); set BASE_URL to the public URL before first use and front with a TLS reverse proxy. Erlang distribution defaults off (RELEASE_DISTRIBUTION=none); remote/stop require an explicit sname/name opt-in plus a private per-install RELEASE_COOKIE. Slide conversion additionally needs host ghostscript (gs), imagemagick (magick/convert) and libreoffice/soffice for PPT/PPTX; PDF uploads need only the first two. The host must also provide the usual glibc loader libraries for the bundled ERTS and a libcrypto.so.4 provider (OpenSSL 4): the bundled crypto NIF links libcrypto.so.4, which most distributions do not ship system-wide (Ubuntu provides only libcrypto.so.3), so copy or symlink the brewed openssl@4 libcrypto.so.4 into the host loader path (e.g. /usr/local/lib) and run ldconfig (CI's LD_LIBRARY_PATH export is build-only and does not supply it on deployment hosts; see the Formula/claper.rb caveats). Uploads land under <package>/var/claper/uploads by default."
     }
+
   }
 }

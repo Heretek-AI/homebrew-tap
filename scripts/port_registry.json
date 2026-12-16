@@ -193,6 +193,12 @@
       "configurable": false,
       "notes": "Reserved only: the pinned stable 0.4.23 daemon binds no socket (periodic Sonarr scan; upstream's stable Docker image exposes no port), so nothing currently listens on 18042. Held for upstream's beta web UI (0.6.1b UI_PORT knob, but hardcoded 0.0.0.0 bind) if it stabilizes. Renumbered twice: from 18040 (keila keeps 18040, PR #207, MERGEABLE, earlier, per ruling), then from 18041 (claper claimed 18041, PR #209, pushed after taggarr's first renumber census) \u2014 taggarr takes the next free tap-facing port. Live chain at renumber: main 18024/18026/18027/18032(phanpy, merged)/18036/18039/18044/18053/18054; open branches yac-reader-library 18025 (PR #181), photo-gallery 18028 (PR #184), mermaid-live-editor 18029 (PR #185), dasharr 18030 (PR #191; 18031 internal backend), mybibliotheca 18033 (PR #206), icecast 18034 (PR #197), rybbit 18035 (PR #199; 18037/18038 internal backend/client), keila 18040 (PR #207), claper 18041 (PR #209) \u2014 leaving 18042 next (verified against main and each branch registry + formula port constants; fix/nutify-patelf-nonelf PR #210 claims no port)."
     },
+    "claper": {
+      "port": 18041,
+      "executable": "claper",
+      "configurable": true,
+      "notes": "Set with LISTEN_IP=127.0.0.1 PORT=18041 BASE_URL=http://127.0.0.1:18041 in the service environment (upstream config/runtime.exs honors LISTEN_IP/PORT). Upstream default is 0.0.0.0:4000. 18041 is the next free tap-facing port in the live census: main holds 18024 gamevault, 18026 fider, 18027 stump, 18032 phanpy, 18036 lemmy, 18039 nutify, 18044 kanidm (held), 18053 hickory-dns and 18054 photoview, and open leaves claim 18025 yac-reader-library, 18028 photo-gallery, 18029 mermaid-live-editor, 18030 dasharr (its internal backend binds 127.0.0.1:18031, so 18031 is unavailable), 18033 mybibliotheca, 18034 icecast, 18035 rybbit (internal backend/client loopback ports 18037/18038, so both are unavailable), 18040 keila and 18042 taggarr. 18022 is openregex's internal backend port."
+    },
     "rybbit": {
       "port": 18035,
       "executable": "rybbit",
@@ -217,5 +223,6 @@
       "configurable": false,
       "notes": "Installed bundle is patched at build time to bind 127.0.0.1:18049 (upstream server.js hardcodes all-interfaces 11470 plus HTTPS 12470 with no host/port knob; the HTTPS listener is disabled via NO_HTTPS_SERVER=1 in the launcher, the port-conflict auto-increment retry to 11471-11474/ephemeral is patched to fail fast, and every remaining 11470 default becomes 18049). Renumbered from 18043, then 18045, after the wave50c census moved: final chain is 18043 error-pages (#222, pushed), 18044 kanidm (main), 18045 prefetcharr (#226, pushed, reserved-only daemon with no socket), 18046 whisper-asr-webservice (#223, renumber in flight), 18047 soularr (#224, renumber in flight) and 18048 gamehub-backlog (renumber in flight), so 18049 is the next free sequential tap-facing port. Verified live at push time (2026-12-15) against main, every open PR branch registry and every wave50c sibling registry; no live registry claims 18049. Earlier chain on main: 18024 gamevault, 18025 yac-reader-library, 18026 fider, 18027 stump, 18029 mermaid-live-editor, 18032 phanpy, 18036 lemmy, 18039 nutify, 18053 hickory-dns, 18054 photoview; open branches claim 18028 photo-gallery (#184), 18030 dasharr (#191; 18031 internal), 18033 mybibliotheca (#206), 18034 icecast (#197), 18035 rybbit (#199; 18037/18038 internal), 18040 keila (#207), 18041 claper (#209) and 18042 taggarr (#208). The port and bind are fixed by the formula (bundle patched to loopback 18049); changing them requires editing Formula/stremio-service.rb, not an environment variable."
     }
+
   }
 }
