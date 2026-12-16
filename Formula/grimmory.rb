@@ -65,8 +65,13 @@ class Grimmory < Formula
     # java and var defaults are keg-specific; relocate_grimmory in
     # pkg/build-standalone.sh rewrites those two lines to PATH-resolved
     # java ("java") and package-relative <root>/var/grimmory for
-    # standalone hosts (which must provide Java >= 25 and an external
-    # MariaDB server).
+    # standalone hosts (which must provide Java 25 and an external
+    # MariaDB server). DATABASE_PASSWORD is read from a private secrets
+    # file inside the launcher rather than the brew services env file,
+    # which Homebrew serializes into the mode-0644 systemd unit.
+    # Upstream requires -XX:-UseBASE64Intrinsics outside Docker
+    # (CVE-2026-114938); pass it unconditionally, independent of the
+    # replaceable GRIMMORY_JAVA_OPTS string.
     (bin/"grimmory").write <<~EOS
       #!/bin/bash
       set -euo pipefail
@@ -74,13 +79,38 @@ class Grimmory < Formula
       GRIMMORY_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"
       GRIMMORY_VAR="${GRIMMORY_VAR:-#{var}/grimmory}"
       GRIMMORY_JAVA_OPTS="${GRIMMORY_JAVA_OPTS:--XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemoryError}"
+      GRIMMORY_SECRETS_FILE="${GRIMMORY_SECRETS_FILE:-}"
+      if [[ -z "$GRIMMORY_SECRETS_FILE" ]]; then
+        if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+          GRIMMORY_SECRETS_FILE="$XDG_CONFIG_HOME/homebrew/services/grimmory.secrets"
+        elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
+          GRIMMORY_SECRETS_FILE="$HOMEBREW_XDG_CONFIG_HOME/homebrew/services/grimmory.secrets"
+        elif [[ -n "${HOME:-}" ]]; then
+          GRIMMORY_SECRETS_FILE="$HOME/.homebrew/services/grimmory.secrets"
+        fi
+      fi
+      if [[ -n "$GRIMMORY_SECRETS_FILE" && -f "$GRIMMORY_SECRETS_FILE" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+          line="${line%$'\\r'}"
+          case "$line" in
+          DATABASE_PASSWORD=*)
+            if [[ -z "${DATABASE_PASSWORD:-}" ]]; then
+              DATABASE_PASSWORD="${line#DATABASE_PASSWORD=}"
+              export DATABASE_PASSWORD
+            fi
+            ;;
+          esac
+        done < "$GRIMMORY_SECRETS_FILE"
+      fi
       export SERVER_ADDRESS="${SERVER_ADDRESS:-127.0.0.1}"
       export SERVER_PORT="${SERVER_PORT:-18102}"
       export APP_PATH_CONFIG="${APP_PATH_CONFIG:-$GRIMMORY_VAR/data}"
       export APP_BOOKDROP_FOLDER="${APP_BOOKDROP_FOLDER:-$GRIMMORY_VAR/bookdrop}"
+      export DATABASE_URL="${DATABASE_URL:-jdbc:mariadb://127.0.0.1:3306/grimmory}"
+      export DATABASE_USERNAME="${DATABASE_USERNAME:-grimmory}"
       mkdir -p -- "$APP_PATH_CONFIG" "$APP_BOOKDROP_FOLDER" "$GRIMMORY_VAR/books"
       # shellcheck disable=SC2086 # GRIMMORY_JAVA_OPTS is intentionally word-split
-      exec "$GRIMMORY_JAVA" --enable-preview --enable-native-access=ALL-UNNAMED $GRIMMORY_JAVA_OPTS -jar "$GRIMMORY_ROOT/share/grimmory/grimmory.jar" "$@"
+      exec "$GRIMMORY_JAVA" --enable-preview --enable-native-access=ALL-UNNAMED -XX:-UseBASE64Intrinsics $GRIMMORY_JAVA_OPTS -jar "$GRIMMORY_ROOT/share/grimmory/grimmory.jar" "$@"
     EOS
     (bin/"grimmory").chmod 0755
 
@@ -108,7 +138,7 @@ class Grimmory < Formula
       (grimmory.jar from grimmory-tools/grimmory v#{version}, the same
       Spring Boot artifact upstream's Docker image is built from; it
       embeds the web UI) and runs it on the openjdk@25 runtime
-      dependency (Java 25 is required: the jar is compiled with
+      dependency (Java 25 exactly is required: the jar is compiled with
       --enable-preview). Set GRIMMORY_JAVA to override the java binary
       the wrapper uses, and GRIMMORY_JAVA_OPTS to replace the default
       JVM memory/OOM flags.
@@ -137,13 +167,10 @@ class Grimmory < Formula
         ALLOWED_ORIGINS      CORS origins; unset allows all origins (*);
                              set an explicit comma-separated allowlist
       DATABASE_PASSWORD is operator-supplied and never stored in the
-      formula. For the brew-managed service, supply it (and any
-      overrides: DATABASE_URL/DATABASE_USERNAME/SERVER_ADDRESS/
-      SERVER_PORT/ALLOWED_ORIGINS) through the per-service environment
-      file that `brew services` reads on every (re)start (Homebrew
-      6.0.15+; it persists across upgrades). Never commit credentials
-      to this formula's `environment_variables`. Resolve the config
-      home the way brew does (XDG vars win over ~/.homebrew):
+      formula. The launcher reads it at startup from a private secrets
+      file (mode 0600), so `brew services` never copies it into the
+      generated systemd unit. Resolve the config home the way brew does
+      (XDG vars win over ~/.homebrew):
         if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
           config_home="$XDG_CONFIG_HOME/homebrew"
         elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
@@ -151,19 +178,30 @@ class Grimmory < Formula
         else
           config_home="$HOME/.homebrew"
         fi
-        env_file="$config_home/services/grimmory.env"
-        mkdir -p "$(dirname -- "$env_file")"
-        touch "$env_file" && chmod 600 "$env_file"
-        $EDITOR "$env_file"
-      Add one KEY=value line per variable (no quotes), then restart
-      the (non-sudo) user service:
+        secrets_file="$config_home/services/grimmory.secrets"
+        mkdir -p "$(dirname -- "$secrets_file")"
+        (umask 077; printf 'DATABASE_PASSWORD=%s\\n' '<strong password>' > "$secrets_file")
+        chmod 600 "$secrets_file"
+      Set GRIMMORY_SECRETS_FILE to use another path. Keep
+      DATABASE_PASSWORD out of the brew service env file
+      ($config_home/services/grimmory.env): Homebrew serializes the env
+      file values into the generated systemd user unit (mode 0644 on
+      Linux), while the secrets file is only read inside the launcher
+      process. Use grimmory.env only for non-secret overrides
+      (DATABASE_URL/DATABASE_USERNAME/SERVER_ADDRESS/SERVER_PORT/
+      API_DOCS_ENABLED/DISK_TYPE/ALLOWED_ORIGINS), one KEY=value line
+      per variable (no quotes), mode 600. Never commit credentials to
+      this formula's `environment_variables`. Then restart the
+      (non-sudo) user service:
         brew services restart grimmory
-      Homebrew skips the file if it is group- or world-writable (hence
-      600 above) and ignores overrides for root/`sudo` services, so
-      keep the default user service. Take care with the password in
-      the generated service unit (Homebrew merges the file into it),
-      or run `grimmory` directly with the variables exported in your
-      shell if you do not want the secret in a unit file.
+      Homebrew skips the env file if it is group- or world-writable and
+      ignores overrides for root/`sudo` services, so keep the default
+      user service. On a multi-user host, keep DATABASE_PASSWORD out of
+      grimmory.env (the mode 0644 systemd unit copies it) and run
+      `grimmory` directly with the variables exported from a privately
+      sourced file instead of via `brew services`; alternatively point
+      GRIMMORY_SECRETS_FILE at the secrets file. An explicitly exported
+      DATABASE_PASSWORD takes precedence over the secrets file.
 
       The brew service binds loopback 127.0.0.1:18102 (the tap port
       registry; upstream's Docker default binds all interfaces on
@@ -197,7 +235,7 @@ class Grimmory < Formula
       The standalone package (pkg/packages.json) ships the same jar and
       wrapper with the java default relocated to `java` on PATH and the
       var default to <package>/var/grimmory. The host must provide
-      Java >= 25 (or set GRIMMORY_JAVA), an external MariaDB server,
+      Java 25 (or set GRIMMORY_JAVA), an external MariaDB server,
       and the optional ffprobe/kepubify tools for audiobook
       chapters and Kobo conversion; no JRE or database is bundled.
       Upstream license: AGPL-3.0-only.
@@ -234,13 +272,47 @@ class Grimmory < Formula
     # Wrapper behaviour without booting the server: a fake java binary
     # prints the exact command line (preview/native-access flags, jar
     # path and pass-through args) and exits 0.
+    java_probe = testpath/"java-probe"
+    java_probe.write <<~SH
+      #!/bin/sh
+      printf 'ARGS=%s\\n' "$*"
+      printf 'DATABASE_URL=%s\\n' "${DATABASE_URL:-}"
+      printf 'DATABASE_USERNAME=%s\\n' "${DATABASE_USERNAME:-}"
+    SH
+    java_probe.chmod 0755
     wrapper_out = shell_output(
-      "GRIMMORY_JAVA=/bin/echo GRIMMORY_VAR=#{testpath}/var " \
+      "env -u DATABASE_URL -u DATABASE_USERNAME -u DATABASE_PASSWORD " \
+      "-u GRIMMORY_SECRETS_FILE " \
+      "GRIMMORY_JAVA=#{java_probe} GRIMMORY_VAR=#{testpath}/var " \
       "#{bin}/grimmory --probe-arg",
     )
-    assert_match(/--enable-preview --enable-native-access=ALL-UNNAMED/, wrapper_out)
+    assert_match(
+      /--enable-preview --enable-native-access=ALL-UNNAMED -XX:-UseBASE64Intrinsics /,
+      wrapper_out,
+    )
+    # The Base64 mitigation must stay even when GRIMMORY_JAVA_OPTS is replaced.
+    opts_out = shell_output(
+      "env -u DATABASE_URL -u DATABASE_USERNAME -u DATABASE_PASSWORD " \
+      "-u GRIMMORY_SECRETS_FILE GRIMMORY_JAVA_OPTS=-Xmx1g " \
+      "GRIMMORY_JAVA=#{java_probe} GRIMMORY_VAR=#{testpath}/var " \
+      "#{bin}/grimmory",
+    )
+    assert_match(/-XX:-UseBASE64Intrinsics/, opts_out)
+    assert_match(/-Xmx1g/, opts_out)
     jar_path = Regexp.escape((pkgshare / "grimmory.jar").to_s)
     assert_match(/-jar #{jar_path} --probe-arg/, wrapper_out)
+    assert_match(%r{^DATABASE_URL=jdbc:mariadb://127\.0\.0\.1:3306/grimmory$}, wrapper_out)
+    assert_match(/^DATABASE_USERNAME=grimmory$/, wrapper_out)
+
+    # Explicit database overrides must survive the launcher defaults.
+    override_out = shell_output(
+      "DATABASE_URL=jdbc:mariadb://db.example:3307/custom " \
+      "DATABASE_USERNAME=customuser " \
+      "GRIMMORY_JAVA=#{java_probe} GRIMMORY_VAR=#{testpath}/var " \
+      "#{bin}/grimmory",
+    )
+    assert_match(%r{^DATABASE_URL=jdbc:mariadb://db\.example:3307/custom$}, override_out)
+    assert_match(/^DATABASE_USERNAME=customuser$/, override_out)
 
     # Caveats must keep the external database, required password,
     # loopback bind, first-run setup, macOS PDF limit and standalone
@@ -252,7 +324,8 @@ class Grimmory < Formula
     assert_match(/DATABASE_PASSWORD/, caveats)
     assert_match(/127\.0\.0\.1:18102/, caveats)
     assert_match(%r{/setup}, caveats)
-    assert_match(/Java >= 25/, caveats)
+    assert_match(/host must provide\s+Java 25 \(or set GRIMMORY_JAVA\)/, caveats)
+    refute_match(/Java >= 25/, caveats)
     assert_match(/AGPL-3\.0-only/, caveats)
 
     # Build metadata.

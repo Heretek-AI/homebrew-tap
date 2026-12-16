@@ -1595,6 +1595,47 @@ end
             updated = formula_file.read_text(encoding="utf-8")
             self.assertIn("/tags/release-2.30.0.tar.gz", updated)
 
+    def test_get_repo_tags_paginates_to_find_newer_tag_beyond_page_one(self):
+        # CodeRabbit PR #264: the tags endpoint has no sort contract; a
+        # newer tag can be on page 2 after a full first page of 100 older
+        # tags. Reading only page 1 selected the older tag and the
+        # downgrade guard skipped a valid update.
+        page_one = [{"name": f"release-1.{i}.0"} for i in range(100)]
+        page_two = [{"name": "release-2.30.0"}, {"name": "release-2.29.0"}]
+        calls = []
+
+        def fake_fetch(url, token=None):
+            calls.append(url)
+            page = int(url.rsplit("page=", 1)[1])
+            if page == 1:
+                return page_one
+            if page == 2:
+                return page_two
+            raise AssertionError(f"unexpected tags page: {url}")
+
+        with patch("update_formulae.fetch_json", side_effect=fake_fetch):
+            resolved = update_formulae.resolve_tag_release("mantisbt/mantisbt")
+        self.assertEqual(resolved, "release-2.30.0")
+        self.assertTrue(calls[0].endswith("?per_page=100&page=1"), calls[0])
+        self.assertTrue(calls[1].endswith("?per_page=100&page=2"), calls[1])
+        self.assertEqual(len(calls), 2, calls)
+
+    def test_get_repo_tags_respects_documented_page_limit(self):
+        calls = []
+
+        def fake_fetch(url, token=None):
+            calls.append(url)
+            return [{"name": f"t{i}"} for i in range(2)]
+
+        with patch("update_formulae.fetch_json", side_effect=fake_fetch):
+            tags = update_formulae.get_repo_tags(
+                "example/repo", per_page=2, max_pages=2
+            )
+        self.assertEqual(len(calls), 2, calls)
+        self.assertEqual(len(tags), 4)
+        self.assertIn("page=1", calls[0])
+        self.assertIn("page=2", calls[1])
+
     def test_update_upstream_release_formula_tag_only_no_tags_means_no_change(self):
         # A tag-only upstream with no tags at all still records no
         # change (and must not download anything).

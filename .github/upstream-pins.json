@@ -1618,6 +1618,44 @@
         }
       }
     },
+    "mantisbt": {
+      "formula": "mantisbt",
+      "remote": "https://github.com/mantisbt/mantisbt.git",
+      "repo": "mantisbt/mantisbt",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "25f681a1a94b97aa89be2e7f107ecaec37675286aec9bfbb4b7d3bce14961e0f",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "release-2.29.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "PHP web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "PHP web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "PHP web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "PHP web application; no Vulkan backend upstream"
+        }
+      }
+    },
     "tryton": {
       "formula": "tryton",
       "remote": "https://github.com/tryton/trytond.git",
@@ -2119,7 +2157,7 @@
       "branch": "develop",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "8e04ae6292da43e1832b74d31e02c5764286ecf023ab4ef29f0538fa88f14719",
+      "formula_sha256": "9e49b339b1623ff772d4ccf8af24ecb873842757a2cd69448af328efabec4008",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2150,44 +2188,6 @@
         }
       }
     },
-    "mantisbt": {
-      "formula": "mantisbt",
-      "remote": "https://github.com/mantisbt/mantisbt.git",
-      "repo": "mantisbt/mantisbt",
-      "branch": "master",
-      "track": "release",
-      "timeout_minutes": 60,
-      "formula_sha256": "37b49d65c5035084c20cdd7bf86d7a7eb6588cf2c9cdd31c7fa867cf98b1e49a",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "release-2.29.0",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "PHP web application; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "PHP web application; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "PHP web application; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "PHP web application; no Vulkan backend upstream"
-        }
-      }
-    },
     "grimmory": {
       "formula": "grimmory",
       "remote": "https://github.com/grimmory-tools/grimmory.git",
@@ -2195,7 +2195,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "22bf5b0a05cbed851688df34b0dfc3cb3fed30f6db0b88e8490bf607ba1d789d",
+      "formula_sha256": "95378f8e628a3e828a9ec0af013ac8b8fbe3a4103154aba63be5ae110a589efb",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2233,7 +2233,7 @@
       "branch": "master",
       "track": "commit",
       "timeout_minutes": 60,
-      "formula_sha256": "b27b5ba04aaab81a084b0c7ddfff2d3a1665a61f75bc12502f95257263c4f279",
+      "formula_sha256": "bfc7d593b59d4b5020f2b5d134c7cd438fdc608a577d8a3cb3990e898ad906f1",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2271,7 +2271,7 @@
       "branch": "master",
       "track": "release",
       "timeout_minutes": 45,
-      "formula_sha256": "e33fd3b100c8e0183d828c45b310552aabbb0d6942f9051663538fa7e7e1ca6f",
+      "formula_sha256": "a0c9aff4f89ecc74425322ca8af2b6d02195575bd0d7097ffa5fc33e457c15cf",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2309,7 +2309,7 @@
       "branch": "main",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "27b192af12e6f8f5c84490e336f97a332637feaf942cfe2a8679e4718c9fbb81",
+      "formula_sha256": "a0b440c1718b21bc039788e53d2cdf90c26d65d452b464cd59b47294e4bbae7b",
       "variants": {
         "rocm": {
           "status": "enabled",

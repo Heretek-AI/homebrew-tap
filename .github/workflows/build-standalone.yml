@@ -418,9 +418,25 @@ jobs:
               detected="${candidate}"; break
             fi
           done < <(printf '%s\n' "${changed}" | sed -n 's|^Formula/\(.*\)\.rb$|\1|p')
+          skip_reason=""
+          if [ "${detected}" = "crucible" ]; then
+            # Crucible builds C++/HIP plugins against a host ROCm 10.2+ SDK
+            # (rocm_root checks include/hip/hip_runtime.h and hipcc).
+            # ubuntu-latest ships no ROCm SDK and the rocm-runtime keg is
+            # runtime-only, so brew install --build-from-source dies in
+            # rocm_root before packaging. Fall back to the representative
+            # stump package until a ROCm-SDK runner is provided for shadow
+            # builds (CodeRabbit PR #264).
+            skip_reason="Changed package 'crucible' needs a host ROCm SDK not available on ubuntu-latest"
+            detected=""
+          fi
           if [ -z "${detected}" ]; then
             detected="stump"
-            echo "::notice::No changed Formula maps to a registered package; shadow-building representative package 'stump' (pinned upstream binary, no source build)."
+            if [ -n "${skip_reason}" ]; then
+              echo "::notice::${skip_reason}; shadow-building representative package 'stump' instead."
+            else
+              echo "::notice::No changed Formula maps to a registered package; shadow-building representative package 'stump' (pinned upstream binary, no source build)."
+            fi
           else
             echo "::notice::Shadow-building changed package '${detected}'."
           fi
