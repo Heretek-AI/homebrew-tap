@@ -241,15 +241,11 @@ class Mantisbt < Formula
       }
       resolve_php_fpm() {
         local candidate found
-        # Prefer PATH hits for the requested name, then versioned php-fpm8.x
-        # binaries (PATH and sbin dirs), and only then a bare /usr/sbin
-        # fallback. Checking /usr/sbin/php-fpm before versioned candidates
-        # would pick a host's unrelated php-fpm over the package/versioned
-        # interpreter explicitly staged on PATH.
-        if command -v "$MANTISBT_PHP_FPM" >/dev/null 2>&1; then
-          command -v "$MANTISBT_PHP_FPM"
-          return 0
-        fi
+        # When the launcher is configured with the generic "php-fpm" name,
+        # prefer versioned php-fpm8.x binaries (PATH first, then sbin
+        # dirs) before any bare php-fpm. The tap pins PHP 8.x; a host's bare
+        # php-fpm may be a different major and must not shadow the staged
+        # versioned interpreter. Explicit path overrides stay verbatim.
         if [[ "$MANTISBT_PHP_FPM" == "php-fpm" ]]; then
           for candidate in php-fpm8.5 php-fpm8.4 php-fpm8.3 php-fpm8.2 php-fpm8.1; do
             if found="$(resolve_executable "$candidate" 2>/dev/null)"; then
