@@ -909,6 +909,17 @@ class TestPackagesJson(unittest.TestCase):
             formula.index(canonicalize),
             formula.index('-c "$run_dir/nginx.conf"'),
         )
+        # A symlinked LAMPA_VAR can canonicalize to a path containing
+        # `$`, which the lexical guard cannot see; the runtime guard
+        # must run after canonicalization and before mime.types is
+        # copied or nginx.conf is rendered.
+        copy_mime = formula.index('cp "$LAMPA_LIBEXEC/nginx-mime.types"')
+        self.assertLess(formula.index(canonicalize), copy_mime)
+        post_canonicalize_guard = formula[formula.index(canonicalize) : copy_mime]
+        self.assertRegex(
+            post_canonicalize_guard,
+            r'case "\$run_dir" in\n\s*\*\\\$\*\)',
+        )
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         entry = data["packages"]["lampa"]
         match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
@@ -1057,6 +1068,71 @@ class TestPackagesJson(unittest.TestCase):
             finally:
                 source_libexec.chmod(0o755)
                 source_launcher.chmod(0o755)
+
+    def test_relocate_lampa_symlinked_libexec_rebases_relative_links(self):
+        # CodeRabbit PR #244: with libexec -> share/libexec and
+        # share/libexec/site -> ../site, copying the resolved libexec
+        # to <stage>/libexec makes the relative site link resolve to
+        # <stage>/site (missing) instead of <stage>/share/site, so
+        # nginx cannot serve libexec/site. Relocation must rebase
+        # relative links in the staged copy to their staged targets
+        # and leave the caller's input tree untouched.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        func = re.search(r"(?ms)^relocate_lampa\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            (prefix / "share" / "site").mkdir(parents=True)
+            (prefix / "share" / "site" / "index.html").write_text(
+                "<html>site</html>", encoding="utf-8"
+            )
+            original = (
+                "#!/usr/bin/env bash\n"
+                'LAMPA_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'LAMPA_VAR_DEFAULT="/opt/brew/var/lampa"\n'
+            )
+            (prefix / "share" / "libexec" / "lampa").write_text(
+                original, encoding="utf-8"
+            )
+            (prefix / "share" / "libexec" / "site").symlink_to("../site")
+            (prefix / "libexec").symlink_to("share/libexec", target_is_directory=True)
+            stage = tmp / "stage"
+            shutil.copytree(prefix, stage, symlinks=True)
+            script = tmp / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\nINPUT_DIR="{prefix}"\n'
+                + func.group(0)
+                + "\nrelocate_lampa\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((stage / "libexec").is_symlink())
+            site_link = stage / "libexec" / "site"
+            self.assertTrue(site_link.is_symlink())
+            self.assertTrue((site_link / "index.html").is_file())
+            self.assertEqual(
+                (site_link / "index.html").read_text(encoding="utf-8"),
+                "<html>site</html>",
+            )
+            self.assertEqual(site_link.resolve(), (stage / "share" / "site").resolve())
+            relocated = (stage / "libexec" / "lampa").read_text(encoding="utf-8")
+            self.assertIn('LAMPA_NGINX="nginx"', relocated)
+            # The caller's source tree, including its relative links,
+            # is untouched.
+            self.assertTrue((prefix / "libexec").is_symlink())
+            self.assertEqual(os.readlink(prefix / "libexec"), "share/libexec")
+            self.assertEqual(
+                os.readlink(prefix / "share" / "libexec" / "site"), "../site"
+            )
+            self.assertEqual(
+                (prefix / "share" / "libexec" / "lampa").read_text(encoding="utf-8"),
+                original,
+            )
 
     def test_relocate_lampa_symlinked_bin_rejected(self):
         # CodeRabbit PR #244: if <prefix>/bin is a symlink, `cp -a`

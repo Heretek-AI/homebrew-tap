@@ -794,6 +794,49 @@ relocate_lampa() {
     # copy read-only and make the sed -i rewrite below fail with
     # Permission denied. Restore owner-write on the staged copy only.
     chmod u+w -- "$keg/libexec"
+    # Rebase relative symlinks copied out of a symlinked libexec:
+    # a link like `site -> ../site` resolved against the original
+    # parent (e.g. share/libexec -> share/site) no longer does at
+    # the materialized top-level libexec/ (it would point at the
+    # missing top-level site). Recompute each relative link against
+    # its staged target, leaving the caller's tree untouched, and
+    # die on dangling or escaping links.
+    local new_link rel_link orig_link raw_target orig_target
+    local mapped_target link_dir new_target
+    while IFS= read -r -d '' new_link; do
+      rel_link="${new_link#"$keg/libexec"/}"
+      orig_link="$resolved_libexec/$rel_link"
+      raw_target="$(readlink -- "$new_link")"
+      # Absolute targets are relativized by relativize_links below.
+      case "$raw_target" in
+      /*) continue ;;
+      esac
+      if [[ ! -e "$orig_link" ]]; then
+        die "dangling symlink: $new_link -> $raw_target"
+      fi
+      orig_target="$(readlink -f -- "$orig_link")"
+      case "$orig_target" in
+      "$resolved_libexec" | "$resolved_libexec"/*)
+        mapped_target="$keg/libexec${orig_target#"$resolved_libexec"}"
+        ;;
+      "$keg" | "$keg"/*)
+        mapped_target="$orig_target"
+        ;;
+      "$input_root" | "$input_root"/*)
+        mapped_target="$keg${orig_target#"$input_root"}"
+        ;;
+      *)
+        die "symlink escapes staged package: $new_link -> $orig_target"
+        ;;
+      esac
+      if [[ ! -e "$mapped_target" ]]; then
+        die "dangling symlink: $new_link -> $mapped_target"
+      fi
+      link_dir="$(dirname -- "$new_link")"
+      new_target="$(realpath -ms --relative-to="$link_dir" -- "$mapped_target")"
+      rm -f -- "$new_link"
+      ln -s -- "$new_target" "$new_link"
+    done < <(find "$keg/libexec" -type l -print0 | sort -z)
   fi
   if [[ -L "$launcher" ]]; then
     rm -f -- "$launcher"
@@ -1594,8 +1637,8 @@ relativize_links() {
       ln -s -- "$rel_target" "$f"
       ;;
     *)
-      # Non-absolute symlink already relative to package tree
-      continue
+      # Non-absolute symlink: still verify it does not dangle or
+      # escape when resolved relative to its staged location.
       ;;
     esac
     if [[ -L "$f" && ! -e "$f" ]]; then

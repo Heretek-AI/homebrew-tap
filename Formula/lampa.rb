@@ -212,10 +212,11 @@ class Lampa < Formula
       # as a variable reference even inside double quotes, and `\$`
       # does not escape it (verified against nginx 1.31: `root
       # "/pkg/lampa$/site"` fails with `invalid variable name`), so
-      # a package path containing `$` cannot be served. Fail before
-      # writing the config rather than producing an nginx.conf that
-      # `nginx -t` rejects at startup. Space/quote/backslash in the
-      # path stay supported via the quoting below.
+      # a package path or runtime path containing `$` cannot be
+      # served. Fail before writing the config rather than producing
+      # an nginx.conf that `nginx -t` rejects at startup.
+      # Space/quote/backslash in the path stay supported via the
+      # quoting below.
       case "$LAMPA_LIBEXEC:$run_dir" in
       *\$*)
         printf 'lampa: error: package path must not contain a literal dollar sign ($)\n' >&2
@@ -232,6 +233,16 @@ class Lampa < Formula
       # look for <run_dir>./state/run/nginx/nginx.conf and fail to
       # start. Absolute defaults are unchanged.
       run_dir="$(cd "$run_dir" && pwd -P)"
+      # Recheck the canonical runtime path: LAMPA_VAR may traverse a
+      # symlink to a directory whose canonical name contains `$`,
+      # which the lexical check above cannot see. Fail before copying
+      # mime.types or rendering nginx.conf.
+      case "$run_dir" in
+      *\$*)
+        printf 'lampa: error: runtime path must not contain a literal dollar sign ($)\n' >&2
+        exit 1
+        ;;
+      esac
       cp "$LAMPA_LIBEXEC/nginx-mime.types" "$run_dir/mime.types"
       # Escape path values for the rendered nginx.conf: a quote or
       # backslash in LAMPA_VAR (or in an install prefix) would
@@ -491,6 +502,23 @@ class Lampa < Formula
     )
     assert_match(/literal dollar sign/, dollar_pkg_output)
     refute_path_exists testpath/"stub-var-dollar/run/nginx/nginx.conf"
+
+    # A relative LAMPA_VAR that resolves through a symlink to a
+    # canonical path containing `$` must also be rejected after
+    # canonicalization, before mime.types is copied or nginx.conf is
+    # rendered. Ordinary relative paths remain supported (covered
+    # below).
+    dollar_target = testpath/"stub-var$dollar-real"
+    dollar_target.mkpath
+    dollar_link = testpath/"stub-var-dollar-link"
+    File.symlink(dollar_target.to_s, dollar_link.to_s)
+    symlink_dollar_output = shell_output(
+      "cd #{testpath} && LAMPA_VAR=./stub-var-dollar-link " \
+      "#{stub_launcher} 2>&1", 1
+    )
+    assert_match(/literal dollar sign/, symlink_dollar_output)
+    refute_path_exists dollar_target/"run/nginx/mime.types"
+    refute_path_exists dollar_target/"run/nginx/nginx.conf"
 
     output = shell_output(
       "LAMPA_VAR=#{testpath}/stub-var " \
