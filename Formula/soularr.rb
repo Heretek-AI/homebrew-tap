@@ -53,9 +53,11 @@ class Soularr < Formula
   #
   # Configuration and worker state live under var/soularr
   # (config.ini, soularr.log, failed_imports.json, search_attempts.json,
-  # .soularr.lock), never in the keg. .soularr.lock is only the target of
-  # the launcher's kernel advisory lock (lockrun.py) and is not upstream's
-  # existence-only marker, so a killed worker never blocks a later run.
+  # .soularr.brew.lock), never in the keg. .soularr.brew.lock is only the
+  # target of the launcher's kernel advisory lock (lockrun.py) on a
+  # pathname upstream never touches, so a killed worker never blocks a
+  # later run and upstream's own .soularr.lock cleanup can never remove
+  # another live worker's lock.
   # The packaged pristine sample is upstream's config.ini, installed as
   # share/soularr/config.ini.sample and seeded to
   # var/soularr/config.ini on first install only (post_install_steps);
@@ -298,6 +300,14 @@ class Soularr < Formula
       fi
 
       export PYTHONPATH="$SOULARR_LIBEXEC/site-packages${PYTHONPATH:+:$PYTHONPATH}"
+      # State files are secret-adjacent (API keys in config.ini, log
+      # stream, advisory lock): newly created files must be
+      # owner-only. Upstream's WebUI writes config.ini with plain
+      # open(..., "w"), so umask 022 leaves it 0644 readable by other
+      # local users. The post-install seed chmods the seeded file 0600,
+      # but a config created later through the WebUI inherits this
+      # umask instead.
+      umask 077
       mkdir -p "$SOULARR_VAR"
 
       # Both helpers `exec` so the pid the launcher saves with $! is the
@@ -311,17 +321,78 @@ class Soularr < Formula
       }
 
       # A worker pass takes a process-lifetime advisory lock (fcntl flock,
-      # released by the kernel however the process dies) on the same path
-      # upstream uses, and passes --no-lock-file so upstream neither tests
-      # nor writes its own existence-only marker. Upstream 1.2.3 leaves
-      # .soularr.lock behind when a scan is killed (no TERM handler, so its
-      # finally-block never runs), after which every later run exits
-      # "already running" before it can remove the file. A live worker
-      # still excludes a second one: the daemon loop and `soularr run` both
-      # take this lock.
+      # released by the kernel however the process dies) on a dedicated
+      # pathname upstream never touches. It must not be upstream's
+      # .soularr.lock: the install still passes --no-lock-file so upstream
+      # skips its own existence-only marker creation, but its cleanup
+      # paths still delete that pathname (the missing-config branch and
+      # the finally block), which would remove another live worker's
+      # lock inode and break exclusion. Upstream 1.2.3 leaves
+      # .soularr.lock behind when a scan is killed (no TERM handler), so
+      # reusing it would also need stale-marker recovery; the dedicated
+      # path stays under the kernel lock for the whole pass. The lock is
+      # resolved from the effective worker directory below, so forwarded
+      # arguments that redirect the worker's state directory redirect the
+      # lock with it. A live worker still excludes a second one: the
+      # daemon loop and `soularr run` both take this lock.
       soularr_start_worker() {
+        # Resolve the effective --var-dir/-v the worker will actually
+        # use (argparse, last occurrence wins; upstream uses nargs="?"
+        # with a cwd const, so a bare trailing --var-dir/-v takes the
+        # cwd default and -vVALUE/--var-dir=VALUE are single tokens).
+        # Only the worker's state directory matters for the lock;
+        # --config-dir only selects config.ini, so it is ignored here.
+        local soularr_lock_dir="$SOULARR_VAR" soularr_arg
+        local soularr_take_next=""  # "var", "skip", or empty
+        for soularr_arg in "$@"; do
+          case "$soularr_take_next" in
+            var)
+              soularr_take_next=""
+              case "$soularr_arg" in
+                -*) soularr_lock_dir="$PWD" ;;
+                *) soularr_lock_dir="$soularr_arg" ;;
+              esac
+              ;;
+            skip)
+              soularr_take_next=""
+              ;;
+            *)
+              if [[ "$soularr_arg" == "--var-dir" || "$soularr_arg" == "-v" ]]; then
+                soularr_take_next="var"
+              elif [[ "$soularr_arg" == --var-dir=* ]]; then
+                soularr_lock_dir="${soularr_arg#--var-dir=}"
+              elif [[ "$soularr_arg" == -v?* && "$soularr_arg" != "-v" ]]; then
+                soularr_lock_dir="${soularr_arg#-v}"
+              # Upstream's -c/--config-dir takes a value too: skip it so
+              # a directory-valued config argument is never mistaken for
+              # the worker's state directory.
+              elif [[ "$soularr_arg" == "--config-dir" || "$soularr_arg" == "-c" ]]; then
+                soularr_take_next="skip"
+              elif [[ "$soularr_arg" == --config-dir=* ]]; then
+                :
+              elif [[ "$soularr_arg" == -c?* && "$soularr_arg" != "-c" ]]; then
+                :
+              fi
+              ;;
+          esac
+        done
+        if [[ "$soularr_take_next" == "var" ]]; then
+          # Bare trailing flag: upstream's nargs="?" falls back to the
+          # cwd const.
+          soularr_lock_dir="$PWD"
+        fi
+        # A worker state directory that exists but is not a directory (a
+        # stray file, a FIFO, a dangling symlink) must fail here with a
+        # clear error, not be silently redirected. Only fall back to the
+        # default when the argument names something absent.
+        if [[ -e "$soularr_lock_dir" && ! -d "$soularr_lock_dir" ]]; then
+          printf 'soularr: error: --var-dir is not a directory: %s\n' \
+            "$soularr_lock_dir" >&2
+          return 1
+        fi
+        mkdir -p "$soularr_lock_dir"
         exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/lockrun.py" \
-          "$SOULARR_VAR/.soularr.lock" "$SOULARR_LIBEXEC/soularr.py" \
+          "$soularr_lock_dir/.soularr.brew.lock" "$SOULARR_LIBEXEC/soularr.py" \
           --config-dir "$SOULARR_VAR" --var-dir "$SOULARR_VAR" --no-lock-file "$@"
       }
 
@@ -521,7 +592,9 @@ class Soularr < Formula
       Worker state and logs live in #{var}/soularr (soularr.log is
       the log the WebUI streams; the service's own output goes to
       #{var}/log/soularr.log). Worker runs take a kernel advisory
-      lock on #{var}/soularr/.soularr.lock: the file may remain
+      lock on #{var}/soularr/.soularr.brew.lock (a launcher pathname
+      upstream never removes; upstream's own .soularr.lock marker is
+      disabled): the file may remain
       after a run, but the lock itself is released as soon as the
       worker dies, so a worker killed mid-scan never blocks the next
       run and no manual lock cleanup is needed. A second worker
@@ -594,16 +667,44 @@ class Soularr < Formula
     assert_match "imports-ok", probe
 
     # 4. One-shot worker without a config: upstream exits 0 naming
-    # the missing config. The launcher's advisory lock is released when
-    # the worker dies, so the lock file left behind does not block a
-    # second pass (upstream's existence-only marker would).
+    # the missing config (its missing-config branch and finally block
+    # both remove upstream's own .soularr.lock marker, even with
+    # IN_DOCKER unset). The launcher holds its advisory lock on the
+    # dedicated .soularr.brew.lock pathname instead, released when the
+    # worker dies, so the second pass is not refused (upstream's
+    # existence-only marker would block it) and upstream's cleanup of
+    # its own marker cannot disturb the brew lock.
     worker_var = testpath/"var"
     output = shell_output("SOULARR_VAR=#{worker_var} #{bin}/soularr run 2>&1")
     assert_match "Config file does not exist", output
-    assert_path_exists worker_var/".soularr.lock"
+    assert_path_exists worker_var/".soularr.brew.lock"
+    refute_path_exists worker_var/".soularr.lock"
     second = shell_output("SOULARR_VAR=#{worker_var} #{bin}/soularr run 2>&1")
     assert_match "Config file does not exist", second
     refute_match(/already running/i, second)
+
+    # 4b. The brew lock follows the effective --var-dir: forwarded
+    # arguments that redirect the worker's state directory redirect
+    # the lock with it, so two workers on the same directory still
+    # exclude each other even when SOULARR_VAR points elsewhere.
+    eff_var = testpath/"eff"
+    eff_var.mkpath
+    eff_out = shell_output(
+      "SOULARR_VAR=#{testpath}/var #{bin}/soularr run --var-dir #{eff_var} 2>&1",
+    )
+    assert_match "Config file does not exist", eff_out
+    assert_path_exists eff_var/".soularr.brew.lock"
+    refute_path_exists testpath/"var"/".soularr.brew.lock"
+
+    # 4c. Secret-adjacent runtime files are owner-only: the launcher
+    # sets umask 077 before creating the data tree, so a directory the
+    # launcher creates is 0700, not the umask-022 default 0755
+    # (upstream's WebUI writes config.ini with plain open(..., "w"), so
+    # a WebUI-saved config inherits this mask and lands 0600; the
+    # post-install seed already chmods the seeded copy 0600).
+    umask_var = testpath/"umask"
+    shell_output("SOULARR_VAR=#{umask_var} #{bin}/soularr webui --help 2>&1")
+    assert_equal 0o700, (umask_var.stat.mode & 0o777)
 
     # 5. WebUI flags reach upstream argparse, and invalid daemon /
     # WebUI values fail fast before anything starts.

@@ -11,6 +11,21 @@ Both tests describe review findings on the launcher:
   an existence-only ``.soularr.lock`` marker with no TERM handler, so a scan
   killed mid-run leaves the file behind and every later run exits "already
   running"; the launcher takes a kernel advisory lock instead.
+* the advisory lock must live on a pathname upstream never removes. Even
+  with ``--no-lock-file`` (which only disables upstream's marker creation),
+  upstream's missing-config branch and ``finally`` block still delete
+  ``.soularr.lock`` — removing a live worker's lock inode and breaking
+  exclusion — and a missing-config run deletes its own just-created file,
+  so the installed test's ``assert_path_exists`` failed. The launcher
+  therefore locks ``.soularr.brew.lock``.
+* the lock must follow the worker's effective ``--var-dir``/``-v``:
+  forwarded arguments can redirect the worker's state directory away from
+  ``SOULARR_VAR``, and locking the default directory would let two workers
+  on the same directory both start.
+* secret-adjacent runtime files must be owner-only. Upstream's WebUI writes
+  ``config.ini`` with plain ``open(..., "w")``, so with ``umask 022`` a
+  WebUI-created config lands 0644; the launcher sets ``umask 077`` before
+  creating the data tree.
 
 The worker stub reproduces upstream's marker semantics, so the crash test
 fails against the pre-fix launcher (marker left behind, second run refused)
@@ -24,6 +39,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import textwrap
@@ -37,7 +53,7 @@ STARTUP_GRACE = 20
 SHUTDOWN_GRACE = 15
 
 WORKER_STUB = '''#!/usr/bin/env python3
-"""Stand-in for upstream soularr.py: marker lock plus a long scan."""
+"""Stand-in for upstream soularr.py: marker cleanup plus a long scan."""
 
 import os
 import sys
@@ -46,26 +62,79 @@ import time
 args = sys.argv[1:]
 
 
-def option(name, default=None):
-    if name in args:
-        return args[args.index(name) + 1]
-    return default
+def last_option(args, names, default=None):
+    """Last-wins lookup mirroring argparse (nargs="?" included)."""
+    value = default
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        for name, short in names:
+            if arg == name or (short is not None and arg == short):
+                nxt = args[i + 1] if i + 1 < len(args) else None
+                if nxt is None or nxt.startswith("-"):
+                    value = os.getcwd()
+                else:
+                    value = nxt
+                i += 2 if nxt is not None and not nxt.startswith("-") else 1
+                break
+            if arg.startswith(name + "="):
+                value = arg.split("=", 1)[1]
+                i += 1
+                break
+            if short is not None and arg.startswith(short) and arg != short and len(arg) > 2:
+                value = arg[2:]
+                i += 1
+                break
+        else:
+            i += 1
+    return value
 
 
-var_dir = option("--var-dir", ".")
-lock_path = os.path.join(var_dir, ".soularr.lock")
+var_dir = last_option(args, [("--var-dir", "-v")], ".")
+config_dir = last_option(args, [("--config-dir", "-c")], var_dir)
+# Upstream 1.2.3 removes its own .soularr.lock marker on the
+# missing-config path and in the finally block, even with IN_DOCKER
+# unset, while the advisory brew lock lives on a separate pathname
+# upstream never touches. --no-lock-file only disables marker creation
+# and the already-running check; cleanup still runs.
 managed = "--no-lock-file" not in args
-if managed and os.path.exists(lock_path):
+marker = os.path.join(var_dir, ".soularr.lock")
+
+
+def remove_marker():
+    if managed:
+        try:
+            os.remove(marker)
+        except OSError:
+            pass
+
+
+if managed and os.path.exists(marker):
     print("Soularr instance is already running.", flush=True)
     sys.exit(1)
 if managed:
-    with open(lock_path, "w", encoding="utf-8") as handle:
+    with open(marker, "w", encoding="utf-8") as handle:
         handle.write("locked")
-with open(os.path.join(var_dir, "worker.pid"), "w", encoding="utf-8") as handle:
-    handle.write(str(os.getpid()))
-if os.environ.get("SOULARR_TEST_WORKER_MODE") == "exit":
-    sys.exit(0)
-time.sleep(600)
+try:
+    if not os.path.exists(os.path.join(config_dir, "config.ini")):
+        print("Config file does not exist", flush=True)
+        remove_marker()
+        # Simulate a WebUI-created config under the launcher's umask so
+        # the umask regression test observes the same mode semantics as
+        # upstream's save_config (plain open(..., "w")).
+        if os.environ.get("SOULARR_TEST_CREATE_CONFIG") == "1":
+            fd = os.open(os.path.join(var_dir, "config.ini"),
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write("[Lidarr]\\napi_key = x\\n")
+        sys.exit(0)
+    with open(os.path.join(var_dir, "worker.pid"), "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+    if os.environ.get("SOULARR_TEST_WORKER_MODE") == "exit":
+        sys.exit(0)
+    time.sleep(600)
+finally:
+    remove_marker()
 '''
 
 WEBUI_STUB = '''#!/usr/bin/env python3
@@ -76,6 +145,13 @@ import sys
 import time
 
 args = sys.argv[1:]
+if "--help" in args or "-h" in args:
+    print("Soularr Web UI")
+    print("options:")
+    print("  --var-dir DIR       Directory containing config.ini and soularr.log")
+    print("  --host HOST         Host to bind to")
+    print("  --port PORT         Port to listen on")
+    sys.exit(0)
 var_dir = args[args.index("--var-dir") + 1] if "--var-dir" in args else "."
 with open(os.path.join(var_dir, "webui.pid"), "w", encoding="utf-8") as handle:
     handle.write(str(os.getpid()))
@@ -155,6 +231,13 @@ class TestSoularrRuntime(unittest.TestCase):
     def setUp(self) -> None:
         shutil.rmtree(self.var, ignore_errors=True)
         self.var.mkdir(parents=True)
+        # Long-running worker tests need a config present: the worker
+        # exits 0 naming the missing config (matching upstream's
+        # no-config path) instead of entering the scan the test wants
+        # to kill, hold, or lock against.
+        (self.var / "config.ini").write_text(
+            "[Lidarr]\napi_key = x\n", encoding="utf-8"
+        )
 
     # -- helpers -----------------------------------------------------
 
@@ -228,7 +311,59 @@ class TestSoularrRuntime(unittest.TestCase):
             'exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/lockrun.py"', self.launcher_text
         )
         self.assertIn("--no-lock-file", self.launcher_text)
-        self.assertIn('"$SOULARR_VAR/.soularr.lock"', self.launcher_text)
+        # The brew lock lives on a dedicated pathname upstream never
+        # removes; locking upstream's .soularr.lock would let upstream's
+        # cleanup delete a live worker's lock inode.
+        self.assertIn(".soularr.brew.lock", self.launcher_text)
+
+    def test_lock_pathname_survives_upstream_cleanup(self) -> None:
+        # Upstream 1.2.3 removes its own .soularr.lock marker on the
+        # missing-config path and in its finally block even though our
+        # invocation passes --no-lock-file (which only disables marker
+        # creation and the already-running check). The brew lock must be
+        # a different file so upstream's cleanup cannot remove it.
+        body = self.launcher_text
+        spin = re.search(r"^soularr_start_worker\(\) \{\n(.*?)^\}", body, re.M | re.S)
+        self.assertIsNotNone(spin, "soularr_start_worker not found")
+        lock_args = re.findall(r'"(\$[A-Za-z_]+/[^"]*\.lock)"', spin.group(1))
+        self.assertTrue(lock_args, "worker must lock a *.lock pathname")
+        for candidate in lock_args:
+            self.assertNotIn(
+                ".soularr.lock",
+                candidate.replace(".soularr.brew.lock", ""),
+                "worker lock must not be upstream's .soularr.lock",
+            )
+
+    def test_lock_follows_effective_var_dir(self) -> None:
+        # Forwarded arguments can redirect the worker's state directory
+        # away from SOULARR_VAR (--var-dir B while SOULARR_VAR=A). The
+        # resolver must pick up the effective directory so two workers on
+        # the same directory still exclude each other.
+        body = self.launcher_text
+        match = re.search(r"^soularr_start_worker\(\) \{\n(.*?)^\}", body, re.M | re.S)
+        self.assertIsNotNone(match, "soularr_start_worker not found")
+        fn = match.group(1)
+        self.assertIn("--var-dir", fn)
+        self.assertIn('"-v"', fn)
+        # Last occurrence wins, matching argparse.
+        first = fn.find("$SOULARR_VAR")
+        last_lock = fn.rfind(".soularr.brew.lock")
+        self.assertLess(first, last_lock)
+
+    def test_umask_restricts_new_runtime_files(self) -> None:
+        # A WebUI-created config (plain open(..., "w") upstream) must be
+        # owner-only: the launcher sets umask 077 before creating the
+        # data tree and starting the runtime.
+        umask_idx = self.launcher_text.find("umask 077")
+        self.assertNotEqual(umask_idx, -1, "launcher must set umask 077")
+        mkdir_idx = self.launcher_text.find('mkdir -p "$SOULARR_VAR"')
+        self.assertNotEqual(mkdir_idx, -1)
+        self.assertLess(umask_idx, mkdir_idx, "umask must precede mkdir")
+        self.assertLess(
+            umask_idx,
+            self.launcher_text.find("soularr_start_webui"),
+            "umask must precede the runtime",
+        )
 
     def test_term_stops_both_children(self) -> None:
         # Finding 1, behaviour: TERM to the launcher must take the WebUI
@@ -272,11 +407,91 @@ class TestSoularrRuntime(unittest.TestCase):
         finally:
             self.stop(first)
 
+    def test_brew_lock_survives_upstream_missing_config_cleanup(self) -> None:
+        # Upstream's missing-config run removes its own .soularr.lock
+        # marker; the brew lock on .soularr.brew.lock must survive that
+        # cleanup, and no upstream marker may remain afterwards. The
+        # fixture seeds a config, so remove it to take the no-config path.
+        (self.var / "config.ini").unlink()
+        res = self.run_launcher("run", SOULARR_TEST_CREATE_CONFIG="0")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("Config file does not exist", res.stdout)
+        self.assertTrue((self.var / ".soularr.brew.lock").exists())
+        self.assertFalse((self.var / ".soularr.lock").exists())
+
+    def test_redirected_var_dir_redirects_the_lock(self) -> None:
+        # Behaviour for the effective-var-dir resolution: one worker
+        # started with --var-dir B, then a second pointing at B via a
+        # different SOULARR_VAR, must still be refused.
+        dir_a = self.var / "a"
+        dir_b = self.var / "b"
+        dir_a.mkdir(parents=True)
+        dir_b.mkdir(parents=True)
+        (dir_b / "config.ini").write_text("[Lidarr]\napi_key = x\n", encoding="utf-8")
+        first = self.start("run", "--var-dir", str(dir_b))
+        try:
+            deadline = time.monotonic() + STARTUP_GRACE
+            while not (dir_b / "worker.pid").exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(
+                (dir_b / "worker.pid").exists(),
+                "worker.pid was never written under the effective var dir",
+            )
+            # Forwarded --var-dir is appended after the launcher's own
+            # --var-dir, so argparse's last-wins picks the forwarded
+            # directory — exactly the reviewed scenario.
+            self.assertFalse((self.var / "worker.pid").exists())
+            # The brew lock must live in the effective directory too.
+            self.assertTrue((dir_b / ".soularr.brew.lock").exists())
+            # Seed dir_a's config so the refusal probe exits on the
+            # held lock (rc 1), not on the missing config (rc 0).
+            (dir_a / "config.ini").write_text(
+                "[Lidarr]\napi_key = x\n", encoding="utf-8"
+            )
+            second = self.run_launcher(
+                "run", "--var-dir", str(dir_b), SOULARR_VAR=str(dir_a)
+            )
+            self.assertEqual(second.returncode, 1, second.stdout + second.stderr)
+            self.assertIn("another worker holds", second.stderr)
+            # A worker on a genuinely different directory is unaffected.
+            dir_c = self.var / "c"
+            dir_c.mkdir(parents=True)
+            (dir_c / "config.ini").write_text(
+                "[Lidarr]\napi_key = x\n", encoding="utf-8"
+            )
+            third = self.run_launcher(
+                "run",
+                "--var-dir",
+                str(dir_c),
+                SOULARR_VAR=str(dir_a),
+                SOULARR_TEST_WORKER_MODE="exit",
+            )
+            self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
+        finally:
+            self.stop(first)
+
+    def test_created_config_is_owner_only(self) -> None:
+        # Upstream's save_config uses plain open(..., "w"); under the
+        # launcher's umask 077 the file must land 0600, not 0644. Drop
+        # the fixture config so the stub takes the creation path in the
+        # effective var dir under test.
+        (self.var / "config.ini").unlink()
+        mode_var = self.var / "umask-probe"
+        mode_var.mkdir(parents=True)
+        res = self.run_launcher(
+            "run", "--var-dir", str(mode_var), SOULARR_TEST_CREATE_CONFIG="1"
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        created = mode_var / "config.ini"
+        self.assertTrue(created.exists())
+        mode = stat.S_IMODE(created.stat().st_mode)
+        self.assertEqual(mode, 0o600, f"config.ini mode is {mode:o}, want 600")
+
     def test_lock_is_released_after_a_clean_run(self) -> None:
         # A normal exit releases the lock: the next pass starts normally.
         first = self.run_launcher("run", SOULARR_TEST_WORKER_MODE="exit")
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-        self.assertTrue((self.var / ".soularr.lock").exists())
+        self.assertTrue((self.var / ".soularr.brew.lock").exists())
         second = self.run_launcher("run", SOULARR_TEST_WORKER_MODE="exit")
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
 
