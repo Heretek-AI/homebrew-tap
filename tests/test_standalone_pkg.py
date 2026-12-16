@@ -3365,6 +3365,96 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("distributed-llama-0.17.1-linux-x86_64.tar.zst", section)
         self.assertIn("DLLAMA_WORKERS", section)
 
+    def test_chandra_ocr_standalone_registration_and_port(self):
+        # Chandra OCR 2 (datalab-to/chandra v0.3.0) is a Python base
+        # install (no hf extra, no vLLM server/model weights bundled):
+        # the standalone registry must match the pinned source tag, the
+        # three upstream-named text launchers, the tap port 18147, and
+        # the honest external-inference/licence/no-auth caveats.
+        formula = (REPO_ROOT / "Formula" / "chandra-ocr.rb").read_text(encoding="utf-8")
+        self.assertIn('license "Apache-2.0"', formula)
+        self.assertIn(
+            'url "https://github.com/datalab-to/chandra/archive/refs/tags/v0.3.0.tar.gz"',
+            formula,
+        )
+        self.assertIn(
+            'sha256 "6ec8ecf764fbeb815793209190bd402d274f85967af89bd750fa0d348a731a1b"',
+            formula,
+        )
+        self.assertIn("OpenRAIL-M", formula)
+        self.assertIn("VLLM_API_BASE", formula)
+        self.assertIn("NO authentication", formula)
+        self.assertRegex(formula, r"NOT\s+bundled")
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "python@3.12"', formula)
+        self.assertIn('depends_on "zlib-ng-compat"', formula)
+        self.assertIn("18147", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("chandra-ocr", data["packages"])
+        entry = data["packages"]["chandra-ocr"]
+        self.assertEqual(entry["formula"], "chandra-ocr")
+        self.assertEqual(entry["repo"], "datalab-to/chandra")
+        self.assertEqual(entry["version"], "0.3.0")
+        self.assertEqual(
+            entry["binaries"],
+            ["bin/chandra", "bin/chandra_app", "bin/chandra_vllm"],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_chandra", entry["note"])
+        self.assertIn("18147", entry["note"])
+        self.assertIn("OpenRAIL-M", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["chandra-ocr"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cuda"]["status"], "excluded")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["chandra-ocr"]["binaries"], entry["binaries"]
+        )
+        self.assertEqual(
+            specs["formulas"]["chandra-ocr"]["cpu"]["version_cmd"],
+            ["bin/chandra", "--version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["chandra-ocr"]["port"]), 18147)
+        low, high = ports["reserved_range"]
+        self.assertTrue(low <= 18147 <= high)
+        self.assertEqual(ports["services"]["chandra-ocr"]["executable"], "chandra_app")
+        # The port-binding declaration must be visible to the repo
+        # consistency checker (whose reserved range now covers 181xx).
+        self.assertIn('CHANDRA_PORT: "18147"', formula)
+        self.assertIn('CHANDRA_PORT_DEFAULT="18147"', formula)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- chandra-ocr", workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_chandra\s*$")
+        self.assertIn("CHANDRA_PYTHON=", builder)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`chandra-ocr`](#chandra-ocr) |", readme)
+        cal = readme.index("\n### cal-com\n")
+        chandra = readme.index("\n### chandra-ocr\n")
+        claper = readme.index("\n### claper\n")
+        self.assertLess(cal, chandra)
+        self.assertLess(chandra, claper)
+        section = readme[chandra:claper]
+        self.assertIn(
+            "[datalab-to/chandra](https://github.com/datalab-to/chandra)", section
+        )
+        self.assertIn("18147", section)
+        self.assertIn("OpenRAIL-M", section)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
@@ -8407,6 +8497,61 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 extracted,
             )
             self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_chandra_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a non-default Homebrew prefix still
+        # relocates all three chandra launchers (python3.12 from PATH,
+        # package-relative var/chandra-ocr default, CHANDRA_VAR still
+        # overrides), and no baked prefix remains in any launcher.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            template = (
+                "#!/usr/bin/env bash\n"
+                'CHANDRA_VERSION="0.3.0"\n'
+                'CHANDRA_PYTHON="/opt/brew/opt/python@3.12/bin/python3.12"\n'
+                'CHANDRA_VAR_DEFAULT="/opt/brew/var/chandra-ocr"\n'
+                'PLACEHOLDER="__MARKER__"\n'
+            )
+            for name in ("chandra", "chandra_app", "chandra_vllm"):
+                target = prefix / "libexec" / name
+                target.write_text(
+                    template.replace("__MARKER__", name), encoding="utf-8"
+                )
+                target.chmod(0o755)
+                (prefix / "bin" / name).symlink_to(target)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "chandra-ocr",
+                    "--version",
+                    "0.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name in ("chandra", "chandra_app", "chandra_vllm"):
+                extracted = (out / "extracted" / "libexec" / name).read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn('CHANDRA_PYTHON="python3.12"', extracted)
+                self.assertIn(
+                    'CHANDRA_VAR_DEFAULT="${CHANDRA_VAR:-$(dirname -- '
+                    '"$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/chandra-ocr}"',
+                    extracted,
+                )
+                self.assertNotIn("/opt/brew", extracted)
 
     def test_claper_secret_byte_count_without_release_eval(self):
         # Formula/claper.rb length check must count SECRET_KEY_BASE bytes

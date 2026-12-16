@@ -2910,6 +2910,44 @@
           "reason": "Go API server + static web apps; no Vulkan backend upstream"
         }
       }
+    },
+    "chandra-ocr": {
+      "formula": "chandra-ocr",
+      "remote": "https://github.com/datalab-to/chandra.git",
+      "repo": "datalab-to/chandra",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "8e6f3dd07aba2afcdebe9c7a4a723ad198f596ab55dc08b0bb5267454fd4b254",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.3.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Base install is a Python OCR client/viewer; CUDA inference runs in upstream's external vllm/vllm-openai container (chandra_vllm requires host Docker/Podman + NVIDIA GPU, not usable in an unprivileged LXC)"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; hf extra unbundled and no Metal backend packaged"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Upstream vLLM backend requires NVIDIA CUDA; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan backend upstream"
+        }
+      }
     }
   }
 }

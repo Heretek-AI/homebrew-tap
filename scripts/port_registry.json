@@ -427,6 +427,12 @@
       "executable": "ente-io",
       "configurable": true,
       "notes": "Set with ENTE_HOST=127.0.0.1 ENTE_PORT=18101 in the service environment (launcher defaults). Embedded nginx serves the static Ente Photos app there and reverse-proxies museum API paths (and optionally local S3 bucket paths when ENTE_S3_PROXY_TARGET is set) to the internal museum listener on 127.0.0.1:8080 (ENTE_API_HOST/ENTE_API_PORT, upstream default port 8080); the static public Albums app is served on 127.0.0.1:3002 (ENTE_ALBUMS_HOST/ENTE_ALBUMS_PORT, upstream quickstart default 3002); museum metrics are patched to loopback 127.0.0.1:2112. Upstream compose exposes museum:8080, web:3000/3002 and MinIO:3200; none of the internal ports is tap-facing. Requires external PostgreSQL and S3-compatible storage plus operator-generated ENTE_KEY_ENCRYPTION/ENTE_KEY_HASH/ENTE_JWT_SECRET (never bundled). 18101 is the assigned wave54c port block (outside the former 18000-18099 range, which reserved_range now extends to 18199)."
+    },
+    "chandra-ocr": {
+      "port": 18147,
+      "executable": "chandra_app",
+      "configurable": true,
+      "notes": "Set with CHANDRA_HOST=127.0.0.1 CHANDRA_PORT=18147 in the operator env file var/chandra-ocr/chandra-ocr.env (sourced by the launchers; the formula service block also pins 127.0.0.1:18147). Upstream viewer default is 127.0.0.1:8000. The viewer has NO authentication and serves plain HTTP, so keep it loopback or front it with a TLS reverse proxy. 18147 is this wave's assigned tap port. OCR inference is external: the default vllm method needs a reachable OpenAI-compatible vLLM server (VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME) serving datalab-to/chandra-ocr-2; no vLLM server, model weights, or hf extra (torch/transformers, multi-GB) are bundled. GET /info is the local liveness probe and works without a backend."
     }
   }
 }

@@ -1996,6 +1996,64 @@ relocate_artwork_uploader_for_plex() {
 }
 relocate_artwork_uploader_for_plex
 
+# Chandra OCR standalone relocation. The Homebrew keg is the staged
+# upstream package sources under libexec/chandra, the uv.lock-pinned
+# cp312 wheels under libexec/site-packages, and three self-locating text
+# launchers (libexec/{chandra,chandra_app,chandra_vllm}). Only two baked
+# absolute paths need rewriting for a standalone host:
+#   * CHANDRA_PYTHON: the keg's python@3.12 path -> "python3.12" from
+#     PATH (the host must provide CPython 3.12; the packaged wheels are
+#     cp312 builds).
+#   * CHANDRA_VAR_DEFAULT: the keg var path -> <package>/var/chandra-ocr
+#     derived from the launcher's own real location (CHANDRA_VAR still
+#     overrides it, like LIGHTRAG_VAR).
+# Each launcher already derives libexec from readlink -f of its own path,
+# so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF incl. the site-packages extension wheels
+# (Pillow/pydantic-core/jiter/pypdfium2). The rewrites run whenever any
+# launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with lightrag/kyojin/whishper).
+relocate_chandra() {
+  local keg="$STAGE_DIR"
+  [[ -d "$keg/libexec" ]] || return 0
+  local launcher
+  local found=0
+  for launcher in chandra chandra_app chandra_vllm; do
+    if [[ -f "$keg/libexec/$launcher" ]]; then
+      found=1
+    fi
+  done
+  ((found)) || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging
+  # preserves an absolute libexec (or launcher) symlink verbatim, and
+  # `sed -i` through it would rewrite the caller's original launcher
+  # instead of the staged copy (lightrag/nutify parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  for launcher in chandra chandra_app chandra_vllm; do
+    local path="$keg/libexec/$launcher"
+    [[ -f "$path" ]] || continue
+    if [[ -L "$path" ]]; then
+      local resolved_launcher
+      resolved_launcher="$(readlink -f -- "$path")"
+      rm -f -- "$path"
+      cp -a -- "$resolved_launcher" "$path"
+    fi
+    # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+    sed -i \
+      -e 's|^CHANDRA_PYTHON=.*|CHANDRA_PYTHON="python3.12"|' \
+      -e 's|^CHANDRA_VAR_DEFAULT=.*|CHANDRA_VAR_DEFAULT="${CHANDRA_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/chandra-ocr}"|' \
+      "$path"
+    printf 'relocated: %s (standalone python/state paths)\n' "$path"
+  done
+}
+relocate_chandra
+
 relocate_claper() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/claper"

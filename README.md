@@ -422,6 +422,30 @@ brew services start cal-com   # web UI on 127.0.0.1:18020
 
 The brew service binds `127.0.0.1:18020` (`HOSTNAME`/`PORT`); upstream's Docker default is port 3000. Three environment variables are required (`DATABASE_URL`, `NEXTAUTH_SECRET`, `CALENDSO_ENCRYPTION_KEY`); `DATABASE_DIRECT_URL` defaults to `DATABASE_URL`. Set `NEXT_PUBLIC_WEBAPP_URL` in the service env file to the public URL before the first start: the launcher rewrites the build placeholder in the staged static chunks on first start only (mirroring upstream's `replace-placeholder.sh`), and fronting the loopback port with a TLS reverse proxy is the operator's job. On first launch the app redirects to `/auth/setup` to create the first admin account. Upstream's Docker `start.sh` auto-runs migrations and a deprecated E2E-only app-store seed on every boot; this build instead documents the one-time migrate command above (idempotent, re-run after upgrades) and does not bundle the deprecated seed. All Cal.com data lives in PostgreSQL; uninstalling the formula does not drop the database.
 
+### chandra-ocr
+
+**Upstream:** [datalab-to/chandra](https://github.com/datalab-to/chandra)
+**Purpose:** Chandra OCR 2: converts images and PDFs into structured Markdown, HTML, JSON layout chunks and extracted images while preserving tables, forms, handwriting, math and reading order, with a bundled CLI and zero-extra-dependency local web viewer.
+**Platforms/backends:** Linux x86_64, CPU only. Upstream publishes no release binary assets (source, PyPI wheels and Docker images only), so the formula builds from the pinned `v0.3.0` source tarball mirroring the base `pip install chandra-ocr` (no `hf` extra): the `uv.lock`-pinned base dependency closure is installed as CPython 3.12 wheels into `libexec/site-packages` with `uv --only-binary :all:`, the upstream `chandra/` package tree is staged under `libexec`, and Pillow's `libz.so.1` NEEDs are pointed at brewed `zlib-ng-compat` (Pillow's `pillow.libs/*` siblings get `$ORIGIN`). OCR inference is external; no vLLM server and no model weights are bundled.
+**Options:** None.
+**Commands:** `chandra` (upstream CLI converter), `chandra_app` (local web viewer / service), `chandra_vllm` (upstream Docker/Podman NVIDIA vLLM launcher helper).
+
+```bash
+chandra --version
+chandra_app --help
+brew services start heretek-ai/tap/chandra-ocr   # viewer on http://127.0.0.1:18147/
+curl --max-time 5 http://127.0.0.1:18147/info
+```
+
+The brew service binds `127.0.0.1:18147` (`CHANDRA_HOST`/`CHANDRA_PORT`, upstream default `127.0.0.1:8000`). The viewer has **no authentication** and speaks plain HTTP while accepting document uploads, so keep it on loopback or front it with your own TLS reverse proxy on the same host; do not expose the bind raw. All three launchers source an optional operator env file (`CHANDRA_ENV_FILE`, default `var/chandra-ocr/chandra-ocr.env`) when present; the pristine sample is `share/chandra-ocr/chandra-ocr.env.example` and is never copied automatically:
+
+```bash
+cp "$(brew --prefix)/opt/chandra-ocr/share/chandra-ocr/chandra-ocr.env.example" \
+   "$(brew --prefix)/var/chandra-ocr/chandra-ocr.env"
+chmod 600 "$(brew --prefix)/var/chandra-ocr/chandra-ocr.env"
+```
+
+Set `VLLM_API_BASE`, `VLLM_API_KEY` (or `EMPTY`) and `VLLM_MODEL_NAME` there to point at a reachable OpenAI-compatible vLLM server serving `datalab-to/chandra-ocr-2` (upstream tests `vllm/vllm-openai:v0.17.0`; first server load pulls about 10.6 GB of weights into the server's Hugging Face cache). Without a reachable server `GET /info` still answers liveness probes, but OCR uploads and `chandra` conversion fail. Keep any real API key in that mode-600 file, not in the brew-services environment file (Homebrew merges the latter into the generated systemd unit mode 0644). Not bundled: the upstream `hf` extra (`torch`, `torchvision`, `transformers`, `accelerate`; multi-GB CUDA wheels on PyPI), so the local `chandra --method hf` backend is unavailable and the `chandra_vllm` helper requires host Docker or Podman plus an NVIDIA GPU (not usable inside an unprivileged LXC); use an external vLLM server. Licence: the repository code is Apache-2.0, but the `datalab-to/chandra-ocr-2` model weights are under the modified AI Pubs OpenRAIL-M licence (`MODEL_LICENSE` in the tarball) with use restrictions and attribution/share-alike terms, and upstream states commercial self-hosting requires a licence — review before production use. The standalone package (`chandra-ocr-0.3.0-linux-x86_64.tar.zst`) carries the same launchers, package sources and cp312 wheels with the python path relocated to `python3.12` on PATH and the var tree defaulted to `<package>/var/chandra-ocr` (`CHANDRA_VAR` overrides); the host must provide CPython 3.12, glibc and a system `libz.so.1`.
 ### claper
 
 **Upstream:** [ClaperCo/Claper](https://github.com/ClaperCo/Claper)

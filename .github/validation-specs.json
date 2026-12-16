@@ -1221,6 +1221,24 @@
           "--help"
         ]
       }
+    },
+    "chandra-ocr": {
+      "binaries": [
+        "bin/chandra",
+        "bin/chandra_app",
+        "bin/chandra_vllm"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/chandra",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/chandra",
+          "--help"
+        ]
+      }
     }
   }
 }

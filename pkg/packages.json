@@ -730,6 +730,20 @@
       ],
       "libraries": [],
       "note": "Self-hosted Ente stack built from the pinned upstream commit 65a5ee938a5c790647458f9a883c1048d3b3daee tarball (no upstream release binaries; stock distribution is multi-container). The keg carries the static CGO_ENABLED=0 Go museum API server with its configurations/, 356 SQL migrations, mail-templates/ and web-templates/ trees (museum runs its golang-migrate Up on every start), plus the Next.js static exports of the Ente Photos and public Albums web apps built with Node 24 (`npm ci`, upstream build:photos and build:albums; Rust wasm32-unknown-unknown crates via rustup). A self-locating text launcher (bin/ente-io -> libexec/ente-io) supervises museum + the embedded brew nginx serving Photos+API/S3 reverse proxy on 127.0.0.1:18101 and Albums on 127.0.0.1:3002 (museum internal 127.0.0.1:8080; museum's hardcoded metrics listener patched to loopback 127.0.0.1:2112). Standalone relocation (relocate_ente_io in pkg/build-standalone.sh) rewrites the baked nginx opt-bin path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/ente-io (ENTE_VAR still overrides). The built web bundles carry ENTE_API_ORIGIN_PLACEHOLDER, rewritten to ENTE_API_ORIGIN on first start into the var tree (mirrors upstream web image entrypoint; one-shot). Requires operator-supplied PostgreSQL (ENTE_DB_USER/ENTE_DB_PASSWORD and database; nothing bundled), S3-compatible object storage (ENTE_S3_B2_EU_CEN_KEY/SECRET/ENDPOINT/REGION/BUCKET; optionally ENTE_S3_PROXY_TARGET=http://127.0.0.1:3200 to proxy bucket paths on the Photos origin via nginx), and fresh ENTE_KEY_ENCRYPTION/ENTE_KEY_HASH/ENTE_JWT_SECRET (the built-in local.yaml self-host defaults are dev placeholders and launcher refuses to boot without explicit values). The other eight upstream web apps (accounts/auth/cast/share/embed/paste/locker/memories/etc.) are NOT bundled; mobile/desktop clients talk to museum directly and upstream's quickstart enables only Photos and Albums."
+    },
+    "chandra-ocr": {
+      "formula": "chandra-ocr",
+      "repo": "datalab-to/chandra",
+      "version": "0.3.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/chandra",
+        "bin/chandra_app",
+        "bin/chandra_vllm"
+      ],
+      "libraries": [],
+      "note": "Python OCR model client + zero-extra-dependency web viewer (datalab-to/chandra v0.3.0; code Apache-2.0, model weights AI Pubs OpenRAIL-M and upstream states commercial self-hosting requires a licence). Built from the pinned source tarball: the uv.lock base dependency closure (no-dev, no hf extra) is installed as cp312 wheels into libexec/site-packages with uv --only-binary :all:, the upstream chandra/ package tree is staged under libexec/src/chandra, and three self-locating text launchers (bin/chandra CLI, bin/chandra_app viewer, bin/chandra_vllm container helper) carry baked python/var paths. Standalone relocation (relocate_chandra in pkg/build-standalone.sh) rewrites the python path to python3.12 from PATH and defaults the var tree to <package>/var/chandra-ocr (CHANDRA_VAR overrides); the host must provide CPython 3.12, a system libz.so.1 (Pillow/pypdfium2 NEEDs; the formula points them at brewed zlib-ng-compat for bottle linkage) and the glibc loader. The viewer binds 127.0.0.1:18147 by default (CHANDRA_HOST/CHANDRA_PORT; upstream default 127.0.0.1:8000) and has NO authentication: keep it loopback or front it with a TLS reverse proxy. OCR inference is external: the default vllm method requires a reachable OpenAI-compatible vLLM server configured via VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME in a mode-600 var/chandra-ocr/chandra-ocr.env sourced by the launchers; no model weights, no vLLM server, and no hf extra (torch/torchvision/transformers/accelerate) are packaged. chandra_vllm only launches the upstream Docker/Podman NVIDIA container and needs docker/podman plus an NVIDIA GPU on the host (not usable inside an unprivileged LXC). The viewer GET /info route answers for local health probes without a backend; OCR calls fail until a server is configured."
     }
   }
 }
