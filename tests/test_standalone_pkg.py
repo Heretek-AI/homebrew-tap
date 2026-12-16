@@ -7450,7 +7450,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "janitorr" ]', action)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- janitorr", workflow)
-        self.assertRegex(workflow, r"\|janitorr(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])janitorr(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("| [`janitorr`](#janitorr) |", readme)
         self.assertIn("\n### janitorr\n", readme)
