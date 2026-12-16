@@ -3150,6 +3150,47 @@ relocate_pipped() {
 }
 relocate_pipped
 
+# Brave Sync Server standalone relocation. The Homebrew keg is the static
+# Go binary (libexec/brave-sync-server.real, CGO_ENABLED=0) plus a
+# self-locating text launcher and a password-free env sample. The launcher
+# already derives the package root, libexec/ and share/ from its own real
+# path, so only the baked var default carries a Homebrew prefix:
+#   * BRAVE_SYNC_SERVER_VAR_DEFAULT: <prefix>/var/brave-sync-server ->
+#     <package>/var/brave-sync-server derived from $APP_ROOT (the launcher
+#     expands the replacement at runtime); BRAVE_SYNC_SERVER_VAR still
+#     overrides it.
+# The staged var/brave-sync-server directory is created (and made
+# owner-writable) because no post_install runs on a standalone host. The
+# rewrite runs whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with the other packages).
+relocate_brave_sync_server() {
+  local keg="$STAGE_DIR"
+  [[ "$PACKAGE" == "brave-sync-server" ]] || return 0
+  local launcher="$keg/libexec/brave-sync-server"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $APP_ROOT must reach the file literally
+  sed -i \
+    -e 's|^BRAVE_SYNC_SERVER_VAR_DEFAULT=.*|BRAVE_SYNC_SERVER_VAR_DEFAULT="$APP_ROOT/var/brave-sync-server"|' \
+    "$launcher"
+  mkdir -p "$keg/var/brave-sync-server"
+  chmod u+w -- "$keg/var" "$keg/var/brave-sync-server" 2>/dev/null || true
+  printf 'relocated: %s (standalone var path)\n' "$launcher"
+}
+relocate_brave_sync_server
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

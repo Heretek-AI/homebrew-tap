@@ -5480,6 +5480,134 @@ class TestPackagesJson(unittest.TestCase):
             for token in ("__JAVA__", "__BUN__", "__NGINX__", "__VAR__", "__CONFIG__"):
                 self.assertNotIn(token, relocated)
 
+    def test_brave_sync_server_standalone_registration_and_port(self):
+        # Brave Sync Server (brave/go-sync) publishes no release binary
+        # assets; the formula builds the pinned master commit and patches
+        # the hardcoded :8295 listener to honor GOSYNC_LISTEN_ADDR so the
+        # launcher/service binds loopback 127.0.0.1:18110. The package is
+        # a real static Go ELF plus a text launcher, so the publish jobs
+        # must NOT treat it as script-only.
+        slug = "brave-sync-server"
+        version = "0.1.21.20261106223504-git76745a6"
+        commit = "76745a639255f81c5a4a3d5093d6a3f0fa53f50e"
+        formula = (REPO_ROOT / "Formula" / f"{slug}.rb").read_text(encoding="utf-8")
+        self.assertIn(commit, formula)
+        self.assertIn(f'version "{version}"', formula)
+        self.assertIn("MPL-2.0", formula)
+        self.assertIn('inreplace "server/server.go"', formula)
+        self.assertIn("GOSYNC_LISTEN_ADDR", formula)
+        self.assertIn("127.0.0.1:18110", formula)
+        self.assertIn('pkgshare.install "schema/dynamodb/table.json"', formula)
+        self.assertIn("DynamoDB", formula)
+        self.assertIn("Redis", formula)
+
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn(slug, data["packages"])
+        entry = data["packages"][slug]
+        self.assertEqual(entry["formula"], slug)
+        self.assertEqual(entry["repo"], "brave/go-sync")
+        self.assertEqual(entry["version"], version)
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(
+            entry["binaries"],
+            ["bin/brave-sync-server", "libexec/brave-sync-server.real"],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        for needle in (
+            "relocate_brave_sync_server",
+            "GOSYNC_LISTEN_ADDR",
+            "DynamoDB",
+            "Redis",
+            "127.0.0.1:18110",
+            "CGO_ENABLED=0",
+        ):
+            self.assertIn(needle, entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"][slug]
+        self.assertEqual(pin["formula"], slug)
+        self.assertEqual(pin["repo"], "brave/go-sync")
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["track"], "commit")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], commit)
+        self.assertEqual(
+            pin["formula_sha256"],
+            hashlib.sha256(
+                (REPO_ROOT / "Formula" / f"{slug}.rb").read_bytes()
+            ).hexdigest(),
+        )
+        for excluded in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][excluded]["status"], "excluded")
+
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"][slug]
+        self.assertEqual(spec["binaries"], entry["binaries"])
+        self.assertEqual(spec["cpu"]["required_libs"], [])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/brave-sync-server", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/brave-sync-server", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"][slug]["port"], 18110)
+        self.assertIs(ports["services"][slug]["configurable"], True)
+        self.assertIn("GOSYNC_LISTEN_ADDR", ports["services"][slug]["notes"])
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18110
+        }
+        self.assertEqual(claimed, {slug: 18110})
+
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- brave-sync-server\n", workflow)
+        self.assertRegex(workflow, r"brave\-sync\-server(?:\|[A-Za-z0-9_.-]+)*\)")
+        self.assertNotIn("brave-sync-server|", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        script_only = re.search(
+            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
+            r"[^\n]*extra_args\+=\(--script-only\)",
+            composite,
+        )
+        self.assertIsNotNone(script_only)
+        self.assertNotIn(slug, script_only.group(0))
+
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_brave_sync_server()", builder)
+        self.assertRegex(builder, r"(?m)^relocate_brave_sync_server$")
+        self.assertIn("BRAVE_SYNC_SERVER_VAR_DEFAULT", builder)
+        self.assertIn("var/brave-sync-server", builder)
+
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`brave-sync-server`](#brave-sync-server) |", readme)
+        bluesky = readme.index("\n### bluesky-pds\n")
+        brave = readme.index("\n### brave-sync-server\n")
+        cal = readme.index("\n### cal-com\n")
+        self.assertLess(bluesky, brave)
+        self.assertLess(brave, cal)
+        section = readme[brave:cal]
+        self.assertIn("[brave/go-sync](https://github.com/brave/go-sync)", section)
+        self.assertIn("18110", section)
+        self.assertIn("GOSYNC_LISTEN_ADDR", section)
+        self.assertIn("MPL-2.0", section)
+        self.assertIn("DynamoDB Local", section)
+        self.assertIn("relocate_brave_sync_server", section)
+
+
 
 
 

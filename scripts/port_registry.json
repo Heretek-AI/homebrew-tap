@@ -463,6 +463,12 @@
       "executable": "pipped",
       "configurable": true,
       "notes": "Set with PIPPED_HOST=127.0.0.1 PIPPED_PORT=18158 in the service environment (launcher defaults); the launcher's nginx routes three hostnames on that one loopback port (PIPPED_FRONTEND_HOST, PIPPED_API_HOST, PIPPED_PROXY_HOST) to the internal backend (PORT in the editable etc/pipped/config.properties, default 18259; upstream has no host knob and binds all interfaces), the internal proxy on 127.0.0.1:18260 (PIPPED_PROXY_PORT) and the bg-helper on 127.0.0.1:18261 (PIPPED_BG_HELPER_PORT). Upstream Docker AIO default is one host-routed port 8080. 18158 is the wave54c assigned tap-facing port for pipped (renumbered from the earlier wave50 attempt's 18043, which error-pages now holds on main); 18101-18158 are the wave54c leaf slots and 18259-18261 are pipped's internal ports and must not be reused as tap-facing."
+    },
+    "brave-sync-server": {
+      "port": 18110,
+      "executable": "brave-sync-server",
+      "configurable": true,
+      "notes": "Set with BRAVE_SYNC_SERVER_HOST=127.0.0.1 BRAVE_SYNC_SERVER_PORT=18110 in the editable var/brave-sync-server/brave-sync-server.env (launcher defaults; GOSYNC_LISTEN_ADDR overrides both). Upstream server/server.go hardcodes port ':8295' on all interfaces with no env knob, so the formula patches that single line to read GOSYNC_LISTEN_ADDR (falling back to upstream's ':8295'); the launcher composes GOSYNC_LISTEN_ADDR from HOST:PORT and defaults loopback 127.0.0.1:18110. Requires external DynamoDB (AWS_ENDPOINT/AWS_* + TABLE_NAME, upstream schema schema/dynamodb/table.json incl. ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL parsed as an address list with no AUTH; ENV=local selects the standalone client); neither datastore is bundled by the formula, while the LXC installer provisions DynamoDB Local and loopback Redis in-container. Upstream default is all interfaces on 8295."
     }
   }
 }

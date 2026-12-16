@@ -3138,6 +3138,44 @@
           "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no Vulkan backend upstream"
         }
       }
+    },
+    "brave-sync-server": {
+      "formula": "brave-sync-server",
+      "remote": "https://github.com/brave/go-sync.git",
+      "repo": "brave/go-sync",
+      "branch": "master",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "4920551866f2fe172d1f15b3df5e35d90e69af68630e8831e5bae0411888e229",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "76745a639255f81c5a4a3d5093d6a3f0fa53f50e",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go sync server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go sync server; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go sync server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go sync server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

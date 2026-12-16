@@ -811,6 +811,19 @@
       ],
       "libraries": [],
       "note": "Privacy-friendly YouTube frontend (TeamPiped/Piped + Piped-Backend + piped-proxy + bg-helper-server at pinned commits; upstream publishes no releases or binaries, only rolling :latest Docker images) built from source following the upstream Dockerfiles: Java 21 backend shadowJar (Gradle wrapper), Vue/Vite frontend built with pnpm (VITE_PIPED_API and VITE_PIPED_PROXY baked as placeholder tokens the launcher rewrites to PIPPED_API_URL/PIPPED_PROXY_URL per install in a var copy), Rust piped-proxy (cargo install --locked), and the Bun bg-helper bundle (upstream hardcoded 0.0.0.0:3000 listen patched at build to loopback BG_HELPER_PORT). One launcher supervises all four plus an nginx router mirroring upstream's AIO host topology (frontend/API/proxy hostnames on one loopback port). PostgreSQL is required and external (Liquibase migrations run at backend startup; edit the copied config.properties). Relocation (relocate_pipped in pkg/build-standalone.sh) rewrites the baked java/bun/nginx paths to PATH names (host must provide OpenJDK 21+, Bun and nginx) and defaults var/config to <package>/var/pipped; the backend's internal PORT (default 18259) binds all interfaces upstream-side, so restrict it with a host firewall. Ports: tap-facing nginx 127.0.0.1:18158 (PIPPED_HOST/PIPPED_PORT), internal proxy 127.0.0.1:18260, bg-helper 127.0.0.1:18261. The Rust proxy is the only ELF payload (system libraries only; $ORIGIN rpath in the standalone tarball)."
+    },
+    "brave-sync-server": {
+      "formula": "brave-sync-server",
+      "repo": "brave/go-sync",
+      "version": "0.1.21.20261106223504-git76745a6",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/brave-sync-server",
+        "libexec/brave-sync-server.real"
+      ],
+      "libraries": [],
+      "note": "Brave Sync Server v2 (brave/go-sync, MPL-2.0) built from the pinned master commit 76745a639255 (2026-11-06, go.mod Go 1.25; upstream publishes no release binary assets and its latest tag v0.1.21 is from 2023) with CGO_ENABLED=0 as a statically linked Go ELF, mirroring the upstream Dockerfile's go build and server.version/commit ldflags. The formula patches the single hardcoded listener line in server/server.go (port := \":8295\", all interfaces, no env knob) to honor GOSYNC_LISTEN_ADDR (defaulting to upstream ':8295'); the self-locating text launcher ships in libexec/brave-sync-server with bin/brave-sync-server as the symlink, defaults to loopback 127.0.0.1:18110 via BRAVE_SYNC_SERVER_HOST/BRAVE_SYNC_SERVER_PORT (or GOSYNC_LISTEN_ADDR), seeds the mode-0600 env file under <package>/var/brave-sync-server/brave-sync-server.env from the pkgshare sample on first start only, and provides read-only --help/--version. Standalone relocation (relocate_brave_sync_server in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/brave-sync-server and creates the staged var directory. No ROCm/GPU libraries; the static binary needs no host dynamic libraries. Requires external DynamoDB (AWS_ENDPOINT/AWS_REGION/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY + TABLE_NAME, table schema schema/dynamodb/table.json with ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL comma-separated host:port list, no AUTH; ENV=local for standalone client), both unbundled; the server speaks plain HTTP and has no admin UI or default credentials (Brave clients sign their own ed25519 tokens)."
     }
   }
 }
