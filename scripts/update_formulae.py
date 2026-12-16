@@ -595,8 +595,13 @@ def update_builder_formula_content(
 def generic_asset_role(filename: str) -> str:
     """Normalize a GitHub release asset filename into a version-independent role."""
     name = _ARCHIVE_SUFFIX_RE.sub("", filename)
-    # Strip semver-like tokens such as v0.4.8, 0.7.5, 2.2.0
-    name = re.sub(r"(?:^|-)v?\d+\.\d+(?:\.\d+)*(?:-[0-9a-zA-Z.]+)?(?=-|$)", "", name)
+    # Strip semver-like tokens such as v0.4.8, 0.7.5, 2.2.0, including a
+    # trailing numeric build number (iTop ships iTop-3.3.0-1-21956.zip and
+    # iTop-3.3.0-2-21957.zip: without the build-number strip the roles
+    # differ and the targeted updater keeps the stale URL).
+    name = re.sub(
+        r"(?:^|-)v?\d+\.\d+(?:\.\d+)*(?:-[0-9a-zA-Z.]+)?(?:-\d+)?(?=-|$)", "", name
+    )
     return re.sub(r"-{2,}", "-", name).strip("-").lower()
 
 
@@ -644,6 +649,18 @@ def _replace_release_assets_for_repo(
         )
 
     updated = _RELEASE_URL_PAIR_RE.sub(replacer, content)
+    if matched_count > 0:
+        # Advance an existing explicit version line to the release
+        # version (iTop pins version "3.3.0-1" next to its release-asset
+        # URL: a bare URL+sha rewrite would leave the formula claiming
+        # the old version while serving the new asset). Versionless
+        # formulae stay versionless; unmatched content is untouched.
+        updated, _ = re.subn(
+            r'version\s+"[^"]+"',
+            f'version "{_release_version(tag_name)}"',
+            updated,
+            count=1,
+        )
     return updated, matched_count
 
 

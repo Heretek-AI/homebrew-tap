@@ -828,6 +828,22 @@
           "--help"
         ]
       }
+    },
+    "itop": {
+      "binaries": [
+        "bin/itop"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/itop",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/itop",
+          "--help"
+        ]
+      }
     }
   }
 }
