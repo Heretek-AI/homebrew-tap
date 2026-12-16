@@ -211,9 +211,16 @@ replacing the Docker-DNS proxy target logic in the nginx template
 (`resolver 127.0.0.11`, `"${M3U_PROXY_NGINX_TARGET}"`) — more
 evidence that the loopback service would be a new deployment
 upstream does not define, not a configuration of theirs. This is
-compounding, not the sole blocker: loopback-only services with
-reverse-proxy caveats are precedented (`pgbackweb`,
-`bluesky-pds`).
+compounding, not the sole blocker: a loopback-only service with
+a reverse-proxy caveat is precedented (`pgbackweb` binds
+`127.0.0.1:18015` via `PBW_LISTEN_HOST`). `bluesky-pds` is not
+that precedent — per CONTRIBUTING.md, when an upstream binary
+exposes no host control the tap keeps the documented command and
+records the limitation, so `bluesky-pds` binds all interfaces on
+18017 behind its documented reverse-proxy and firewall fronting.
+M3U Editor matches neither case: its `0.0.0.0` binds are the
+by-design LAN-player shape, not a missing host knob, so the
+exception does not apply here.
 
 ### 6. License fields contradict each other in-tree
 
@@ -270,9 +277,15 @@ images `sparkison/m3u-editor:0.14.9` and
    (hardware acceleration available), separate Redis, shared
    internal network; persistent `./data` → `/var/www/config`,
    `pgdata` volume, `./storage` → uploaded assets; operator
-   secrets (`M3U_PROXY_TOKEN`, `PG_PASSWORD`) generated into a
-   `0600` env file, never committed; app port published for LAN
-   players by design; healthchecks on `/up` (editor) and the
+   secrets (`M3U_PROXY_TOKEN`, `PG_PASSWORD`, `REDIS_PASSWORD`)
+   generated into a `0600` env file, never committed — without it
+   Redis falls back to upstream's documented `changeme`
+   (`--requirepass ${REDIS_PASSWORD:-changeme}`, reachable from
+   every container on the shared internal network); app port
+   published for LAN players by design, but only after the
+   operator changes the default `admin` / `admin` login
+   (upstream documents it for v0.8.x+ with no forced rotation);
+   healthchecks on `/up` (editor) and the
    proxy `/health` endpoint as upstream defines them.
 2. **All-in-one (`docker-compose.aio.yml`):** single
    `sparkison/m3u-editor:0.14.9` container (embedded PostgreSQL,
