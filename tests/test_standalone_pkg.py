@@ -1675,6 +1675,121 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(script_only)
         self.assertNotIn("error-pages", script_only.group(0))
 
+    def test_xwiki_standalone_registration_and_pinned_source(self):
+        # XWiki is a Java web application: the formula installs the
+        # pinned Maven distribution WAR pre-extracted, Apache Tomcat
+        # 10.1.63, the PostgreSQL JDBC driver, and a self-locating
+        # bin/xwiki launcher. The standalone registry entry must match
+        # that pin: the launcher binary, loopback port 18121, the
+        # external PostgreSQL requirement (DB_PASSWORD etc.), Java 25
+        # on the standalone host, and the script-only publish wiring.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("xwiki", data["packages"])
+        entry = data["packages"]["xwiki"]
+        formula = (REPO_ROOT / "Formula" / "xwiki.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "xwiki")
+        self.assertEqual(entry["repo"], "xwiki/xwiki-platform")
+        self.assertEqual(entry["version"], "18.10.1")
+        self.assertEqual(entry["binaries"], ["bin/xwiki"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertRegex(
+            formula,
+            r'url "[^"]*/18\.10\.1/xwiki-platform-distribution-war-18\.10\.1\.war"',
+        )
+        self.assertIn("xwiki-platform-distribution-war-18.10.1.war", formula)
+        self.assertIn(
+            "fb3930561487e3bf456c969858ae874608fa2362ac58ae40be606841b24a7f8e",
+            formula,
+        )
+        self.assertIn('license "LGPL-2.1-or-later"', formula)
+        self.assertIn('depends_on "openjdk@25"', formula)
+        self.assertIn("apache-tomcat-10.1.63.tar.gz", formula)
+        self.assertIn(
+            "3672298a13a4ae32ea0608cf90a570e1ee1b7301395af088178dc5c91383d72a",
+            formula,
+        )
+        self.assertIn("postgresql-42.7.15.jar", formula)
+        self.assertIn(
+            "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881",
+            formula,
+        )
+        self.assertIn("DB_PASSWORD", formula)
+        self.assertIn("127.0.0.1:18121", formula)
+        self.assertRegex(formula, r'XWIKI_PORT:\s*"18121"')
+        self.assertRegex(formula, r"XWIKI_PORT:-\d+")
+        self.assertIn("18121", entry["note"])
+        self.assertIn("DB_PASSWORD", entry["note"])
+        self.assertIn("PostgreSQL", entry["note"])
+        self.assertIn("Java 25", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["xwiki"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["xwiki"]["formula"])
+        self.assertEqual(pins["packages"]["xwiki"]["branch"], "master")
+        self.assertEqual(
+            pins["packages"]["xwiki"]["remote"],
+            "https://github.com/xwiki/xwiki-platform.git",
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["xwiki"]["binaries"], ["bin/xwiki"])
+        self.assertEqual(
+            specs["formulas"]["xwiki"]["cpu"]["version_cmd"],
+            ["bin/xwiki", "--version"],
+        )
+        self.assertEqual(
+            specs["formulas"]["xwiki"]["cpu"]["help_cmd"], ["bin/xwiki", "--help"]
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["xwiki"]["port"]), 18121)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18121
+        }
+        self.assertEqual(claimed, {"xwiki": 18121})
+        # The listed binary is a shell launcher over the Java/Tomcat
+        # payload (no ELF), so the publish job must build it
+        # --script-only and relocate both baked paths.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "xwiki" ]', composite)
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^\s+- xwiki\s*$")
+        self.assertRegex(workflow, r"claper(?:\|[A-Za-z0-9_.-]+)*\|xwiki(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertIn("xwiki", workflow.splitlines()[23])
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_xwiki()", builder)
+        self.assertIn('XWIKI_JAVA="${XWIKI_JAVA:-java}"', builder)
+        self.assertIn('XWIKI_VAR="${XWIKI_VAR:-$XWIKI_ROOT/var/xwiki}"', builder)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`xwiki`](#xwiki) |", readme)
+        whishper = readme.index("\n### whishper\n")
+        xwiki = readme.index("\n### xwiki\n")
+        yac = readme.index("\n### yac-reader-library\n")
+        self.assertLess(whishper, xwiki)
+        self.assertLess(xwiki, yac)
+        section = readme[xwiki:yac]
+        self.assertIn(
+            "[xwiki/xwiki-platform](https://github.com/xwiki/xwiki-platform)", section
+        )
+        self.assertIn("18121", section)
+        self.assertIn("DB_PASSWORD", section)
+
     def test_claper_standalone_registration_and_pinned_source(self):
         # Claper installs a from-source Elixir release (OTP 28 pin,
         # bundled ERTS) built from the pinned v3.3.0 tarball; unlike
@@ -10972,6 +11087,92 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 extracted,
             )
             self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_xwiki_symlinked_bin_rejected(self):
+        # Parity with peergos: a symlinked bin/ must fail before sed
+        # rewrites the caller's original launcher through the link.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_bin = tmp / "real-bin"
+            real_bin.mkdir()
+            original = (
+                "#!/bin/bash\n"
+                'XWIKI_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
+                'XWIKI_VAR="/opt/brew/var/xwiki"\n'
+            )
+            (real_bin / "xwiki").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "xwiki",
+                    "--version",
+                    "18.10.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            self.assertEqual((real_bin / "xwiki").read_text(encoding="utf-8"), original)
+
+    def test_relocate_xwiki_symlinked_launcher_materialized(self):
+        # Parity with peergos/openregex: a symlinked bin/xwiki launcher
+        # is replaced by a private copy before the sed edit, and both
+        # baked Homebrew paths are relocated in the extracted package.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_launcher = tmp / "real-xwiki"
+            original = (
+                "#!/bin/bash\n"
+                'XWIKI_VERSION="18.10.1"\n'
+                'XWIKI_JAVA="${XWIKI_JAVA:-/opt/brew/opt/openjdk@25/bin/java}"\n'
+                'XWIKI_VAR="${XWIKI_VAR:-/opt/brew/var/xwiki}"\n'
+            )
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "bin" / "xwiki").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "xwiki",
+                    "--version",
+                    "18.10.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "bin" / "xwiki").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('XWIKI_JAVA="${XWIKI_JAVA:-java}"', extracted)
+            self.assertIn('XWIKI_VAR="${XWIKI_VAR:-$XWIKI_ROOT/var/xwiki}"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
 
 
 

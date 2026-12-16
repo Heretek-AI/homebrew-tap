@@ -571,6 +571,36 @@
       "libraries": [],
       "note": "Brave Sync Server v2 (brave/go-sync, MPL-2.0) built from the pinned master commit 76745a639255 (2026-11-06, go.mod Go 1.25; upstream publishes no release binary assets and its latest tag v0.1.21 is from 2023) with CGO_ENABLED=0 as a statically linked Go ELF, mirroring the upstream Dockerfile's go build and server.version/commit ldflags. The formula patches the single hardcoded listener line in server/server.go (port := \":8295\", all interfaces, no env knob) to honor GOSYNC_LISTEN_ADDR (defaulting to upstream ':8295'); the self-locating text launcher ships in libexec/brave-sync-server with bin/brave-sync-server as the symlink, defaults to loopback 127.0.0.1:18110 via BRAVE_SYNC_SERVER_HOST/BRAVE_SYNC_SERVER_PORT (or GOSYNC_LISTEN_ADDR), seeds the mode-0600 env file under <package>/var/brave-sync-server/brave-sync-server.env from the pkgshare sample on first start only, and provides read-only --help/--version. Standalone relocation (relocate_brave_sync_server in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/brave-sync-server and creates the staged var directory. No ROCm/GPU libraries; the static binary needs no host dynamic libraries. Requires external DynamoDB (AWS_ENDPOINT/AWS_REGION/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY + TABLE_NAME, table schema schema/dynamodb/table.json with ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL comma-separated host:port list, no AUTH; ENV=local for standalone client), both unbundled; the server speaks plain HTTP and has no admin UI or default credentials (Brave clients sign their own ed25519 tokens)."
     },
+    "gerbera": {
+      "formula": "gerbera",
+      "repo": "gerbera/gerbera",
+      "version": "3.3.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/gerbera",
+        "libexec/gerbera.real"
+      ],
+      "libraries": [
+        "lib/libupnp.so.22",
+        "lib/libixml.so.22",
+        "lib/libspdlog.so.1.17",
+        "lib/libfmt.so.12",
+        "lib/libjsoncpp.so.27",
+        "lib/libpugixml.so.1",
+        "lib/libduktape.so.207",
+        "lib/libtag.so.2",
+        "lib/libmagic.so.1",
+        "lib/libexif.so.12",
+        "lib/libebml.so.5",
+        "lib/libmatroska.so.7",
+        "lib/libicui18n.so.79",
+        "lib/libicuio.so.79",
+        "lib/libicuuc.so.79",
+        "lib/libicudata.so.79"
+      ],
+      "note": "C++ UPnP/DLNA media server built from the pinned v3.3.0 source tarball with CMake (upstream publishes no Linux/macOS binary release assets; Docker images are upstream's binary distribution). Built with pupnp/libupnp, SQLite storage, TagLib, libexif, libmagic, libmatroska/libebml, duktape scripting, curl and ICU; MySQL/PostgreSQL storage, libexiv2, ffmpeg/libavcodec, wavpack, ffmpegthumbnailer, LastFM, libzippp/ZIP package download, libsystemd and npupnp are not compiled. The self-locating launcher seeds the editable config on first run at <package>/var/gerbera/config.xml (mode 600, loopback 127.0.0.1:18107, accounts enabled with a generated 64-hex admin password; the pkgshare copy is the pristine sample carrying the generate marker and grb_udn_auto UDN) and exports GERBERA_DATADIR=<package>/share/gerbera for the bundled sqlite3.sql/JS data. Standalone relocation (relocate_gerbera in pkg/build-standalone.sh) rewrites the launcher's baked keg libexec/sample/var paths and the sample's opt/keg roots to package-relative tokens/paths and bundles the Homebrew-linked library closure listed in libraries from the dep kegs. The host must provide libcurl.so.4, libsqlite3.so.0, libuuid.so.1, zlib, glibc and libstdc++ on the loader path (Debian libcurl4/libsqlite3-0/libuuid1/zlib1g or equivalent). SSDP discovery uses UDP 1900 and a loopback bind is local-only; for LAN UPnP clients set <ip> to a specific LAN interface address (Gerbera cannot bind 0.0.0.0) and front public UI access with your own TLS reverse proxy. SQLite database gerbera.db and a generated UDN live under <package>/var/gerbera. CPU only; no ROCm/GPU libraries."
+    },
     "huly": {
       "formula": "huly",
       "repo": "hcengineering/huly-selfhost",
@@ -897,35 +927,17 @@
       "libraries": [],
       "note": "Drupal 10.6 farm record keeping web application installed from upstream's prebuilt farmOS-3.5.13.tar.gz release asset (web/ with Drupal core 10.6.23, the farm profile and contrib modules/themes, plus the Composer vendor/ tree and Drush 12.5.3, staged under libexec/farmos-app). Text launcher (bin/farmos -> libexec/farmos, no ELF anywhere in the keg so the publish job builds it --script-only) supervises nginx + php-fpm and provides a drush subcommand; it copies the codebase into the writable state tree FARMOS_VAR/app and keeps web/sites at FARMOS_VAR/sites via a relative symlink so settings.php, public files and private files survive updates. Standalone relocation (relocate_farmos in pkg/build-standalone.sh) rewrites the baked php/php-fpm/nginx paths to php, php-fpm and nginx from PATH and defaults state to <package>/var/farmos. The host must provide PHP 8.1+ (8.3 recommended, matching the upstream Docker image) with pdo_pgsql/pdo_mysql/pdo_sqlite, gd, xml, curl, mbstring, zip, bcmath, exif and intl, php-fpm and nginx; the optional GEOS PHP extension is not bundled. A database is external and not bundled (PostgreSQL >= 12 with pg_trgm recommended, MariaDB/MySQL or SQLite supported): create the database/user, write sites/default/settings.php (mode 0600) and run `farmos drush site:install farm` once (or use the web installer). Defaults to 127.0.0.1:18130 (FARMOS_HOST/FARMOS_PORT; upstream Docker default port 80); plain HTTP only, front with a TLS reverse proxy. Schedule `farmos drush cron` yourself and run `farmos drush updatedb -y` after upgrades."
     },
-    "gerbera": {
-      "formula": "gerbera",
-      "repo": "gerbera/gerbera",
-      "version": "3.3.0",
+    "xwiki": {
+      "formula": "xwiki",
+      "repo": "xwiki/xwiki-platform",
+      "version": "18.10.1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
-        "bin/gerbera",
-        "libexec/gerbera.real"
+        "bin/xwiki"
       ],
-      "libraries": [
-        "lib/libupnp.so.22",
-        "lib/libixml.so.22",
-        "lib/libspdlog.so.1.17",
-        "lib/libfmt.so.12",
-        "lib/libjsoncpp.so.27",
-        "lib/libpugixml.so.1",
-        "lib/libduktape.so.207",
-        "lib/libtag.so.2",
-        "lib/libmagic.so.1",
-        "lib/libexif.so.12",
-        "lib/libebml.so.5",
-        "lib/libmatroska.so.7",
-        "lib/libicui18n.so.79",
-        "lib/libicuio.so.79",
-        "lib/libicuuc.so.79",
-        "lib/libicudata.so.79"
-      ],
-      "note": "C++ UPnP/DLNA media server built from the pinned v3.3.0 source tarball with CMake (upstream publishes no Linux/macOS binary release assets; Docker images are upstream's binary distribution). Built with pupnp/libupnp, SQLite storage, TagLib, libexif, libmagic, libmatroska/libebml, duktape scripting, curl and ICU; MySQL/PostgreSQL storage, libexiv2, ffmpeg/libavcodec, wavpack, ffmpegthumbnailer, LastFM, libzippp/ZIP package download, libsystemd and npupnp are not compiled. The self-locating launcher seeds the editable config on first run at <package>/var/gerbera/config.xml (mode 600, loopback 127.0.0.1:18107, accounts enabled with a generated 64-hex admin password; the pkgshare copy is the pristine sample carrying the generate marker and grb_udn_auto UDN) and exports GERBERA_DATADIR=<package>/share/gerbera for the bundled sqlite3.sql/JS data. Standalone relocation (relocate_gerbera in pkg/build-standalone.sh) rewrites the launcher's baked keg libexec/sample/var paths and the sample's opt/keg roots to package-relative tokens/paths and bundles the Homebrew-linked library closure listed in libraries from the dep kegs. The host must provide libcurl.so.4, libsqlite3.so.0, libuuid.so.1, zlib, glibc and libstdc++ on the loader path (Debian libcurl4/libsqlite3-0/libuuid1/zlib1g or equivalent). SSDP discovery uses UDP 1900 and a loopback bind is local-only; for LAN UPnP clients set <ip> to a specific LAN interface address (Gerbera cannot bind 0.0.0.0) and front public UI access with your own TLS reverse proxy. SQLite database gerbera.db and a generated UDN live under <package>/var/gerbera. CPU only; no ROCm/GPU libraries."
+      "libraries": [],
+      "note": "Java enterprise wiki platform (XWiki Platform 18.10.1): script-only text keg with no ELF. The formula installs the pinned upstream xwiki-platform-distribution-war-18.10.1.war (Maven, sha256 fb393056...) pre-extracted under libexec/xwiki/webapps/ROOT, the PostgreSQL JDBC 42.7.15 driver in WEB-INF/lib, Apache Tomcat 10.1.63 as the read-only CATALINA_HOME under libexec/tomcat, and a self-locating bin/xwiki launcher; the pristine PostgreSQL hibernate.cfg.xml sample is under share/xwiki. Standalone relocation (relocate_xwiki in pkg/build-standalone.sh) rewrites XWIKI_JAVA to PATH-resolved java (the host must provide Java 25, e.g. Debian openjdk-25-jre-headless, or set XWIKI_JAVA) and XWIKI_VAR to <package>/var/xwiki. An external PostgreSQL database and role are required (no database server is bundled; only the PostgreSQL JDBC driver is packaged): supply DB_PASSWORD plus optional DB_HOST (127.0.0.1), DB_PORT (5432), DB_DATABASE (xwiki), DB_USER (xwiki), JDBC_PARAMS (default ?); the launcher fails closed naming DB_PASSWORD before creating any state. Tomcat binds XWIKI_HOST:XWIKI_PORT (default 127.0.0.1:18121; upstream Tomcat default 0.0.0.0:8080) in plain HTTP; front it with a TLS reverse proxy for non-loopback use. The launcher deploys the webapp under XWIKI_VAR/tomcat, seeds editable hibernate.cfg.xml/xwiki.cfg/xwiki.properties under XWIKI_VAR/data (mode 0600, preserved across upgrades) and seeds XWiki's permanentDirectory to XWIKI_VAR/data; first browser visit opens the Distribution Wizard to create the admin user. LibreOffice (office-document conversion) is not bundled; licence LGPL-2.1-or-later."
     }
   }
 }

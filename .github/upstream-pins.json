@@ -2453,6 +2453,44 @@
         }
       }
     },
+    "gerbera": {
+      "formula": "gerbera",
+      "remote": "https://github.com/gerbera/gerbera.git",
+      "repo": "gerbera/gerbera",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "add72d5a073e4b9c436cdeb979f9d5b1479da6107128e335834757f1305d75cd",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v3.3.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C++ UPnP media server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "CPU-only C++ UPnP media server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "CPU-only C++ UPnP media server; no Vulkan backend upstream"
+        }
+      }
+    },
     "huly": {
       "formula": "huly",
       "remote": "https://github.com/hcengineering/huly-selfhost.git",
@@ -3405,14 +3443,14 @@
         }
       }
     },
-    "gerbera": {
-      "formula": "gerbera",
-      "remote": "https://github.com/gerbera/gerbera.git",
-      "repo": "gerbera/gerbera",
+    "xwiki": {
+      "formula": "xwiki",
+      "remote": "https://github.com/xwiki/xwiki-platform.git",
+      "repo": "xwiki/xwiki-platform",
       "branch": "master",
       "track": "release",
-      "timeout_minutes": 60,
-      "formula_sha256": "add72d5a073e4b9c436cdeb979f9d5b1479da6107128e335834757f1305d75cd",
+      "timeout_minutes": 180,
+      "formula_sha256": "826c12bcd751c469adbb98d114f1fec578cc82c6efcc18c4d4288811c0b00076",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -3421,25 +3459,25 @@
           "runner": "hosted-linux",
           "bottle_tag": "x86_64_linux",
           "hw_validate": false,
-          "last_built_commit": "v3.3.0",
+          "last_built_commit": "xwiki-platform-18.10.1",
           "last_rocm_stamp": null,
           "last_success_at": null
         },
         "cuda": {
           "status": "excluded",
-          "reason": "C++ UPnP media server; no CUDA backend upstream"
+          "reason": "Java web application (Tomcat + XWiki WAR); no CUDA backend upstream"
         },
         "metal": {
           "status": "excluded",
-          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+          "reason": "Java web application (Tomcat + XWiki WAR); no Metal backend upstream"
         },
         "rocm": {
           "status": "excluded",
-          "reason": "CPU-only C++ UPnP media server; no ROCm backend upstream"
+          "reason": "Java web application (Tomcat + XWiki WAR); no ROCm backend upstream"
         },
         "vulkan": {
           "status": "excluded",
-          "reason": "CPU-only C++ UPnP media server; no Vulkan backend upstream"
+          "reason": "Java web application (Tomcat + XWiki WAR); no Vulkan backend upstream"
         }
       }
     }

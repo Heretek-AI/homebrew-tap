@@ -356,6 +356,12 @@
       "configurable": true,
       "notes": "Set with BRAVE_SYNC_SERVER_HOST=127.0.0.1 BRAVE_SYNC_SERVER_PORT=18110 in the editable var/brave-sync-server/brave-sync-server.env (launcher defaults; GOSYNC_LISTEN_ADDR overrides both). Upstream server/server.go hardcodes port ':8295' on all interfaces with no env knob, so the formula patches that single line to read GOSYNC_LISTEN_ADDR (falling back to upstream's ':8295'); the launcher composes GOSYNC_LISTEN_ADDR from HOST:PORT and defaults loopback 127.0.0.1:18110. Requires external DynamoDB (AWS_ENDPOINT/AWS_* + TABLE_NAME, upstream schema schema/dynamodb/table.json incl. ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL parsed as an address list with no AUTH; ENV=local selects the standalone client); neither datastore is bundled by the formula, while the LXC installer provisions DynamoDB Local and loopback Redis in-container. Upstream default is all interfaces on 8295."
     },
+    "gerbera": {
+      "port": 18107,
+      "executable": "gerbera",
+      "configurable": true,
+      "notes": "Set in the editable var/gerbera/config.xml (`<ip>127.0.0.1</ip>`, `<port>18107</port>`; the pkgshare copy is the pristine packaged sample, and the launcher seeds the editable copy on first run with a generated admin password, mode 600); the brew service runs the launcher which passes -c var/gerbera/config.xml. Upstream Gerbera documents ports >=49152 and defaults to an auto-selected port on a network interface, but libupnp 22.4.1 removed the >=49152 restriction and this pinned 3.3.0 build binds 127.0.0.1:18107 (verified). UI accounts are enabled (admin + generated password). SSDP discovery uses UDP 1900 and a loopback bind does not advertise on the LAN; set <ip> to a specific LAN interface address (Gerbera cannot bind 0.0.0.0). 18107 is the second-wave tap assignment for ProxmoxVE issue #553 (wave54c, 18000-18199 reserved range)."
+    },
     "huly": {
       "port": 18119,
       "executable": "huly",
@@ -506,11 +512,11 @@
       "configurable": true,
       "notes": "Set with FARMOS_HOST=127.0.0.1 FARMOS_PORT=18130 in the service environment (launcher defaults; the embedded nginx frontend proxies PHP to a php-fpm Unix socket under var/farmos/run, so no extra TCP port is opened). Upstream farmos/farmos Docker image serves Apache on port 80. Requires an external PostgreSQL/MariaDB/SQLite database (not bundled) and operator-provisioned web/sites state (settings.php, files). Port 18130 assigned by wave54c (reserved range extended to 18000-18199)."
     },
-    "gerbera": {
-      "port": 18107,
-      "executable": "gerbera",
+    "xwiki": {
+      "port": 18121,
+      "executable": "xwiki",
       "configurable": true,
-      "notes": "Set in the editable var/gerbera/config.xml (`<ip>127.0.0.1</ip>`, `<port>18107</port>`; the pkgshare copy is the pristine packaged sample, and the launcher seeds the editable copy on first run with a generated admin password, mode 600); the brew service runs the launcher which passes -c var/gerbera/config.xml. Upstream Gerbera documents ports >=49152 and defaults to an auto-selected port on a network interface, but libupnp 22.4.1 removed the >=49152 restriction and this pinned 3.3.0 build binds 127.0.0.1:18107 (verified). UI accounts are enabled (admin + generated password). SSDP discovery uses UDP 1900 and a loopback bind does not advertise on the LAN; set <ip> to a specific LAN interface address (Gerbera cannot bind 0.0.0.0). 18107 is the second-wave tap assignment for ProxmoxVE issue #553 (wave54c, 18000-18199 reserved range)."
+      "notes": "Set with XWIKI_HOST=127.0.0.1 XWIKI_PORT=18121 in the service environment (launcher defaults match and render CATALINA_BASE/conf/server.xml; upstream Tomcat default binds 0.0.0.0:8080). 18121 is this wave's assigned tap-facing port; the external PostgreSQL default 127.0.0.1:5432 is not tap-facing. The launcher also honours XWIKI_VAR (default var/xwiki) and DB_HOST/DB_PORT/DB_DATABASE/DB_USER/DB_PASSWORD for the external database."
     }
   }
 }

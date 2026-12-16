@@ -944,6 +944,51 @@ relocate_grimmory
 # 7z resolves from PATH on the standalone host (host p7zip). The
 # rewrites run whenever the launcher exists, for kegs built under
 # any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+
+# XWiki standalone relocation. The Homebrew keg is the pre-extracted
+# XWiki WAR under libexec/xwiki/webapps/ROOT, the pinned Apache Tomcat
+# distribution under libexec/tomcat (no ELF anywhere) and a
+# self-locating bin/xwiki shell launcher; the launcher already derives
+# XWIKI_ROOT from its own real location, which is identical in the keg
+# and standalone layouts. Only two baked Homebrew paths need rewriting
+# for a standalone host:
+#   * XWIKI_JAVA: the keg-only openjdk@25 opt-bin path -> "java" from
+#     PATH (the host must provide Java 25, e.g. Debian
+#     openjdk-25-jre-headless; XWIKI_JAVA still overrides it at runtime).
+#   * XWIKI_VAR: the keg var path -> <package>/var/xwiki derived from
+#     XWIKI_ROOT (XWIKI_VAR still overrides it; the ProxmoxVE installer
+#     sets XWIKI_VAR outside the versioned keg).
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/peergos).
+relocate_xwiki() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/bin/xwiki"
+  [[ -f "$launcher" ]] || return 0
+  # Reject a symlinked bin/ before editing (peergos parity): `cp -a`
+  # staging preserves an absolute bin link verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Ordinary kegs install a real bin/ dir.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  # Materialize a symlinked launcher before editing (openregex/peergos
+  # parity): only the staged copy is ever modified.
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # ${...} must reach the file literally
+  sed -i \
+    -e 's|^XWIKI_JAVA=.*|XWIKI_JAVA="${XWIKI_JAVA:-java}"|' \
+    -e 's|^XWIKI_VAR=.*|XWIKI_VAR="${XWIKI_VAR:-$XWIKI_ROOT/var/xwiki}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone java/state paths)\n' "$launcher"
+}
+relocate_xwiki
+
 relocate_gamevault() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/gamevault"
