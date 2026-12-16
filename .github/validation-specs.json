@@ -549,6 +549,22 @@
         ]
       }
     },
+    "overtalkerr": {
+      "binaries": [
+        "bin/overtalkerr"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/overtalkerr",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/overtalkerr",
+          "--help"
+        ]
+      }
+    },
     "lightrag": {
       "binaries": [
         "bin/lightrag-server"
