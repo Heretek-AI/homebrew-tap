@@ -27,10 +27,11 @@ class Openregex < Formula
   # Perl, POSIX/GNU, Vim, V8) plus PostgreSQL/MySQL-backed workers and an
   # optional AI worker. Upstream publishes only Docker images
   # (sunnev/openregex-*) and per-component git tags; there are no binary
-  # release assets and no unified release tag. The pinned commit is the
-  # tree where the apps/openregex-frontend@2.3.0 and
-  # apps/openregex-backend@2.3.1 tags coincide (identical trees), so the
-  # component versions below are the ones in that tree.
+  # release assets and no unified release tag. The component tags
+  # (apps/openregex-frontend@2.3.0 and apps/openregex-backend@2.3.1)
+  # both resolve to 85f0a80; the pinned commit 65d5233 is one commit
+  # ahead and differs only in docker-compose.yml, so the component
+  # versions below are the ones in that tree (unchanged).
   #
   # This formula bundles the three pieces that share this tap's Python/
   # Node/nginx stack and supervises them from one launcher, mirroring the
