@@ -47,9 +47,11 @@ class Tldraw < Formula
   #     assets under base64url-encoded file names instead of joining the
   #     request-supplied id directly onto the directory, which would let a
   #     crafted /uploads/<id> escape the assets directory.
-  #   * src/client/App.tsx uses same-origin API/WebSocket URLs
-  #     (WORKER_URL = "") instead of the dev host http://localhost:5858,
-  #     and the HTML title is "tldraw".
+  #   * src/client/App.tsx uses absolute same-origin API/WebSocket URLs
+  #     (WORKER_URL = window.location.origin) instead of the dev host
+  #     http://localhost:5858, and the HTML title is "tldraw". The
+  #     absolute origin is required because @tldraw/sync parses the sync
+  #     URI with new URL(uri) and picks ws:/wss: from its scheme.
   # The template is server-rendered nowhere: the Vite build emits a static
   # index.html + assets/ bundle under src/client/dist and the Fastify
   # process serves both that bundle and /connect, /uploads, /unfurl from
@@ -229,8 +231,9 @@ class Tldraw < Formula
 
     app_tsx = template/"src/client/App.tsx"
     inreplace app_tsx, "const WORKER_URL = `http://localhost:5858`",
-              "// Homebrew packaging shim: same-origin API/assets instead of a hardcoded dev host.\n" \
-              "const WORKER_URL = ''"
+              "// Homebrew packaging shim: absolute same-origin API/WebSocket URLs instead of\n" \
+              "// a hardcoded dev host; @tldraw/sync needs new URL(uri) to parse the sync URI.\n" \
+              "const WORKER_URL = window.location.origin"
 
     index_html = template/"src/client/index.html"
     inreplace index_html, "<title>tldraw node server example</title>", "<title>tldraw</title>"

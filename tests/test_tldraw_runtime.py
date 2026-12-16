@@ -211,6 +211,22 @@ class TldrawLauncherTests(unittest.TestCase):
         self.assertIn("test-room", formula)
         self.assertIn("tldraw license", formula)
 
+    def test_client_worker_url_is_absolute_same_origin(self) -> None:
+        formula = FORMULA.read_text(encoding="utf-8")
+        # @tldraw/sync calls new URL(uri) without a base, so a relative
+        # WORKER_URL (e.g. '') makes every sync connection attempt reject
+        # before a WebSocket is opened. The client must use the serving
+        # origin so uploads/unfurls stay same-origin and the sync adapter
+        # can choose ws: vs wss: from the origin's scheme.
+        self.assertIn(
+            'inreplace app_tsx, "const WORKER_URL = `http://localhost:5858`"',
+            formula,
+        )
+        self.assertIn("const WORKER_URL = window.location.origin", formula)
+        self.assertNotIn("const WORKER_URL = ''", formula)
+        self.assertNotIn('const WORKER_URL = ""', formula)
+        self.assertNotIn("const WORKER_URL = `/", formula)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
