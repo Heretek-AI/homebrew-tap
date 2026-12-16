@@ -945,8 +945,8 @@ class Soularr < Formula
         curl http://127.0.0.1:18047/
       Worker state and logs live in #{var}/soularr (soularr.log is
       the log the WebUI streams; the service's own output goes to
-      #{var}/log/soularr.log). Worker runs take a kernel advisory
-      lock on #{var}/soularr/.soularr.brew.lock (a launcher pathname
+      #{var}/log/soularr.log). Worker runs take a kernel advisory lock
+      on #{var}/soularr/.soularr.brew.lock (a launcher pathname
       upstream never removes; upstream's own .soularr.lock marker is
       disabled): the file may remain
       after a run, but the lock itself is released as soon as the
