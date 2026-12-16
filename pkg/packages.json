@@ -576,6 +576,18 @@
       ],
       "libraries": [],
       "note": "Text keg wrapping the official deepdetect-cpu 0.30.2 cp312 Python wheel (pinned upstream URL + verified SHA256 70b2405b457df996a376e77b0fa809a0c14cc1b48068c26a65a90a755ff16027) and PyTorch 2.12.1 + torchvision 0.27.1 from the PyTorch CPU index: the first-run bootstrap creates a Python 3.12 venv under var/deepdetect/cpu (about 3-4 GiB, needs python3.12 + uv on PATH, network, 8 GiB free). Upstream v0.30.2 publishes no standalone Linux dede binary; its C++ REST server is Docker-only (docker.jolibrain.com/deepdetect_cpu:v0.30.2), while the wheel embeds the same runtime and ships the official deepdetect CLI. bin/deepdetect-setup manages the first-run venv; bin/deepdetect is the official CLI; bin/deepdetect-serve is a local loopback HTTP facade over the wheel runtime implementing core REST routes (/info, /services, /predict, /train) on 127.0.0.1:18144 (not upstream dede: no Swagger/service_start_list/auth/TLS, CPU-only). Standalone relocation (relocate_deepdetect in pkg/build-standalone.sh) rewrites the baked python/uv/var paths to PATH tools plus <package>/var/deepdetect and relativizes helper paths; no Homebrew prefix ships in the tarball. Host provides CPython 3.12, uv, and glibc loader libraries; models and datasets are operator-supplied on local disk, no database. Front public use with a TLS reverse proxy."
+    },
+    "artwork-uploader-for-plex": {
+      "formula": "artwork-uploader-for-plex",
+      "repo": "mscodemonkey/artwork-uploader-plex",
+      "version": "1.7.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/artwork-uploader-for-plex"
+      ],
+      "libraries": [],
+      "note": "Python/Flask web UI and scheduler for custom Plex artwork from ThePosterDB and MediUX, installed from the pinned v1.7.0 release source tarball with its exact requirements.txt closure as cp314 wheels under libexec/site-packages (Pillow, bcrypt, MarkupSafe, PyYAML and mypyc-built wheels are cp314 builds; the launcher refuses other CPython minors). Text launcher plus wheel payload; standalone relocation (relocate_artwork_uploader_for_plex in pkg/build-standalone.sh) rewrites ARTWORK_UPLOADER_PYTHON to python3.14 from PATH and ARTWORK_UPLOADER_VAR_DEFAULT to <package>/var/artwork-uploader-for-plex (ARTWORK_UPLOADER_VAR still overrides), so the host must provide CPython 3.14 and the usual glibc/zlib loader libraries. The formula patches upstream's hardcoded DEFAULT_WEB_HOST=0.0.0.0 to honor ARTWORK_UPLOADER_HOST (default 127.0.0.1) and UtilityService.get_exe_dir() to use the launcher's cwd so state stays under the var tree. Defaults to 127.0.0.1:18151 (launcher defaults; upstream default 0.0.0.0:4567, no --host knob); front public use with a TLS reverse proxy and enable the app's optional Basic Auth/OIDC first because authentication is off by default. Plex is external and required for artwork operations (base URL/token entered in Settings); the launcher starts and /api/health answers before Plex is configured. config/config.json (mode 600; seeded from share/artwork-uploader-for-plex/config.json.example only when absent) holds the Plex token, OIDC client secret, webhook token, auth hash and schedules; config/asset_index.db and config/run_history.json live beside it. Kometa asset-directory saves work with an operator path, but Kometa auto-run needs the Docker CLI and a Docker daemon/socket running a Kometa container, which are not bundled. Upstream core/__version__.py declares MIT but no LICENSE file ships in the release asset, so the formula records license :cannot_represent."
     }
   }
 }

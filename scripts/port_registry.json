@@ -355,6 +355,12 @@
       "executable": "deepdetect-serve",
       "configurable": true,
       "notes": "Set with DEEPDETECT_HOST=127.0.0.1 DEEPDETECT_PORT=18144 in the service environment (launcher defaults). The service is a loopback HTTP facade over the official deepdetect-cpu Python wheel runtime: upstream v0.30.2 publishes no standalone Linux dede server binary (the C++ dede REST server is Docker-only, default localhost:8080) and the official wheel provides the embedded runtime plus the deepdetect CLI. First launch creates a Python 3.12 venv under var/deepdetect/cpu (pinned wheel SHA256 + PyTorch 2.12.1 CPU, network required). 18144 is the wave54c assigned port (reserved range extended to 18000-18199); front public use with a TLS reverse proxy."
+    },
+    "artwork-uploader-for-plex": {
+      "port": 18151,
+      "executable": "artwork-uploader-for-plex",
+      "configurable": true,
+      "notes": "Assigned wave54c port 18151 (outside the older 18000-18099 sequential block). Set with ARTWORK_UPLOADER_HOST=127.0.0.1 and ARTWORK_UPLOADER_PORT=18151 in the service environment (launcher defaults; the launcher passes --port 18151). Upstream core/constants.py hardcodes DEFAULT_WEB_HOST = 0.0.0.0 and port 4567 with no --host flag or env knob, so the formula patches the staged artwork_uploader.py to honor ARTWORK_UPLOADER_HOST with a 127.0.0.1 default. Authentication is OFF upstream by default; enable Basic Auth/OIDC in the web UI before exposing beyond loopback and front public use with a TLS reverse proxy. Plex is external (base URL/token from the UI); state lives under var/artwork-uploader-for-plex (config.json mode 600 holds the Plex token, OIDC secret, webhook token and auth hash)."
     }
   }
 }

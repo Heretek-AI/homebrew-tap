@@ -1020,6 +1020,22 @@
           "--help"
         ]
       }
+    },
+    "artwork-uploader-for-plex": {
+      "binaries": [
+        "bin/artwork-uploader-for-plex"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/artwork-uploader-for-plex",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/artwork-uploader-for-plex",
+          "--help"
+        ]
+      }
     }
   }
 }

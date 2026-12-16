@@ -220,6 +220,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 
 | Formula | Installed commands | Options |
 | :--- | :--- | :--- |
+| `artwork-uploader-for-plex` | `artwork-uploader-for-plex` | None |
 | `bluesky-pds` | `bluesky-pds` | None |
 | `cal-com` | `cal-com` | None |
 | `crawlab` | `crawlab` (`crawlab server`) | None |
@@ -253,6 +254,25 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 | `yac-reader-library` | `YACReaderLibraryServer` | None |
 
+### artwork-uploader-for-plex
+
+**Upstream:** [mscodemonkey/artwork-uploader-plex](https://github.com/mscodemonkey/artwork-uploader-plex)
+**Purpose:** Web UI and scheduler that applies custom Plex artwork (movie/show posters and covers, season covers, collection posters, backgrounds, square art and episode title cards) from ThePosterDB and MediUX: scrape set/user URLs, upload artwork ZIPs or paste URLs, schedule bulk imports, and optionally receive Sonarr/Radarr webhooks, save to a Kometa asset directory or run Kometa.
+**Platforms/backends:** Linux, CPU only. Upstream publishes the app as a Docker image and a source release; the formula installs the pinned `v1.7.0` release source tarball (`artwork-uploader-plex-1.7.0-source.tar.gz`) and its exact `requirements.txt` wheel closure for CPython 3.14 (the upstream Dockerfile base, so the cp314 Pillow/bcrypt/MarkupSafe/PyYAML/mypyc extension wheels match). Upstream hardcodes an all-interfaces `0.0.0.0:4567` web bind with no `--host` flag or env knob and resolves state from the process cwd; the formula patches the staged `artwork_uploader.py` to honor `ARTWORK_UPLOADER_HOST` (default `127.0.0.1`) and the installed launcher runs with `var/artwork-uploader-for-plex` as cwd with `UtilityService.get_exe_dir()` patched to return that cwd. The Plex server is external and not bundled; there is no database server (state is JSON and SQLite files under the var tree).
+**Options:** None.
+**Commands:** `artwork-uploader-for-plex` (service launcher; `--help`/`--version` are read-only, no arguments starts the web UI on `127.0.0.1:18151`, other arguments pass through to upstream `artwork_uploader.py`, e.g. a poster-set URL or `bulk <file>` for one-shot CLI scraping without the web server).
+
+```bash
+artwork-uploader-for-plex --version
+brew services start heretek-ai/tap/artwork-uploader-for-plex
+curl http://127.0.0.1:18151/api/health
+```
+
+Open `http://127.0.0.1:18151/` and configure the external Plex server in the Settings tab: its base URL and token, the TV and movie library names, artwork filters and any schedules. The web UI still starts before Plex is configured and `/api/health` answers regardless; Plex connection failures are printed as warnings until valid settings are saved. Upstream authentication is off by default: enable Basic Auth or OIDC in Settings before exposing the service beyond loopback, and front public use with your own TLS reverse proxy (TLS termination is not bundled). The brew service binds `127.0.0.1:18151` via `ARTWORK_UPLOADER_HOST`/`ARTWORK_UPLOADER_PORT` (upstream default `0.0.0.0:4567`).
+
+State lives under `$(brew --prefix)/var/artwork-uploader-for-plex`: `config/config.json` (mode 600; holds the Plex token, OIDC client secret, webhook token, basic-auth hash and schedules), `config/.plex_client_id`, `config/asset_index.db`, `config/run_history.json`, `bulk_imports/`, `logs/` and the upload/download staging directories. `post_install_steps` seeds `var/artwork-uploader-for-plex/config/config.json` once from the pristine `share/artwork-uploader-for-plex/config.json.example` sample when absent and never overwrites an operator-edited file; `.plex_client_id` keeps the Plex device identifier stable so restarts do not register new Plex devices. Keep `config/config.json` private and back up the var tree (not in the versioned keg). Kometa asset-directory mode needs only an operator-set writable `kometa_base` path; "Run Kometa on new or updated assets" requires the Docker CLI and a reachable Docker daemon/socket running a Kometa container (upstream's Compose example mounts `docker.sock`), which this formula and standalone package do not bundle — use the asset-directory path with your own Kometa schedule instead. Plex local-media-assets mode writes beside media files and needs filesystem access to those folders.
+
+The standalone package (`artwork-uploader-for-plex-1.7.0-linux-x86_64.tar.zst`) carries the same launcher, sources and pinned wheels with `$ORIGIN` RPATHs on every ELF: relocation rewrites the launcher's Python path to `python3.14` from PATH and defaults the var tree to `<package>/var/artwork-uploader-for-plex` (`ARTWORK_UPLOADER_VAR` still overrides). The host must provide CPython 3.14 and the usual glibc/zlib loader libraries; run `./bin/artwork-uploader-for-plex` with `ARTWORK_UPLOADER_HOST`/`ARTWORK_UPLOADER_PORT` in the environment for a non-default bind. License: upstream's `core/__version__.py` declares MIT, but the release asset ships no `LICENSE` file, so the formula records `:cannot_represent`; consult upstream for the actual terms.
 ### bluesky-pds
 
 **Upstream:** [bluesky-social/pds](https://github.com/bluesky-social/pds)
@@ -1538,6 +1558,7 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 | `hickory-dns` | `hickory-dns -c <etc>/hickory-dns/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the editable `etc/hickory-dns/named.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/hickory-dns.log` |
 | `kanidm` | `kanidmd server -c <etc>/kanidm/server.toml` | `127.0.0.1:18044` | Identity server from the editable `etc/kanidm/server.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/kanidm.log` |
 
+| `artwork-uploader-for-plex` | `artwork-uploader-for-plex` | `127.0.0.1:18151` | Flask web UI/scheduler with cwd-relative state under `var/artwork-uploader-for-plex` (config/config.json mode 600 seeded from the sample); host patched to honor `ARTWORK_UPLOADER_HOST`; logs to `$(brew --prefix)/var/log/artwork-uploader-for-plex.log` |
 `gufo-ds41`, `libosmos` and `nib` have no service block and must be launched manually.
 
 ```bash

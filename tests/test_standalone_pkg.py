@@ -3466,6 +3466,151 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18159", section)
         self.assertIn("CRUCIBLE_PLE_HOST", section)
 
+    def test_artwork_uploader_for_plex_registration_and_pinned_source(self):
+        # Artwork Uploader for Plex (Heretek-AI/ProxmoxVE#351) is a Python
+        # Flask app built from the pinned v1.7.0 release source asset with
+        # its exact requirements.txt cp314 wheel closure; the text launcher
+        # is script-only, the state tree lives under var in the cwd, and
+        # the upstream hardcoded 0.0.0.0 bind is patched to honor
+        # ARTWORK_UPLOADER_HOST (loopback 127.0.0.1:18151 by default).
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("artwork-uploader-for-plex", data["packages"])
+        entry = data["packages"]["artwork-uploader-for-plex"]
+        formula = (REPO_ROOT / "Formula" / "artwork-uploader-for-plex.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "artwork-uploader-for-plex")
+        self.assertEqual(entry["repo"], "mscodemonkey/artwork-uploader-plex")
+        self.assertEqual(entry["version"], "1.7.0")
+        self.assertEqual(entry["binaries"], ["bin/artwork-uploader-for-plex"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            "https://github.com/mscodemonkey/artwork-uploader-plex/releases/download/"
+            "v1.7.0/artwork-uploader-plex-1.7.0-source.tar.gz",
+            formula,
+        )
+        self.assertIn(
+            "ae47145f9bb4484c41a229ba4948c045d38f86bce35cee2bf9f8f242a44038b6",
+            formula,
+        )
+        self.assertIn("license :cannot_represent", formula)
+        self.assertIn("python@3.14", formula)
+        self.assertIn('ARTWORK_UPLOADER_PORT: "18151"', formula)
+        self.assertIn("ARTWORK_UPLOADER_HOST", formula)
+        self.assertIn(
+            "relocate_artwork_uploader_for_plex", BUILD.read_text(encoding="utf-8")
+        )
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(
+            entry["repo"], pins["packages"]["artwork-uploader-for-plex"]["repo"]
+        )
+        self.assertEqual(
+            entry["formula"], pins["packages"]["artwork-uploader-for-plex"]["formula"]
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["artwork-uploader-for-plex"]["port"], 18151)
+        self.assertTrue(ports["services"]["artwork-uploader-for-plex"]["configurable"])
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["artwork-uploader-for-plex"]["binaries"],
+            ["bin/artwork-uploader-for-plex"],
+        )
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- artwork-uploader-for-plex", workflow)
+        self.assertRegex(workflow, r"artwork\-uploader\-for\-plex(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "artwork-uploader-for-plex" ]', composite)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "| [`artwork-uploader-for-plex`](#artwork-uploader-for-plex) |", readme
+        )
+        self.assertIn("\n### artwork-uploader-for-plex\n", readme)
+        section = readme.split("### artwork-uploader-for-plex", 1)[1].split(
+            "\n### ", 1
+        )[0]
+        self.assertIn(
+            "[mscodemonkey/artwork-uploader-plex](https://github.com/mscodemonkey/artwork-uploader-plex)",
+            section,
+        )
+        self.assertIn("18151", section)
+        self.assertIn("ARTWORK_UPLOADER_HOST", section)
+
+    def test_artwork_uploader_for_plex_standalone_relocation(self):
+        # ETCwV/ETCv9 parity: a keg built under any prefix relocates the
+        # launcher's baked python path to python3.14 from PATH and the var
+        # default to <package>/var/artwork-uploader-for-plex; the original
+        # keg launcher stays untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            launcher = prefix / "libexec" / "artwork-uploader-for-plex"
+            original = (
+                "#!/usr/bin/env bash\n"
+                'ARTWORK_UPLOADER_VERSION="1.7.0"\n'
+                'ARTWORK_UPLOADER_PYTHON="/opt/brew/opt/python@3.14/bin/python3.14"\n'
+                'ARTWORK_UPLOADER_VAR_DEFAULT="/opt/brew/var/artwork-uploader-for-plex"\n'
+                'case "${1:-}" in\n'
+                "  --version) printf 'artwork-uploader-for-plex %s\\n' \"$ARTWORK_UPLOADER_VERSION\"; exit 0 ;;\n"
+                "esac\n"
+            )
+            launcher.write_text(original, encoding="utf-8")
+            launcher.chmod(0o755)
+            (prefix / "bin" / "artwork-uploader-for-plex").symlink_to(launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "artwork-uploader-for-plex",
+                    "--version",
+                    "1.7.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted_path = out / "extracted" / "libexec" / "artwork-uploader-for-plex"
+            extracted = extracted_path.read_text(encoding="utf-8")
+            self.assertIn('ARTWORK_UPLOADER_PYTHON="python3.14"', extracted)
+            self.assertIn(
+                'ARTWORK_UPLOADER_VAR_DEFAULT="${ARTWORK_UPLOADER_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/artwork-uploader-for-plex}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+            version_run = run(
+                [
+                    str(out / "extracted" / "bin" / "artwork-uploader-for-plex"),
+                    "--version",
+                ]
+            )
+            self.assertEqual(
+                version_run.returncode, 0, version_run.stdout + version_run.stderr
+            )
+            self.assertIn("artwork-uploader-for-plex 1.7.0", version_run.stdout)
+
+
 
 
 

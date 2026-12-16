@@ -2454,6 +2454,44 @@
           "reason": "No Vulkan backend upstream"
         }
       }
+    },
+    "artwork-uploader-for-plex": {
+      "formula": "artwork-uploader-for-plex",
+      "remote": "https://github.com/mscodemonkey/artwork-uploader-plex.git",
+      "repo": "mscodemonkey/artwork-uploader-plex",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "ac8f1e1acdfbe38538484a3d618d35ce919e68a3e74139850e8a6307bbb0a615",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.7.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python/Flask web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python/Flask web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python/Flask web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
