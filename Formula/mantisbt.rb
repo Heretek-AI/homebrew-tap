@@ -240,18 +240,27 @@ class Mantisbt < Formula
         return 1
       }
       resolve_php_fpm() {
-        local candidate
-        if resolve_executable "$MANTISBT_PHP_FPM" >/dev/null 2>&1; then
-          resolve_executable "$MANTISBT_PHP_FPM"
+        local candidate found
+        # Prefer PATH hits for the requested name, then versioned php-fpm8.x
+        # binaries (PATH and sbin dirs), and only then a bare /usr/sbin
+        # fallback. Checking /usr/sbin/php-fpm before versioned candidates
+        # would pick a host's unrelated php-fpm over the package/versioned
+        # interpreter explicitly staged on PATH.
+        if command -v "$MANTISBT_PHP_FPM" >/dev/null 2>&1; then
+          command -v "$MANTISBT_PHP_FPM"
           return 0
         fi
         if [[ "$MANTISBT_PHP_FPM" == "php-fpm" ]]; then
           for candidate in php-fpm8.5 php-fpm8.4 php-fpm8.3 php-fpm8.2 php-fpm8.1; do
-            if resolve_executable "$candidate" >/dev/null 2>&1; then
-              resolve_executable "$candidate"
+            if found="$(resolve_executable "$candidate" 2>/dev/null)"; then
+              printf '%s\n' "$found"
               return 0
             fi
           done
+        fi
+        if found="$(resolve_executable "$MANTISBT_PHP_FPM" 2>/dev/null)"; then
+          printf '%s\n' "$found"
+          return 0
         fi
         return 1
       }
