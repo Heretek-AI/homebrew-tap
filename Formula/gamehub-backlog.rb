@@ -41,8 +41,11 @@ class GamehubBacklog < Formula
   # one-time `migrate deploy` is documented in caveats (idempotent;
   # re-run after upgrades), never auto-run on service start. The
   # required DATABASE_URL / AUTH_SECRET values are supplied via the
-  # per-service `brew services` env file documented in caveats,
-  # never committed here and never seeded.
+  # private mode-600 runtime env file the launcher reads itself on
+  # every start (documented in caveats), never through Homebrew's
+  # generated service env overrides (which copy values into the
+  # generated plist/systemd unit mode 0644), never committed here
+  # and never seeded.
   #
   # Game catalogue data comes entirely from the IGDB API (Twitch
   # client credentials IGDB_CLIENT/IGDB_CLIENT_SECRET, refreshed
@@ -157,20 +160,28 @@ class GamehubBacklog < Formula
       [ \t]*callbackUrl:\ `\$\{process\.env\.NEXTAUTH_URL\}/api/auth/oauth-proxy`,\r?\n
       [ \t]*\}\),
     }x
-    inreplace buildpath/"src/lib/auth/authConfig.ts" do |s|
-      anchor = s.match(steam_anchor)
-      odie "Steam provider anchor not found in src/lib/auth/authConfig.ts" if anchor.nil?
-      indent = anchor[:indent]
-      gated = "#{indent}// Steam registers only when NEXTAUTH_STEAM_SECRET is set;\n" \
-              "#{indent}// the throw-on-missing-secret provider would otherwise\n" \
-              "#{indent}// reject every auth route for non-Steam operators.\n" \
-              "#{indent}...(steamConfigured ? [SteamProvider((req ?? new Request(" \
-              "`${process.env.NEXTAUTH_URL}/api/auth`)) as Request, {\n" \
-              "#{indent}    clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,\n" \
-              "#{indent}    callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,\n" \
-              "#{indent}})] : []),"
-      s.sub!(steam_anchor, gated)
-    end
+    # Match against a plain String read directly, not Homebrew's
+    # block form of inreplace: on Homebrew 7 that block yields a
+    # StringInreplaceExtension that does not respond to #match
+    # (NoMethodError: undefined method 'match' for an instance of
+    # StringInreplaceExtension -- PR #239 Linux bottle job 153436212010).
+    # Checking the anchor explicitly still fails loudly (odie) when
+    # the pinned tree drifts, and writing back keeps the exact gated
+    # replacement without backreference interpretation.
+    auth_config_path = buildpath/"src/lib/auth/authConfig.ts"
+    auth_config_source = auth_config_path.read
+    anchor = auth_config_source.match(steam_anchor)
+    odie "Steam provider anchor not found in src/lib/auth/authConfig.ts" if anchor.nil?
+    indent = anchor[:indent]
+    gated = "#{indent}// Steam registers only when NEXTAUTH_STEAM_SECRET is set;\n" \
+            "#{indent}// the throw-on-missing-secret provider would otherwise\n" \
+            "#{indent}// reject every auth route for non-Steam operators.\n" \
+            "#{indent}...(steamConfigured ? [SteamProvider((req ?? new Request(" \
+            "`${process.env.NEXTAUTH_URL}/api/auth`)) as Request, {\n" \
+            "#{indent}    clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,\n" \
+            "#{indent}    callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,\n" \
+            "#{indent}})] : []),"
+    auth_config_path.write(auth_config_source.sub(steam_anchor) { gated })
 
     # Upstream's pinned package.json omits nodemailer even though
     # authConfig.ts registers the Nodemailer email provider
@@ -360,6 +371,7 @@ class GamehubBacklog < Formula
       set -euo pipefail
 
       GAMEHUB_BACKLOG_VERSION="__VERSION__"
+      GAMEHUB_BACKLOG_ENV_FILE_DEFAULT="__ENV_FILE__"
       # __NODE__ is baked at install time (formula) or stub time
       # (tests) and bound with `:=` just before exec, so an exported
       # GAMEHUB_BACKLOG_NODE override (the test suite's argv recorder)
@@ -374,8 +386,8 @@ class GamehubBacklog < Formula
       goncalojbsousa/gamehub-backlog) from the Next.js standalone
       build staged in this keg. PostgreSQL is external and not
       bundled. Two variables are required (see the formula caveats
-      — for the brew service they come from the
-      gamehub-backlog.env service env file):
+      — for the brew service they come from the private mode-600
+      gamehub-backlog.env runtime file under var/):
         DATABASE_URL   postgresql://user:pass@host:5432/auth_db
         AUTH_SECRET    openssl rand -base64 32
       At least one sign-in provider must also be configured:
@@ -399,6 +411,52 @@ class GamehubBacklog < Formula
           exit 0
           ;;
       esac
+
+      # Load secrets from the private runtime env file the operator owns
+      # (mode 600 or stricter, regular file, not a symlink). Never rely on
+      # Homebrew's per-service env file: `brew services` serializes those
+      # values into the generated launchd plist / systemd unit, which is
+      # installed mode 0644, so other local users could read DATABASE_URL,
+      # AUTH_SECRET and provider credentials. The launcher reads this file
+      # itself on every start under both launchd and systemd; explicit
+      # environment variables take precedence over file entries. Values are
+      # assigned literally (never sourced or eval'd), so metacharacters in
+      # passwords/secrets are preserved without shell expansion.
+      env_file="${GAMEHUB_BACKLOG_ENV_FILE:-$GAMEHUB_BACKLOG_ENV_FILE_DEFAULT}"
+      if [[ -e "$env_file" || -L "$env_file" ]]; then
+        if [[ -L "$env_file" || ! -f "$env_file" ]]; then
+          printf 'gamehub-backlog: %s must be a regular file, not a symlink or directory\n' "$env_file" >&2
+          exit 1
+        fi
+        if stat -c '%a' "$env_file" >/dev/null 2>&1; then
+          env_mode="$(stat -c '%a' "$env_file")"
+        else
+          env_mode="$(stat -f '%Lp' "$env_file")"
+        fi
+        if [[ ! "$env_mode" =~ ^[0-9]+$ ]] || (( 8#$env_mode & 8#077 )); then
+          printf 'gamehub-backlog: %s has group/other permissions (%s); chmod 600 it so credentials stay private\n' "$env_file" "$env_mode" >&2
+          exit 1
+        fi
+        line_no=0
+        while IFS= read -r line || [[ -n "$line" ]]; do
+          line_no=$((line_no + 1))
+          line="${line%$'\r'}"
+          if [[ "$line" =~ ^[[:space:]]*$ || "$line" =~ ^[[:space:]]*# ]]; then
+            continue
+          fi
+          if [[ ! "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            printf 'gamehub-backlog: %s:%d: malformed line (expected KEY=value)\n' "$env_file" "$line_no" >&2
+            exit 1
+          fi
+          env_key="${BASH_REMATCH[1]}"
+          env_value="${BASH_REMATCH[2]}"
+          if [[ -z "${!env_key:-}" ]]; then
+            printf -v "$env_key" '%s' "$env_value"
+            export "$env_key"
+          fi
+        done < "$env_file"
+        unset env_mode env_key env_value line_no line
+      fi
 
       missing=0
       for var in DATABASE_URL AUTH_SECRET; do
@@ -461,8 +519,9 @@ class GamehubBacklog < Formula
     EOS
     (libexec/LAUNCHER_NAME).chmod 0755
     {
-      "__VERSION__" => version.to_s,
-      "__NODE__"    => (formula_opt_bin("node")/"node").to_s,
+      "__VERSION__"  => version.to_s,
+      "__NODE__"     => (formula_opt_bin("node")/"node").to_s,
+      "__ENV_FILE__" => (var/"gamehub-backlog/gamehub-backlog.env").to_s,
     }.each do |placeholder, value|
       escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
       inreplace libexec/LAUNCHER_NAME, placeholder, escaped
@@ -527,41 +586,41 @@ class GamehubBacklog < Formula
         DATABASE_URL   postgresql://user:pass@host:5432/auth_db
         AUTH_SECRET    openssl rand -base64 32
 
-      For the brew-managed service, supply both variables through
-      the per-service environment file that `brew services` reads on
-      every (re)start (Homebrew 6.0.15+; it persists across
-      upgrades). Never commit them to this formula's
-      `environment_variables`. Resolve the config home the way brew
-      does (XDG vars win over ~/.homebrew):
-        if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
-          config_home="$XDG_CONFIG_HOME/homebrew"
-        elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
-          config_home="$HOMEBREW_XDG_CONFIG_HOME/homebrew"
-        else
-          config_home="$HOME/.homebrew"
-        fi
-        env_file="$config_home/services/gamehub-backlog.env"
-        mkdir -p "$(dirname -- "$env_file")"
-        touch "$env_file" && chmod 600 "$env_file"
-        $EDITOR "$env_file"
+      Keep service credentials out of Homebrew's generated service
+      files. The per-service env file that `brew services` reads
+      (`services/gamehub-backlog.env` under its config home,
+      Homebrew 6.0.15+) is serialized by Homebrew into the generated
+      launchd plist or systemd user unit, which is installed mode
+      0644: on a multi-user host another local account that can
+      traverse that directory can read DATABASE_URL, AUTH_SECRET and
+      any provider credentials from the generated service file. Never
+      put secrets in that Homebrew env file or in this formula's
+      `environment_variables`. Instead the launcher reads its own
+      private mode-600 runtime env file on every start under both
+      launchd and systemd:
+        env_dir="#{var}/gamehub-backlog"
+        mkdir -p "$env_dir" && chmod 700 "$env_dir"
+        touch "$env_dir/gamehub-backlog.env"
+        chmod 600 "$env_dir/gamehub-backlog.env"
+        $EDITOR "$env_dir/gamehub-backlog.env"
       Add one KEY=value line per variable (no quotes):
         DATABASE_URL=postgresql://user:pass@host:5432/auth_db
         AUTH_SECRET=<base64 secret>
-      Then restart the (non-sudo) user service:
+      GAMEHUB_BACKLOG_ENV_FILE overrides the runtime env file path.
+      The launcher refuses a symlink, a directory, or any regular
+      file with group/other permission bits (keep it 600 or 400);
+      entries are assigned literally without shell expansion, and
+      real environment variables take precedence over file entries,
+      so a direct shell export still wins. Then restart the
+      (non-sudo) user service:
         brew services restart gamehub-backlog
-      Homebrew skips the file if it is group- or world-writable
-      (hence 600 above) and ignores overrides for root/`sudo`
-      services, so keep the default user service. On Homebrew <
-      6.0.15 the env file is ignored: upgrade Homebrew, or run
-      `gamehub-backlog` directly with both variables set in your
-      shell instead of via the service.
 
       The brew service binds 127.0.0.1:18048 (tap registry port;
       upstream's `next start` default is all interfaces on 3000).
-      Set NEXTAUTH_URL in the service env file to your public URL
-      (e.g. https://gamehub.example.com) before putting the service
-      behind your TLS reverse proxy: upstream builds the Steam
-      callback and host checks from it at runtime. Front the
+      Set NEXTAUTH_URL in the private runtime env file to your public
+      URL (e.g. https://gamehub.example.com) before putting the
+      service behind your TLS reverse proxy: upstream builds the
+      Steam callback and host checks from it at runtime. Front the
       loopback port with your own TLS reverse proxy for public
       deployments.
 
@@ -595,10 +654,14 @@ class GamehubBacklog < Formula
     # Without it the generated systemd unit (Homebrew 6+ emits only
     # the specified env) has no PATH pointing at the prefix, so any
     # subprocess the app shells out to fails to resolve by name.
-    environment_variables PATH:         std_service_path_env,
-                          HOSTNAME:     "127.0.0.1",
-                          PORT:         "18048",
-                          NEXTAUTH_URL: "http://127.0.0.1:18048"
+    # Only non-secret bind settings live here: the generated plist /
+    # systemd unit is mode 0644, so credentials stay in the launcher's
+    # private mode-600 runtime env file. The public auth origin is
+    # left to the launcher default (loopback 18048) so operators can
+    # override it in that private runtime file.
+    environment_variables PATH:     std_service_path_env,
+                          HOSTNAME: "127.0.0.1",
+                          PORT:     "18048"
     log_path var/"log/gamehub-backlog.log"
     error_log_path var/"log/gamehub-backlog.log"
   end
@@ -677,12 +740,27 @@ class GamehubBacklog < Formula
       end
     end
 
-    # Service credentials are supplied via the `brew services` env
-    # file documented in caveats, never via environment_variables.
+    # Service credentials are supplied via the private mode-600
+    # runtime env file the launcher reads itself (documented in
+    # caveats), never via Homebrew's generated service env overrides
+    # (which copy values into the generated plist/systemd unit mode
+    # 0644), never via environment_variables.
     assert_match "gamehub-backlog.env", caveats
     assert_match "chmod 600", caveats
+    assert_match "0644", caveats
+    assert_match "GAMEHUB_BACKLOG_ENV_FILE", caveats
+    assert_match "#{var}/gamehub-backlog", caveats
     assert_match "migrate deploy", caveats
     assert_match "18048", caveats
+    generated = OS.mac? ? service.to_plist : service.to_systemd_unit
+    refute_match(/DATABASE_URL|AUTH_SECRET|NEXTAUTH_STEAM_SECRET|NEXTAUTH_URL/, generated)
+    assert_match "HOSTNAME", generated
+    assert_match "18048", generated
+    launcher_source = (libexec/LAUNCHER_NAME).read
+    assert_match "GAMEHUB_BACKLOG_ENV_FILE", launcher_source
+    assert_match "gamehub-backlog.env", launcher_source
+    refute_match(/\bsource\s+"?\$\{?env_file/, launcher_source)
+    refute_match(/\beval\s/, launcher_source)
 
     # Without the required secrets the launcher exits 1 naming the
     # first missing variable, and never reaches the server (the
@@ -758,6 +836,33 @@ class GamehubBacklog < Formula
       echo "stub-server-started"
     EOS
     (stub_root/"record-node").chmod 0755
+    # Regression (private runtime env file): credentials loaded by the
+    # launcher itself from a mode-600 file work under both launchd and
+    # systemd without appearing in Homebrew's generated 0644 service
+    # file; looser modes and symlinks are refused before exec.
+    private_env = testpath/"private.env"
+    private_env.write "DATABASE_URL=postgresql://user:pass@host/db\n" \
+                      "AUTH_SECRET=secret\n" \
+                      "NEXTAUTH_STEAM_SECRET=test-steam-secret\n"
+    private_env.chmod 0644
+    output = shell_output(
+      "env -u DATABASE_URL -u AUTH_SECRET -u NEXTAUTH_STEAM_SECRET " \
+      "GAMEHUB_BACKLOG_ENV_FILE=#{private_env} " \
+      "GAMEHUB_BACKLOG_NODE=#{stub_root}/record-node " \
+      "#{stub_root}/gamehub-backlog 2>&1",
+      1,
+    )
+    assert_match "chmod 600", output
+    refute_path_exists stub_root/"node-argv.log"
+    private_env.chmod 0600
+    output = shell_output(
+      "env -u DATABASE_URL -u AUTH_SECRET -u NEXTAUTH_STEAM_SECRET " \
+      "GAMEHUB_BACKLOG_ENV_FILE=#{private_env} " \
+      "GAMEHUB_BACKLOG_NODE=#{stub_root}/record-node " \
+      "#{stub_root}/gamehub-backlog 2>&1",
+    )
+    assert_match "stub-server-started", output
+    assert_equal "server.js", File.read(stub_root/"node-argv.log").strip
     # With a complete provider set the launcher must reach the
     # server: one representative variable per provider proves the
     # acceptance check honors each set on its own (Google needs

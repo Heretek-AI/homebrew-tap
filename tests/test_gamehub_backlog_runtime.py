@@ -89,9 +89,9 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         # (recording its arguments) instead of exiting silently.
         cls.launcher = cls.root / "gamehub-backlog"
         cls.launcher.write_text(
-            cls.body.replace("__VERSION__", "0.1.0.0-test").replace(
-                "__NODE__", "/bin/true"
-            )
+            cls.body.replace("__VERSION__", "0.1.0.0-test")
+            .replace("__NODE__", "/bin/true")
+            .replace("__ENV_FILE__", str(cls.root / "missing-private.env"))
             + "\n",
             encoding="utf-8",
         )
@@ -121,6 +121,9 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         recorder.write_text(
             "#!/usr/bin/env bash\n"
             'printf "%s\\n" "$@" > "$(dirname -- "$0")/node-argv.log"\n'
+            'printf "DATABASE_URL=%s\\nAUTH_SECRET=%s\\nNEXTAUTH_URL=%s\\n" '
+            '"${DATABASE_URL:-}" "${AUTH_SECRET:-}" "${NEXTAUTH_URL:-}" '
+            '> "$(dirname -- "$0")/node-env.log"\n'
             'echo "stub-server-started"\n',
             encoding="utf-8",
         )
@@ -148,6 +151,7 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
                 "EMAIL_SERVER_PORT",
                 "EMAIL_SERVER_USER",
                 "EMAIL_SERVER_PASSWORD",
+                "GAMEHUB_BACKLOG_ENV_FILE",
                 "IGDB_API_URL",
                 "NEXTAUTH_URL",
                 "HOSTNAME",
@@ -309,10 +313,46 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
 
     def test_service_block_binds_registry_port(self) -> None:
         source = FORMULA.read_text(encoding="utf-8")
-        service = source[source.index("  service do") :]
-        self.assertIn('HOSTNAME:     "127.0.0.1"', service)
-        self.assertIn('PORT:         "18048"', service)
-        self.assertIn("http://127.0.0.1:18048", service)
+        service = source[source.index("  service do") : source.index("\n  test do")]
+        self.assertIn('HOSTNAME: "127.0.0.1"', service)
+        self.assertIn('PORT:     "18048"', service)
+        # NEXTAUTH_URL is left to the launcher default so the private
+        # runtime env file can override it without the generated
+        # service file pinning the loopback origin.
+        self.assertNotIn("NEXTAUTH_URL", service)
+        self.assertIn(
+            'export NEXTAUTH_URL="${NEXTAUTH_URL:-http://127.0.0.1:18048}"',
+            self.body,
+        )
+
+    def test_generated_service_contains_no_credentials(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        service = source[source.index("  service do") : source.index("\n  test do")]
+        for key in (
+            "DATABASE_URL",
+            "AUTH_SECRET",
+            "NEXTAUTH_STEAM_SECRET",
+            "AUTH_GOOGLE_ID",
+            "AUTH_GOOGLE_SECRET",
+            "AUTH_DISCORD_ID",
+            "AUTH_DISCORD_SECRET",
+            "EMAIL_SERVER_USER",
+            "EMAIL_SERVER_PASSWORD",
+            "NEXTAUTH_URL",
+        ):
+            with self.subTest(key=key):
+                self.assertNotIn(key, service)
+        caveats = source[source.index("  def caveats") : source.index("  service do")]
+        for needle in (
+            "0644",
+            "chmod 600",
+            "GAMEHUB_BACKLOG_ENV_FILE",
+            "gamehub-backlog.env",
+            "launchd",
+            "systemd",
+        ):
+            with self.subTest(caveats_needle=needle):
+                self.assertIn(needle, caveats)
 
     # (e) help documents requirements -----------------------------------
 
@@ -370,6 +410,200 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
             if "steamConfigured ? [SteamProvider(" in line
         ]
         self.assertEqual(len(gated), 1)
+
+    def test_steam_patch_reads_plain_string_not_inreplace_extension(self) -> None:
+        # Fail-before proof (PR #239 Linux bottle job 153436212010):
+        # Homebrew 7's `inreplace ... do |s|` block yields a
+        # StringInreplaceExtension that does not respond to #match, so
+        # `s.match(steam_anchor)` raised
+        # NoMethodError: undefined method 'match' for an instance of
+        # StringInreplaceExtension during install. Match against a
+        # plain String read from the file and write it back directly.
+        source = FORMULA.read_text(encoding="utf-8")
+        self.assertNotIn("s.match(steam_anchor)", source)
+        self.assertNotIn("do |s|", source)
+        self.assertIn("auth_config_source = auth_config_path.read", source)
+        self.assertIn("anchor = auth_config_source.match(steam_anchor)", source)
+        self.assertIn("auth_config_path.write(", source)
+
+    # private runtime env file (credentials outside generated service files)
+
+    def _write_env_file(self, keg: Path, content: str, mode: int = 0o600) -> Path:
+        env_file = keg / "private.env"
+        env_file.write_text(content, encoding="utf-8")
+        env_file.chmod(mode)
+        return env_file
+
+    def test_private_env_file_loads_secrets_and_provider(self) -> None:
+        # Fail-before proof (CodeRabbit PR #239 major thread on
+        # README.md:840): the launcher previously only read process
+        # environment values, so Homebrew's service env file copied
+        # DATABASE_URL/AUTH_SECRET into the generated plist/systemd
+        # unit mode 0644. The launcher must load them itself from the
+        # private mode-600 runtime file under both launchd and systemd.
+        launcher = self.stub_keg("keg-private-env")
+        recorder = launcher.parent / "record-node"
+        env_file = self._write_env_file(
+            launcher.parent,
+            "DATABASE_URL=postgresql://user:pass@host/db\n"
+            "AUTH_SECRET=private-secret\n"
+            "NEXTAUTH_STEAM_SECRET=test-steam-secret\n"
+            "NEXTAUTH_URL=https://gamehub.example.com\n",
+        )
+        result = self.run_launcher(
+            launcher,
+            {
+                "GAMEHUB_BACKLOG_ENV_FILE": str(env_file),
+                "GAMEHUB_BACKLOG_NODE": str(recorder),
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("stub-server-started", result.stdout + result.stderr)
+        env_log = (launcher.parent / "node-env.log").read_text(encoding="utf-8")
+        self.assertIn("DATABASE_URL=postgresql://user:pass@host/db\n", env_log)
+        self.assertIn("AUTH_SECRET=private-secret\n", env_log)
+        self.assertIn("NEXTAUTH_URL=https://gamehub.example.com\n", env_log)
+
+    def test_private_env_file_accepts_mode_400(self) -> None:
+        launcher = self.stub_keg("keg-private-env-400")
+        recorder = launcher.parent / "record-node"
+        env_file = self._write_env_file(
+            launcher.parent,
+            "DATABASE_URL=postgresql://user:pass@host/db\n"
+            "AUTH_SECRET=private-secret\n"
+            "NEXTAUTH_STEAM_SECRET=test-steam-secret\n",
+            mode=0o400,
+        )
+        result = self.run_launcher(
+            launcher,
+            {
+                "GAMEHUB_BACKLOG_ENV_FILE": str(env_file),
+                "GAMEHUB_BACKLOG_NODE": str(recorder),
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("stub-server-started", result.stdout + result.stderr)
+
+    def test_private_env_file_refuses_group_or_world_permissions(self) -> None:
+        for mode in (0o640, 0o644, 0o604):
+            with self.subTest(mode=oct(mode)):
+                launcher = self.stub_keg(f"keg-env-mode-{mode:o}")
+                recorder = launcher.parent / "record-node"
+                env_file = self._write_env_file(
+                    launcher.parent,
+                    "DATABASE_URL=postgresql://user:pass@host/db\n"
+                    "AUTH_SECRET=private-secret\n"
+                    "NEXTAUTH_STEAM_SECRET=test-steam-secret\n",
+                    mode=mode,
+                )
+                result = self.run_launcher(
+                    launcher,
+                    {
+                        "GAMEHUB_BACKLOG_ENV_FILE": str(env_file),
+                        "GAMEHUB_BACKLOG_NODE": str(recorder),
+                    },
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("group/other permissions", result.stderr)
+                self.assertIn("chmod 600", result.stderr)
+                self.assertFalse((launcher.parent / "node-argv.log").exists())
+
+    def test_private_env_file_rejects_symlink(self) -> None:
+        launcher = self.stub_keg("keg-env-symlink")
+        recorder = launcher.parent / "record-node"
+        target = self._write_env_file(
+            launcher.parent,
+            "DATABASE_URL=postgresql://user:pass@host/db\n"
+            "AUTH_SECRET=private-secret\n"
+            "NEXTAUTH_STEAM_SECRET=test-steam-secret\n",
+        )
+        link = launcher.parent / "linked.env"
+        link.symlink_to(target)
+        result = self.run_launcher(
+            launcher,
+            {
+                "GAMEHUB_BACKLOG_ENV_FILE": str(link),
+                "GAMEHUB_BACKLOG_NODE": str(recorder),
+            },
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("must be a regular file", result.stderr)
+
+    def test_private_env_file_rejects_malformed_line(self) -> None:
+        launcher = self.stub_keg("keg-env-malformed")
+        recorder = launcher.parent / "record-node"
+        env_file = self._write_env_file(
+            launcher.parent,
+            "DATABASE_URL=postgresql://user:pass@host/db\n"
+            "export AUTH_SECRET=private-secret\n",
+        )
+        result = self.run_launcher(
+            launcher,
+            {
+                "GAMEHUB_BACKLOG_ENV_FILE": str(env_file),
+                "GAMEHUB_BACKLOG_NODE": str(recorder),
+            },
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("malformed line (expected KEY=value)", result.stderr)
+
+    def test_private_env_file_values_are_literal_not_evaluated(self) -> None:
+        launcher = self.stub_keg("keg-env-literal")
+        recorder = launcher.parent / "record-node"
+        marker = launcher.parent / "injected-marker"
+        secret_value = f"$(touch {marker})`touch {marker}`;x"
+        env_file = self._write_env_file(
+            launcher.parent,
+            "DATABASE_URL=postgresql://user:pass@host/db?a=1&b=$HOME\n"
+            f"AUTH_SECRET={secret_value}\n"
+            "NEXTAUTH_STEAM_SECRET=test-steam-secret\n",
+        )
+        result = self.run_launcher(
+            launcher,
+            {
+                "GAMEHUB_BACKLOG_ENV_FILE": str(env_file),
+                "GAMEHUB_BACKLOG_NODE": str(recorder),
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(marker.exists(), "env file value was shell-evaluated")
+        env_log = (launcher.parent / "node-env.log").read_text(encoding="utf-8")
+        self.assertIn(f"AUTH_SECRET={secret_value}\n", env_log)
+        self.assertIn(
+            "DATABASE_URL=postgresql://user:pass@host/db?a=1&b=$HOME\n", env_log
+        )
+
+    def test_private_env_file_does_not_override_explicit_environment(self) -> None:
+        launcher = self.stub_keg("keg-env-precedence")
+        recorder = launcher.parent / "record-node"
+        env_file = self._write_env_file(
+            launcher.parent,
+            "DATABASE_URL=postgresql://file:pass@host/file\n"
+            "AUTH_SECRET=file-secret\n"
+            "NEXTAUTH_URL=https://file.example.com\n"
+            "NEXTAUTH_STEAM_SECRET=test-steam-secret\n",
+        )
+        result = self.run_launcher(
+            launcher,
+            {
+                "GAMEHUB_BACKLOG_ENV_FILE": str(env_file),
+                "GAMEHUB_BACKLOG_NODE": str(recorder),
+                "DATABASE_URL": "postgresql://shell:pass@host/shell",
+                "AUTH_SECRET": "shell-secret",
+                "NEXTAUTH_URL": "https://shell.example.com",
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        env_log = (launcher.parent / "node-env.log").read_text(encoding="utf-8")
+        self.assertIn("DATABASE_URL=postgresql://shell:pass@host/shell\n", env_log)
+        self.assertIn("AUTH_SECRET=shell-secret\n", env_log)
+        self.assertIn("NEXTAUTH_URL=https://shell.example.com\n", env_log)
+
+    def test_launcher_reads_private_env_file_without_source_or_eval(self) -> None:
+        self.assertIn("GAMEHUB_BACKLOG_ENV_FILE", self.body)
+        self.assertIn("printf -v", self.body)
+        self.assertNotRegex(self.body, r'\bsource\s+"?\$\{?env_file')
+        self.assertNotRegex(self.body, r"\beval\s")
 
 
 if __name__ == "__main__":
