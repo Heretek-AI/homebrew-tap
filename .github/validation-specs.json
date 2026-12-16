@@ -738,6 +738,22 @@
           "--help"
         ]
       }
+    },
+    "soularr": {
+      "binaries": [
+        "bin/soularr"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/soularr",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/soularr",
+          "--help"
+        ]
+      }
     }
   }
 }

@@ -241,6 +241,12 @@
       "executable": "trytond",
       "configurable": true,
       "notes": "Set with listen = 127.0.0.1:18062 in the [web] section of the editable etc/trytond/trytond.conf (seeded 0600 from the pristine share/tryton/trytond.conf sample; the service passes it via -c). Upstream default is localhost:8000. Renumbered from 18043 after error-pages (PR #222, merged to main) claimed that port, then from 18059 after mantisbt (PR #250) pushed that claim in the push-time re-census. 18062 is the first free tap-facing port in the live census at final renumber time (verified 2026-12-16 against main and every open-PR branch registry, plus the wave51c timetracker/notifuse/bookshelf/librebooking worktree registries): main holds 18043 error-pages, 18044 kanidm, 18045 prefetcharr, 18053 hickory-dns, 18054 photoview and 18055 lightrag; open PRs claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251), 18058 immich-power-tools (PR #252), 18059 mantisbt (PR #250), 18060 timetracker (PR #253) and 18061 notifuse (PR #255); no live registry claims 18062. 18022/18031/18037/18038 are internal ports (openregex/dasharr/rybbit), not tap-facing."
+    },
+    "soularr": {
+      "port": 18047,
+      "executable": "soularr",
+      "configurable": true,
+      "notes": "Set with SOULARR_HOST=127.0.0.1 SOULARR_PORT=18047 in the service environment (launcher defaults, passed to upstream webui --host/--port). The brew service runs the periodic Lidarr/Slskd worker loop plus the WebUI on this port; upstream Docker default is 0.0.0.0:8265 and the WebUI has no authentication, so the loopback bind is required. Renumbered from 18043 under the parent ruling for the 18043 collision: error-pages (PR #222) keeps 18043 as earliest-pushed, kanidm holds 18044 on main, stremio holds 18045 in-flight, and whisper-asr-webservice (PR #223) takes 18046, so soularr takes 18047 (18039 nutify and 18053 hickory-dns / 18054 photoview on main; open branches keila 18040 PR #207, claper 18041 PR #209, taggarr 18042 PR #208); verified live against main and all open branch registries at push, none claim 18047; soularr has no secondary/internal port."
     }
   }
 }
