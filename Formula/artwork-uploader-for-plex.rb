@@ -300,10 +300,12 @@ class ArtworkUploaderForPlex < Formula
         - TV and movie library names
         - artwork filters, Kometa options and optional schedules
       Upstream authentication is OFF by default and TLS termination alone
-      does not provide access control: before exposing the service beyond
-      loopback, enable Basic Auth or OIDC in Settings or enforce access
-      control at your reverse proxy, and keep the loopback bind as the
-      default. TLS termination is not bundled.
+      does not provide access control: remote access beyond loopback
+      requires both TLS and access control. Enable Basic Auth or OIDC in
+      Settings or enforce access control at your reverse proxy, and
+      terminate TLS at your proxy so credentials are not sent in
+      cleartext; otherwise keep the loopback bind as the default. TLS
+      termination is not bundled.
 
       The brew service binds 127.0.0.1:18151 via ARTWORK_UPLOADER_HOST /
       ARTWORK_UPLOADER_PORT (launcher defaults; upstream hardcodes
@@ -440,12 +442,15 @@ class ArtworkUploaderForPlex < Formula
 
     # 5. Caveat/service contract: loopback tap port, external Plex, state
     #    placement, config sample, standalone scope, license honesty.
+    caveat_text = caveats.gsub(/\s+/, " ")
     assert_match(/127\.0\.0\.1:18151/, caveats)
     assert_match "config/config.json", caveats
     assert_match "(mode 600)", caveats
     assert_match "ARTWORK_UPLOADER_HOST", caveats
-    assert_match "TLS termination alone does not provide access control", caveats
-    assert_match "access control at your reverse proxy", caveats
+    assert_match "TLS termination alone does not provide access control", caveat_text
+    assert_match "access control at your reverse proxy", caveat_text
+    assert_match "remote access beyond loopback requires both TLS and access control", caveat_text
+    assert_match "terminate TLS at your proxy so credentials are not sent in cleartext", caveat_text
     assert_match "Docker CLI", caveats
     assert_match "python3.14", caveats
     assert_match "cannot_represent", caveats

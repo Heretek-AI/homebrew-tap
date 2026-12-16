@@ -225,14 +225,68 @@ class TestArtworkUploaderForPlexFormulaContract(unittest.TestCase):
         self.assertIsNotNone(caveats)
         body = " ".join(caveats.group(1).split())
         self.assertIn("TLS termination alone does not provide access control", body)
-        self.assertIn("enable Basic Auth or OIDC in Settings", body)
+        self.assertIn("Enable Basic Auth or OIDC in Settings", body)
         self.assertIn("access control at your reverse proxy", body)
         self.assertIn("keep the loopback bind as the default", body)
         self.assertIn("127.0.0.1:18151", body)
         self.assertIn(
-            'assert_match "TLS termination alone does not provide access control", caveats',
+            'assert_match "TLS termination alone does not provide access control", caveat_text',
             source,
         )
+
+    def test_caveat_requires_tls_and_access_control_for_remote_access(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        caveats = re.search(r"(?ms)^  def caveats\n(.*?)^  end$", source)
+        self.assertIsNotNone(caveats)
+        body = " ".join(caveats.group(1).split())
+        self.assertIn(
+            "remote access beyond loopback requires both TLS and access control",
+            body,
+        )
+        self.assertIn(
+            "terminate TLS at your proxy so credentials are not sent in cleartext",
+            body,
+        )
+        self.assertIn("otherwise keep the loopback bind as the default", body)
+
+    def test_formula_test_caveat_assertions_normalize_line_wraps(self) -> None:
+        source = FORMULA.read_text(encoding="utf-8")
+        caveats = re.search(r"(?ms)^  def caveats\n(.*?)^  end$", source)
+        self.assertIsNotNone(caveats)
+        raw = caveats.group(1)
+        normalized = " ".join(raw.split())
+        test_block = re.search(r"(?ms)^  test do\n(.*?)^  end$", source)
+        self.assertIsNotNone(test_block)
+        block = test_block.group(1)
+        self.assertIn('caveat_text = caveats.gsub(/\\s+/, " ")', block)
+        for phrase in (
+            "TLS termination alone does not provide access control",
+            "access control at your reverse proxy",
+            "remote access beyond loopback requires both TLS and access control",
+        ):
+            self.assertIn(phrase, normalized)
+            self.assertIn(f'assert_match "{phrase}", caveat_text', block)
+        self.assertNotIn("TLS termination alone does not provide access control", raw)
+
+    def test_standalone_registration_derives_live_artwork_metadata(self) -> None:
+        source = (REPO_ROOT / "tests" / "test_standalone_pkg.py").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(
+            r"(?ms)^    def test_artwork_uploader_for_plex_registration_and_pinned_source"
+            r"\(self\):\n(.*?)(?=^    def |\Z)",
+            source,
+        )
+        self.assertIsNotNone(match)
+        body = match.group(1)
+        self.assertIn("module._url_derived_version(formula)", body)
+        self.assertIn('self.assertEqual(entry["version"], derived)', body)
+        self.assertNotIn('self.assertEqual(entry["version"], "1.7.0")', body)
+        self.assertNotIn(
+            "ae47145f9bb4484c41a229ba4948c045d38f86bce35cee2bf9f8f242a44038b6",
+            body,
+        )
+        self.assertNotIn("v1.7.0/artwork-uploader-plex-1.7.0-source.tar.gz", body)
 
 
 if __name__ == "__main__":

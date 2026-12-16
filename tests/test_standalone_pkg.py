@@ -4233,19 +4233,29 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertEqual(entry["formula"], "artwork-uploader-for-plex")
         self.assertEqual(entry["repo"], "mscodemonkey/artwork-uploader-plex")
-        self.assertEqual(entry["version"], "1.7.0")
+        # Derive the release version from the formula URL (as fider/stump/
+        # claper do) instead of hardcoding 1.7.0: the release updater rewrites
+        # the formula URL/checksum and syncs packages.json from it, so a bump
+        # would otherwise fail this registration suite.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
         self.assertEqual(entry["binaries"], ["bin/artwork-uploader-for-plex"])
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
         self.assertIn(
             "https://github.com/mscodemonkey/artwork-uploader-plex/releases/download/"
-            "v1.7.0/artwork-uploader-plex-1.7.0-source.tar.gz",
+            f"v{derived}/artwork-uploader-plex-{derived}-source.tar.gz",
             formula,
         )
-        self.assertIn(
-            "ae47145f9bb4484c41a229ba4948c045d38f86bce35cee2bf9f8f242a44038b6",
-            formula,
-        )
+        self.assertRegex(formula, r'(?m)^  sha256 "[0-9a-f]{64}"$')
         self.assertIn("license :cannot_represent", formula)
         self.assertIn("python@3.14", formula)
         self.assertIn('ARTWORK_UPLOADER_PORT: "18151"', formula)
