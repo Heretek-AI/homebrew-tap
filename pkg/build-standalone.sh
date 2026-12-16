@@ -331,6 +331,32 @@ relocate_cal_com() {
   printf 'relocated: %s (standalone PATH node)\n' "$launcher"
 }
 relocate_cal_com
+# Inbox Zero standalone relocation. The Homebrew keg is the Next.js
+# standalone tree under libexec/app (plus the keg-local Prisma CLI
+# under libexec/prisma-cli) and a self-locating text launcher; only
+# one baked absolute path needs rewriting for a standalone host:
+#   * INBOX_ZERO_NODE: the keg's node opt-bin path (formula_opt_bin("node"))
+#     -> "node" from PATH (the standalone host must provide node).
+# The launcher already derives libexec/app from readlink -f of its
+# own path, so no libexec rewrite is needed; the builder inventories
+# and $ORIGIN-rewrites every ELF in the package (sharp's addon and
+# libvips under libexec/app keep their baked $ORIGIN libvips entries,
+# and the Prisma schema-engine under libexec/prisma-cli gets the
+# package lib/ entry appended while its brewed openssl@3 RPATH entry
+# is dropped -- the host resolves libssl.so.3 via the system loader
+# path). The rewrite runs whenever the launcher exists, for kegs
+# built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with
+# kyojin/whishper/bluesky-pds/cal-com).
+relocate_inbox_zero() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/inbox-zero"
+  [[ -f "$launcher" ]] || return 0
+  sed -i \
+    -e 's|^INBOX_ZERO_NODE=.*|INBOX_ZERO_NODE="node"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH node)\n' "$launcher"
+}
+relocate_inbox_zero
 # OpenRegex standalone relocation. The keg carries the staged backend/
 # worker-python/libs Python sources, the uv.lock-pinned wheels under
 # libexec/site-packages, the built frontend under libexec/frontend, and a

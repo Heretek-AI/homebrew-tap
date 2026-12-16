@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero)
         type: choice
         options:
           - libosmos
@@ -49,6 +49,7 @@ on:
           - lightrag
           - error-pages
           - rybbit
+          - inbox-zero
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -288,7 +289,6 @@ jobs:
           package: ${{ steps.resolve.outputs.package }}
           version: ${{ steps.resolve.outputs.version }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Upload standalone artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -464,7 +464,7 @@ jobs:
           fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor) script_only=1 ;;
+            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \

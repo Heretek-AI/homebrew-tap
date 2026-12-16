@@ -272,6 +272,74 @@ class TestPackagesJson(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "cal-com" ]', workflow)
 
+    def test_inbox_zero_standalone_registration_and_port(self):
+        # Inbox Zero is a Next.js standalone app (upstream
+        # Dockerfile.prod builder stage) with external PostgreSQL,
+        # optional Redis/Upstash REST, an unbundled BullMQ worker
+        # and external cron endpoints; the keg stages libexec/app
+        # plus a keg-local Prisma CLI for the one-time migrate.
+        # The formula carries no explicit version line, so the
+        # registry version must resolve to the pinned tag version
+        # (same default_version() fallback as cal-com), and the
+        # tap port must agree across registry, service block and
+        # launcher default without claiming a live-registry port.
+        # Renumbered from 18043: error-pages (#222) keeps 18043 in
+        # the live census (whisper-asr-webservice #223 and soularr
+        # #224 moved to 18046/18047), so 18057 is the next free port.
+        formula = (REPO_ROOT / "Formula" / "inbox-zero.rb").read_text(encoding="utf-8")
+        self.assertIn("AGPL-3.0-only", formula)
+        self.assertIn(":cannot_represent", formula)
+        self.assertIn('libexec/"app"', formula)
+        self.assertIn("libexec/prisma-cli", formula)
+        self.assertIn("migrate deploy", formula)
+        self.assertIn("NOT bundled", formula)
+        self.assertIn("CRON_SECRET", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["inbox-zero"]
+        self.assertEqual(entry["formula"], "inbox-zero")
+        self.assertEqual(entry["repo"], "elie222/inbox-zero")
+        self.assertEqual(entry["binaries"], ["bin/inbox-zero"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["inbox-zero"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["inbox-zero"]["formula"])
+        explicit = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/elie222/inbox-zero/archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "inbox-zero formula URL tag not found")
+        resolved = explicit.group(1) if explicit else entry["version"]
+        self.assertEqual(resolved, url_tag.group(1))
+        self.assertEqual(entry["version"], url_tag.group(1))
+        self.assertNotEqual(resolved, "null")
+        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(int(ports["services"]["inbox-zero"]["port"]), 18057)
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18057)
+        launcher_default = re.search(r'PORT:-([0-9]+)', formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18057)
+        # No other registered service may claim 18057.
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18057
+        }
+        self.assertEqual(claimed, {"inbox-zero": 18057})
+        # The listed binary is a shell launcher over a Next
+        # standalone tree (sharp ELF payloads under libexec/app),
+        # so the publish job must build it --script-only, and the
+        # standalone builder must relocate the baked node path.
+        workflow = (
+            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "inbox-zero" ]', workflow)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        self.assertIn("relocate_inbox_zero()", builder)
+        self.assertIn("INBOX_ZERO_NODE=", builder)
+
     def test_openregex_version_and_external_redis(self):
         # The standalone registry version must match the formula's
         # explicit (commit-derived) version at the pin, and Redis is an
@@ -1894,6 +1962,7 @@ class TestWorkflow(unittest.TestCase):
             "phanpy",
             "mermaid-live-editor",
             "yac-reader-library",
+            "inbox-zero",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
