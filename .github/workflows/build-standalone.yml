@@ -253,7 +253,25 @@ jobs:
         env:
           PACKAGE: ${{ steps.resolve.outputs.package }}
           VERSION: ${{ steps.resolve.outputs.version }}
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig
+          XDG_CONFIG_HOME: ${{ runner.temp }}/xdg-config
         run: |
+          # Isolate git from the runner's global config. setup-homebrew
+          # writes its auth header with `git config --global` into
+          # ~/.gitconfig, and when that file is unreadable by the runner
+          # user every brew-spawned git command dies with
+          # "warning: unable to access '/home/runner/.gitconfig':
+          # Permission denied" + "fatal: unknown error occurred while
+          # reading the configuration files" (exit 128) — deterministically
+          # failing the `brew tap homebrew/core` clone below (runs
+          # 49690168638 and 49691135109). GIT_CONFIG_GLOBAL (plus
+          # XDG_CONFIG_HOME for git's XDG config fallback) redirects git
+          # to a fresh file under RUNNER_TEMP that this step owns; the
+          # tap install is a public clone/extraction needing no global
+          # config. GIT_CONFIG_NOSYSTEM alone does not help: the global
+          # config is still read.
+          : > "${GIT_CONFIG_GLOBAL}"
+          mkdir -p "${XDG_CONFIG_HOME}"
           # Point the tap at this checkout so the formula (and its pinned
           # version) are exactly what this workflow run reviewed.
           tap_link="$(brew --repository)/Library/Taps/heretek-ai/homebrew-tap"
