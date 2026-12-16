@@ -669,6 +669,9 @@ class ImmichPowerTools < Formula
     )
     assert_match "stub-jwt=env-jwt-secret", output
 
+    # Homebrew's Pathname#write refuses to overwrite, so remove
+    # the previous credentials file before writing the next one.
+    cred_file.unlink
     cred_file.write "JWT_SECRET=prefix$(touch #{testpath}/pwned)\n" \
                     "DATABASE_URL=postgresql://creduser@127.0.0.1:5432/credimmich\n"
     cred_file.chmod 0600
