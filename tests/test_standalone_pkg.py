@@ -923,6 +923,26 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("SECRET_KEY_BASE", formula)
         self.assertIn("libreoffice", formula)
         self.assertIn("ghostscript", entry["note"])
+        # The bundled ERTS links brewed openssl@4/ncurses/
+        # zlib-ng-compat (crypto NIF needs libcrypto.so.4, which
+        # Ubuntu runners do not ship system-wide), so the composite
+        # build step must provision those keg lib dirs on
+        # LD_LIBRARY_PATH for the builder invocation (yac precedent),
+        # and the shadow re-validate step must mirror it.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "claper" ]', composite)
+        self.assertIn("for dep in openssl@4 ncurses zlib-ng-compat", composite)
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "claper" ]', workflow)
+        self.assertIn("for dep in openssl@4 ncurses zlib-ng-compat", workflow)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
