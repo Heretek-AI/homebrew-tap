@@ -443,6 +443,14 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "photoview": {
+      "binaries": [
+        "bin/photoview"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
     }
   }
 }

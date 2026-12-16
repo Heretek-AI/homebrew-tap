@@ -608,6 +608,44 @@
         }
       }
     },
+    "photoview": {
+      "formula": "photoview",
+      "remote": "https://github.com/photoview/photoview.git",
+      "repo": "photoview/photoview",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "9a9065e93280e2cf29e9a4cb0584b8463e1a4b134ea4819366c8694d798239f3",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v2.4.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go photo gallery; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go photo gallery; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go photo gallery; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go photo gallery; no Vulkan backend upstream"
+        }
+      }
+    },
     "project-maya": {
       "formula": "project-maya",
       "remote": "https://github.com/mw00/project-maya.git",
