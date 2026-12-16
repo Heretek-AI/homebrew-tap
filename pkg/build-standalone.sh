@@ -978,6 +978,53 @@ relocate_lightrag() {
 }
 relocate_lightrag
 
+# Claper standalone relocation. The Homebrew keg is the Elixir release
+# under libexec/release (bundled ERTS) plus a self-locating launcher;
+# only two baked absolute paths need rewriting for a standalone host:
+#   * CLAPER_RELEASE_BIN: the keg libexec/release/bin/claper path ->
+#     package-relative libexec/release/bin/claper derived from the
+#     launcher's own real location (no Homebrew prefix), so the same
+#     launcher works extracted anywhere.
+#   * CLAPER_STORAGE_DEFAULT: the keg var/claper path ->
+#     <package>/var/claper derived the same way (the launcher still
+#     honors an explicit PRESENTATION_STORAGE_DIR override).
+# The launcher already derives nothing else absolute; the builder
+# inventories and $ORIGIN-rewrites every ELF incl. the bundled ERTS
+# (erts-*/bin/ -> $ORIGIN, libexec/release/bin/ is a shell script).
+# The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_claper() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/claper"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified (openregex parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^CLAPER_RELEASE_BIN=.*|CLAPER_RELEASE_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/release/bin/claper"|' \
+    -e 's|^CLAPER_STORAGE_DEFAULT=.*|CLAPER_STORAGE_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/claper"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone release/state paths)\n' "$launcher"
+}
+relocate_claper
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute

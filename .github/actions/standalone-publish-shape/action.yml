@@ -202,15 +202,16 @@ runs:
         fi
         # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
         # openregex, peergos, gamevault, nutify, phanpy,
-        # mermaid-live-editor and inbox-zero listed
+        # mermaid-live-editor, inbox-zero and claper listed
         # binaries are shell wrappers, so --script-only forwards
         # --allow-no-elf for the wrappers; the builder still
         # inventories and rewrites every ELF in the package (incl.
         # libexec/**/*.node, cal-com's libexec/app Prisma
-        # engines/deasync addon and openregex's/nutify's
-        # site-packages extension wheels) and the validator scans
-        # every extracted ELF, so no ELF ships unchecked (ETCv5).
-        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ]; then
+        # engines/deasync addon, openregex's/nutify's
+        # site-packages extension wheels and claper's bundled
+        # ERTS) and the validator scans every extracted ELF, so
+        # no ELF ships unchecked (ETCv5).
+        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ]; then
           extra_args+=(--script-only)
         fi
         # Real (non-dry-run) pass: patchelf RPATH/interp rewrites run and
@@ -239,6 +240,22 @@ runs:
             yac_lib_dirs="${yac_lib_dirs:+${yac_lib_dirs}:}${dep_lib_dir}"
           done
           export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
+        fi
+        # claper's bundled ERTS links brewed openssl@4/ncurses/
+        # zlib-ng-compat (the crypto NIF needs libcrypto.so.4, beam
+        # needs libncursesw/libz) and the RUNPATH rewrite drops those
+        # Homebrew entries. Ubuntu runners ship OpenSSL 3 system-wide
+        # (libcrypto.so.3, not .so.4), so without the keg dirs the
+        # builder's internal validation fails on crypto.so (yac
+        # precedent: provision the dep keg lib dirs on
+        # LD_LIBRARY_PATH for this builder invocation only).
+        if [ "${PACKAGE}" = "claper" ]; then
+          claper_lib_dirs=""
+          for dep in openssl@4 ncurses zlib-ng-compat; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            claper_lib_dirs="${claper_lib_dirs:+${claper_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
         fi
         bash pkg/build-standalone.sh \
           --package "${PACKAGE}" --version "${VERSION}" \

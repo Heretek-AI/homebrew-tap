@@ -268,7 +268,11 @@ class TestPackagesJson(unittest.TestCase):
         # libexec/app), so the publish job must build it --script-only
         # like bluesky-pds/whishper; ELF checks stay enabled regardless.
         workflow = (
-            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "cal-com" ]', workflow)
 
@@ -313,12 +317,14 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(resolved, url_tag.group(1))
         self.assertEqual(entry["version"], url_tag.group(1))
         self.assertNotEqual(resolved, "null")
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
         self.assertEqual(int(ports["services"]["inbox-zero"]["port"]), 18057)
         service = re.search(r'PORT:\s*"([0-9]+)"', formula)
         self.assertIsNotNone(service)
         self.assertEqual(int(service.group(1)), 18057)
-        launcher_default = re.search(r'PORT:-([0-9]+)', formula)
+        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
         self.assertIsNotNone(launcher_default)
         self.assertEqual(int(launcher_default.group(1)), 18057)
         # No other registered service may claim 18057.
@@ -333,10 +339,16 @@ class TestPackagesJson(unittest.TestCase):
         # so the publish job must build it --script-only, and the
         # standalone builder must relocate the baked node path.
         workflow = (
-            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "inbox-zero" ]', workflow)
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("relocate_inbox_zero()", builder)
         self.assertIn("INBOX_ZERO_NODE=", builder)
 
@@ -449,7 +461,11 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("__NUTIFY_VAR__", formula)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         composite = (
-            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "nutify" ]', composite)
         self.assertIn("- nutify", workflow)
@@ -752,7 +768,11 @@ class TestPackagesJson(unittest.TestCase):
         # generated assignments must rewrite both of them -- including
         # when those assignments are indented.
         workflow = (
-            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "phanpy" ]', workflow)
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
@@ -827,7 +847,9 @@ class TestPackagesJson(unittest.TestCase):
         # caveats must all be 18043, distinct from every other
         # registered tap-facing port (uniqueness itself is also
         # checked in test_repo_consistency.py).
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
         error_pages_port = int(ports["services"]["error-pages"]["port"])
         self.assertEqual(error_pages_port, 18043)
         service = re.search(r'HTTP_PORT:\s*"([0-9]+)"', formula)
@@ -860,6 +882,47 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertIsNotNone(script_only)
         self.assertNotIn("error-pages", script_only.group(0))
+
+    def test_claper_standalone_registration_and_pinned_source(self):
+        # Claper installs a from-source Elixir release (OTP 28 pin,
+        # bundled ERTS) built from the pinned v3.3.0 tarball; unlike
+        # stump there is no upstream binary bundle. The standalone
+        # registry entry must match that pin: the release-bin + ERTS
+        # binaries, the loopback port 18041, the operator-supplied
+        # DATABASE_URL/SECRET_KEY_BASE, and the host-side converter
+        # tools (ghostscript/imagemagick/libreoffice) the formula
+        # documents.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("claper", data["packages"])
+        entry = data["packages"]["claper"]
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "claper")
+        self.assertEqual(entry["repo"], "ClaperCo/Claper")
+        self.assertEqual(
+            entry["binaries"], ["bin/claper", "libexec/release/bin/claper"]
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # Derive the version from the formula URL (as stump does):
+        # the release updater rewrites the formula tag and syncs
+        # packages.json from it, so a bump would otherwise fail
+        # this test despite being consistent.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertIn(f"/v{derived}.tar.gz", formula)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn("18041", formula)
+        self.assertIn("DATABASE_URL", formula)
+        self.assertIn("SECRET_KEY_BASE", formula)
+        self.assertIn("libreoffice", formula)
+        self.assertIn("ghostscript", entry["note"])
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -1404,6 +1467,7 @@ class TestBuildStandalone(unittest.TestCase):
             self.assertIn("libexec/node_modules/esbuild/bin/esbuild", binaries)
             ran = run([str(extracted / "bin" / "heretek-demo")])
             self.assertEqual(ran.returncode, 0, ran.stderr)
+
     def test_existing_origin_rpath_entries_are_preserved(self):
         # Regression (nutify standalone publish, run 49701145806, second
         # failure behind the archive abort): numpy wheels locate their
@@ -1963,6 +2027,7 @@ class TestWorkflow(unittest.TestCase):
             "mermaid-live-editor",
             "yac-reader-library",
             "inbox-zero",
+            "claper",
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
@@ -2828,17 +2893,14 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             tmp = Path(td)
             prefix = tmp / "prefix"
             (prefix / "bin").mkdir(parents=True)
-            (prefix / "share" / "yacreader" / "server" / "docroot").mkdir(
-                parents=True
-            )
+            (prefix / "share" / "yacreader" / "server" / "docroot").mkdir(parents=True)
             datadir = (
-                "/home/"
-                + "linuxbrew/.linuxbrew/Cellar/yac-reader-library/10.5.1/share"
+                "/home/" + "linuxbrew/.linuxbrew/Cellar/yac-reader-library/10.5.1/share"
             )
             (tmp / "main.c").write_text(
                 "#include <stdio.h>\n"
                 f'static const char datadir[] = "{datadir}";\n'
-                "int main(void) { printf(\"%s\\n\", datadir); return 0; }\n",
+                'int main(void) { printf("%s\\n", datadir); return 0; }\n',
                 encoding="utf-8",
             )
             real_dir = tmp / "real"
@@ -2865,7 +2927,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            patched = (out / "extracted" / "libexec" / "YACReaderLibraryServer").read_bytes()
+            patched = (
+                out / "extracted" / "libexec" / "YACReaderLibraryServer"
+            ).read_bytes()
             self.assertNotIn(b"Cellar/yac-reader-library", patched)
             self.assertIn(b"./share\x00", patched)
             # The source ELF is unchanged and stays read-only.
@@ -3290,6 +3354,107 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertEqual(
                 relaunched.returncode, 0, relaunched.stdout + relaunched.stderr
+            )
+
+    def test_relocate_claper_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # the release-bin and storage-dir defaults become
+        # package-relative (PRESENTATION_STORAGE_DIR still overrides
+        # the storage default at runtime).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "claper"
+            tool.write_text("#!/bin/sh\necho c\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "claper").write_text(
+                "#!/usr/bin/env bash\n"
+                'CLAPER_RELEASE_BIN="/opt/brew/opt/claper/libexec/release/bin/claper"\n'
+                'CLAPER_STORAGE_DEFAULT="/opt/brew/var/claper"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "claper",
+                    "--version",
+                    "3.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "claper").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'CLAPER_RELEASE_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/release/bin/claper"',
+                extracted,
+            )
+            self.assertIn(
+                'CLAPER_STORAGE_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/claper"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_claper_symlinked_libexec(self):
+        # openregex parity: if <prefix>/libexec is an absolute symlink,
+        # `cp -a` staging preserves it and relocation's `sed -i` would
+        # edit the caller's original launcher through the link instead
+        # of the staged copy. Relocation must normalize the symlinked
+        # parent first: the staged copy is edited, the original is not.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "claper"
+            tool.write_text("#!/bin/sh\necho c\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'CLAPER_RELEASE_BIN="/opt/brew/opt/claper/libexec/release/bin/claper"\n'
+                'CLAPER_STORAGE_DEFAULT="/opt/brew/var/claper"\n'
+            )
+            (real_libexec / "claper").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "claper",
+                    "--version",
+                    "3.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "claper").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(
+                (real_libexec / "claper").read_text(encoding="utf-8"), original
             )
 
     def test_traversal_binary_rejected(self):

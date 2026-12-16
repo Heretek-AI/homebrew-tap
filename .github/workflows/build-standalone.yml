@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper)
         type: choice
         options:
           - libosmos
@@ -50,6 +50,7 @@ on:
           - error-pages
           - rybbit
           - inbox-zero
+          - claper
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -462,9 +463,20 @@ jobs:
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
           fi
+          # claper mirrors the composite build step: the bundled ERTS
+          # links brewed openssl@4/ncurses/zlib-ng-compat and this
+          # re-validation is a separate step without that export.
+          if [ "${PACKAGE}" = "claper" ]; then
+            claper_lib_dirs=""
+            for dep in openssl@4 ncurses zlib-ng-compat; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              claper_lib_dirs="${claper_lib_dirs:+${claper_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
+          fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero) script_only=1 ;;
+            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \

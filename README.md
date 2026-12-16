@@ -142,6 +142,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | :--- | :--- | :--- | :--- |
 | [`bluesky-pds`](#bluesky-pds) | [bluesky-social/pds](https://github.com/bluesky-social/pds) | Self-hosted Bluesky Personal Data Server (AT Protocol PDS) | Linux, CPU |
 | [`cal-com`](#cal-com) | [calcom/cal.com](https://github.com/calcom/cal.com) | Scheduling and booking platform for self-hosting (Cal.com) | Linux, CPU |
+| [`claper`](#claper) | [ClaperCo/Claper](https://github.com/ClaperCo/Claper) | Interactive live presentations from uploaded slides (self-hosted) | Linux, CPU |
 | [`crawlab`](#crawlab) | [crawlab-team/crawlab](https://github.com/crawlab-team/crawlab) | Distributed web crawler management platform | Linux + macOS, CPU |
 | [`error-pages`](#error-pages) | [tarampampam/error-pages](https://github.com/tarampampam/error-pages) | Tiny HTTP server and static generator for pretty, themeable error pages | Linux + macOS, CPU |
 | [`fider`](#fider) | [fider.io](https://fider.io) | Open-source platform to collect and prioritize user feedback | Linux + macOS, CPU |

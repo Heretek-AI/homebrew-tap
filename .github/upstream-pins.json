@@ -1274,6 +1274,44 @@
         }
       }
     },
+    "claper": {
+      "formula": "claper",
+      "remote": "https://github.com/ClaperCo/Claper.git",
+      "repo": "ClaperCo/Claper",
+      "branch": "dev",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "bc6cd00e8850033bb8781a7b534d561872469c7f3f2887dd8379a16246bcdbe3",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "3.3.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Elixir/Phoenix application; no Vulkan backend upstream"
+        }
+      }
+    },
     "overtalkerr": {
       "formula": "overtalkerr",
       "remote": "https://github.com/mscodemonkey/overtalkerr.git",
