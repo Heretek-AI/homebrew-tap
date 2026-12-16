@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert)
         type: choice
         options:
           - libosmos
@@ -47,6 +47,7 @@ on:
           - nutify
           - phanpy
           - mermaid-live-editor
+          - vert
           - yac-reader-library
           - prefetcharr
           - notifuse
@@ -506,7 +507,7 @@ jobs:
           fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh) script_only=1 ;;
+            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh|vert) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \

@@ -4325,6 +4325,157 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertIn('"adsb-feeder-image"', specs)
 
+    def test_vert_static_site_and_port(self):
+        # VERT is a SvelteKit static PWA built with Bun following the
+        # upstream Dockerfile builder stage and served by nginx (the
+        # upstream serving stage). Upstream publishes no tags/releases;
+        # the formula pins a main commit, stages the built site under
+        # libexec/site, and the launcher renders upstream's nginx
+        # semantics on the assigned tap port 18127.
+        formula = (REPO_ROOT / "Formula" / "vert.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('depends_on "bun" => :build', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn('system "bun", "install", "--frozen-lockfile"', formula)
+        self.assertIn('system "bun", "run", "build"', formula)
+        self.assertIn("https://vertd.vert.sh", formula)
+        self.assertIn("PUB_DISABLE_ALL_EXTERNAL_REQUESTS", formula)
+        self.assertIn("PUB_STRIPE_KEY", formula)
+        self.assertIn("127.0.0.1:18127", formula)
+        canonicalize = 'run_dir="$(cd "$run_dir" && pwd -P)"'
+        self.assertIn(canonicalize, formula)
+        self.assertLess(
+            formula.index('mkdir -p "$run_dir/logs"'),
+            formula.index(canonicalize),
+        )
+        self.assertLess(
+            formula.index(canonicalize),
+            formula.index('-c "$run_dir/nginx.conf"'),
+        )
+        # Upstream nginx/default.conf semantics are mirrored faithfully.
+        for snippet in (
+            "client_max_body_size 10M;",
+            'X-Frame-Options "SAMEORIGIN" always;',
+            'X-Content-Type-Options "nosniff" always;',
+            'Referrer-Policy "strict-origin-when-cross-origin" always;',
+            'Permissions-Policy "geolocation=(), microphone=(), camera=()" always;',
+            "try_files \\$uri \\$uri/ /index.html;",
+            "error_page 404 /index.html;",
+        ):
+            self.assertIn(snippet, formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["vert"]
+        self.assertEqual(entry["formula"], "vert")
+        self.assertEqual(entry["repo"], "VERT-sh/VERT")
+        self.assertEqual(entry["binaries"], ["bin/vert"])
+        self.assertNotIn("rocm_version", entry)
+        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(match)
+        self.assertEqual(entry["version"], match.group(1))
+        self.assertEqual(entry["version"], "0.0.1.20261126202441-git5f014fb")
+        self.assertRegex(
+            formula,
+            r"https://github\.com/VERT-sh/VERT/archive/"
+            r"5f014fb6fc9fadf17ac226741dd25058a6092c96\.tar\.gz",
+        )
+        self.assertIn("relocate_vert", entry["note"])
+        self.assertIn("vertd.vert.sh", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["vert"]
+        self.assertEqual(pin["formula"], "vert")
+        self.assertEqual(pin["repo"], "VERT-sh/VERT")
+        self.assertEqual(pin["track"], "commit")
+        self.assertEqual(pin["branch"], "main")
+        self.assertEqual(pin["remote"], "https://github.com/VERT-sh/VERT.git")
+        self.assertEqual(
+            pin["variants"]["cpu"]["last_built_commit"],
+            "5f014fb6fc9fadf17ac226741dd25058a6092c96",
+        )
+        self.assertEqual(pin["variants"]["cpu"]["bottle_tag"], "x86_64_linux")
+        for backend in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][backend]["status"], "excluded")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["vert"]
+        self.assertEqual(spec["binaries"], ["bin/vert"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/vert", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/vert", "--help"])
+        # Port agreement: registry, formula service and launcher default
+        # must all be 18127, distinct from every other registered port.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        vert_port = int(ports["services"]["vert"]["port"])
+        self.assertEqual(vert_port, 18127)
+        service = re.search(r'VERT_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), vert_port)
+        launcher_default = re.search(r"VERT_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), vert_port)
+        for name, cfg in ports["services"].items():
+            if name != "vert":
+                self.assertNotEqual(vert_port, int(cfg["port"]), name)
+        # The listed binary is a shell launcher over a text-only keg, so
+        # the publish job must build it --script-only (BOTH the composite
+        # condition and the workflow re-validation case), list it as a
+        # dispatch choice, and the builder must relocate the baked
+        # nginx/var paths.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- vert", workflow)
+        self.assertRegex(
+            workflow,
+            r"kyojin\|whishper\|bluesky-pds\|cal-com\|openregex\|peergos\|"
+            r"gamevault\|nutify\|phanpy\|mermaid-live-editor\|vert\|inbox-zero\|claper\)"
+            r" script_only=1 ;;",
+        )
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "vert" ]', composite)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_vert\s*$")
+        func = re.search(r"(?ms)^relocate_vert\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("VERT_NGINX", "VERT_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "vert"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
+                script = stage / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_vert\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('VERT_NGINX="nginx"', relocated)
+                self.assertIn('VERT_VAR_DEFAULT="${VERT_VAR:-', relocated)
+                self.assertIn('/var/vert}"', relocated)
+                self.assertNotIn("__NGINX__", relocated)
+                self.assertNotIn("__VAR__", relocated)
+
+
 
 
 

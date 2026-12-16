@@ -403,6 +403,12 @@
       "executable": "cloudflare-mesh start",
       "configurable": false,
       "notes": "Reserved only: the Cloudflare Mesh node connector opens no listening socket (outbound Cloudflare One Client connector; local warp-svc IPC is root-only), so nothing listens on 18106; the service runs `cloudflare-mesh start` to enroll/connect via warp-cli and follow `warp-cli --listen`. Upstream is the proprietary Cloudflare One Client `cloudflare-mesh` Debian package from pkg.cloudflareclient.com; this tap installs only a text-keg orchestration wrapper and requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN)."
+    },
+    "vert": {
+      "port": 18127,
+      "executable": "vert",
+      "configurable": true,
+      "notes": "Set with VERT_HOST=127.0.0.1 VERT_PORT=18127 in the service environment (launcher defaults); the launcher renders an nginx config mirroring upstream nginx/default.conf (SPA try_files fallback, 10M body limit, four security headers) and execs nginx in the foreground. Upstream Docker nginx listens on all interfaces port 80 (published as 3000). Text-only keg: built static SvelteKit site plus launcher; no database, account system, or server-side state. Build-time baked config cannot change without rebuilding: analytics and Stripe donations disabled, default server-side video conversion uses upstream's official vertd at https://vertd.vert.sh (override per browser in Settings > VERTD instance URL or rebuild with PUB_DISABLE_ALL_EXTERNAL_REQUESTS=true). Assigned tap-facing port 18127 for this wave54c leaf; current main services end at 18057 and no other entry in this registry claims 18127."
     }
   }
 }

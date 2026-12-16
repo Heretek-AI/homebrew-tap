@@ -680,6 +680,18 @@
       ],
       "libraries": [],
       "note": "Text-keg orchestration wrapper (shell launcher only; no ELF or Cloudflare binaries bundled) for Cloudflare Mesh nodes, which upstream distributes only as the proprietary `cloudflare-mesh` Debian/RPM package (Cloudflare One Client, the GUI-less `cloudflare-warp` variant) from pkg.cloudflareclient.com; there is no upstream source repository or GitHub release feed. The standalone tarball provides the wrapper; the ProxmoxVE LXC installer apt-installs cloudflare-mesh from Cloudflare's repository and passes TUN through (/dev/net/tun). Requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN, never seeded with a working credential) and a MASQUE Mesh-node device profile; `cloudflare-mesh start` registers via `warp-cli connector new` once then `warp-cli connect` and follows `warp-cli --listen`. No listening socket: tap port 18106 is reserved-only (configurable false). Do not co-locate with cloudflared (the Mesh node captures outbound traffic and breaks it). Upstream licence is proprietary/unknown; no Cloudflare binary is redistributed by this package."
+    },
+    "vert": {
+      "formula": "vert",
+      "repo": "VERT-sh/VERT",
+      "version": "0.0.1.20261126202441-git5f014fb",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/vert"
+      ],
+      "libraries": [],
+      "note": "Browser-based file converter (images, audio, documents, and supported video) built from the pinned VERT-sh/VERT main commit 5f014fb6fc9fadf17ac226741dd25058a6092c96 (package.json 0.0.1; upstream publishes no tags or releases, only the Docker image) following the upstream Dockerfile bun builder: bun install --frozen-lockfile + bun run build (@sveltejs/adapter-static) into build/, staged under libexec/site with a self-locating launcher that renders an nginx config mirroring upstream nginx/default.conf (try_files SPA fallback, 10M body limit, security headers) under var/vert/run/nginx and execs nginx in the foreground. Text-only keg (no ELF); Bun is build-only. Standalone relocation (relocate_vert in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/vert (VERT_VAR still overrides), so no Homebrew prefix is needed at runtime. No database, account system, or server-side state: conversions run in the browser via bundled WASM; settings/cache live in the browser. Build-time baked PUB_* defaults cannot be changed at runtime without rebuilding: PUB_ENV=production, PUB_HOSTNAME=localhost, PUB_PLAUSIBLE_URL empty (analytics disabled), PUB_VERTD_URL=https://vertd.vert.sh with PUB_DISABLE_ALL_EXTERNAL_REQUESTS=false (some server-side video conversions upload to upstream's official vertd; the browser can instead point Settings > VERTD instance URL at a self-hosted VERT-sh/vertd, or rebuild with PUB_DISABLE_ALL_EXTERNAL_REQUESTS=true), PUB_DISABLE_FAILURE_BLOCKS=true, and PUB_DONATION_URL/PUB_STRIPE_KEY empty (Stripe donation UI disabled). About page fetches api.github.com contributors when external requests are enabled. Service bind: 127.0.0.1:18127 (VERT_HOST/VERT_PORT; upstream Docker nginx listens all interfaces port 80, published as 3000); PWA service worker/cross-origin isolation needs HTTPS or a loopback origin, so front LAN/public use with a TLS reverse proxy. License AGPL-3.0-only."
     }
   }
 }

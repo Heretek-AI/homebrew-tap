@@ -1156,6 +1156,22 @@
           "--help"
         ]
       }
+    },
+    "vert": {
+      "binaries": [
+        "bin/vert"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/vert",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/vert",
+          "--help"
+        ]
+      }
     }
   }
 }

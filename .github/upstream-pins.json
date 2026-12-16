@@ -2758,6 +2758,44 @@
           "reason": "Proprietary Cloudflare One Client wrapper; no Vulkan backend upstream"
         }
       }
+    },
+    "vert": {
+      "formula": "vert",
+      "remote": "https://github.com/VERT-sh/VERT.git",
+      "repo": "VERT-sh/VERT",
+      "branch": "main",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "9d17aad47600df21c4f1dec672c72b2335431824a65080c728957d05cf133d6e",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "5f014fb6fc9fadf17ac226741dd25058a6092c96",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "SvelteKit static web application (browser WASM + optional external vertd); no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "SvelteKit static web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "SvelteKit static web application (browser WASM + optional external vertd); no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "SvelteKit static web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

@@ -262,6 +262,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `rybbit` | `rybbit` (all components; `backend`, `client`, `frontend`, `migrate` subcommands) | None |
 | `stremio-service` | `stremio-service` | None |
 | `stump` | `stump_server` | None |
+| `vert` | `vert` | None |
 | `whishper` | `whishper`, `whishper-serve`, `whishper-worker`, `whishper-setup` | None |
 | `yac-reader-library` | `YACReaderLibraryServer` | None |
 
@@ -1470,6 +1471,21 @@ curl http://127.0.0.1:18156/
 The brew service binds `127.0.0.1:18156` (`THIRTEEN_FOOTLADDER_HOST`/`THIRTEEN_FOOTLADDER_PORT` in the service environment; upstream Docker default is `0.0.0.0:5000`). `LOCALE` selects one of the packaged UI locales (`app/locales/*.json`: `en`, `de`, `es`, `eu`, `fr`, `it`, `ja`, `ko`, `pt`, `ru`, `zh`; default `en`). There is no database, account system, or API key; jobs and the page cache are in-memory only, and `var/thirteen-footladder` plus `var/log/thirteen-footladder.log` hold the runtime tree/logs. Upstream's `app/gunicorn.conf.py` hardcodes `0.0.0.0:$PORT` and is not staged; the launcher sets the bind explicitly with one gunicorn worker because the in-memory job map is per-process. The standalone package (`thirteen-footladder-0.5.0-linux-x86_64.tar.zst`) ships the same launcher, app sources/locales/logo, and wheel closure with `$ORIGIN` RPATHs on the charset_normalizer/markupsafe extension wheels; standalone relocation rewrites the baked Python path to `python3.13` from PATH (the host must provide CPython 3.13) and defaults the var tree to `<package>/var/thirteen-footladder`.
 
 **Purpose, licence, and terms (read before running):** the upstream code is MIT licensed, but that licence covers only the 13ft code — fetched article HTML remains the publishers' copyrighted content, and impersonating Googlebot/stripping paywalls or using archive/Freedium fallbacks may violate publishers' terms of service. This package distributes upstream's open-source program without granting rights to third-party content and is not legal advice. **Security:** it is an unauthenticated arbitrary-URL fetcher and re-serves fetched publisher pages from its own origin; any client that can reach the port can make the host fetch URLs server-side (including internal/private addresses), so keep it on loopback and never expose it as an open proxy. If LAN/public access is needed, put your own TLS reverse proxy with authentication in front and restrict the port with a host firewall.
+
+### vert
+
+**Upstream:** [VERT-sh/VERT](https://github.com/VERT-sh/VERT)
+**Purpose:** Browser-based file converter (VERT): convert images, audio, documents, and supported video in the browser, with over 250 supported formats, conversion settings, a PWA interface, and optional server-side video conversion through a vertd daemon.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes no tags or releases (only the Docker image `ghcr.io/vert-sh/vert`), so the formula builds the pinned main commit tarball (`0.0.1.20261126202441-git5f014fb`, package.json 0.0.1) following the upstream Dockerfile's Bun builder stage (`bun install --frozen-lockfile` + `bun run build` into the adapter-static `build/` tree), stages the static site under `libexec/site`, and serves it with the brew `nginx` (mirroring upstream's nginx serving stage and `nginx/default.conf` headers/fallback) via a launcher rendering its config under `var/vert/run/nginx` at every launch. Bun is build-only; the keg is text-only and nginx is the sole runtime dependency.
+**Options:** None.
+**Commands:** `vert` (service launcher; serves the static site in the foreground).
+
+```bash
+brew services start vert   # converter on http://127.0.0.1:18127/
+curl http://127.0.0.1:18127/
+```
+
+There is no database, account system, or server-side data store: image, audio, and document conversions run entirely in the browser with bundled WebAssembly libraries, and settings/cache live in the browser. Some video conversions use server-side `vertd`; the package bakes upstream's default `PUB_VERTD_URL=https://vertd.vert.sh` (the official external service, with its `eu.vertd.vert.sh`/`usa.vertd.vert.sh` auto-latency endpoints), so with default settings files sent for server-side video conversion go to that external service. To keep video processing local, run your own [VERT-sh/vertd](https://github.com/VERT-sh/vertd) daemon and set Settings > VERTD instance URL (upstream default port 24153), or rebuild the formula with `PUB_DISABLE_ALL_EXTERNAL_REQUESTS=true` (which also disables analytics, donation UI, and the About-page GitHub contributors request, leaving only in-browser conversions). The brew service binds `127.0.0.1:18127` (`VERT_HOST`/`VERT_PORT` in the env file documented in `brew info heretek-ai/tap/vert` caveats); upstream's Docker nginx listens on all interfaces port 80, published as port 3000. Front the loopback port with your own TLS reverse proxy for LAN or public use; VERT's service worker and cross-origin-isolated SharedArrayBuffer path require a secure context (HTTPS or a loopback origin). Build-time baked configuration cannot be changed at runtime without rebuilding: `PUB_ENV=production`, `PUB_HOSTNAME=localhost`, analytics disabled (`PUB_PLAUSIBLE_URL=""`), Stripe donation UI disabled (`PUB_DONATION_URL=""`/`PUB_STRIPE_KEY=""`), `PUB_DISABLE_FAILURE_BLOCKS=true` for non-HTTPS production, and the vertd setting above. The standalone package (`vert-0.0.1.20261126202441-git5f014fb-linux-x86_64.tar.zst`) carries the same launcher, mime-types copy, and built site for root consumption inside LXCs: the host must provide `nginx` on PATH (relocation rewrites the baked nginx path to it and defaults the var tree to `<package>/var/vert`); run `./bin/vert` with `VERT_HOST`/`VERT_PORT` set in your shell if you want a non-default bind. Licence: AGPL-3.0-only.
 
 ### whishper
 
