@@ -53,8 +53,10 @@ class Soularr < Formula
   #
   # Configuration and worker state live under var/soularr
   # (config.ini, soularr.log, failed_imports.json, search_attempts.json,
-  # .soularr.lock), never in the keg. The packaged pristine sample is
-  # upstream's config.ini, installed as
+  # .soularr.lock), never in the keg. .soularr.lock is only the target of
+  # the launcher's kernel advisory lock (lockrun.py) and is not upstream's
+  # existence-only marker, so a killed worker never blocks a later run.
+  # The packaged pristine sample is upstream's config.ini, installed as
   # share/soularr/config.ini.sample and seeded to
   # var/soularr/config.ini on first install only (post_install_steps);
   # upgrades never overwrite a user config. All Lidarr/Slskd settings
@@ -129,6 +131,66 @@ class Soularr < Formula
     # Pristine upstream sample config. Seeded to var/soularr/config.ini
     # by post_install_steps on first install only; never overwritten.
     (pkgshare/"config.ini.sample").write (buildpath/"config.ini").read
+
+    # --- Worker lock --------------------------------------------------
+    # Upstream 1.2.3 guards a worker pass with an existence-only
+    # .soularr.lock marker and installs no signal handler, so a worker
+    # killed mid-scan leaves the file behind and every later run exits
+    # "already running" before it can remove it. This helper takes an
+    # fcntl.flock() on the same path first: the lock belongs to the open
+    # file description, survives the exec below, and is dropped by the
+    # kernel however the worker dies, while a live worker still excludes
+    # a second pass (daemon loop or manual `soularr run`). The launcher
+    # passes --no-lock-file so upstream neither tests nor writes its own
+    # marker.
+    (libexec/"lockrun.py").write <<~'LOCKRUN'
+      #!/usr/bin/env python3
+      """Run the Soularr worker under a process-lifetime advisory lock.
+
+      Usage: lockrun.py LOCK_PATH TARGET_SCRIPT [ARGS...]
+
+      The lock is released by the kernel when the worker exits, for any
+      reason, so a terminated run cannot leave a marker that blocks the
+      next one. It is held on the open file description, so exec, which
+      keeps the same description and pid, carries the lock into the
+      worker itself.
+      """
+
+      import errno
+      import fcntl
+      import os
+      import sys
+
+      USAGE = "soularr: lockrun: usage: LOCK_PATH TARGET_SCRIPT [ARGS...]"
+
+
+      def main(argv):
+          if len(argv) < 3:
+              sys.stderr.write(f"{USAGE}\n")
+              return 2
+          lock_path, target = argv[1], argv[2]
+          fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+          try:
+              fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+          except OSError as exc:
+              if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                  raise
+              sys.stderr.write(
+                  f"soularr: another worker holds {lock_path}; "
+                  "not starting a second one\n"
+              )
+              return 1
+          # PEP 446 makes descriptors non-inheritable by default; the lock
+          # lives on the description, so keep it open across exec.
+          os.set_inheritable(fd, True)
+          os.execv(sys.executable, [sys.executable, target, *argv[3:]])
+          return 0  # unreachable: execv replaces this process
+
+
+      if __name__ == "__main__":
+          sys.exit(main(sys.argv))
+    LOCKRUN
+    (libexec/"lockrun.py").chmod 0644
 
     # --- Launcher -----------------------------------------------------
     # One self-locating launcher (nutify/openregex pattern): libexec
@@ -238,26 +300,39 @@ class Soularr < Formula
       export PYTHONPATH="$SOULARR_LIBEXEC/site-packages${PYTHONPATH:+:$PYTHONPATH}"
       mkdir -p "$SOULARR_VAR"
 
+      # Both helpers `exec` so the pid the launcher saves with $! is the
+      # process actually running. Without exec the background `&` saves the
+      # pid of a Bash wrapper; the EXIT trap then killed only that wrapper
+      # and the Python child survived the launcher (the WebUI kept holding
+      # SOULARR_PORT, and a worker kept scanning past a "stopped" service).
       soularr_start_webui() {
-        "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/webui/webui.py" \
-          --var-dir "$SOULARR_VAR" --host "$SOULARR_HOST" --port "$SOULARR_PORT"
+        exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/webui/webui.py" \
+          --var-dir "$SOULARR_VAR" --host "$SOULARR_HOST" --port "$SOULARR_PORT" "$@"
       }
 
+      # A worker pass takes a process-lifetime advisory lock (fcntl flock,
+      # released by the kernel however the process dies) on the same path
+      # upstream uses, and passes --no-lock-file so upstream neither tests
+      # nor writes its own existence-only marker. Upstream 1.2.3 leaves
+      # .soularr.lock behind when a scan is killed (no TERM handler, so its
+      # finally-block never runs), after which every later run exits
+      # "already running" before it can remove the file. A live worker
+      # still excludes a second one: the daemon loop and `soularr run` both
+      # take this lock.
       soularr_start_worker() {
-        "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/soularr.py" \
-          --config-dir "$SOULARR_VAR" --var-dir "$SOULARR_VAR"
+        exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/lockrun.py" \
+          "$SOULARR_VAR/.soularr.lock" "$SOULARR_LIBEXEC/soularr.py" \
+          --config-dir "$SOULARR_VAR" --var-dir "$SOULARR_VAR" --no-lock-file "$@"
       }
 
       case "${1:-}" in
         webui)
           shift
-          exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/webui/webui.py" \
-            --var-dir "$SOULARR_VAR" --host "$SOULARR_HOST" --port "$SOULARR_PORT" "$@"
+          soularr_start_webui "$@"
           ;;
         run|worker)
           shift
-          exec "$SOULARR_PYTHON" "$SOULARR_LIBEXEC/soularr.py" \
-            --config-dir "$SOULARR_VAR" --var-dir "$SOULARR_VAR" "$@"
+          soularr_start_worker "$@"
           ;;
       esac
 
@@ -266,7 +341,8 @@ class Soularr < Formula
       # background and are awaited, so a TERM/INT trap interrupts the
       # `wait` immediately; the EXIT trap then kills any live child
       # instead of orphaning the WebUI (which would keep holding
-      # SOULARR_PORT) or a mid-scan worker.
+      # SOULARR_PORT) or a mid-scan worker. This only reaches the real
+      # processes because both helpers exec (see above).
       SOULARR_WEBUI_PID=""
       SOULARR_WORKER_PID=""
       SOULARR_SLEEP_PID=""
@@ -444,9 +520,13 @@ class Soularr < Formula
         curl http://127.0.0.1:18047/
       Worker state and logs live in #{var}/soularr (soularr.log is
       the log the WebUI streams; the service's own output goes to
-      #{var}/log/soularr.log). If a worker is killed mid-scan, a
-      stale #{var}/soularr/.soularr.lock may remain: confirm no
-      soularr worker is running, then remove it before retrying.
+      #{var}/log/soularr.log). Worker runs take a kernel advisory
+      lock on #{var}/soularr/.soularr.lock: the file may remain
+      after a run, but the lock itself is released as soon as the
+      worker dies, so a worker killed mid-scan never blocks the next
+      run and no manual lock cleanup is needed. A second worker
+      started while one is live (the service loop or `soularr run`)
+      exits with "another worker holds".
 
       No standalone .tar.zst package is published for soularr yet
       (the Python runtime relocation is deferred, as for taggarr);
@@ -477,6 +557,7 @@ class Soularr < Formula
     assert_predicate bin/"soularr", :executable?
     assert_predicate libexec/"soularr", :executable?
     assert_path_exists libexec/"soularr.py"
+    assert_path_exists libexec/"lockrun.py"
     assert_path_exists libexec/"webui/webui.py"
     assert_path_exists libexec/"webui/templates/index.html"
     assert_path_exists libexec/"webui/static/app.js"
@@ -513,12 +594,16 @@ class Soularr < Formula
     assert_match "imports-ok", probe
 
     # 4. One-shot worker without a config: upstream exits 0 naming
-    # the missing config, and its finally-block removes the lock
-    # file it created in the data dir.
+    # the missing config. The launcher's advisory lock is released when
+    # the worker dies, so the lock file left behind does not block a
+    # second pass (upstream's existence-only marker would).
     worker_var = testpath/"var"
     output = shell_output("SOULARR_VAR=#{worker_var} #{bin}/soularr run 2>&1")
     assert_match "Config file does not exist", output
-    refute_path_exists worker_var/".soularr.lock"
+    assert_path_exists worker_var/".soularr.lock"
+    second = shell_output("SOULARR_VAR=#{worker_var} #{bin}/soularr run 2>&1")
+    assert_match "Config file does not exist", second
+    refute_match(/already running/i, second)
 
     # 5. WebUI flags reach upstream argparse, and invalid daemon /
     # WebUI values fail fast before anything starts.
@@ -544,6 +629,7 @@ class Soularr < Formula
     assert_match "soularr.env", caveats
     assert_match "SCRIPT_INTERVAL", caveats
     assert_match "no authentication", caveats
+    assert_match "advisory lock", caveats
     if OS.linux?
       generated = service.to_systemd_unit
       assert_match "SOULARR_PORT", generated
