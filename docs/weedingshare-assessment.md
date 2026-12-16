@@ -23,7 +23,7 @@ bare-metal .NET instructions, so this is not the usual multi-service
 Compose verdict. What blocks a formula is the combination in §§1–3 and
 5: the requested product line is EOL and renamed upstream (§1);
 upstream ships no pinned production artifact and the GitHub source
-tarball cannot build at all because the application code lives in a
+tarball alone cannot build because the application code lives in a
 git submodule the tarball excludes (§2); and there is no genuine
 loopback path — the listen address is hardcoded to `http://*:5000`
 in source and verifiably overrides both the `ASPNETCORE_URLS`
@@ -84,7 +84,7 @@ plus the live docs site and a listen-address probe (§3), on
   version `1.8.3` does not appear in the release list) — recorded as
   unverified and not relied on for the verdict.
 
-### 2. There is no pinned production artifact; the source tarball cannot build
+### 2. There is no pinned production artifact; the source tarball alone cannot build
 
 - **Both releases publish zero assets** (`gh release view` for
   Memtly `1.0.7.7` and WeddingShare `1.8.2`: `assets: []`). There is
@@ -120,7 +120,23 @@ plus the live docs site and a listen-address probe (§3), on
 
   So the tap-standard `url` + `sha256` tarball formula — the only
   shape the upstream-pins ledger, livecheck, autobump, and bottle
-  pipelines here consume — cannot build this product at all.
+  pipelines here consume — cannot build this product from the tarball alone.
+- **A pinned `Memtly.Core` archive staged as a resource is expressible
+  in principle and still rejected.** The recorded submodule commit
+  (`68c883bdda78c5413bdb00d8dc4b515db838bb8e`, `branch = master`)
+  resolves to a downloadable pinned archive
+  (`Memtly/memtly.core` codeload tarball for that SHA, HTTP 200),
+  and the expected project path resolves inside it
+  (`Memtly.Core/Memtly.Core.csproj`, `net10.0`). A resource stage
+  into `buildpath/Memtly.Core` would satisfy the frontend
+  `CheckMemtlyCoreExists` hard-error path — but it does not survive
+  the submodule `npm ci` step: upstream's `Memtly.Core.csproj`
+  (`NpmInstall`, `BuildAssetsProd`) shells out to `npm ci` inside the
+  staged Core directory, the unhardened network fetch the hardening
+  test cannot see (§5). Combined with the tap's first `.NET` runtime
+  precedent, the un-anchored loopback port (§3), and the
+  secret-refusing launcher invention (§4), this is rejected alongside
+  the git-clone shape — not as a genuine standalone path.
 - **A git-clone formula is mechanically possible and still rejected.**
   Homebrew's `GitDownloadStrategy` does recurse submodules when
   `.gitmodules` is present (verified in the installed brew source,
@@ -235,10 +251,14 @@ for the installer alternative; not the sole verdict.
 
 ## Loopback paths considered and rejected
 
-- **Tarball source build (§2):** impossible — the archive's
-  `Memtly.Core/` is empty and the csproj hard-errors without the
-  submodule. This is the tap-standard shape; its impossibility is
-  the first blocker.
+- **Tarball source build (§2):** impossible from the tarball alone —
+  the archive's `Memtly.Core/` is empty and the csproj hard-errors
+  without the submodule. This is the tap-standard shape; its
+  insufficiency is the first blocker. A pinned `Memtly.Core` archive
+  staged as a resource would supply the missing sources but still
+  leaves the unhardened submodule `npm ci`, the first-`.NET`
+  precedent, the un-anchored port, and the secret-refusing launcher
+  (§§3–5).
 - **Git clone + submodule build + `ASPNETCORE_URLS` loopback env:**
   the clone mechanism exists in brew, but the env override is
   verified ignored (§3). No supported loopback bind exists.
@@ -294,11 +314,21 @@ upstream's documented Docker deployment, hardened as follows:
    `/app/custom_resources`. (Upstream's recommended MariaDB Compose
    variant — `mariadb` + `memtly` on a shared network with
    `DATABASE_CONNECTION_STRING` — is the scale-out alternative.)
-2. **Secrets before first start:** generate `ENCRYPTION_KEY` and
-   `ENCRYPTION_SALT` (never the shipped `ChangeMe`) and set
-   `ACCOUNT_ADMIN_PASSWORD` to an operator-supplied value via the
-   installer's env file (mode 600); env settings are imported only
-   at initial boot, so they must be right the first time. Change
+2. **Secrets before first start:** generate `SECURITY_ENCRYPTION_KEY`
+   and `SECURITY_ENCRYPTION_SALT` (never the shipped `ChangeMe`) and
+   set `ACCOUNT_ADMIN_PASSWORD` to an operator-supplied value via the
+   installer's env file (mode 600). The `SECURITY_` names are the ones
+   Memtly reads: `MemtlyConfiguration` maps the encryption settings at
+   `Memtly:Security:Encryption:{Key,Salt}` (source:
+   `Memtly.Core/Constants/MemtlyConfiguration.cs`), whose env-mapped
+   names are `SECURITY_ENCRYPTION_KEY`/`SECURITY_ENCRYPTION_SALT` per
+   the encryption settings reference; the bare `ENCRYPTION_KEY` /
+   `ENCRYPTION_SALT` names from upstream's sample Compose files and
+   the predecessor product are not read, so an installer that sets
+   only those would boot on the shipped `ChangeMe` values. Env
+   settings are imported only at initial boot, so they must be right
+   the first time — verify the generated values are present before
+   first boot. Change
    any seeded `admin`/`admin` credential immediately after first
    login regardless.
 3. **Exposure:** the container listens on `*:5000` internally
@@ -306,14 +336,18 @@ upstream's documented Docker deployment, hardened as follows:
    host port only where intended (upstream Compose maps
    `${HTTP_PORT:-8080}:5000`; bind the host side to loopback or the
    proxy host in the installer unit), and front it with the
-   existing TLS reverse proxy on its own hostname —
-   `FORCE_HTTPS` defaults to `true`, so plain-http exposure
-   redirects to https by design.
+   existing TLS reverse proxy on its own hostname. Redirect HTTP to
+   HTTPS at the reverse proxy and keep the container port reachable
+   only from the proxy — do not rely on `FORCE_HTTPS`: the container
+   listens only on HTTP port 5000, so ASP.NET Core's `UseHttpsRedirection`
+   (wired behind the `Force_Https` setting in `StartupExtensions.cs`)
+   has no HTTPS endpoint to redirect to and the plain-HTTP exposure
+   would not reliably redirect.
 4. **Operate:** upgrades by bumping the pinned image tag in the
    Compose file (with the config volume backed up first — Memtly
    is *not* directly upgradable from WeddingShare data, §1);
-   back up the config volume (`memtly.db`) together with the
-   uploads volume.
+   back up the config volume (`memtly.db`), the uploads volume,
+   and the custom resources volume (`/app/custom_resources`) together.
 
 If the maintainer prefers the bare-metal form, upstream's
 `.NET Core` page (`dotnet run` with `DATABASE_TYPE='sqlite'` and
@@ -330,7 +364,8 @@ tap. The requested name is an EOL line upstream renamed to Memtly
 (§1); the supported artifact is a Docker image built from a
 recursive git checkout, while the pinnable source tarball excludes
 the submodule containing the entire application and cannot build
-(§2); and the application hardcodes `http://*:5000` in a way that
+from the tarball alone (§2); and the application hardcodes
+`http://*:5000` in a way that
 verifiably overrides env and flag overrides, leaving no genuine
 loopback path a tap service could honestly declare (§3).
 
