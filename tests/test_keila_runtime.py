@@ -43,29 +43,50 @@ def shellcheck(path: Path) -> None:
     )
 
 
+def make_stub_tree(root: Path, *, cellar: bool = False) -> tuple[Path, Path]:
+    """Build a launcher + stub-release tree; return (launcher, bindir).
+
+    With cellar=False the layout is flat: <root>/libexec/keila-app with
+    var/ at <root>/var/keila. With cellar=True the launcher lives in a
+    versioned Homebrew keg <root>/Cellar/keila/<version>/libexec and
+    var/ must resolve at <root>/var/keila (the prefix), never inside
+    the versioned keg.
+    """
+    if cellar:
+        libexec = root / "Cellar" / "keila" / FORMULA_VERSION / "libexec"
+    else:
+        libexec = root / "libexec"
+    libexec.mkdir(parents=True)
+    app = libexec / "keila-app"
+    (app / "bin").mkdir(parents=True)
+    # Stub release binary: records argv + cwd for assertions.
+    stub = app / "bin" / "keila"
+    stub.write_text(
+        '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s rcookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}" "${RELEASE_COOKIE:-}"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    body = heredoc("EOS").replace("__VERSION__", FORMULA_VERSION)
+    launcher = libexec / "keila"
+    launcher.write_text(body, encoding="utf-8")
+    launcher.chmod(0o755)
+    # bin/ symlink mirroring the real layout.
+    if cellar:
+        bindir = root / "Cellar" / "keila" / FORMULA_VERSION / "bin"
+    else:
+        bindir = root / "bin"
+    bindir.mkdir(parents=True)
+    (bindir / "keila").symlink_to(launcher)
+    return launcher, bindir
+
+
 class TestKeilaRuntime(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.temp = tempfile.TemporaryDirectory()
+        cls.launcher, cls.bin_dir = make_stub_tree(Path(cls.temp.name))
         cls.libexec = Path(cls.temp.name) / "libexec"
-        cls.libexec.mkdir()
         cls.app = cls.libexec / "keila-app"
-        (cls.app / "bin").mkdir(parents=True)
-        # Stub release binary: records argv + cwd for assertions.
-        stub = cls.app / "bin" / "keila"
-        stub.write_text(
-            '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s rcookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}" "${RELEASE_COOKIE:-}"\n',
-            encoding="utf-8",
-        )
-        stub.chmod(0o755)
-        body = heredoc("EOS").replace("__VERSION__", FORMULA_VERSION)
-        cls.launcher = cls.libexec / "keila"
-        cls.launcher.write_text(body, encoding="utf-8")
-        cls.launcher.chmod(0o755)
-        # bin/ symlink mirroring the keg layout (bin/keila -> ../libexec/keila)
-        cls.bin_dir = Path(cls.temp.name) / "bin"
-        cls.bin_dir.mkdir()
-        (cls.bin_dir / "keila").symlink_to(cls.launcher)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -225,30 +246,16 @@ class TestKeilaRuntime(unittest.TestCase):
         # var root must be <prefix>/var/keila (three levels above the
         # keg), while the flat standalone layout (libexec directly
         # under the package root, covered by the other tests) keeps
-        # <package>/var/keila.
+        # <package>/var/keila. CodeRabbit PR #207: the shared class
+        # fixture models the flat layout, so the keg layout gets its
+        # own fixture here and a mismatched expectation (keg-relative
+        # var) must fail this test.
         with tempfile.TemporaryDirectory() as td:
             prefix = Path(td)
             keg = prefix / "Cellar" / "keila" / FORMULA_VERSION
-            libexec = keg / "libexec"
-            app = libexec / "keila-app"
-            (app / "bin").mkdir(parents=True)
-            stub = app / "bin" / "keila"
-            stub.write_text(
-                '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s rcookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}" "${RELEASE_COOKIE:-}"\n',
-                encoding="utf-8",
-            )
-            stub.chmod(0o755)
-            launcher = libexec / "keila"
-            launcher.write_text(
-                heredoc("EOS").replace("__VERSION__", FORMULA_VERSION),
-                encoding="utf-8",
-            )
-            launcher.chmod(0o755)
-            keg_bin = keg / "bin"
-            keg_bin.mkdir()
-            (keg_bin / "keila").symlink_to(launcher)
+            _launcher, keg_bin_dir = make_stub_tree(prefix, cellar=True)
             res = subprocess.run(
-                [str(keg_bin / "keila"), "start"],
+                [str(keg_bin_dir / "keila"), "start"],
                 capture_output=True,
                 text=True,
                 cwd=td,

@@ -890,6 +890,7 @@ class TestPackagesJson(unittest.TestCase):
         # 18044 on main) and must differ from every other
         # registered tap-facing port.
         formula = (REPO_ROOT / "Formula" / "error-pages.rb").read_text(encoding="utf-8")
+
     def test_keila_layout_and_migrate_caveats(self):
         # Keila's release tree resolves priv/, templates and static
         # assets relative to the packaged app directory, so the keg
@@ -905,7 +906,9 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("DB_URL", formula)
         self.assertIn("SECRET_KEY_BASE", formula)
         self.assertIn("PORT=18040", formula)
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
         keila_port = int(ports["services"]["keila"]["port"])
         service = re.search(r'PORT:\s*"([0-9]+)"', formula)
         self.assertIsNotNone(service)
@@ -956,7 +959,23 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("\n### keila\n", readme)
         self.assertIn("0.0.0.0:18040", readme)
 
-    def test_mermaid_live_editor_static_site_and_port(self):
+    def test_error_pages_mermaid_live_editor_both_present(self):
+        # Union-keep guard (PR #207 rebase onto error-pages #222):
+        # error-pages (Go server) and mermaid-live-editor (static
+        # SvelteKit site on nginx) must both keep their tests. The
+        # error-pages assertions below are main's
+        # test_error_pages_go_server_and_port body verbatim.
+        formula = (REPO_ROOT / "Formula" / "mermaid-live-editor.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('libexec/"site"', formula)
+        self.assertIn("pnpm", formula)
+        self.assertIn("https://mermaid.ink", formula)
+        self.assertIn("127.0.0.1:18029", formula)
+
+    def test_error_pages_go_server_and_port(self):
         # Mermaid Live Editor is a static SvelteKit site served by
         # nginx (upstream's Docker stage), not a Go/Node server and
         # not the mermaid core library CLI (homebrew-core ships
@@ -964,7 +983,7 @@ class TestPackagesJson(unittest.TestCase):
         # libexec/site and the launcher renders nginx serving it;
         # the tap port must be the next free sequential port and
         # must not reuse openregex's internal backend port.
-        formula = (REPO_ROOT / "Formula" / "mermaid-live-editor.rb").read_text(encoding="utf-8")
+        formula = (REPO_ROOT / "Formula" / "error-pages.rb").read_text(encoding="utf-8")
         self.assertIn('license "MIT"', formula)
         self.assertIn('depends_on "go" => :build', formula)
         self.assertNotIn('depends_on "nginx"', formula)
