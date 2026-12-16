@@ -7324,7 +7324,7 @@ class TestPackagesJson(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "alexandrie" ]', composite)
         self.assertIn("alexandrie", workflow)
-        self.assertRegex(workflow, r"\|alexandrie[^\n)]*\)")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])alexandrie(?![A-Za-z0-9_.-]))[^\\n]*\\)')
         self.assertIn("- alexandrie", workflow)
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
