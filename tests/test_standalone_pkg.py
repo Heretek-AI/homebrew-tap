@@ -15,6 +15,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import stat
 import struct
 import subprocess
@@ -23,6 +24,8 @@ import tempfile
 import textwrap
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -2830,6 +2833,47 @@ class TestPackagesJson(unittest.TestCase):
             self.assertIn("symlinked libexec", result.stderr)
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
+    def test_relocate_linuxgsm_symlinked_libexec_rejected(self):
+        # CodeRabbit PR #262: a symlinked <prefix>/libexec must be
+        # rejected before sed -i edits linuxgsm-version through the link,
+        # so the caller's external original version file stays unchanged.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            original = (
+                "LINUXGSM_VERSION=26.6.0\n"
+                "LINUXGSM_SOURCE_DIR=/opt/brew/Cellar/linuxgsm/26.6.0/libexec/linuxgsm-src\n"
+                'LINUXGSM_VAR_ROOT="${LINUXGSM_VAR:-/opt/brew/var/linuxgsm}"\n'
+            )
+            real_version = real_libexec / "linuxgsm-version"
+            real_version.write_text(original, encoding="utf-8")
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "linuxgsm",
+                    "--version",
+                    "26.6.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked libexec", result.stderr)
+            self.assertEqual(real_version.read_text(encoding="utf-8"), original)
+
     def test_mantisbt_readme_seed_and_disk_guidance(self):
         # CodeRabbit PR #250 (README section, hand-written prose
         # outside the generated blocks): the standalone archive has
@@ -3559,6 +3603,340 @@ class TestPackagesJson(unittest.TestCase):
             self.assertNotEqual(denied_link.returncode, 0)
             self.assertIn("literal dollar sign", denied_link.stderr)
             self.assertFalse((dollar_target / "run" / "nginx" / "nginx.conf").exists())
+
+    def test_jellyfin_vue_anchors_site_index_at_root(self):
+        # CodeRabbit PR #262: upstream builds with Vite base "./" and
+        # fetches config.json relative to the document URL, so a nested
+        # history route must resolve assets/config from "/" via <base>.
+        formula = (REPO_ROOT / "Formula" / "jellyfin-vue.rb").read_text(
+            encoding="utf-8"
+        )
+        method = re.search(
+            r"(?ms)^  def anchor_site_index\(site_dir\)\n(.*?)^  end$",
+            formula,
+        )
+        self.assertIsNotNone(method, "missing anchor_site_index in formula")
+        body = textwrap.indent(
+            "\n".join(line[4:] for line in method.group(1).splitlines()),
+            "    ",
+        )
+        ruby = (
+            "require 'pathname'\n"
+            "class StubFormula\n"
+            "  def odie(message); raise message; end\n"
+            "  def anchor_site_index(site_dir)\n"
+            f"{body}\n"
+            "  end\n"
+            "end\n"
+            "StubFormula.new.anchor_site_index(Pathname.new(ARGV[0]))\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            site = Path(td)
+            index = site / "index.html"
+            original = (
+                "<!DOCTYPE html>\n<html><head>\n"
+                '    <link rel="prefetch" href="./icon.svg">\n'
+                "</head><body>\n"
+                '    <script type="module" src="./assets/index-test.js"></script>\n'
+                "</body></html>\n"
+            )
+            index.write_text(original, encoding="utf-8")
+            result = run(["ruby", "-e", ruby, str(site)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            anchored = index.read_text(encoding="utf-8")
+            self.assertIn('<head>\n    <base href="/">', anchored)
+            self.assertIn('./assets/index-test.js', anchored)
+            # Re-running on the same tree must not duplicate <base>.
+            again = run(["ruby", "-e", ruby, str(site)])
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual(anchored.count('<base href="/">'), 1)
+            self.assertEqual(index.read_text(encoding="utf-8"), anchored)
+            # A tree without <head> fails loudly instead of shipping an
+            # unanchored SPA.
+            bad = site / "bad"
+            bad.mkdir()
+            (bad / "index.html").write_text(
+                "<html><body>no head</body></html>\n", encoding="utf-8"
+            )
+            failed = run(["ruby", "-e", ruby, str(bad)])
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("missing <head> element", failed.stderr)
+
+    def test_jellyfin_vue_nested_history_route_loads_from_root(self):
+        # CodeRabbit PR #262: reloading a nested history route must
+        # return the anchored index (assets/config resolved from /), and
+        # root + hash routing must keep working.
+        nginx = shutil.which("nginx")
+        if not nginx:
+            self.skipTest("needs nginx")
+        formula = (REPO_ROOT / "Formula" / "jellyfin-vue.rb").read_text(
+            encoding="utf-8"
+        )
+        heredoc = re.search(
+            r"(?ms)^\s*\(libexec/\"jellyfin-vue\"\)\.write <<~'EOS'\n"
+            r"(.*?)^    EOS$",
+            formula,
+        )
+        self.assertIsNotNone(heredoc)
+        launcher_text = (
+            "\n".join(
+                line[6:] if line.startswith(" " * 6) else line
+                for line in heredoc.group(1).splitlines()
+            )
+            + "\n"
+        )
+
+        def escape(value: object) -> str:
+            return "".join(
+                "\\" + char if char in '\\"$`' else char for char in str(value)
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td).resolve()
+            libexec = tmp / "package" / "libexec"
+            site = libexec / "site"
+            (site / "assets").mkdir(parents=True)
+            index_html = (
+                "<!DOCTYPE html>\n<html><head>\n"
+                '    <base href="/">\n'
+                '    <script type="module" src="./assets/index-test.js"></script>\n'
+                "</head><body>Jellyfin Vue</body></html>\n"
+            )
+            (site / "index.html").write_text(index_html, encoding="utf-8")
+            (site / "assets" / "index-test.js").write_text(
+                "window.__jellyfinVueStub = true;\n", encoding="utf-8"
+            )
+            (site / "config.json").write_text("{}\n", encoding="utf-8")
+            (libexec / "nginx-mime.types").write_text(
+                "types {\n"
+                "  text/html html htm;\n"
+                "  text/javascript js;\n"
+                "  application/json json;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            launcher = libexec / "jellyfin-vue"
+            launcher.write_text(
+                launcher_text.replace("__VERSION__", "0.3.1.test")
+                .replace("__NGINX__", escape(nginx))
+                .replace("__VAR__", escape(tmp / "default-var")),
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+
+            def free_port() -> int:
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1", 0))
+                    return int(sock.getsockname()[1])
+
+            def request(port: int, path: str) -> tuple[int, str]:
+                url = f"http://127.0.0.1:{port}{path}"
+                with urllib.request.urlopen(url, timeout=5) as response:
+                    return response.status, response.read().decode("utf-8")
+
+            def start(
+                port: int, var: Path, **extra: str
+            ) -> subprocess.Popen[str]:
+                env = dict(os.environ)
+                env.pop("HISTORY_ROUTER_MODE", None)
+                env.pop("JELLYFIN_VUE_CONFIG_FILE", None)
+                env.update(
+                    {
+                        "JELLYFIN_VUE_HOST": "127.0.0.1",
+                        "JELLYFIN_VUE_PORT": str(port),
+                        "JELLYFIN_VUE_VAR": str(var),
+                        **extra,
+                    }
+                )
+                proc = subprocess.Popen(
+                    [str(launcher)],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if proc.poll() is not None:
+                        stdout, stderr = proc.communicate()
+                        self.fail(
+                            f"jellyfin-vue exited early ({proc.returncode}): "
+                            f"{stdout}{stderr}"
+                        )
+                    try:
+                        request(port, "/")
+                        return proc
+                    except (urllib.error.URLError, OSError):
+                        time.sleep(0.05)
+                proc.kill()
+                stdout, stderr = proc.communicate()
+                self.fail(f"jellyfin-vue did not become ready: {stdout}{stderr}")
+
+            def stop(proc: subprocess.Popen[str]) -> None:
+                try:
+                    proc.terminate()
+                    proc.communicate(timeout=10)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=5)
+
+            port = free_port()
+            proc = start(port, tmp / "var-history")
+            try:
+                status, root_html = request(port, "/")
+                self.assertEqual(status, 200)
+                self.assertIn('<base href="/">', root_html)
+                status, nested_html = request(port, "/server/login")
+                self.assertEqual(status, 200)
+                self.assertEqual(nested_html, root_html)
+                self.assertIn('<base href="/">', nested_html)
+                status, asset = request(port, "/assets/index-test.js")
+                self.assertEqual(status, 200)
+                self.assertIn("__jellyfinVueStub", asset)
+                status, config_text = request(port, "/config.json")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(config_text)["routerMode"], "history")
+            finally:
+                stop(proc)
+
+            port = free_port()
+            proc = start(port, tmp / "var-hash", HISTORY_ROUTER_MODE="0")
+            try:
+                status, root_html = request(port, "/")
+                self.assertEqual(status, 200)
+                self.assertIn('<base href="/">', root_html)
+                status, config_text = request(port, "/config.json")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(config_text)["routerMode"], "hash")
+            finally:
+                stop(proc)
+
+    def test_linuxgsm_standalone_registration_and_reserved_port(self):
+        # LinuxGSM is a text-keg CLI (pinned upstream Bash scripts plus a
+        # self-locating wrapper), not a daemon: tap port 18124 is
+        # reserved-only in the registry (prefetcharr/taggarr pattern),
+        # nothing listens locally, and the standalone build must be
+        # --script-only with relocation rewriting the baked source/state
+        # paths in linuxgsm-version.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("linuxgsm", data["packages"])
+        entry = data["packages"]["linuxgsm"]
+        formula = (REPO_ROOT / "Formula" / "linuxgsm.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "linuxgsm")
+        self.assertEqual(entry["repo"], "GameServerManagers/LinuxGSM")
+        # Derive release identity and checksum from the formula itself so
+        # the next upstream bump does not fail on frozen assertions.
+        url_match = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/GameServerManagers/LinuxGSM/'
+            r'archive/refs/tags/v([^"]+)\.tar\.gz"$',
+            formula,
+        )
+        self.assertIsNotNone(url_match)
+        formula_version = url_match.group(1)
+        explicit_version = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        resolved_version = (
+            explicit_version.group(1) if explicit_version else formula_version
+        )
+        self.assertEqual(resolved_version, formula_version)
+        self.assertEqual(entry["version"], formula_version)
+        self.assertRegex(resolved_version, r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+        self.assertNotEqual(resolved_version, "null")
+        sha_match = re.search(r'(?m)^\s*sha256\s+"([0-9a-f]{64})"$', formula)
+        self.assertIsNotNone(sha_match)
+        self.assertEqual(entry["binaries"], ["bin/linuxgsm"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn('license "MIT"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertNotRegex(formula, r"(?m)^\s*service\s+do\b")
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["linuxgsm"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(
+            pin["formula_sha256"],
+            hashlib.sha256(formula.encode("utf-8")).hexdigest(),
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["linuxgsm"]["binaries"], ["bin/linuxgsm"])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["linuxgsm"]["port"], 18124)
+        self.assertIs(ports["services"]["linuxgsm"]["configurable"], False)
+        self.assertIn(
+            "nothing listens on 18124", ports["services"]["linuxgsm"]["notes"]
+        )
+        self.assertIn("18124", formula)
+        self.assertIn("reserved only", entry["note"])
+        # Script-only lists in BOTH the reusable composite action and the
+        # workflow (publish + shadow re-validation) must include linuxgsm.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "linuxgsm" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- linuxgsm", workflow)
+        self.assertRegex(workflow, r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertRegex(builder, r"(?m)^relocate_linuxgsm\s*$")
+        func = re.search(r"(?ms)^relocate_linuxgsm\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            version_file = stage / "libexec" / "linuxgsm-version"
+            version_file.parent.mkdir(parents=True)
+            version_file.write_text(
+                "LINUXGSM_VERSION=26.6.0\n"
+                "LINUXGSM_SOURCE_DIR=/opt/brew/Cellar/linuxgsm/26.6.0/libexec/linuxgsm-src\n"
+                'LINUXGSM_VAR_ROOT="${LINUXGSM_VAR:-/opt/brew/var/linuxgsm}"\n',
+                encoding="utf-8",
+            )
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\nPACKAGE=linuxgsm\n'
+                + func.group(0)
+                + "\nrelocate_linuxgsm\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = version_file.read_text(encoding="utf-8")
+            self.assertIn("LINUXGSM_PACKAGE_ROOT=", relocated)
+            self.assertIn(
+                'LINUXGSM_SOURCE_DIR="$LINUXGSM_PACKAGE_ROOT/libexec/linuxgsm-src"',
+                relocated,
+            )
+            self.assertIn(
+                'LINUXGSM_VAR_ROOT="${LINUXGSM_VAR:-$LINUXGSM_PACKAGE_ROOT/var/linuxgsm}"',
+                relocated,
+            )
+            self.assertNotIn("/opt/brew", relocated)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`linuxgsm`](#linuxgsm) |", readme)
+        lightrag = readme.index("\n### lightrag\n")
+        mermaid = readme.index("\n### mermaid-live-editor\n")
+        linuxgsm = readme.index("\n### linuxgsm\n")
+        self.assertLess(lightrag, linuxgsm)
+        self.assertLess(linuxgsm, mermaid)
+        section = readme[linuxgsm:mermaid]
+        self.assertIn(
+            "[GameServerManagers/LinuxGSM](https://github.com/GameServerManagers/LinuxGSM)",
+            section,
+        )
+        self.assertIn("18124", section)
+
+
 
 
 class TestGenerateManifest(unittest.TestCase):
@@ -7823,7 +8201,11 @@ class TestGrimmoryRegistration(unittest.TestCase):
         self.assertEqual(entry["binaries"], ["bin/grimmory"])
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
-        self.assertIn("Java >= 25", entry["note"])
+        self.assertIn("Java 25", entry["note"])
+        self.assertNotIn("Java >= 25", entry["note"])
+        production_formula = formula.split("\n  test do\n", 1)[0]
+        self.assertIn("must provide Java 25", production_formula)
+        self.assertNotIn("Java >= 25", production_formula)
         self.assertIn("MariaDB", entry["note"])
         self.assertNotIn("PostgreSQL", entry["note"])
 
@@ -7920,6 +8302,8 @@ class TestGrimmoryRegistration(unittest.TestCase):
         self.assertIn("despite the env file's 0600 mode", section)
         self.assertIn("run `grimmory` directly", section)
         self.assertIn("instead of via `brew services`", section)
+        self.assertIn("host must provide Java 25", section)
+        self.assertNotIn("Java >= 25", section)
         port_lines = [
             line
             for line in readme.splitlines()

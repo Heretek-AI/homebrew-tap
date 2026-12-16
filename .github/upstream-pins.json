@@ -2195,7 +2195,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "733f5f493a64ba9f5b24dc3cde8633a3ee36e650db47ebb134078109ffb72d27",
+      "formula_sha256": "648b4846316bace07f73603272ca3b16be11b45aca896516fdfd4b2b555ad212",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2233,7 +2233,7 @@
       "branch": "master",
       "track": "commit",
       "timeout_minutes": 60,
-      "formula_sha256": "6469c14f3a126521d173a0ef692d1709c37492a12f41e365c0fd9c5f444e2b92",
+      "formula_sha256": "bfc7d593b59d4b5020f2b5d134c7cd438fdc608a577d8a3cb3990e898ad906f1",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -2261,6 +2261,44 @@
         "vulkan": {
           "status": "excluded",
           "reason": "Node.js/Vue static web application; no Vulkan backend upstream"
+        }
+      }
+    },
+    "linuxgsm": {
+      "formula": "linuxgsm",
+      "remote": "https://github.com/GameServerManagers/LinuxGSM.git",
+      "repo": "GameServerManagers/LinuxGSM",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 45,
+      "formula_sha256": "9db8ebee5f4489299094e83fe16fc136c531ccda890608983d57d7b589a5e434",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v26.6.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Bash game-server management CLI; no Vulkan backend upstream"
         }
       }
     }

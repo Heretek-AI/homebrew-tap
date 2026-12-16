@@ -65,7 +65,7 @@ class Grimmory < Formula
     # java and var defaults are keg-specific; relocate_grimmory in
     # pkg/build-standalone.sh rewrites those two lines to PATH-resolved
     # java ("java") and package-relative <root>/var/grimmory for
-    # standalone hosts (which must provide Java >= 25 and an external
+    # standalone hosts (which must provide Java 25 and an external
     # MariaDB server).
     (bin/"grimmory").write <<~EOS
       #!/bin/bash
@@ -110,7 +110,7 @@ class Grimmory < Formula
       (grimmory.jar from grimmory-tools/grimmory v#{version}, the same
       Spring Boot artifact upstream's Docker image is built from; it
       embeds the web UI) and runs it on the openjdk@25 runtime
-      dependency (Java 25 is required: the jar is compiled with
+      dependency (Java 25 exactly is required: the jar is compiled with
       --enable-preview). Set GRIMMORY_JAVA to override the java binary
       the wrapper uses, and GRIMMORY_JAVA_OPTS to replace the default
       JVM memory/OOM flags.
@@ -201,7 +201,7 @@ class Grimmory < Formula
       The standalone package (pkg/packages.json) ships the same jar and
       wrapper with the java default relocated to `java` on PATH and the
       var default to <package>/var/grimmory. The host must provide
-      Java >= 25 (or set GRIMMORY_JAVA), an external MariaDB server,
+      Java 25 (or set GRIMMORY_JAVA), an external MariaDB server,
       and the optional ffprobe/kepubify tools for audiobook
       chapters and Kobo conversion; no JRE or database is bundled.
       Upstream license: AGPL-3.0-only.
@@ -277,7 +277,8 @@ class Grimmory < Formula
     assert_match(/DATABASE_PASSWORD/, caveats)
     assert_match(/127\.0\.0\.1:18102/, caveats)
     assert_match(%r{/setup}, caveats)
-    assert_match(/Java >= 25/, caveats)
+    assert_match(/host must provide\s+Java 25 \(or set GRIMMORY_JAVA\)/, caveats)
+    refute_match(/Java >= 25/, caveats)
     assert_match(/AGPL-3\.0-only/, caveats)
 
     # Build metadata.

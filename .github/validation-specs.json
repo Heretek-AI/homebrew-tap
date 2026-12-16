@@ -936,6 +936,22 @@
           "--help"
         ]
       }
+    },
+    "linuxgsm": {
+      "binaries": [
+        "bin/linuxgsm"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/linuxgsm",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/linuxgsm",
+          "--help"
+        ]
+      }
     }
   }
 }

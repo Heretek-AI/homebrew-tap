@@ -59,6 +59,27 @@ class JellyfinVue < Formula
   # in localStorage/IndexedDB on each device.
   #
   # License: GPL-3.0-only (root package.json and LICENSE).
+  #
+  # Upstream's Vite build uses base "./" and the browser fetches runtime
+  # config.json relative to the document URL. A refresh on a nested
+  # history route (for example /server/login) would otherwise resolve
+  # relative assets and config.json under that route path -- receiving
+  # index.html from the SPA fallback instead of the real response -- so
+  # anchor the root-mounted site with <base href="/"> before serving.
+  def anchor_site_index(site_dir)
+    index_file = site_dir/"index.html"
+    index_html = index_file.read
+    unless index_html.match?(/<head[^>]*>/i)
+      odie "static site index.html missing <head> element"
+    end
+    return if index_html.match?(/<base\b/i)
+
+    anchored = index_html.sub(/<head[^>]*>/i) do |head|
+      %Q(#{head}\n    <base href="/">)
+    end
+    index_file.write(anchored)
+  end
+
   def install
     # Isolate HOME inside the build directory: the build sandbox
     # denies reads of credential rc files such as ~/.npmrc, and the
@@ -107,6 +128,7 @@ class JellyfinVue < Formula
     site_dir = libexec/"site"
     site_dir.mkpath
     cp_r buildpath/"packages/frontend/dist/.", site_dir
+    anchor_site_index(site_dir)
 
     # Pristine upstream sample for operators and the ProxmoxVE
     # installer to seed an editable config.json outside the versioned
@@ -550,6 +572,7 @@ class JellyfinVue < Formula
     refute_empty Dir[libexec/"site/assets/*.js"]
     refute_empty Dir[libexec/"site/assets/*.css"]
     assert_match "Jellyfin Vue", (libexec/"site/index.html").read
+    assert_match %r{<base href="/">}, (libexec/"site/index.html").read
     sample = JSON.parse((pkgshare/"config.json").read)
     assert_kind_of Array, sample["defaultServerURLs"]
     assert_equal true, sample["allowServerSelection"]

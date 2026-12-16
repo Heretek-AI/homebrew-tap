@@ -516,7 +516,7 @@ relocate_peergos
 # and standalone layouts, so the two baked Homebrew paths are the
 # PEERGOS-style java default naming the keg-only openjdk@25 keg and the
 # var root default. Rewrite GRIMMORY_JAVA to "${GRIMMORY_JAVA:-java}"
-# so the standalone host's Java >= 25 on PATH is used (GRIMMORY_JAVA
+# so the standalone host's Java 25 on PATH is used (GRIMMORY_JAVA
 # still overrides it at runtime) and GRIMMORY_VAR to
 # "$GRIMMORY_ROOT/var/grimmory" so state lives inside the extracted
 # package (GRIMMORY_VAR still overrides it); no Homebrew prefix
@@ -2076,6 +2076,46 @@ relocate_bookshelf
 # link whose target lives inside the staged package — or inside the source
 # prefix it was copied from — to a package-relative link, and die on
 # dangling links or links escaping the package.
+
+# LinuxGSM standalone relocation. The Homebrew keg is a text-only tree:
+# the pinned upstream scripts/config/serverlist under libexec/linuxgsm-src
+# plus libexec/linuxgsm-version and the self-locating libexec/linuxgsm
+# wrapper (bin/linuxgsm symlink). linuxgsm-version embeds absolute source
+# and var paths that do not exist on a standalone host, so rewrite them
+# like kyojin/whishper:
+#   * LINUXGSM_PACKAGE_ROOT is derived from linuxgsm-version's own
+#     location; LINUXGSM_SOURCE_DIR points at <package>/libexec/linuxgsm-src
+#     and LINUXGSM_VAR_ROOT defaults to <package>/var/linuxgsm (LINUXGSM_VAR
+#     still overrides it via the ${LINUXGSM_VAR:-...} expansion).
+#   * The wrapper derives its version-file path from readlink -f of its
+#     own BASH_SOURCE, so no wrapper rewrite is needed and no Homebrew
+#     prefix path ships in the package. There is no ELF to rewrite.
+# The rewrite runs whenever the version file exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper). The
+# package is gated to linuxgsm so a foreign --package name cannot enter.
+relocate_linuxgsm() {
+  [[ "$PACKAGE" == "linuxgsm" ]] || return 0
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/linuxgsm-version"
+  [[ -f "$version_file" ]] || return 0
+  # Reject a symlinked libexec/ before editing: `cp -a` staging preserves
+  # an absolute libexec link verbatim, and `sed -i` through it would edit
+  # the caller's original version file outside the stage (the
+  # relativize_links containment check below runs too late, after the
+  # edit). Ordinary kegs install a real libexec/ directory.
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec directory in staged package: $keg/libexec"
+  fi
+  # shellcheck disable=SC2016 # $(...) must reach the file literally
+  sed -i \
+    -e '1i LINUXGSM_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+    -e 's|^LINUXGSM_SOURCE_DIR=.*|LINUXGSM_SOURCE_DIR="$LINUXGSM_PACKAGE_ROOT/libexec/linuxgsm-src"|' \
+    -e 's|^LINUXGSM_VAR_ROOT=.*|LINUXGSM_VAR_ROOT="${LINUXGSM_VAR:-$LINUXGSM_PACKAGE_ROOT/var/linuxgsm}"|' \
+    "$version_file"
+  printf 'relocated: %s (standalone source/state paths)\n' "$version_file"
+}
+relocate_linuxgsm
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0
