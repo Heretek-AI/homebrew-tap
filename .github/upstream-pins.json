@@ -2796,6 +2796,44 @@
           "reason": "SvelteKit static web application; no Vulkan backend upstream"
         }
       }
+    },
+    "readur": {
+      "formula": "readur",
+      "remote": "https://github.com/readur/readur.git",
+      "repo": "readur/readur",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "7cd80b3e6d985c7e4c9547d7e875ac59ea288318fb934119ba7ae0aac4c53d8b",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v3.1.6",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Rust/React document management server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Rust/React document management server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Rust/React document management server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

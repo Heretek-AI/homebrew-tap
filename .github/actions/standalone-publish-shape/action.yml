@@ -284,6 +284,20 @@ runs:
           done
           export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
         fi
+        # readur links brewed openssl@3/tesseract/leptonica (libssl.so.3,
+        # libcrypto.so.3, libtesseract.so.5, libleptonica.so.6) and the
+        # RUNPATH rewrite drops those Homebrew entries. The validator resolves
+        # DT_NEEDED sonames only from the package lib/, LD_LIBRARY_PATH or
+        # fixed system dirs, so export the installed dep keg libs for this
+        # builder invocation only (a missing soname still fails validation).
+        if [ "${PACKAGE}" = "readur" ]; then
+          readur_lib_dirs=""
+          for dep in openssl@3 tesseract leptonica; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            readur_lib_dirs="${readur_lib_dirs:+${readur_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${readur_lib_dirs}"
+        fi
         bash pkg/build-standalone.sh \
           --package "${PACKAGE}" --version "${VERSION}" \
           --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out" \

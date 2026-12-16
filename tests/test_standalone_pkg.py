@@ -4470,6 +4470,133 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
 
+    def test_readur_standalone_registration_and_relocation(self):
+        # Readur combines a Rust/Axum server (libexec/readur-bin, built
+        # with cargo from the pinned v3.1.6 source tarball) with a Vite
+        # frontend built by npm and staged under libexec/frontend/dist.
+        # The launcher bin/readur is a self-locating script, so the
+        # standalone package pins the launcher plus the ELF, carries no
+        # bundled libraries (host provides OpenSSL 3/Tesseract/Leptonica)
+        # and must relocate the baked var default on build.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("readur", data["packages"])
+        entry = data["packages"]["readur"]
+        formula = (REPO_ROOT / "Formula" / "readur.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "readur")
+        self.assertEqual(entry["repo"], "readur/readur")
+        self.assertEqual(entry["version"], "3.1.6")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/readur", "libexec/readur-bin"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("libssl.so.3", entry["note"])
+        self.assertIn("libtesseract.so.5", entry["note"])
+        self.assertIn("DATABASE_URL", entry["note"])
+        self.assertIn("18133", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["readur"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["readur"]["formula"])
+        self.assertEqual(pins["packages"]["readur"]["track"], "release")
+        self.assertEqual(pins["packages"]["readur"]["branch"], "main")
+        # Source tarball pin, build recipe and runtime dependencies.
+        self.assertIn(
+            "https://github.com/readur/readur/archive/refs/tags/v3.1.6.tar.gz",
+            formula,
+        )
+        self.assertIn(
+            'sha256 "feda00b8d19434cdedb1e5871ecf93484db92be2ea8bfe16f9fcdfd2990be34a"',
+            formula,
+        )
+        self.assertIn('license "MIT"', formula)
+        self.assertIn("depends_on :linux", formula)
+        for dep in ("cmake", "llvm", "nasm", "node", "pkgconf", "rust"):
+            self.assertIn(f'depends_on "{dep}" => :build', formula)
+        for dep in ("leptonica", "ocrmypdf", "openssl@3", "poppler", "tesseract"):
+            self.assertIn(f'depends_on "{dep}"', formula)
+        self.assertIn("OPENSSL_DIR", formula)
+        self.assertIn("LIBCLANG_PATH", formula)
+        self.assertIn('libexec/"frontend/dist"', formula)
+        self.assertIn('libexec/"readur-bin"', formula)
+        self.assertIn('(libexec/"readur").write', formula)
+        self.assertIn('bin.install_symlink libexec/"readur"', formula)
+        # Validation spec names the public launcher and exercises its
+        # database-free --version/--help probes.
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["readur"]["binaries"], ["bin/readur"])
+        self.assertEqual(
+            specs["formulas"]["readur"]["cpu"]["version_cmd"],
+            ["bin/readur", "--version"],
+        )
+        self.assertEqual(
+            specs["formulas"]["readur"]["cpu"]["help_cmd"],
+            ["bin/readur", "--help"],
+        )
+        # Port agreement: registry, service block and launcher defaults.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["readur"]["port"], 18133)
+        self.assertIn(
+            18133, range(ports["reserved_range"][0], ports["reserved_range"][1] + 1)
+        )
+        service = re.search(r'SERVER_ADDRESS:\s*"([^"]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(service.group(1), "127.0.0.1:18133")
+        launcher_default = re.search(r"SERVER_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18133)
+        for name, cfg in ports["services"].items():
+            if name != "readur":
+                self.assertNotEqual(18133, int(cfg["port"]), name)
+        # Workflow dispatch and shared publish shape (dependency lib dirs
+        # exported for validator-time DT_NEEDED resolution, both places).
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- readur", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "readur" ]', composite)
+        self.assertIn("for dep in openssl@3 tesseract leptonica", composite)
+        self.assertIn('[ "${PACKAGE}" = "readur" ]', workflow)
+        self.assertIn("for dep in openssl@3 tesseract leptonica", workflow)
+        # The standalone builder relocates the baked var default, and the
+        # relocation works when run directly on a staged launcher.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_readur\s*$")
+        func = re.search(r"(?ms)^relocate_readur\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            launcher = stage / "libexec" / "readur"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text(
+                '#!/usr/bin/env bash\nREADUR_VAR_DEFAULT="/home/linuxbrew/.linuxbrew/var/readur"\n',
+                encoding="utf-8",
+            )
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_readur\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('READUR_VAR_DEFAULT="$(dirname --', relocated)
+            self.assertIn('/../var/readur"', relocated)
+            self.assertNotIn("linuxbrew", relocated)
+
+
 
 
 

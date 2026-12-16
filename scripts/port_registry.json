@@ -409,6 +409,12 @@
       "executable": "vert",
       "configurable": true,
       "notes": "Set with VERT_HOST=127.0.0.1 VERT_PORT=18127 in the service environment (launcher defaults); the launcher renders an nginx config mirroring upstream nginx/default.conf (SPA try_files fallback, 10M body limit, four security headers) and execs nginx in the foreground. Upstream Docker nginx listens on all interfaces port 80 (published as 3000). Text-only keg: built static SvelteKit site plus launcher; no database, account system, or server-side state. Build-time baked config cannot change without rebuilding: analytics and Stripe donations disabled, default server-side video conversion uses upstream's official vertd at https://vertd.vert.sh (override per browser in Settings > VERTD instance URL or rebuild with PUB_DISABLE_ALL_EXTERNAL_REQUESTS=true). Assigned tap-facing port 18127 for this wave54c leaf; current main services end at 18057 and no other entry in this registry claims 18127."
+    },
+    "readur": {
+      "port": 18133,
+      "executable": "readur",
+      "configurable": true,
+      "notes": "Set with SERVER_ADDRESS=127.0.0.1:18133 or SERVER_HOST=127.0.0.1 SERVER_PORT=18133 in the service environment (launcher defaults match; SERVER_ADDRESS is upstream's combined host:port override). Upstream default is 0.0.0.0:8000. Requires an external PostgreSQL (DATABASE_URL or POSTGRES_* via the service env file); embedded SQLx migrations run at startup. OCR needs tesseract, leptonica, poppler and ocrmypdf on PATH; legacy .doc needs optional antiword/catdoc (not Homebrew formulae). The standalone package pins exact version 3.1.6 because the per-package releases-shaped manifest makes latest resolution fail closed."
     }
   }
 }

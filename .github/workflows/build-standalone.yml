@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur)
         type: choice
         options:
           - libosmos
@@ -78,6 +78,7 @@ on:
           - adsb-feeder-image
           - owntone
           - cloudflare-mesh
+          - readur
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -504,6 +505,17 @@ jobs:
               claper_lib_dirs="${claper_lib_dirs:+${claper_lib_dirs}:}${dep_lib_dir}"
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
+          fi
+          # readur mirrors the composite build step: the server binary links
+          # brewed openssl@3/tesseract/leptonica and this re-validation is a
+          # separate step without that export.
+          if [ "${PACKAGE}" = "readur" ]; then
+            readur_lib_dirs=""
+            for dep in openssl@3 tesseract leptonica; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              readur_lib_dirs="${readur_lib_dirs:+${readur_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${readur_lib_dirs}"
           fi
           script_only=0
           case "${PACKAGE}" in

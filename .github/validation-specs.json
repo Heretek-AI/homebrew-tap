@@ -1172,6 +1172,22 @@
           "--help"
         ]
       }
+    },
+    "readur": {
+      "binaries": [
+        "bin/readur"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/readur",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/readur",
+          "--help"
+        ]
+      }
     }
   }
 }

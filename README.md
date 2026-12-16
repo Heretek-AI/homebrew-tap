@@ -1242,6 +1242,28 @@ brew services start heretek-ai/tap/photoview
 
 The service defaults to a self-contained SQLite database at `$(brew --prefix)/var/photoview/photoview.db` (`PHOTOVIEW_DATABASE_DRIVER=sqlite`; upstream AutoMigrate creates the schema on first start), with face-recognition models shipped in the keg at `share/photoview/models` (`PHOTOVIEW_FACE_RECOGNITION_MODELS_PATH`) and the built UI at `share/photoview/dist` (`PHOTOVIEW_UI_PATH`, `PHOTOVIEW_SERVE_UI=1`). The service sets `PHOTOVIEW_LISTEN_PORT=18054`, but upstream passes only the port to `http.ListenAndServe`, so the port always binds all interfaces (`0.0.0.0`) regardless of `PHOTOVIEW_LISTEN_IP`, which only composes URLs/logging: do not expose it raw to the internet — front it with a TLS reverse proxy and/or a host firewall. Complete the initial-setup wizard in the UI on first start to create the admin account bound to a root photo path readable by the service user. `ffmpeg`/`ffprobe` (video encoding, thumbnails and metadata) and `exiftool` (EXIF parsing) are declared runtime dependencies resolved by name from the service PATH; `darktable-cli` is not bundled (RAW processing degrades gracefully without it — install the `darktable` formula separately to enable it, or set `PHOTOVIEW_DISABLE_RAW_PROCESSING=1`). For PostgreSQL/MySQL overrides and the per-service environment file, see `brew info heretek-ai/tap/photoview` caveats. The media cache lives under `var/photoview/media-cache`; back that tree up together with the SQLite database.
 
+### readur
+
+**Upstream:** [readur/readur](https://github.com/readur/readur)
+**Purpose:** Document management and OCR platform: Rust/Axum backend plus React/Vite web UI with PostgreSQL full-text search, automatic Tesseract/ocrmypdf OCR, labels, watch folders, WebDAV/S3 sources, notifications, MCP endpoint and OIDC/SSO support.
+**Platforms/backends:** Linux x86_64, CPU only. Upstream publishes no binary release assets (only the Docker image and Helm chart), so the formula builds the pinned `v3.1.6` source tarball mirroring the upstream Dockerfile: `npm ci` + Vite build in `frontend/` and `cargo install --bin readur` with the default `ocr`+`s3` features (build-only Node 26 and Rust 1.100.1). SQLx migrations are embedded with `sqlx::migrate!` and run automatically on server start.
+**Options:** None.
+**Commands:** `readur` (service launcher; no command or `serve` starts the web server and OCR worker, `reset-admin-password` resets the admin account, `rotate-jwt-secret` replaces the database-stored signing key).
+
+```bash
+readur --help
+readur --version
+# Create the PostgreSQL database/user first, then supply DATABASE_URL in
+# the brew services env file documented in the caveats:
+#   DATABASE_URL=postgresql://readur:password@127.0.0.1:5432/readur
+brew services start heretek-ai/tap/readur
+curl http://127.0.0.1:18133/api/health
+```
+
+PostgreSQL is external and not bundled: create the database/user and supply `DATABASE_URL` (or `POSTGRES_HOST`/`POSTGRES_PORT`/`POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD`) through the per-service `readur.env` file documented in the caveats; the launcher refuses to start without a database setting instead of using upstream's default credentials. Embedded migrations run on every start. `JWT_SECRET` is optional (when unset, Readur generates a key and stores it in the database; rotating it signs every session out). `ADMIN_PASSWORD` is optional too: when unset, upstream writes a generated initial password to `<UPLOAD_PATH>/.readur/initial-admin-password` (mode 0600, path logged but never the password); delete the file after changing the password. Optional OIDC, S3, metrics, CORS and trust-proxy variables are documented in the pristine upstream sample at `share/readur/.env.example`; set `PUBLIC_URL` when using OIDC or shared links.
+
+The brew service binds `127.0.0.1:18133` (`SERVER_ADDRESS`, or `SERVER_HOST`/`SERVER_PORT`; upstream's default is `0.0.0.0:8000`) and speaks plain HTTP with no TLS listener. Front it with your own TLS reverse proxy before exposing it beyond loopback. Persistent state defaults under `var/readur` (`uploads/`, `watch/`, `user_watch/`, `tmp/`, mode 0700), is not removed on uninstall, and must be backed up with the database. OCR needs `tesseract`, `leptonica`, `poppler` (`pdftotext`/`pdftoppm`) and `ocrmypdf` (which pulls `ghostscript`, `unpaper`, `pngquant`), all declared dependencies; install Tesseract language packs and set `OCR_LANGUAGE` as needed. Legacy binary `.doc` extraction optionally shells out to `antiword`, `catdoc` or `wvText`, none of which has a Homebrew formula — install the distro packages if needed. The standalone package (`readur-3.1.6-linux-x86_64.tar.zst`) carries the server binary, self-locating launcher, built frontend and `.env.example` with a `$ORIGIN/../lib` RPATH; its relocation rewrites the default state root to `<package>/var/readur`, and the host must provide OpenSSL 3 (`libssl.so.3`/`libcrypto.so.3`), Tesseract/Leptonica (`libtesseract.so.5`/`libleptonica.so.6`) and the OCR tools on PATH. Upstream is MIT-licensed.
+
 ### redmine
 
 **Upstream:** [redmine/redmine](https://github.com/redmine/redmine)

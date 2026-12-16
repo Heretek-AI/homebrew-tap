@@ -635,6 +635,33 @@ relocate_wygiwyh() {
 }
 relocate_wygiwyh
 
+# Readur standalone relocation. The keg carries the self-locating text
+# launcher (bin/readur -> libexec/readur), the Rust server binary
+# (libexec/readur-bin), the built frontend under libexec/frontend/dist,
+# and the pristine .env.example sample; only one baked absolute path
+# needs rewriting for a standalone host:
+#   * READUR_VAR_DEFAULT: the keg var path (var/readur) -> <package>/
+#     var/readur derived from the launcher's own real location (READUR_VAR
+#     still overrides it in the environment).
+# The launcher already derives libexec from readlink -f of its own path
+# (through the bin/readur symlink), so no libexec or interpreter rewrite
+# is needed; the builder inventories and $ORIGIN-rewrites the server ELF
+# (including the scratch cargo install metadata removed by the formula).
+# The rewrite runs whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/
+# bluesky-pds/cal-com/inbox-zero).
+relocate_readur() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/readur"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^READUR_VAR_DEFAULT=.*|READUR_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/readur"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone var default)\n' "$launcher"
+}
+relocate_readur
+
 relocate_openregex() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/openregex"
