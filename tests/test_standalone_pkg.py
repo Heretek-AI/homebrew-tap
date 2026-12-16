@@ -8313,6 +8313,83 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("OPENCTI_WORKER_PYTHON=", builder)
         self.assertIn("python3.13-config", builder)
 
+    def test_opencti_pip_options_before_install_subcommand(self):
+        # CodeRabbit PR #297: --python is a pip-level option, not an
+        # `install` option, so pip rejects it after the subcommand. The
+        # formula already runs pip under python_bin, so it must not pass
+        # --python to the install subcommand (and if retained at all, it
+        # must precede `install`).
+        formula = (REPO_ROOT / "Formula" / "opencti.rb").read_text(encoding="utf-8")
+        match = re.search(
+            r'system python_bin\.to_s, "-m", "pip",\s*(.*?)\n\s*\*WORKER_EXTRA_DEPS',
+            formula,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "opencti pip install command not found")
+        tokens = re.findall(r'"([^"]+)"', match.group(1))
+        self.assertIn("install", tokens)
+        install_idx = tokens.index("install")
+        if "--python" in tokens:
+            self.assertLess(
+                tokens.index("--python"),
+                install_idx,
+                "--python is a pip-level option and must precede `install`",
+            )
+        for option in ("--target", "--only-binary", "-r"):
+            self.assertIn(option, tokens)
+            self.assertGreater(
+                tokens.index(option),
+                install_idx,
+                f"{option} must remain an install option",
+            )
+        self.assertIn(":all:", tokens[install_idx:])
+        self.assertIn("--no-cache-dir", tokens[install_idx:])
+        self.assertIn("--no-compile", tokens[install_idx:])
+
+    def test_opencti_launcher_replacements_match_each_launcher(self):
+        # CodeRabbit PR #297: Homebrew's checked inreplace raises when a
+        # placeholder is absent. Each launcher must only receive the
+        # placeholders it actually contains.
+        formula = (REPO_ROOT / "Formula" / "opencti.rb").read_text(encoding="utf-8")
+        block_re = re.compile(
+            r'\{\s*((?:\s*"__[A-Z]+__"\s*=>[^\n]+\n)+)\s*\}\.each do \|placeholder, value\|\n'
+            r'\s*escaped = value\.gsub\(/\["\\\\\$`\]/\) \{ \|char\| "\\\\#\{char\}" \}\n'
+            r'\s*inreplace libexec/"(?P<launcher>opencti(?:-worker)?)", placeholder, escaped'
+        )
+        blocks = list(block_re.finditer(formula))
+        self.assertEqual(
+            [m.group("launcher") for m in blocks],
+            ["opencti", "opencti-worker"],
+            "each launcher needs its own placeholder replacement map",
+        )
+        self.assertEqual(
+            formula.count("inreplace libexec/"),
+            len(blocks),
+            "unexpected inreplace call outside the per-launcher maps",
+        )
+        for match in blocks:
+            launcher = match.group("launcher")
+            keys = set(re.findall(r'"(__[A-Z]+__)"', match.group(1)))
+            heredoc = re.search(
+                rf'\(libexec/"{launcher}"\)\.write <<~\'EOS\'\n(.*?)\n\s*EOS',
+                formula,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(heredoc, f"missing {launcher} launcher heredoc")
+            present = set(re.findall(r'"(__[A-Z]+__)"', heredoc.group(1)))
+            self.assertEqual(
+                keys,
+                present,
+                f"{launcher} replacement placeholders must match its template",
+            )
+            # Simulate Homebrew's checked inreplace: every key is present
+            # and no placeholder survives after replacement.
+            body = heredoc.group(1)
+            for placeholder in keys:
+                self.assertIn(placeholder, body)
+                body = body.replace(placeholder, "replaced")
+            self.assertEqual(re.findall(r'"(__[A-Z]+__)"', body), [])
+
 
 
 

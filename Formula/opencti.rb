@@ -126,7 +126,6 @@ class Opencti < Formula
     python_packages = libexec/"python-packages"
     system python_bin.to_s, "-m", "pip", "install",
            "--target", python_packages.to_s,
-           "--python", python_bin.to_s,
            "--only-binary", ":all:",
            "--no-cache-dir",
            "--no-compile",
@@ -369,11 +368,17 @@ class Opencti < Formula
     {
       "__VERSION__" => version.to_s,
       "__NODE__"    => (formula_opt_bin("node@24")/"node").to_s,
-      "__PYTHON__"  => python_bin.to_s,
       "__VAR__"     => (var/"opencti").to_s,
     }.each do |placeholder, value|
       escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
       inreplace libexec/"opencti", placeholder, escaped
+    end
+
+    {
+      "__VERSION__" => version.to_s,
+      "__PYTHON__"  => python_bin.to_s,
+    }.each do |placeholder, value|
+      escaped = value.gsub(/["\\$`]/) { |char| "\\#{char}" }
       inreplace libexec/"opencti-worker", placeholder, escaped
     end
 
