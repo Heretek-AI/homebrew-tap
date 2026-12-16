@@ -171,9 +171,7 @@ def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
     return prefix
 
 
-STATIC_NOLIBC_C = (
-    '__asm__(".globl _start\\n_start:\\n mov $60,%rax\\n xor %rdi,%rdi\\n syscall\\n");\n'
-)
+STATIC_NOLIBC_C = '__asm__(".globl _start\\n_start:\\n mov $60,%rax\\n xor %rdi,%rdi\\n syscall\\n");\n'
 
 
 def compile_static_prefix(tmp: Path) -> Path | None:
@@ -208,6 +206,7 @@ def compile_static_prefix(tmp: Path) -> Path | None:
     if run([str(tool)]).returncode != 0:
         return None
     return prefix
+
 
 def write_minimal_static_elf(path: Path, interp: str | bytes | None) -> None:
     """Write a minimal EXEC with no .dynamic section and optional PT_INTERP.
@@ -694,8 +693,13 @@ class TestPackagesJson(unittest.TestCase):
         # list; the text keg has no ELF, so it must list whisper too
         # or validate-standalone.py fails it without --allow-no-elf.
         # (Union with main's inbox-zero entry; both must be listed.)
-        self.assertRegex(workflow, r"whisper\-asr\-webservice(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
-        self.assertRegex(workflow, r"inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|whisper\-asr\-webservice")
+        self.assertRegex(
+            workflow, r"whisper\-asr\-webservice(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
+        )
+        self.assertRegex(
+            workflow,
+            r"inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|whisper\-asr\-webservice",
+        )
 
     def test_stump_standalone_registration_and_pinned_binary(self):
         # Stump installs the pinned upstream v0.1.16 binary bundle
@@ -942,7 +946,9 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertEqual(ports["services"]["notifuse"]["port"], 18061)
         self.assertIs(ports["services"]["notifuse"]["configurable"], True)
-        self.assertIn("18057 inbox-zero (PR #251", ports["services"]["notifuse"]["notes"])
+        self.assertIn(
+            "18057 inbox-zero (PR #251", ports["services"]["notifuse"]["notes"]
+        )
         specs = json.loads(
             (REPO_ROOT / ".github" / "validation-specs.json").read_text(
                 encoding="utf-8"
@@ -970,18 +976,14 @@ class TestPackagesJson(unittest.TestCase):
         # on the tap port instead of upstream's 0.0.0.0:8080.
         for text in (formula, readme):
             self.assertIn("brew services stop heretek-ai/tap/notifuse", text)
-            self.assertIn("set -a; . \"$env_file\"; set +a", text)
+            self.assertIn('set -a; . "$env_file"; set +a', text)
+            self.assertIn("SERVER_HOST=127.0.0.1 SERVER_PORT=18061 notifuse", text)
             self.assertIn(
-                "SERVER_HOST=127.0.0.1 SERVER_PORT=18061 notifuse", text
-            )
-            self.assertIn(
-                "~/Library/LaunchAgents/"
-                "{homebrew.mxcl,sh.brew}.notifuse.plist",
+                "~/Library/LaunchAgents/{homebrew.mxcl,sh.brew}.notifuse.plist",
                 text,
             )
             self.assertIn(
-                "~/.config/systemd/user/"
-                "{homebrew.,sh.brew.}notifuse.service",
+                "~/.config/systemd/user/{homebrew.,sh.brew.}notifuse.service",
                 text,
             )
         self.assertIn("18061", formula)
@@ -1682,6 +1684,7 @@ class TestPackagesJson(unittest.TestCase):
         section = readme[claper:crawlab]
         self.assertIn("[ClaperCo/Claper](https://github.com/ClaperCo/Claper)", section)
         self.assertIn("18041", section)
+
     def test_get_iplayer_perl_cli_and_web_pvr_port(self):
         # Get_iPlayer is upstream's Perl CLI (get_iplayer, no server
         # mode; --pvr runs the queue once for cron) plus the
@@ -2197,6 +2200,7 @@ class TestPackagesJson(unittest.TestCase):
         host_clause = entry["note"].split("every other DT_NEEDED", 1)[1]
         for soname in bundled_sonames:
             self.assertNotIn(soname, host_clause)
+
     def test_dasharr_layout_and_ports(self):
         # Dasharr's Rust backend serves only the API, so the keg mirrors
         # the upstream Docker runtime: libexec/dasharr-backend plus the
@@ -2333,7 +2337,8 @@ class TestPackagesJson(unittest.TestCase):
         # validation step and the shared publish/shadow composite action.
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(
-            workflow, r"(?m)^\s*.*mermaid-live-editor\|inbox-zero\|claper\|dasharr[^\n]*\)"
+            workflow,
+            r"(?m)^\s*.*mermaid-live-editor\|inbox-zero\|claper\|dasharr[^\n]*\)",
         )
         composite = (
             REPO_ROOT
@@ -2482,6 +2487,7 @@ class TestPackagesJson(unittest.TestCase):
         # "usage: osmos-api" on one line is absent from the 0.30.0 output.
         self.assertNotIn("usage: osmos-api", help_030.lower())
         self.assertRegex(help_030, assertion)
+
     def test_tryton_coderabbit_round2_remediation(self):
         # CodeRabbit PR #254 round 2 (all four threads verified at live
         # head 86baf4baf): the tryton/trytond mirror is archived (no
@@ -2818,7 +2824,6 @@ class TestValidateStandalone(unittest.TestCase):
             result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
             self.assertNotEqual(result.returncode, 0)
 
-
     def test_static_executable_passes_without_origin_rpath(self):
         # Regression (notifuse standalone publish, run 49738275852):
         # a statically linked EXEC (notifuse's CGO_ENABLED=0 Go server)
@@ -2839,9 +2844,7 @@ class TestValidateStandalone(unittest.TestCase):
             packed = run([TAR, "-C", str(prefix), "-cf", str(tar_path), "bin"])
             self.assertEqual(packed.returncode, 0, packed.stderr)
             tarball = release / "static-demo-1.0.0-linux-x86_64.tar.zst"
-            zstd = run(
-                [ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(tar_path)]
-            )
+            zstd = run([ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(tar_path)])
             self.assertEqual(zstd.returncode, 0, zstd.stderr)
             tar_path.unlink()
             generate(
@@ -2878,9 +2881,7 @@ class TestValidateStandalone(unittest.TestCase):
                 packed = run([TAR, "-C", str(prefix), "-cf", str(raw), "."])
                 self.assertEqual(packed.returncode, 0, packed.stderr)
                 tarball = release / "tool-pkg-1.0.0-linux-x86_64.tar.zst"
-                comp = run(
-                    [ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)]
-                )
+                comp = run([ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)])
                 self.assertEqual(comp.returncode, 0, comp.stderr)
                 generate(tarball, release, binaries="bin/tool", package="tool-pkg")
                 result = run(
@@ -2920,9 +2921,9 @@ class TestValidateStandalone(unittest.TestCase):
             fake_readelf.write_bytes(
                 b"#!/bin/sh\n"
                 b'case " $* " in\n'
-                b'  *" -h "*) printf \'  Type: EXEC (Executable file)\\n\' ;;\n'
-                b'  *" -d "*) printf \'There is no dynamic section in this file.\\n\' ;;\n'
-                b'  *" -l "*) printf \'[Requesting program interpreter: /lib/\\377\\376-ld.so]\\n\' ;;\n'
+                b"  *\" -h \"*) printf '  Type: EXEC (Executable file)\\n' ;;\n"
+                b"  *\" -d \"*) printf 'There is no dynamic section in this file.\\n' ;;\n"
+                b"  *\" -l \"*) printf '[Requesting program interpreter: /lib/\\377\\376-ld.so]\\n' ;;\n"
                 b"esac\n"
             )
             fake_readelf.chmod(0o755)
@@ -3216,6 +3217,7 @@ class TestBuildStandalone(unittest.TestCase):
             self.assertIn("libexec/node_modules/esbuild/bin/esbuild", binaries)
             ran = run([str(extracted / "bin" / "heretek-demo")])
             self.assertEqual(ran.returncode, 0, ran.stderr)
+
     def test_static_executable_build_skips_patchelf_and_validates(self):
         # Regression (notifuse standalone publish, run 49738275852):
         # notifuse's CGO_ENABLED=0 Go server is a statically linked
@@ -4842,7 +4844,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 'export METADATA_URL="${METADATA_URL:-https://hardcover.bookinfo.pro}"\n'
                 'export HARDCOVER="${HARDCOVER:-true}"\n'
                 'cd -- "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin"\n'
-                'exec "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-/opt/brew/var/bookshelf}" "$@"\n',
+                'BOOKSHELF_DATA_DIR="${BOOKSHELF_DATA_DIR:-/opt/brew/var/bookshelf}"\n'
+                'exec "/opt/brew/Cellar/bookshelf/0.4.21/libexec/bin/Readarr" -nobrowser -data="$BOOKSHELF_DATA_DIR" "$@"\n',
                 encoding="utf-8",
             )
             launcher.chmod(0o755)
@@ -4872,6 +4875,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertIn('export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"', extracted)
             self.assertIn(
                 'BOOKSHELF_KEG_ROOT="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"; cd -- "$BOOKSHELF_KEG_ROOT/libexec/bin"',
+                extracted,
+            )
+            self.assertIn(
+                'BOOKSHELF_DATA_DIR="${BOOKSHELF_DATA_DIR:-$BOOKSHELF_KEG_ROOT/var/bookshelf}"',
                 extracted,
             )
             self.assertIn(

@@ -1914,6 +1914,7 @@ relocate_bookshelf() {
   sed -i \
     -e 's|^export LD_LIBRARY_PATH=.*|export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"|' \
     -e 's|^cd -- .*|BOOKSHELF_KEG_ROOT="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"; cd -- "$BOOKSHELF_KEG_ROOT/libexec/bin"|' \
+    -e 's|^BOOKSHELF_DATA_DIR=.*|BOOKSHELF_DATA_DIR="${BOOKSHELF_DATA_DIR:-$BOOKSHELF_KEG_ROOT/var/bookshelf}"|' \
     -e 's|^exec .*|exec "$BOOKSHELF_KEG_ROOT/libexec/bin/Readarr" -nobrowser -data="${BOOKSHELF_DATA_DIR:-$BOOKSHELF_KEG_ROOT/var/bookshelf}" "$@"|' \
     "$launcher"
   mkdir -p "$keg/var/bookshelf"

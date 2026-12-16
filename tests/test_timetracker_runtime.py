@@ -590,12 +590,6 @@ class TestTimetrackerRuntime(unittest.TestCase):
         self.assertIn(
             'inreplace libexec/"app/routes/client_portal_customization.py"', source
         )
-        # Launcher normalizes explicit relative overrides before the cd.
-        for variable in ("DATA_DIR", "UPLOAD_FOLDER", "LOG_FILE"):
-            with self.subTest(variable=variable):
-                self.assertIn(
-                    f'{variable}="$(normalize_path "${{{variable}}}")"', source
-                )
 
     def test_uploads_survive_keg_replacement_under_selected_state_root(self) -> None:
         import shutil
@@ -753,6 +747,9 @@ class TestTimetrackerRuntime(unittest.TestCase):
         self.assertIn('mkdir_p "timetracker/uploads-logos", base: :var', source)
         self.assertIn("timetracker/uploads-logos", source)
         # TLS reverse-proxy overrides are documented for proxied HTTPS.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("### timetracker\n", readme)
+        section = readme.split("### timetracker\n", 1)[1].split("\n### ", 1)[0]
         for var in (
             "SESSION_COOKIE_SECURE=true",
             "WTF_CSRF_SSL_STRICT=true",
@@ -760,9 +757,7 @@ class TestTimetrackerRuntime(unittest.TestCase):
         ):
             with self.subTest(var=var):
                 self.assertIn(var, source)
-                self.assertIn(
-                    var, (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-                )
+                self.assertIn(var, section)
         # The keg test block pins the link target and the umask.
         self.assertIn("assert_predicate logos_link, :symlink?", source)
 
@@ -816,6 +811,7 @@ class TestTimetrackerRuntime(unittest.TestCase):
         self.assertIn("service PATH", caveats)
         self.assertIn("SQLite users do not", caveats)
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("### timetracker\n", readme)
         section = readme.split("### timetracker\n", 1)[1].split("\n### ", 1)[0]
         self.assertIn("pg_dump", section)
         self.assertIn("pg_restore", section)

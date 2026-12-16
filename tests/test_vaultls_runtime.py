@@ -247,6 +247,29 @@ class TestVaultlsRuntime(unittest.TestCase):
         launcher = self.launcher.read_text(encoding="utf-8")
         self.assertNotRegex(launcher, r"(?m)^\s*wait\s+-n\b")
 
+    def test_formula_fetches_npm_dependencies_in_fetch_phase(self) -> None:
+        # Regression CodeRabbit PR #263: Homebrew 7.0.21 disables network
+        # access during install whenever def fetch exists, so npm ci must
+        # run in fetch where registry egress is allowed. A clean-cache
+        # source build (empty npm cache) otherwise fails to download the
+        # frontend dependencies in install. The logo patch and npm run
+        # build remain in install, both phases sharing buildpath.
+        source = FORMULA.read_text(encoding="utf-8")
+        fetch_body = source.split("def fetch", 1)[1].split("def install", 1)[0]
+        install_body = source.split("def install", 1)[1].split("def test", 1)[0]
+        self.assertIn('"npm", "ci"', fetch_body)
+        self.assertIn('"--maxsockets", "1"', fetch_body)
+        self.assertIn('"--fetch-retries=5"', fetch_body)
+        self.assertIn('"--fetch-retry-mintimeout=20000"', fetch_body)
+        self.assertIn('"--fetch-retry-maxtimeout=120000"', fetch_body)
+        self.assertIn('"cargo", "fetch"', fetch_body)
+        self.assertNotIn('"npm", "ci"', install_body)
+        self.assertIn('"npm", "run", "build"', install_body)
+        self.assertIn('cp logo_src, buildpath/"frontend/public/logo.png"', install_body)
+        self.assertIn(
+            'inreplace buildpath/"frontend/src/views/LoginView.vue"', install_body
+        )
+
     def test_formula_post_install_sets_default_state_permissions(self) -> None:
         source = FORMULA.read_text(encoding="utf-8")
         self.assertIn('set_permissions "vaultls", "0700"', source)
