@@ -344,6 +344,12 @@ class EnteIo < Formula
       # Render the static web exports into the var tree once per
       # package version + API origin (the placeholder rewrite is
       # one-shot, mirroring the upstream web image entrypoint).
+      # Create the var root and any missing ancestors traversable even
+      # under a restrictive supervisor umask (077): nginx workers run
+      # unprivileged and must reach the public web tree. Private run/log
+      # files still inherit the caller's umask below.
+      (umask 022; mkdir -p "$ENTE_VAR")
+      var_dir_abs="$(cd "$ENTE_VAR" && pwd -P)"
       run_dir="$ENTE_VAR/run"
       mkdir -p "$run_dir/logs" \
         "$run_dir/tmp/client_body" "$run_dir/tmp/proxy" \
@@ -368,6 +374,20 @@ class EnteIo < Formula
         done < <(find "$web_dir" -type f -name '*.js' -print0)
         printf '%s\n' "$web_marker" > "$web_dir/.ente-web-origin"
       fi
+      # Explicit worker-readable public assets and traversal on their
+      # ancestors on EVERY start, including when the cache marker above
+      # preserved an existing owner-only (0700/0600) tree: a root
+      # standalone launch under umask 077 otherwise leaves files nginx's
+      # unprivileged workers cannot serve. Keep run/log files private.
+      pkg_root="$(dirname "$ENTE_LIBEXEC")"
+      repair_dir="$var_dir_abs"
+      while [[ "$repair_dir" == "$pkg_root"/* ]]; do
+        chmod 0755 "$repair_dir"
+        repair_dir="$(dirname "$repair_dir")"
+      done
+      chmod 0755 "$var_dir_abs" "$web_dir"
+      find "$web_dir" -type d -exec chmod 0755 {} +
+      find "$web_dir" -type f -exec chmod 0644 {} +
 
       cp "$ENTE_LIBEXEC/nginx-mime.types" "$run_dir/mime.types"
       # Escape path/quotes for the nginx heredoc below.
