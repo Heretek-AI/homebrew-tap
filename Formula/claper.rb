@@ -33,7 +33,7 @@ class Claper < Formula
   # DATABASE_URL / SECRET_KEY_BASE values are supplied via the per-service
   # `brew services` env file documented in caveats, never committed here
   # and never seeded. Migrations + the default-admin seed run explicitly
-  # through `bin/claper migrate` / `bin/claper seed` (the release's
+  # through `claper migrate` / `claper seed` (the release's
   # Claper.Release tasks, mirroring the Docker CMD) instead of mutating
   # the database on every service start.
   #
@@ -232,21 +232,18 @@ class Claper < Formula
 
       # Upstream (config/runtime.exs) raises unless SECRET_KEY_BASE is
       # at least 32 bytes (byte_size/1); fail here with the actionable
-      # message first. Count bytes, not Bash ${#...} characters: under
-      # LC_ALL=C Bash counts UTF-8 bytes while the Elixir binary view
-      # is the raw byte string, so ask Elixir itself (via the staged
-      # release eval, without starting the app) for the true length.
-      # Preserve a failed eval's own diagnostic: with a valid secret but
-      # an unwritable RELEASE_TMP the release errors before printing,
-      # and swallowing it under `|| true` misreports "must be at least
-      # 32 bytes long". A missing/empty print still means short.
-      if secret_len="$("$CLAPER_RELEASE_BIN" eval \
-        'IO.puts(byte_size(System.get_env("SECRET_KEY_BASE") || ""))' 2>/dev/null)"; then
-        :
-      else
-        printf 'claper: cannot validate SECRET_KEY_BASE: release eval failed (exit %s)\n' "$?" >&2
-        exit 1
-      fi
+      # message first. Prefer pure Bash: count bytes with wc -c on a
+      # printf of the value (no fork of the release, no RELEASE_TMP
+      # dependency, no eval stderr to triage). Under LC_ALL=C Bash
+      # ${#...} counts characters, while the Elixir binary view is raw
+      # bytes, so wc -c (byte count) is the correct comparator; the
+      # release's own check remains the backstop for exotic encodings.
+      # (Round 4 used the release eval here with a separate nonzero
+      # branch; the eval made every start depend on a writable
+      # RELEASE_TMP, so a valid secret plus an unwritable tmp
+      # misreported "must be at least 32 bytes long".)
+      secret_len="$(printf '%s' "${SECRET_KEY_BASE:-}" | LC_ALL=C wc -c)"
+      secret_len="${secret_len//[[:space:]]/}"
       if [[ -z "$secret_len" || "$secret_len" -lt 32 ]]; then
         printf 'claper: SECRET_KEY_BASE must be at least 32 bytes long (openssl rand -base64 48)\n' >&2
         exit 1
@@ -258,8 +255,38 @@ class Claper < Formula
       export PRESENTATION_STORAGE_DIR="${PRESENTATION_STORAGE_DIR:-$CLAPER_STORAGE_DEFAULT}"
       export PRESENTATION_STORAGE="${PRESENTATION_STORAGE:-local}"
 
+      # Upstream rel/env.sh.eex ships RELEASE_DISTRIBUTION=sname, so
+      # `start` boots an Erlang distribution listener with the
+      # release-baked cookie even though the HTTP endpoint binds the
+      # loopback (RELEASE_DISTRIBUTION controls epmd/distribution,
+      # not the Phoenix endpoint). Default the listener off: with
+      # `none` the release still serves HTTP but accepts no
+      # distribution connections (remote shells, `remote`, `stop`).
+      # An operator who needs the admin shell opts back in
+      # explicitly per boot with a private per-install cookie:
+      #   RELEASE_DISTRIBUTION=sname RELEASE_NODE=claper \
+      #     RELEASE_COOKIE="$(cat ~/.claper_cookie)" claper remote
+      # Never commit or ship that value; `start` rejects an
+      # explicitly provided cookie so the networked mode cannot be
+      # entered accidentally under the default path. `stop`
+      # requires distribution by construction, so it is only
+      # offered through that same explicit opt-in.
+      : "${RELEASE_DISTRIBUTION:=none}"
+      export RELEASE_DISTRIBUTION
+      case "$RELEASE_DISTRIBUTION" in
+        none|sname|name) ;;
+        *)
+          printf 'claper: refusing RELEASE_DISTRIBUTION=%s (expected none|sname|name)\n' "$RELEASE_DISTRIBUTION" >&2
+          exit 1
+          ;;
+      esac
+
       case "${1:-start}" in
         start)
+          if [[ -n "${RELEASE_COOKIE:-}" ]]; then
+            printf 'claper: RELEASE_COOKIE is set but `start` runs undistributed; unset it or use `remote` under an explicit sname opt-in\n' >&2
+            exit 1
+          fi
           exec "$CLAPER_RELEASE_BIN" start
           ;;
         migrate)
@@ -269,6 +296,14 @@ class Claper < Formula
           exec "$CLAPER_RELEASE_BIN" eval 'Claper.Release.seeds()'
           ;;
         remote|stop)
+          if [[ "$RELEASE_DISTRIBUTION" == "none" ]]; then
+            printf 'claper: `%s` needs Erlang distribution; rerun with RELEASE_DISTRIBUTION=sname RELEASE_NODE=claper RELEASE_COOKIE="$(cat <private-cookie-file>)"\n' "$1" >&2
+            exit 1
+          fi
+          if [[ -z "${RELEASE_COOKIE:-}" ]]; then
+            printf 'claper: RELEASE_COOKIE is not set; distribution requires a private per-install cookie, never a shipped default\n' >&2
+            exit 1
+          fi
           exec "$CLAPER_RELEASE_BIN" "$1"
           ;;
         *)
@@ -311,13 +346,14 @@ class Claper < Formula
       PostgreSQL; no database is bundled. Provision PostgreSQL >= 15
       yourself (upstream's Docker compose uses postgres:15), create a
       database and user, and apply the pinned schema + seed once
-      before first use:
+      before first use (from any directory -- `claper` is on PATH
+      after `brew install`):
         export DATABASE_URL='postgres://claper:CHANGE_ME@host:5432/claper'
         export SECRET_KEY_BASE='<openssl rand -base64 48 output>'
-        bin/claper migrate
-        bin/claper seed
-      `bin/claper migrate` runs Claper.Release.migrate/0 and
-      `bin/claper seed` runs Claper.Release.seeds/0 (the tasks in the
+        claper migrate
+        claper seed
+      `claper migrate` runs Claper.Release.migrate/0 and
+      `claper seed` runs Claper.Release.seeds/0 (the tasks in the
       upstream Docker CMD), both idempotent; re-run migrate after
       upgrading this formula. The seed creates the default admin
       admin@claper.co / claper when no users exist -- log in and change
@@ -350,6 +386,17 @@ class Claper < Formula
       Add one KEY=value line per variable (no quotes):
         DATABASE_URL=postgres://claper:CHANGE_ME@host:5432/claper
         SECRET_KEY_BASE=<base64 secret>
+      WARNING (Linux): that mode 600 is only the condition for
+      Homebrew to accept the file; it does not keep the values
+      confidential under `brew services`. Homebrew merges the file's
+      values into the generated systemd user unit and installs that
+      unit mode 0644, so any local user who can traverse your home
+      directory can read the database password and the signing secret
+      from the unit. On a multi-user host, do not use the brew service
+      with real secrets; run `claper` directly with the variables set
+      in a mode-600 file sourced by your own shell instead. The
+      standalone package has no service env file: always export the
+      two variables in the shell (single-quoted; never commit them).
       Then restart the (non-sudo) user service:
         brew services restart claper
       Homebrew skips the file if it is group- or world-writable (hence
@@ -389,11 +436,16 @@ class Claper < Formula
       stay in progress state.
 
       Uploaded slides live under #{var}/claper/uploads (created on
-      install). PRESENTATION_STORAGE_DIR defaults to that directory
-      in the launcher and in the service environment; pointing it at
-      another directory relocates both the conversion writes and the
-      /uploads serving at boot (the formula patches upstream to read
-      it at runtime; see the formula header comment).
+      install). PRESENTATION_STORAGE_DIR controls where the conversion
+      writes and the /uploads serving read from at boot: both the
+      launcher and the service environment default it to
+      #{var}/claper (the parent; the release appends `uploads`, so
+      the default serves #{var}/claper/uploads). Point it at another
+      parent directory to relocate both together (the formula patches
+      upstream to read it at runtime; see the formula header
+      comment), e.g. PRESENTATION_STORAGE_DIR=/srv/claper serves
+      /srv/claper/uploads -- not PRESENTATION_STORAGE_DIR=/srv/claper/uploads,
+      which would serve /srv/claper/uploads/uploads.
       PRESENTATION_STORAGE=local is
       the default; S3 storage (PRESENTATION_STORAGE=s3 plus the
       S3_* variables from upstream's .env.sample) is supported
@@ -405,12 +457,17 @@ class Claper < Formula
       package (pkg/packages.json) ships the same release with
       $ORIGIN-relative ERTS paths for root consumption inside LXCs;
       run it with DATABASE_URL/SECRET_KEY_BASE in the environment,
-      `bin/claper migrate` + `bin/claper seed` once, then
-      `bin/claper start`. The host must additionally provide
+      `claper migrate` + `claper seed` once, then
+      `claper start`. The host must additionally provide
       PostgreSQL (DATABASE_URL), ghostscript (`gs`), imagemagick
       (`magick`/`convert`), and `libreoffice`/`soffice` for PPT/PPTX
       conversion, plus the usual glibc loader libraries for the
-      bundled ERTS binaries.
+      bundled ERTS binaries and a libcrypto.so.4 provider (OpenSSL 4;
+      the bundled crypto NIF links libcrypto.so.4, which most
+      distributions do not ship system-wide -- Ubuntu provides only
+      libcrypto.so.3 -- so copy or symlink the brewed openssl@4
+      libcrypto.so.4 into the host loader path, e.g.
+      /usr/local/lib, and run ldconfig).
     EOS
   end
 

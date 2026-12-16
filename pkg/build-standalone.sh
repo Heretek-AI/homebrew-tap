@@ -996,6 +996,16 @@ relocate_lightrag
 relocate_claper() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/claper"
+  # Reject a symlinked bin/ before any early return (relocate_peergos
+  # parity): `cp -a` staging preserves an absolute bin link verbatim,
+  # and the alias replacement below follows the staged `bin` parent,
+  # so it would replace the caller's original command through the
+  # link instead of the staged copy (the relativize_links
+  # containment check below runs too late, after the edit).
+  # Ordinary kegs install a real bin/ directory.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
   [[ -f "$launcher" ]] || return 0
   # Cache the resolved launcher (and any bin/ command alias targeting
   # it) BEFORE replacing a symlinked libexec. A relative launcher link
@@ -1032,6 +1042,17 @@ relocate_claper() {
         command_aliases+=("$cmd")
       fi
     done
+  fi
+  # Reject a symlinked bin/ before enumeration (relocate_peergos
+  # parity, also enforced at function entry so packages without a
+  # staged launcher still fail fast): `cp -a` staging preserves an
+  # absolute bin link verbatim, and the alias replacement below
+  # follows the staged `bin` parent, so it would replace the caller's
+  # original command through the link instead of the staged copy (the
+  # relativize_links containment check below runs too late, after the
+  # edit). Ordinary kegs install a real bin/ directory.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
   fi
   # Normalize symlinked parents before editing: `cp -a` staging preserves
   # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`

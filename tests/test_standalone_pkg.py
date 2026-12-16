@@ -3440,48 +3440,148 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertNotIn("/opt/brew", extracted)
 
-    def test_claper_secret_eval_failure_preserves_diagnostic(self):
-        # Formula/claper.rb length check: with a valid SECRET_KEY_BASE but
-        # a failing release eval (e.g. unwritable RELEASE_TMP), the old
-        # `|| true` swallowed the failure and misreported "must be at
-        # least 32 bytes long". The eval branch must exit nonzero with
-        # its own diagnostic instead.
-        if not ZSTD:
-            self.skipTest("needs zstd")
+    def test_claper_secret_byte_count_without_release_eval(self):
+        # Formula/claper.rb length check must count SECRET_KEY_BASE bytes
+        # without starting the release: an eval-based check makes every
+        # launch depend on a writable RELEASE_TMP, so a valid secret
+        # plus an unwritable tmp misreports "must be at least 32 bytes
+        # long". The launcher counts with wc -c (byte count, matching
+        # Elixir byte_size/1) and rejects short secrets itself.
+        # No zstd gate: this test uses only Bash, sed and stub
+        # executables -- it never builds or extracts an archive.
         formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
             encoding="utf-8"
         )
-        self.assertNotIn("|| true)", formula.split("secret_len=")[1].split("fi")[0])
-        self.assertIn("cannot validate SECRET_KEY_BASE", formula)
+        guard = formula.split("secret_len=")[1].split("fi")[0]
+        self.assertNotIn("CLAPER_RELEASE_BIN", guard)
+        self.assertIn("wc -c", guard)
+        self.assertIn("at least 32 bytes", formula)
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             stub = tmp / "release-bin-stub"
             stub.write_text(
-                "#!/bin/sh\n"
-                'echo "simulated RELEASE_TMP unwritable" >&2\n'
-                "exit 7\n",
+                '#!/bin/sh\necho "started $*" \n',
                 encoding="utf-8",
             )
             stub.chmod(0o755)
-            launcher_src = "Formula/claper.rb"
-            # Extract the guard block and run it against the stub: valid
-            # 40-byte secret, failing eval -> nonzero exit naming the
-            # eval failure, not the short-secret message.
+            launcher_src = REPO_ROOT / "Formula" / "claper.rb"
+            # Extract the guard block and run it against the stub: a
+            # failing release eval is impossible here (the guard never
+            # execs the release), so a short secret reports short and a
+            # valid 40-byte secret falls through to the stub. The stub
+            # message must NOT appear for the short secret, and the
+            # short-secret message must NOT appear for the valid one.
+            # Pass the formula path as argv (no shell word splitting)
+            # so checkouts under directories containing spaces work.
             script = tmp / "guard.sh"
             script.write_text(
                 "#!/usr/bin/env bash\n"
                 "set -uo pipefail\n"
-                'export SECRET_KEY_BASE="abcdefghijklmnopqrstuvwxyz0123456789ABCD"\n'
                 f'CLAPER_RELEASE_BIN="{stub}"\n'
-                "block=$(sed -n '/if secret_len=/,/^      fi$/p' "
-                f"{REPO_ROOT / launcher_src})\n"
-                'eval "$block"\n',
+                'block=$(sed -n \'/secret_len="/,/^      fi$/p\' "$1")\n'
+                'case "$2" in\n'
+                "short) export SECRET_KEY_BASE=abc;;\n"
+                'valid) export SECRET_KEY_BASE="abcdefghijklmnopqrstuvwxyz0123456789ABCD";;\n'
+                "esac\n"
+                'eval "$block"\n'
+                "printf 'guard-passed\\n'\n",
                 encoding="utf-8",
             )
-            result = run(["bash", str(script)])
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("cannot validate SECRET_KEY_BASE", result.stderr + result.stdout)
-            self.assertNotIn("at least 32 bytes", result.stderr + result.stdout)
+            short = run(["bash", str(script), str(launcher_src), "short"])
+            self.assertNotEqual(short.returncode, 0)
+            self.assertIn("at least 32 bytes", short.stderr + short.stdout)
+            self.assertNotIn("started", short.stderr + short.stdout)
+            valid = run(["bash", str(script), str(launcher_src), "valid"])
+            self.assertEqual(valid.returncode, 0, valid.stderr + valid.stdout)
+            self.assertIn("guard-passed", valid.stdout)
+
+    def test_claper_distribution_defaults_off_with_explicit_opt_in(self):
+        # Formula/claper.rb ships upstream rel/env.sh.eex's
+        # RELEASE_DISTRIBUTION=sname, so `start` would boot an Erlang
+        # distribution listener with the release-baked cookie even
+        # though HTTP binds loopback. The launcher defaults
+        # RELEASE_DISTRIBUTION=none (undistributed `start`, no cookie
+        # accepted) and gates `remote`/`stop` behind an explicit
+        # sname/name opt-in with a private per-install cookie.
+        # No zstd gate: Bash + stub only, no archive built.
+        launcher_src = REPO_ROOT / "Formula" / "claper.rb"
+        formula = launcher_src.read_text(encoding="utf-8")
+        self.assertIn('RELEASE_DISTRIBUTION:=none', formula)
+        self.assertIn('RELEASE_COOKIE', formula)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "release-bin-stub"
+            stub.write_text(
+                '#!/bin/sh\n'
+                'echo "DISTRIBUTION=$RELEASE_DISTRIBUTION COOKIE=${RELEASE_COOKIE-unset} cmd=$*"\n',
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            script = tmp / "dist.sh"
+            script.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -uo pipefail\n"
+                "set -a\n"
+                f'CLAPER_RELEASE_BIN="{stub}"\n'
+                'export DATABASE_URL=postgres://u:p@h/db\n'
+                'export SECRET_KEY_BASE="abcdefghijklmnopqrstuvwxyz0123456789ABCD"\n'
+                'block=$(sed -n \'/^      : "${RELEASE_DISTRIBUTION/,/^      esac$/p\' "$1")\n'
+                'shift\n'
+                'eval "$block"\n'
+                'printf \'DIST_EVAL rc=%s dist=%s\n\' "$?" "$RELEASE_DISTRIBUTION"\n',
+                encoding="utf-8",
+            )
+            base = ["bash", str(script), str(launcher_src)]
+            default = run(base + ["start"])
+            self.assertEqual(default.returncode, 0, default.stderr + default.stdout)
+            self.assertIn("dist=none", default.stdout)
+            bad = run(
+                ["env", "RELEASE_DISTRIBUTION=bogus"] + base + ["start"]
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("refusing RELEASE_DISTRIBUTION", bad.stderr + bad.stdout)
+
+    def test_claper_libcrypto_prereq_documented(self):
+        # Thread 7: the bundled crypto NIF needs libcrypto.so.4, which
+        # most distributions do not ship system-wide (Ubuntu carries
+        # only libcrypto.so.3). The caveats must name the provider
+        # (OpenSSL 4) and the loader-path remedy so a bare-LXC deploy
+        # does not fail at seed time with an unloadable NIF.
+        # No zstd gate: pure text assertion on the formula.
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("libcrypto.so.4", formula)
+        self.assertIn("ldconfig", formula)
+
+    def test_claper_caveats_use_installed_command_name(self):
+        # Thread 3: after `brew install` the launcher is on PATH as
+        # `claper`; the `bin/claper` spelling only resolves inside a
+        # directory containing `bin/`. Caveats must use the installed
+        # command name for the migrate/seed invocations.
+        # No zstd gate: pure text assertion on the formula.
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
+            encoding="utf-8"
+        )
+        caveats = formula.split("def caveats")[1].split("def service")[0]
+        self.assertIn("\n        claper migrate\n", caveats)
+        self.assertIn("\n        claper seed\n", caveats)
+        self.assertNotIn("bin/claper migrate", caveats)
+        self.assertNotIn("bin/claper seed", caveats)
+
+    def test_claper_storage_dir_parent_semantics_documented(self):
+        # Thread 6: the launcher and service default
+        # PRESENTATION_STORAGE_DIR to the package var dir (the parent);
+        # the release appends `uploads`. Caveats must show the parent
+        # spelling and warn that a `.../uploads` value nests to
+        # `.../uploads/uploads`.
+        # No zstd gate: pure text assertion on the formula.
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
+            encoding="utf-8"
+        )
+        caveats = formula.split("def caveats")[1].split("def service")[0]
+        self.assertIn("/srv/claper/uploads/uploads", caveats)
+        self.assertIn("PRESENTATION_STORAGE_DIR=/srv/claper serves", caveats)
 
     def test_relocate_claper_symlinked_libexec(self):
         # openregex parity: if <prefix>/libexec is an absolute symlink,
@@ -3590,9 +3690,65 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertNotIn("/opt/brew", extracted)
             alias_link = out / "extracted" / "bin" / "claper"
             self.assertTrue(alias_link.is_symlink())
+            # The alias must resolve to the relocated staged launcher
+            # itself, not merely to a file with identical contents: a
+            # builder regression that rewrites both copies but leaves
+            # the alias pointing at share/libexec/claper keeps the
+            # packaged command on the unrelocated original (whose
+            # launcher then computes the release path from the wrong
+            # directory), yet a contents comparison still passes.
+            self.assertEqual(
+                alias_link.resolve(),
+                (out / "extracted" / "libexec" / "claper").resolve(),
+            )
             resolved = alias_link.resolve()
             self.assertEqual(resolved.read_text(encoding="utf-8"), extracted)
             self.assertNotIn("/opt/brew", resolved.read_text(encoding="utf-8"))
+
+    def test_relocate_claper_symlinked_bin_rejected(self):
+        # relocate_peergos parity: if <prefix>/bin is a symlink into the
+        # input tree, `cp -a` staging preserves it and the alias
+        # replacement follows the staged `bin` parent, replacing the
+        # caller's original command through the link instead of the
+        # staged copy (cleanup then removes the temp launcher the
+        # original now points at). The build must fail before the edit
+        # and leave the original command unchanged.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            prefix.mkdir(parents=True)
+            real_bin = tmp / "real-bin"
+            real_bin.mkdir()
+            original = (
+                "#!/usr/bin/env bash\n"
+                'CLAPER_RELEASE_BIN="/opt/brew/opt/claper/libexec/release/bin/claper"\n'
+                'CLAPER_STORAGE_DEFAULT="/opt/brew/var/claper"\n'
+            )
+            (real_bin / "claper").write_text(original, encoding="utf-8")
+            (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "claper",
+                    "--version",
+                    "3.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("symlinked bin", result.stderr)
+            self.assertEqual(
+                (real_bin / "claper").read_text(encoding="utf-8"), original
+            )
 
     def test_relocate_claper_relative_launcher_identity(self):
         # A relative launcher link resolves against its own directory, so
