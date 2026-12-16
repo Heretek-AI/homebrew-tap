@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -923,6 +924,12 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("SECRET_KEY_BASE", formula)
         self.assertIn("libreoffice", formula)
         self.assertIn("ghostscript", entry["note"])
+        # The standalone recipe must carry the host libcrypto.so.4
+        # prerequisite and its loader-path remedy, not rely on the
+        # CI-only LD_LIBRARY_PATH export.
+        self.assertIn("libcrypto.so.4", entry["note"])
+        self.assertIn("openssl@4", entry["note"])
+        self.assertIn("ldconfig", entry["note"])
         # The bundled ERTS links brewed openssl@4/ncurses/
         # zlib-ng-compat (crypto NIF needs libcrypto.so.4, which
         # Ubuntu runners do not ship system-wide), so the composite
@@ -3449,9 +3456,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         # Elixir byte_size/1) and rejects short secrets itself.
         # No zstd gate: this test uses only Bash, sed and stub
         # executables -- it never builds or extracts an archive.
-        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
-            encoding="utf-8"
-        )
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(encoding="utf-8")
         guard = formula.split("secret_len=")[1].split("fi")[0]
         self.assertNotIn("CLAPER_RELEASE_BIN", guard)
         self.assertIn("wc -c", guard)
@@ -3506,13 +3511,13 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         # No zstd gate: Bash + stub only, no archive built.
         launcher_src = REPO_ROOT / "Formula" / "claper.rb"
         formula = launcher_src.read_text(encoding="utf-8")
-        self.assertIn('RELEASE_DISTRIBUTION:=none', formula)
-        self.assertIn('RELEASE_COOKIE', formula)
+        self.assertIn("RELEASE_DISTRIBUTION:=none", formula)
+        self.assertIn("RELEASE_COOKIE", formula)
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             stub = tmp / "release-bin-stub"
             stub.write_text(
-                '#!/bin/sh\n'
+                "#!/bin/sh\n"
                 'echo "DISTRIBUTION=$RELEASE_DISTRIBUTION COOKIE=${RELEASE_COOKIE-unset} cmd=$*"\n',
                 encoding="utf-8",
             )
@@ -3523,10 +3528,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 "set -uo pipefail\n"
                 "set -a\n"
                 f'CLAPER_RELEASE_BIN="{stub}"\n'
-                'export DATABASE_URL=postgres://u:p@h/db\n'
+                "export DATABASE_URL=postgres://u:p@h/db\n"
                 'export SECRET_KEY_BASE="abcdefghijklmnopqrstuvwxyz0123456789ABCD"\n'
                 'block=$(sed -n \'/^      : "${RELEASE_DISTRIBUTION/,/^      esac$/p\' "$1")\n'
-                'shift\n'
+                "shift\n"
                 'eval "$block"\n'
                 'printf \'DIST_EVAL rc=%s dist=%s\n\' "$?" "$RELEASE_DISTRIBUTION"\n',
                 encoding="utf-8",
@@ -3535,11 +3540,180 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             default = run(base + ["start"])
             self.assertEqual(default.returncode, 0, default.stderr + default.stdout)
             self.assertIn("dist=none", default.stdout)
-            bad = run(
-                ["env", "RELEASE_DISTRIBUTION=bogus"] + base + ["start"]
-            )
+            bad = run(["env", "RELEASE_DISTRIBUTION=bogus"] + base + ["start"])
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("refusing RELEASE_DISTRIBUTION", bad.stderr + bad.stdout)
+
+    def test_claper_launcher_private_env_file_and_distribution_modes(self):
+        # CodeRabbit round 6: the generated systemd unit must carry only
+        # the CLAPER_ENV_FILE path (never DATABASE_URL/SECRET_KEY_BASE,
+        # which Homebrew would serialize into a mode-0644 unit and systemd
+        # would %-expand); the launcher parses the private mode-600 file
+        # at runtime without eval so percent-encoded URLs survive, and
+        # `start` permits private cookies only under an explicit
+        # sname/name opt-in (refusing cookies in the default none mode).
+        launcher_src = REPO_ROOT / "Formula" / "claper.rb"
+        formula = launcher_src.read_text(encoding="utf-8")
+        self.assertIn('env_sh_eex = buildpath/"rel/env.sh.eex"', formula)
+        self.assertIn(
+            'export RELEASE_DISTRIBUTION="${RELEASE_DISTRIBUTION:-none}"',
+            formula,
+        )
+        self.assertIn("private RELEASE_COOKIE", formula)
+        start_token = "(libexec/\"claper\").write <<~'EOS'\n"
+        start = formula.index(start_token) + len(start_token)
+        end = formula.index("\n    EOS\n", start)
+        template = textwrap.dedent(formula[start:end])
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "release-stub"
+            stub.write_text(
+                "#!/bin/sh\n"
+                'printf "DIST=%s\\n" "${RELEASE_DISTRIBUTION-unset}"\n'
+                'printf "COOKIE=%s\\n" "${RELEASE_COOKIE-unset}"\n'
+                'printf "CMD=%s\\n" "$*"\n'
+                'printf "DSN=%s\\n" "${DATABASE_URL-unset}"\n'
+                'printf "SECRET=%s\\n" "${SECRET_KEY_BASE-unset}"\n'
+                'printf "LITERAL=%s\\n" "${CLAPER_TEST_LITERAL-unset}"\n',
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            launcher = tmp / "claper"
+            launcher.write_text(
+                template.replace("__VERSION__", "3.3.0")
+                .replace("__RELEASE_BIN__", str(stub))
+                .replace("__STORAGE_DEFAULT__", str(tmp / "var" / "claper")),
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            pwned = tmp / "pwned"
+            env_file = tmp / "claper.env"
+            env_file.write_text(
+                "# comment\n"
+                "DATABASE_URL=postgres://u:p%40ss@host:5432/db\n"
+                "SECRET_KEY_BASE=abcdefghijklmnopqrstuvwxyz0123456789ABCD\n"
+                f"CLAPER_TEST_LITERAL=literal$(touch {pwned});semi\n",
+                encoding="utf-8",
+            )
+            env_file.chmod(0o600)
+
+            def launch(extra=None, args=("start",)):
+                env = {
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "HOME": str(tmp),
+                }
+                env.update(extra or {})
+                return run(
+                    [
+                        "env",
+                        "-i",
+                        *[f"{key}={value}" for key, value in env.items()],
+                        str(launcher),
+                        *args,
+                    ]
+                )
+
+            loaded = launch(extra={"CLAPER_ENV_FILE": str(env_file)})
+            self.assertEqual(loaded.returncode, 0, loaded.stdout + loaded.stderr)
+            self.assertIn("DIST=none", loaded.stdout)
+            self.assertIn("COOKIE=unset", loaded.stdout)
+            self.assertIn("CMD=start", loaded.stdout)
+            self.assertIn("DSN=postgres://u:p%40ss@host:5432/db", loaded.stdout)
+            self.assertIn(
+                "SECRET=abcdefghijklmnopqrstuvwxyz0123456789ABCD",
+                loaded.stdout,
+            )
+            self.assertIn(f"LITERAL=literal$(touch {pwned});semi", loaded.stdout)
+            self.assertFalse(pwned.exists())
+
+            env_file.chmod(0o644)
+            loose = launch(extra={"CLAPER_ENV_FILE": str(env_file)})
+            self.assertNotEqual(loose.returncode, 0)
+            self.assertIn("group/world accessible", loose.stderr)
+            self.assertNotIn("DIST=", loose.stdout)
+            env_file.chmod(0o600)
+
+            missing = launch(extra={"CLAPER_ENV_FILE": str(tmp / "missing.env")})
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("not a regular file", missing.stderr)
+            self.assertNotIn("DIST=", missing.stdout)
+
+            # Undistributed start rejects a cookie.
+            cookie_off = launch(
+                extra={
+                    "CLAPER_ENV_FILE": str(env_file),
+                    "RELEASE_COOKIE": "leaked-cookie",
+                }
+            )
+            self.assertNotEqual(cookie_off.returncode, 0)
+            self.assertIn("RELEASE_COOKIE is set", cookie_off.stderr)
+            self.assertNotIn("DIST=", cookie_off.stdout)
+
+            # Explicit distributed startup requires a private cookie.
+            sname_no_cookie = launch(
+                extra={
+                    "CLAPER_ENV_FILE": str(env_file),
+                    "RELEASE_DISTRIBUTION": "sname",
+                }
+            )
+            self.assertNotEqual(sname_no_cookie.returncode, 0)
+            self.assertIn(
+                "requires a private per-install RELEASE_COOKIE",
+                sname_no_cookie.stderr,
+            )
+            self.assertNotIn("DIST=", sname_no_cookie.stdout)
+
+            sname_cookie = launch(
+                extra={
+                    "CLAPER_ENV_FILE": str(env_file),
+                    "RELEASE_DISTRIBUTION": "sname",
+                    "RELEASE_COOKIE": "private-cookie",
+                }
+            )
+            self.assertEqual(
+                sname_cookie.returncode,
+                0,
+                sname_cookie.stdout + sname_cookie.stderr,
+            )
+            self.assertIn("DIST=sname", sname_cookie.stdout)
+            self.assertIn("COOKIE=private-cookie", sname_cookie.stdout)
+            self.assertIn("CMD=start", sname_cookie.stdout)
+
+            # remote still needs the explicit opt-in + private cookie.
+            remote_ok = launch(
+                extra={
+                    "CLAPER_ENV_FILE": str(env_file),
+                    "RELEASE_DISTRIBUTION": "sname",
+                    "RELEASE_COOKIE": "private-cookie",
+                },
+                args=("remote",),
+            )
+            self.assertEqual(
+                remote_ok.returncode, 0, remote_ok.stdout + remote_ok.stderr
+            )
+            self.assertIn("CMD=remote", remote_ok.stdout)
+
+    def test_claper_service_keeps_secrets_out_of_generated_unit(self):
+        # The service env must pass only CLAPER_ENV_FILE; Homebrew
+        # serializes environment_variables into the generated systemd
+        # unit (mode 0644, %-expanded), so no credential variable may
+        # appear there.
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(encoding="utf-8")
+        service_block = formula.split("  service do\n")[1].split("\n  test do")[0]
+        self.assertIn("CLAPER_ENV_FILE", service_block)
+        self.assertIn('(var/"claper.env")', service_block)
+        self.assertNotIn("DATABASE_URL", service_block)
+        self.assertNotIn("SECRET_KEY_BASE", service_block)
+        caveats = formula.split("def caveats")[1].split("def service")[0]
+        self.assertIn("CLAPER_ENV_FILE", caveats)
+        self.assertIn("#{var}/claper.env", caveats)
+        self.assertIn("without sourcing", caveats)
+        self.assertIn("percent-encoded", caveats)
+        # Guard the real generated unit in the formula's brew test too.
+        self.assertIn("service.to_systemd_unit", formula)
+        self.assertIn(
+            "refute_match(/DATABASE_URL|SECRET_KEY_BASE/, generated)", formula
+        )
 
     def test_claper_libcrypto_prereq_documented(self):
         # Thread 7: the bundled crypto NIF needs libcrypto.so.4, which
@@ -3548,9 +3722,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         # (OpenSSL 4) and the loader-path remedy so a bare-LXC deploy
         # does not fail at seed time with an unloadable NIF.
         # No zstd gate: pure text assertion on the formula.
-        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
-            encoding="utf-8"
-        )
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(encoding="utf-8")
         self.assertIn("libcrypto.so.4", formula)
         self.assertIn("ldconfig", formula)
 
@@ -3560,9 +3732,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         # directory containing `bin/`. Caveats must use the installed
         # command name for the migrate/seed invocations.
         # No zstd gate: pure text assertion on the formula.
-        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
-            encoding="utf-8"
-        )
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(encoding="utf-8")
         caveats = formula.split("def caveats")[1].split("def service")[0]
         self.assertIn("\n        claper migrate\n", caveats)
         self.assertIn("\n        claper seed\n", caveats)
@@ -3576,9 +3746,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         # spelling and warn that a `.../uploads` value nests to
         # `.../uploads/uploads`.
         # No zstd gate: pure text assertion on the formula.
-        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(
-            encoding="utf-8"
-        )
+        formula = (REPO_ROOT / "Formula" / "claper.rb").read_text(encoding="utf-8")
         caveats = formula.split("def caveats")[1].split("def service")[0]
         self.assertIn("/srv/claper/uploads/uploads", caveats)
         self.assertIn("PRESENTATION_STORAGE_DIR=/srv/claper serves", caveats)

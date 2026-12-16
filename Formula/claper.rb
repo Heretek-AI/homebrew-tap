@@ -30,12 +30,13 @@ class Claper < Formula
   #
   # PostgreSQL is external and not bundled: DATABASE_URL must point at an
   # operator database (upstream's compose uses postgres:15). The required
-  # DATABASE_URL / SECRET_KEY_BASE values are supplied via the per-service
-  # `brew services` env file documented in caveats, never committed here
-  # and never seeded. Migrations + the default-admin seed run explicitly
-  # through `claper migrate` / `claper seed` (the release's
-  # Claper.Release tasks, mirroring the Docker CMD) instead of mutating
-  # the database on every service start.
+  # DATABASE_URL / SECRET_KEY_BASE values live in a private mode-600 env
+  # file that the launcher parses at runtime (CLAPER_ENV_FILE; the brew
+  # service unit carries only the path, never the secrets), never
+  # committed here and never seeded. Migrations + the default-admin seed
+  # run explicitly through `claper migrate` / `claper seed` (the
+  # release's Claper.Release tasks, mirroring the Docker CMD) instead of
+  # mutating the database on every service start.
   #
   # Slide conversion is the one genuinely host-sided piece: converting an
   # uploaded PPT/PPTX to PDF shells out to `libreoffice`/`soffice`
@@ -145,6 +146,49 @@ class Claper < Formula
               "  def runtime_session(conn, _opts) do\n",
               serve_uploads + "  def runtime_session(conn, _opts) do\n"
 
+    # Distribution defaults off in the release environment itself, not
+    # only in the launcher: upstream rel/env.sh.eex hard-exports
+    # RELEASE_DISTRIBUTION=sname, which overrides an exported `none`
+    # when the release script sources releases/<vsn>/env.sh, and direct
+    # release-bin invocation must not open an Erlang distribution
+    # listener with the release-baked cookie. Patch the template so the
+    # generated env.sh defaults distribution to none and refuses the
+    # sname/name admin modes without a private RELEASE_COOKIE (the
+    # artifact's releases/COOKIE is never accepted for administration).
+    env_sh_eex = buildpath/"rel/env.sh.eex"
+    odie "upstream release env template missing: #{env_sh_eex}" unless env_sh_eex.exist?
+    env_sh_text = env_sh_eex.read
+    if env_sh_text.include?("export RELEASE_DISTRIBUTION=sname")
+      inreplace env_sh_eex,
+                "export RELEASE_DISTRIBUTION=sname",
+                'export RELEASE_DISTRIBUTION="${RELEASE_DISTRIBUTION:-none}"'
+    else
+      odie "unexpected upstream rel/env.sh.eex (RELEASE_DISTRIBUTION=sname missing)"
+    end
+    if env_sh_text.include?("export RELEASE_NODE=<%= @release.name %>")
+      inreplace env_sh_eex,
+                "export RELEASE_NODE=<%= @release.name %>",
+                'export RELEASE_NODE="${RELEASE_NODE:-<%= @release.name %>}"'
+    else
+      odie "unexpected upstream rel/env.sh.eex (RELEASE_NODE missing)"
+    end
+    env_sh_eex.atomic_write env_sh_eex.read + <<~SH
+      # Homebrew patch: refuse distributed modes without a private
+      # per-install cookie; the public release artifact's releases/COOKIE
+      # is never used for administration.
+      case "${RELEASE_DISTRIBUTION:-none}" in
+        none|sname|name) ;;
+        *)
+          echo "ERROR: Expected RELEASE_DISTRIBUTION to be none, sname or name" >&2
+          exit 1
+          ;;
+      esac
+      if [ "${RELEASE_DISTRIBUTION:-none}" != "none" ] && [ -z "${RELEASE_COOKIE:-}" ]; then
+        echo "ERROR: distributed release requires a private RELEASE_COOKIE" >&2
+        exit 1
+      fi
+    SH
+
     # Upstream builder-stage steps (Dockerfile): mix deps.get, npm install
     # under assets/, mix compile, mix assets.deploy, mix release. The
     # pinned assets mix task also runs `cmd --cd assets npm install`
@@ -182,6 +226,13 @@ class Claper < Formula
     # ever stops shipping it rather than staging a dead command.
     seeds = libexec/"release/lib/claper-#{version}/priv/repo/seeds.exs"
     odie "release seeds.exs missing: #{seeds}" unless seeds.exist?
+    # Verify the env.sh.eex patch reached the staged release.
+    staged_env_sh = Dir.glob(libexec/"release/releases/*/env.sh")
+    odie "release env.sh missing under #{libexec}/release/releases" if staged_env_sh.empty?
+    patched_env_sh = staged_env_sh.any? do |path|
+      File.read(path).include?('RELEASE_DISTRIBUTION="${RELEASE_DISTRIBUTION:-none}"')
+    end
+    odie "release env.sh was not patched for distribution default" unless patched_env_sh
 
     (libexec/"claper").write <<~'EOS'
       #!/usr/bin/env bash
@@ -200,7 +251,8 @@ class Claper < Formula
       Runs Claper (upstream ClaperCo/Claper) from the Elixir release
       staged in this keg. PostgreSQL is external and not bundled.
       Two variables are required (see the formula caveats -- for the
-      brew service they come from the claper.env service env file):
+      brew service they come from the private mode-600 file named by
+      CLAPER_ENV_FILE):
         DATABASE_URL     postgres://user:pass@host:5432/claper
         SECRET_KEY_BASE  openssl rand -base64 48 (at least 32 bytes)
       Defaults applied here when unset: LISTEN_IP=127.0.0.1,
@@ -218,6 +270,44 @@ class Claper < Formula
           exit 0
           ;;
       esac
+
+      # Load credentials/config from a private env file when
+      # CLAPER_ENV_FILE is set. Homebrew merges services/<formula>.env
+      # values into the generated systemd unit as Environment= lines
+      # (mode 0644, and systemd expands `%` specifiers there), so the
+      # service unit passes only this file path and the launcher parses
+      # the file itself. Parse KEY=value line-by-line and export
+      # verbatim -- never source or eval shell code -- so percent-encoded
+      # URLs (%40) and shell metacharacters reach Claper unchanged.
+      if [[ -n "${CLAPER_ENV_FILE:-}" ]]; then
+        if [[ ! -f "$CLAPER_ENV_FILE" ]]; then
+          printf 'claper: CLAPER_ENV_FILE is not a regular file: %s\n' "$CLAPER_ENV_FILE" >&2
+          exit 1
+        fi
+        env_mode="$(stat -c '%a' -- "$CLAPER_ENV_FILE")" || {
+          printf 'claper: cannot stat CLAPER_ENV_FILE: %s\n' "$CLAPER_ENV_FILE" >&2
+          exit 1
+        }
+        if [[ "${env_mode: -2}" != "00" ]]; then
+          printf 'claper: CLAPER_ENV_FILE must not be group/world accessible (chmod 600 %s)\n' "$CLAPER_ENV_FILE" >&2
+          exit 1
+        fi
+        while IFS= read -r env_line || [[ -n "$env_line" ]]; do
+          env_line="${env_line%$'\r'}"
+          [[ -z "$env_line" || "$env_line" == \#* ]] && continue
+          if [[ "$env_line" != *=* ]]; then
+            printf 'claper: invalid line in %s (expected KEY=value)\n' "$CLAPER_ENV_FILE" >&2
+            exit 1
+          fi
+          env_key="${env_line%%=*}"
+          env_val="${env_line#*=}"
+          if [[ ! "$env_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            printf 'claper: invalid variable name in %s: %s\n' "$CLAPER_ENV_FILE" "$env_key" >&2
+            exit 1
+          fi
+          export "$env_key=$env_val"
+        done < "$CLAPER_ENV_FILE"
+      fi
 
       missing=0
       for var in DATABASE_URL SECRET_KEY_BASE; do
@@ -266,11 +356,11 @@ class Claper < Formula
       # explicitly per boot with a private per-install cookie:
       #   RELEASE_DISTRIBUTION=sname RELEASE_NODE=claper \
       #     RELEASE_COOKIE="$(cat ~/.claper_cookie)" claper remote
-      # Never commit or ship that value; `start` rejects an
-      # explicitly provided cookie so the networked mode cannot be
-      # entered accidentally under the default path. `stop`
-      # requires distribution by construction, so it is only
-      # offered through that same explicit opt-in.
+      # Never commit or ship that value. `start` rejects a cookie in
+      # the default undistributed mode and rejects distributed startup
+      # without a private cookie; `remote`/`stop` require both the
+      # explicit sname/name opt-in and that private cookie. The
+      # packaged env.sh enforces the same rule at the release boundary.
       : "${RELEASE_DISTRIBUTION:=none}"
       export RELEASE_DISTRIBUTION
       case "$RELEASE_DISTRIBUTION" in
@@ -283,8 +373,12 @@ class Claper < Formula
 
       case "${1:-start}" in
         start)
-          if [[ -n "${RELEASE_COOKIE:-}" ]]; then
-            printf 'claper: RELEASE_COOKIE is set but `start` runs undistributed; unset it or use `remote` under an explicit sname opt-in\n' >&2
+          if [[ "$RELEASE_DISTRIBUTION" == "none" && -n "${RELEASE_COOKIE:-}" ]]; then
+            printf 'claper: RELEASE_COOKIE is set but `start` runs undistributed; unset it or set RELEASE_DISTRIBUTION=sname with a private cookie\n' >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_DISTRIBUTION" != "none" && -z "${RELEASE_COOKIE:-}" ]]; then
+            printf 'claper: RELEASE_DISTRIBUTION=%s requires a private per-install RELEASE_COOKIE (never the shipped default)\n' "$RELEASE_DISTRIBUTION" >&2
             exit 1
           fi
           exec "$CLAPER_RELEASE_BIN" start
@@ -366,48 +460,40 @@ class Claper < Formula
         DATABASE_URL     postgres://claper:CHANGE_ME@host:5432/claper
         SECRET_KEY_BASE  openssl rand -base64 48 (at least 32 bytes)
 
-      For the brew-managed service, supply both through the
-      per-service environment file that `brew services` reads on
-      every (re)start (Homebrew 6.0.15+; it persists across upgrades).
-      Never commit them to this formula's `environment_variables`.
-      Resolve the config home the way brew does (XDG vars win over
-      ~/.homebrew):
-        if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
-          config_home="$XDG_CONFIG_HOME/homebrew"
-        elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
-          config_home="$HOMEBREW_XDG_CONFIG_HOME/homebrew"
-        else
-          config_home="$HOME/.homebrew"
-        fi
-        env_file="$config_home/services/claper.env"
+      For the brew-managed service, supply both through a private
+      mode-600 env file at #{var}/claper.env. The service unit carries
+      only its path (CLAPER_ENV_FILE=#{var}/claper.env), never the
+      values; the launcher parses the file at runtime without sourcing
+      or evaluating shell code, so percent-encoded and metacharacter
+      values reach Claper unchanged. Create it once (persists across
+      upgrades):
+        env_file="#{var}/claper.env"
         mkdir -p "$(dirname -- "$env_file")"
         touch "$env_file" && chmod 600 "$env_file"
         $EDITOR "$env_file"
       Add one KEY=value line per variable (no quotes):
         DATABASE_URL=postgres://claper:CHANGE_ME@host:5432/claper
         SECRET_KEY_BASE=<base64 secret>
-      WARNING (Linux): that mode 600 is only the condition for
-      Homebrew to accept the file; it does not keep the values
-      confidential under `brew services`. Homebrew merges the file's
-      values into the generated systemd user unit and installs that
-      unit mode 0644, so any local user who can traverse your home
-      directory can read the database password and the signing secret
-      from the unit. On a multi-user host, do not use the brew service
-      with real secrets; run `claper` directly with the variables set
-      in a mode-600 file sourced by your own shell instead. The
-      standalone package has no service env file: always export the
-      two variables in the shell (single-quoted; never commit them).
-      Then restart the (non-sudo) user service:
+      The launcher refuses a CLAPER_ENV_FILE that is missing or
+      group/world accessible (hence 600). Do NOT put these values in
+      Homebrew's per-service env file
+      ($XDG_CONFIG_HOME/homebrew/services/claper.env): Homebrew merges
+      that file into the generated unit (mode 0644) and systemd expands
+      `%` in `Environment=` lines, exposing the credentials and
+      corrupting percent-encoded URLs. For direct shell commands, export
+      the values in your shell or prefix them with the same file (e.g.
+      CLAPER_ENV_FILE="#{var}/claper.env" claper migrate). The standalone
+      package has no service env file: always export the two variables
+      in the shell (single-quoted; never commit them). Then restart the
+      (non-sudo) user service:
         brew services restart claper
-      Homebrew skips the file if it is group- or world-writable (hence
-      600 above) and ignores overrides for root/`sudo` services, so
-      keep the default user service. On Homebrew < 6.0.15 the env file
-      is ignored: upgrade Homebrew, or run `claper` directly with both
-      variables set in your shell instead of via the service.
+      Homebrew still applies a services/claper.env override if one
+      exists, so keep secrets out of that path; it ignores overrides for
+      root/`sudo` services, so keep the default user service.
 
       The brew service binds 127.0.0.1:18041 via
       LISTEN_IP/PORT/BASE_URL in its environment (upstream default
-      0.0.0.0:4000). Set BASE_URL in the service env file to your
+      0.0.0.0:4000). Set BASE_URL in the private env file to your
       public URL (e.g. https://claper.example.com) before first use:
       it is baked into generated URLs, cookies and the endpoint config
       at boot, so changing it later requires a service restart with
@@ -449,7 +535,7 @@ class Claper < Formula
       PRESENTATION_STORAGE=local is
       the default; S3 storage (PRESENTATION_STORAGE=s3 plus the
       S3_* variables from upstream's .env.sample) is supported
-      unchanged through the service env file.
+      unchanged through the private env file.
 
       Manage the service with:
         brew services start heretek-ai/tap/claper
@@ -485,7 +571,8 @@ class Claper < Formula
                           PORT:                     "18041",
                           BASE_URL:                 "http://127.0.0.1:18041",
                           PRESENTATION_STORAGE_DIR: (var/"claper").to_s,
-                          PRESENTATION_STORAGE:     "local"
+                          PRESENTATION_STORAGE:     "local",
+                          CLAPER_ENV_FILE:          (var/"claper.env").to_s
     log_path var/"log/claper.log"
     error_log_path var/"log/claper.log"
   end
@@ -513,13 +600,35 @@ class Claper < Formula
     version_out = shell_output("#{bin}/claper --version")
     assert_match "claper #{version} (upstream ClaperCo/Claper #{version})", version_out
 
-    # Service credentials are supplied via the `brew services` env file
-    # documented in caveats, never via environment_variables.
+    # Service credentials are supplied via the private env file named by
+    # CLAPER_ENV_FILE (parsed by the launcher), never via
+    # environment_variables or Homebrew's services/claper.env merge.
     assert_match "claper.env", caveats
     assert_match "chmod 600", caveats
     assert_match "DATABASE_URL", caveats
     assert_match "SECRET_KEY_BASE", caveats
     assert_match "18041", caveats
+    # The generated unit carries only the private env-file path, never
+    # the credentials or a percent-encoded URL value (systemd would
+    # expand `%` escapes and install the unit mode 0644).
+    generated = service.to_systemd_unit
+    assert_match "CLAPER_ENV_FILE=#{var}/claper.env", generated
+    refute_match(/DATABASE_URL|SECRET_KEY_BASE/, generated)
+    # The release env.sh itself defaults distribution off and refuses
+    # distributed modes without a private cookie (even if the release
+    # binary is invoked directly).
+    env_sh = Dir.glob((libexec/"release/releases/*/env.sh").to_s).first
+    refute_nil env_sh
+    env_sh_text = File.read(env_sh)
+    assert_match 'RELEASE_DISTRIBUTION="${RELEASE_DISTRIBUTION:-none}"', env_sh_text
+    assert_match "private RELEASE_COOKIE", env_sh_text
+    assert_equal "none",
+                 shell_output("env -u RELEASE_DISTRIBUTION -u RELEASE_COOKIE sh -c '. #{env_sh}; printf %s \"$RELEASE_DISTRIBUTION\"'")
+    distributed = shell_output(
+      "env -u RELEASE_COOKIE RELEASE_DISTRIBUTION=sname sh -c '. #{env_sh}' 2>&1",
+      1,
+    )
+    assert_match "private RELEASE_COOKIE", distributed
     output = shell_output(
       "env -u DATABASE_URL -u SECRET_KEY_BASE #{bin}/claper 2>&1",
       1,
