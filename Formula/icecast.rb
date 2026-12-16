@@ -661,6 +661,17 @@ class Icecast < Formula
     assert_match(/placeholder password/, dash_guard_out)
     assert_includes dash_guard_out, "-config.xml"
 
+    # Shared configs for the -c option-order cases below: bad_c_config
+    # still carries the generate markers, clean_default has stable
+    # passwords so it passes the placeholder guard.
+    bad_c_config = testpath/"bad-c.xml"
+    cp pkgshare/"icecast.xml", bad_c_config
+    clean_default = testpath/"clean-default.xml"
+    clean_default.write(sample_text
+                  .gsub("__ICECAST_GENERATE_source__", "cleanpass1")
+                  .gsub("__ICECAST_GENERATE_relay__", "cleanpass2")
+                  .gsub("__ICECAST_GENERATE_admin__", "cleanpass3"))
+
     # 2d. First version option wins (upstream exits at the first one):
     #     `-c clean.xml -V -v` prints build info, `-c clean.xml -v
     #     -V` prints only the short version. Both run before any
@@ -707,13 +718,6 @@ class Icecast < Formula
     # a placeholder -c file is refused even when the default config is
     # clean, and a clean -c file runs even when the default (pointed
     # at the pristine sample by ICECAST_CONFIG) still has placeholders.
-    bad_c_config = testpath/"bad-c.xml"
-    cp pkgshare/"icecast.xml", bad_c_config
-    clean_default = testpath/"clean-default.xml"
-    clean_default.write(sample_text
-                  .gsub("__ICECAST_GENERATE_source__", "cleanpass1")
-                  .gsub("__ICECAST_GENERATE_relay__", "cleanpass2")
-                  .gsub("__ICECAST_GENERATE_admin__", "cleanpass3"))
     bad_c_out = shell_output("ICECAST_CONFIG=#{clean_default} #{bin}/icecast -c #{bad_c_config} 2>&1", 1)
     assert_match(/placeholder password/, bad_c_out)
     assert_includes bad_c_out, bad_c_config.to_s

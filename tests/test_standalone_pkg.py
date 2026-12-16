@@ -42,12 +42,80 @@ MAIN_C = (
 )
 LIB_C = "int demo_answer(void){return 42;}\n"
 FAKE_RPATH = "/home/" + "linuxbrew/.linuxbrew/opt/rocm-runtime/lib"
+ICECAST_BUNDLED_LIBS = (
+    ("libigloo", "libigloo.so.0"),
+    ("rhash", "librhash.so.1"),
+    ("theora", "libtheora.so.1"),
+    ("speex", "libspeex.so.1"),
+    ("libxcrypt", "libcrypt.so.2"),
+    ("openssl@4", "libssl.so.4"),
+    ("openssl@4", "libcrypto.so.4"),
+)
+ICECAST_LIBRARY_SONAMES = tuple(lib for _, lib in ICECAST_BUNDLED_LIBS)
+ICECAST_LAUNCHER_TEMPLATE = (
+    "#!/bin/bash\n"
+    'ICECAST_REAL_BIN="{prefix}/opt/icecast/libexec/icecast.real"\n'
+    'ICECAST_SAMPLE="{prefix}/opt/icecast/share/icecast/icecast.xml"\n'
+    'ICECAST_VAR_DEFAULT="{prefix}/var/icecast"\n'
+)
 
 
 def run(cmd, **kwargs):
     kwargs.setdefault("encoding", "utf-8")
     kwargs.setdefault("errors", "replace")
     return subprocess.run(cmd, capture_output=True, text=True, check=False, **kwargs)
+
+
+def stage_icecast_keg(
+    keg: Path,
+    *,
+    baked_prefix: str = "/opt/brew",
+    deps_root: Path | None = None,
+    create_sample_dir: bool = True,
+    launcher_target: Path | None = None,
+) -> Path:
+    """Create the Icecast keg fixture stages shared by relocation tests."""
+    (keg / "bin").mkdir(parents=True, exist_ok=True)
+    (keg / "libexec").mkdir(parents=True, exist_ok=True)
+    if create_sample_dir:
+        (keg / "share" / "icecast").mkdir(parents=True, exist_ok=True)
+    launcher = keg / "libexec" / "icecast"
+    if launcher_target is not None:
+        launcher.symlink_to(launcher_target)
+    else:
+        launcher.write_text(
+            ICECAST_LAUNCHER_TEMPLATE.format(prefix=baked_prefix),
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
+    (keg / "bin" / "icecast").symlink_to(launcher)
+    deps = deps_root if deps_root is not None else keg
+    for dep, lib in ICECAST_BUNDLED_LIBS:
+        dep_dir = deps / "opt" / dep / "lib"
+        dep_dir.mkdir(parents=True, exist_ok=True)
+        (dep_dir / lib).write_bytes(b"stub")
+    return launcher
+
+
+def run_icecast_build(input_dir: Path, out: Path, *, timeout: int | None = None):
+    """Run the standalone builder on an Icecast fixture in dry-run mode."""
+    return run(
+        [
+            "bash",
+            str(BUILD),
+            "--package",
+            "icecast",
+            "--version",
+            "2.5.0",
+            "--input-dir",
+            str(input_dir),
+            "--out-dir",
+            str(out),
+            "--script-only",
+            "--dry-run",
+        ],
+        timeout=timeout,
+    )
 
 
 def compile_fixture(tmp: Path, *, rpath: str) -> Path:
@@ -3375,9 +3443,16 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             prefix = tmp / "optbrew"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
-            (prefix / "share" / "icecast").mkdir(parents=True)
+            # Bundled dep libraries are copied from the opt kegs under
+            # the baked prefix (derived from ICECAST_VAR_DEFAULT),
+            # including the whole openssl@4 closure (libssl.so.4 needs
+            # libcrypto.so.4; the validator resolves DT_NEEDED only
+            # from the package $ORIGIN RUNPATH or host loader dirs).
+            real_launcher = tmp / "real-icecast"
+            original = ICECAST_LAUNCHER_TEMPLATE.format(prefix="/opt/brew")
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            stage_icecast_keg(prefix, launcher_target=real_launcher)
             (prefix / "share" / "icecast" / "icecast.xml").write_text(
                 "<icecast>\n"
                 "  <!-- seeded to /opt/brew/var/icecast/icecast.xml -->\n"
@@ -3387,51 +3462,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 "</icecast>\n",
                 encoding="utf-8",
             )
-            # Bundled dep libraries are copied from the opt kegs under
-            # the baked prefix (derived from ICECAST_VAR_DEFAULT),
-            # including the whole openssl@4 closure (libssl.so.4 needs
-            # libcrypto.so.4; the validator resolves DT_NEEDED only
-            # from the package $ORIGIN RUNPATH or host loader dirs).
-            for dep, lib in (
-                ("libigloo", "libigloo.so.0"),
-                ("rhash", "librhash.so.1"),
-                ("theora", "libtheora.so.1"),
-                ("speex", "libspeex.so.1"),
-                ("libxcrypt", "libcrypt.so.2"),
-                ("openssl@4", "libssl.so.4"),
-                ("openssl@4", "libcrypto.so.4"),
-            ):
-                dep_dir = prefix / "opt" / dep / "lib"
-                dep_dir.mkdir(parents=True, exist_ok=True)
-                (dep_dir / lib).write_bytes(b"stub")
-            real_launcher = tmp / "real-icecast"
-            original = (
-                "#!/bin/bash\n"
-                'ICECAST_REAL_BIN="/opt/brew/opt/icecast/libexec/icecast.real"\n'
-                'ICECAST_SAMPLE="/opt/brew/opt/icecast/share/icecast/icecast.xml"\n'
-                'ICECAST_VAR_DEFAULT="/opt/brew/var/icecast"\n'
-            )
-            real_launcher.write_text(original, encoding="utf-8")
-            real_launcher.chmod(0o755)
-            (prefix / "libexec" / "icecast").symlink_to(real_launcher)
-            (prefix / "bin" / "icecast").symlink_to(prefix / "libexec" / "icecast")
             out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "icecast",
-                    "--version",
-                    "2.5.0",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--script-only",
-                    "--dry-run",
-                ]
-            )
+            result = run_icecast_build(prefix, out)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             extracted = (out / "extracted" / "libexec" / "icecast").read_text(
                 encoding="utf-8"
@@ -3468,15 +3500,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertTrue((out / "extracted" / "var" / "icecast").is_dir())
             self.assertTrue((out / "extracted" / "var" / "log" / "icecast").is_dir())
             # Every bundled library (incl. speex/crypt and the openssl@4 pair) ships.
-            for lib in (
-                "libigloo.so.0",
-                "librhash.so.1",
-                "libtheora.so.1",
-                "libspeex.so.1",
-                "libcrypt.so.2",
-                "libssl.so.4",
-                "libcrypto.so.4",
-            ):
+            for lib in ICECAST_LIBRARY_SONAMES:
                 self.assertTrue((out / "extracted" / "lib" / lib).is_file(), lib)
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
@@ -3494,9 +3518,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             keg = tmp / "Cellar" / "icecast" / "2.5.0"
-            (keg / "bin").mkdir(parents=True)
-            (keg / "libexec").mkdir()
-            (keg / "share" / "icecast").mkdir(parents=True)
+            # The launcher's baked prefix (/nonexistent) does not
+            # exist at build time; deps live under the Cellar
+            # prefix's opt/ tree instead.
+            stage_icecast_keg(keg, baked_prefix="/nonexistent", deps_root=tmp)
             (keg / "share" / "icecast" / "icecast.xml").write_text(
                 "<icecast>\n"
                 "  <basedir>/nonexistent/opt/icecast/share/icecast</basedir>\n"
@@ -3504,57 +3529,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 "</icecast>\n",
                 encoding="utf-8",
             )
-            # The launcher's baked prefix (/nonexistent) does not
-            # exist at build time; deps live under the Cellar
-            # prefix's opt/ tree instead.
-            for dep, lib in (
-                ("libigloo", "libigloo.so.0"),
-                ("rhash", "librhash.so.1"),
-                ("theora", "libtheora.so.1"),
-                ("speex", "libspeex.so.1"),
-                ("libxcrypt", "libcrypt.so.2"),
-                ("openssl@4", "libssl.so.4"),
-                ("openssl@4", "libcrypto.so.4"),
-            ):
-                dep_dir = tmp / "opt" / dep / "lib"
-                dep_dir.mkdir(parents=True, exist_ok=True)
-                (dep_dir / lib).write_bytes(b"stub")
-            (keg / "libexec" / "icecast").write_text(
-                "#!/bin/bash\n"
-                'ICECAST_REAL_BIN="/nonexistent/opt/icecast/libexec/icecast.real"\n'
-                'ICECAST_SAMPLE="/nonexistent/opt/icecast/share/icecast/icecast.xml"\n'
-                'ICECAST_VAR_DEFAULT="/nonexistent/var/icecast"\n',
-                encoding="utf-8",
-            )
-            (keg / "libexec" / "icecast").chmod(0o755)
-            (keg / "bin" / "icecast").symlink_to(keg / "libexec" / "icecast")
             out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "icecast",
-                    "--version",
-                    "2.5.0",
-                    "--input-dir",
-                    str(keg),
-                    "--out-dir",
-                    str(out),
-                    "--script-only",
-                    "--dry-run",
-                ]
-            )
+            result = run_icecast_build(keg, out)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for lib in (
-                "libigloo.so.0",
-                "librhash.so.1",
-                "libtheora.so.1",
-                "libspeex.so.1",
-                "libcrypt.so.2",
-                "libssl.so.4",
-                "libcrypto.so.4",
-            ):
+            for lib in ICECAST_LIBRARY_SONAMES:
                 self.assertTrue((out / "extracted" / "lib" / lib).is_file(), lib)
 
     def test_relocate_icecast_symlink_containment(self):
@@ -3568,30 +3546,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             prefix = tmp / "optbrew"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
+            stage_icecast_keg(prefix, create_sample_dir=False)
             (prefix / "share").mkdir()
-            (prefix / "libexec" / "icecast").write_text(
-                "#!/bin/bash\n"
-                'ICECAST_REAL_BIN="/opt/brew/opt/icecast/libexec/icecast.real"\n'
-                'ICECAST_SAMPLE="/opt/brew/opt/icecast/share/icecast/icecast.xml"\n'
-                'ICECAST_VAR_DEFAULT="/opt/brew/var/icecast"\n',
-                encoding="utf-8",
-            )
-            (prefix / "libexec" / "icecast").chmod(0o755)
-            (prefix / "bin" / "icecast").symlink_to(prefix / "libexec" / "icecast")
-            for dep, lib in (
-                ("libigloo", "libigloo.so.0"),
-                ("rhash", "librhash.so.1"),
-                ("theora", "libtheora.so.1"),
-                ("speex", "libspeex.so.1"),
-                ("libxcrypt", "libcrypt.so.2"),
-                ("openssl@4", "libssl.so.4"),
-                ("openssl@4", "libcrypto.so.4"),
-            ):
-                dep_dir = prefix / "opt" / dep / "lib"
-                dep_dir.mkdir(parents=True, exist_ok=True)
-                (dep_dir / lib).write_bytes(b"stub")
             # External escape targets (outside the staged package).
             external = tmp / "external"
             external.mkdir()
@@ -3622,22 +3578,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (prefix / "lib").mkdir()
             (prefix / "lib" / "libigloo.so.0").symlink_to(ext_libfile)
             out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "icecast",
-                    "--version",
-                    "2.5.0",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--script-only",
-                    "--dry-run",
-                ]
-            )
+            result = run_icecast_build(prefix, out)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             # External files are unchanged...
             self.assertEqual(
@@ -3683,8 +3624,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             prefix = tmp / "optbrew"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
+            stage_icecast_keg(prefix, create_sample_dir=False)
             (prefix / "share" / "assets" / "config").mkdir(parents=True)
             (prefix / "share" / "assets" / "icecast.xml").write_text(
                 "CHAINED-SAMPLE\n", encoding="utf-8"
@@ -3695,44 +3635,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (prefix / "share" / "icecast").symlink_to(
                 "assets/config", target_is_directory=True
             )
-            (prefix / "libexec" / "icecast").write_text(
-                "#!/bin/bash\n"
-                'ICECAST_REAL_BIN="/opt/brew/opt/icecast/libexec/icecast.real"\n'
-                'ICECAST_SAMPLE="/opt/brew/opt/icecast/share/icecast/icecast.xml"\n'
-                'ICECAST_VAR_DEFAULT="/opt/brew/var/icecast"\n',
-                encoding="utf-8",
-            )
-            (prefix / "libexec" / "icecast").chmod(0o755)
-            (prefix / "bin" / "icecast").symlink_to(prefix / "libexec" / "icecast")
-            for dep, lib in (
-                ("libigloo", "libigloo.so.0"),
-                ("rhash", "librhash.so.1"),
-                ("theora", "libtheora.so.1"),
-                ("speex", "libspeex.so.1"),
-                ("libxcrypt", "libcrypt.so.2"),
-                ("openssl@4", "libssl.so.4"),
-                ("openssl@4", "libcrypto.so.4"),
-            ):
-                dep_dir = prefix / "opt" / dep / "lib"
-                dep_dir.mkdir(parents=True, exist_ok=True)
-                (dep_dir / lib).write_bytes(b"stub")
             out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "icecast",
-                    "--version",
-                    "2.5.0",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--script-only",
-                    "--dry-run",
-                ]
-            )
+            result = run_icecast_build(prefix, out)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             staged = out / "extracted" / "share" / "icecast" / "icecast.xml"
             self.assertTrue(staged.is_file())
@@ -3748,50 +3652,11 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             prefix = tmp / "optbrew"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
-            (prefix / "share" / "icecast").mkdir(parents=True)
+            stage_icecast_keg(prefix)
             (prefix / "share" / "icecast" / "icecast.xml").symlink_to("a.xml")
             (prefix / "share" / "icecast" / "a.xml").symlink_to("icecast.xml")
-            (prefix / "libexec" / "icecast").write_text(
-                "#!/bin/bash\n"
-                'ICECAST_REAL_BIN="/opt/brew/opt/icecast/libexec/icecast.real"\n'
-                'ICECAST_SAMPLE="/opt/brew/opt/icecast/share/icecast/icecast.xml"\n'
-                'ICECAST_VAR_DEFAULT="/opt/brew/var/icecast"\n',
-                encoding="utf-8",
-            )
-            (prefix / "libexec" / "icecast").chmod(0o755)
-            (prefix / "bin" / "icecast").symlink_to(prefix / "libexec" / "icecast")
-            for dep, lib in (
-                ("libigloo", "libigloo.so.0"),
-                ("rhash", "librhash.so.1"),
-                ("theora", "libtheora.so.1"),
-                ("speex", "libspeex.so.1"),
-                ("libxcrypt", "libcrypt.so.2"),
-                ("openssl@4", "libssl.so.4"),
-                ("openssl@4", "libcrypto.so.4"),
-            ):
-                dep_dir = prefix / "opt" / dep / "lib"
-                dep_dir.mkdir(parents=True, exist_ok=True)
-                (dep_dir / lib).write_bytes(b"stub")
             out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "icecast",
-                    "--version",
-                    "2.5.0",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--script-only",
-                    "--dry-run",
-                ],
-                timeout=120,
-            )
+            result = run_icecast_build(prefix, out, timeout=120)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("cyclic sample", result.stdout + result.stderr)
 

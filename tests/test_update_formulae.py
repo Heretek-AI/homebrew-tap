@@ -831,6 +831,56 @@ end
             self.assertNotIn(github_sha, updated)
             self.assertNotIn("2.5.0", updated)
 
+    def test_update_upstream_release_formula_syncs_xiph_registry_version(self):
+        # CodeRabbit PR #197: an Icecast bump rewrites only the Xiph
+        # tarball URL + sha256; the standalone registry sync must
+        # follow that validated URL's version so the shadow build asks
+        # for 2.6.0 instead of the stale 2.5.0.
+        sample_icecast = """class Icecast < Formula
+  homepage "https://icecast.org/"
+  url "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz"
+  sha256 "d9aa07c7429aec19d950ff6fd425c371f77158cd34ff220fc191b2c186c67c7a"
+  license "GPL-2.0-only"
+end
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "icecast.rb", sample_icecast)
+            packages_file = Path(tmpdir) / "packages.json"
+            packages_file.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "packages": {
+                            "icecast": {"formula": "icecast", "version": "2.5.0"},
+                            "other": {"formula": "other", "version": "9.9.9"},
+                        },
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "2.6.0"},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value="e" * 64,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "xiph/icecast-server", dry_run=False
+                )
+                update_formulae.sync_packages_entry(
+                    str(packages_file), str(formula_file)
+                )
+            self.assertTrue(changed)
+            updated = json.loads(packages_file.read_text(encoding="utf-8"))
+            self.assertEqual(updated["packages"]["icecast"]["version"], "2.6.0")
+            self.assertEqual(updated["packages"]["other"]["version"], "9.9.9")
+
     def test_is_xiph_tarball_url_accepts_only_exact_xiph_host(self):
         # CodeQL py/incomplete-url-substring-sanitization: substring
         # containment of "https://downloads.xiph.org/" anywhere in a

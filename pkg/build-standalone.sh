@@ -1137,9 +1137,12 @@ relocate_icecast() {
     # interpreted against the chain, not against share/ -- resolving
     # both parents from share/ would select the wrong source). A
     # cycle (icecast.xml -> a.xml -> icecast.xml) never settles on a
-    # real file; abort loudly instead of looping forever. realpath
-    # -m canonicalises without touching the filesystem, so missing
-    # loop members cannot escape the error branch below.
+    # real file; abort loudly instead of looping forever. realpath -m
+    # canonicalises without touching the filesystem, so missing loop
+    # members cannot escape the error branch below; -s (--no-symlinks)
+    # keeps it from expanding the final link, because resolving a
+    # symlink loop there fails with ELOOP before the seen-set check
+    # below can report the explicit cyclic-sample error.
     local sample_seen=":"
     while [[ -L "$sample_chain" ]]; do
       case ":$sample_seen:" in
@@ -1154,7 +1157,10 @@ relocate_icecast() {
       /*) sample_chain="$sample_link_text" ;;
       *) sample_chain="$(dirname -- "$sample_chain")/$sample_link_text" ;;
       esac
-      sample_chain="$(realpath -m -- "$sample_chain")"
+      if ! sample_chain="$(realpath -m -s -- "$sample_chain")"; then
+        echo "build-standalone: error: cannot resolve sample symlink path at $sample_chain" >&2
+        return 1
+      fi
     done
     resolved_sample_src="$sample_chain"
   fi
@@ -1339,6 +1345,10 @@ relocate_icecast() {
       libspeex.so.1) dep_name="speex" ;;
       libcrypt.so.2) dep_name="libxcrypt" ;;
       libssl.so.4 | libcrypto.so.4) dep_name="openssl@4" ;;
+      *)
+        echo "build-standalone: error: unsupported bundled icecast library $dep_lib" >&2
+        return 1
+        ;;
       esac
       # Candidates, in order: the opt keg under the baked build
       # prefix; <prefix>/opt relative to a Cellar-shaped input dir
