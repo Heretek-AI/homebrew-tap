@@ -687,14 +687,19 @@ class Soularr < Formula
     # arguments that redirect the worker's state directory redirect
     # the lock with it, so two workers on the same directory still
     # exclude each other even when SOULARR_VAR points elsewhere.
+    # The brew lock file persists after a run by design (the kernel
+    # releases the flock when the worker exits; only the pathname
+    # remains for the next pass), so use a separate state directory
+    # here and assert the lock lands in the effective directory.
+    eff_default = testpath/"eff-default"
     eff_var = testpath/"eff"
     eff_var.mkpath
     eff_out = shell_output(
-      "SOULARR_VAR=#{testpath}/var #{bin}/soularr run --var-dir #{eff_var} 2>&1",
+      "SOULARR_VAR=#{eff_default} #{bin}/soularr run --var-dir #{eff_var} 2>&1",
     )
     assert_match "Config file does not exist", eff_out
     assert_path_exists eff_var/".soularr.brew.lock"
-    refute_path_exists testpath/"var"/".soularr.brew.lock"
+    refute_path_exists eff_default/".soularr.brew.lock"
 
     # 4c. Secret-adjacent runtime files are owner-only: the launcher
     # sets umask 077 before creating the data tree, so a directory the
