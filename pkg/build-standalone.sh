@@ -2287,6 +2287,68 @@ relocate_koito() {
 }
 relocate_koito
 
+# OCS Inventory NG standalone relocation. The Homebrew keg carries the
+# Django backend tree and cp313 dependency closure under libexec/backend
+# and libexec/site-packages, the prebuilt Vue frontend under
+# libexec/frontend, and a self-locating launcher supervising gunicorn
+# (private unix socket) + nginx on the tap port; only four baked absolute
+# paths need rewriting for a standalone host:
+#   * OCS_INVENTORY_NG_PYTHON: the keg's python@3.13 opt-bin path ->
+#     "python3.13" from PATH (the host must provide CPython 3.13; the
+#     packaged extension modules -- python-ldap, psycopg2-binary, lxml,
+#     cryptography -- are cp313 builds and the launcher refuses other
+#     minors; no Homebrew prefix).
+#   * OCS_INVENTORY_NG_NGINX: the keg's nginx opt-bin path -> "nginx"
+#     from PATH (the host must provide nginx for the frontend server).
+#   * OCS_INVENTORY_NG_VAR_DEFAULT: the keg var path -> package-relative
+#     <package>/var/ocs-inventory-ng derived from the launcher's own real
+#     location (OCS_INVENTORY_NG_VAR still overrides it, the LXC installer
+#     pins a stable /opt path).
+#   * OCS_INVENTORY_NG_ENV_DEFAULT: the keg etc path -> package-relative
+#     <package>/var/ocs-inventory-ng/ocs-inventory-ng.env derived the same
+#     way (OCS_INVENTORY_NG_ENV_FILE still overrides it).
+# The launcher already derives backend/frontend/site-packages from
+# readlink -f of its own path, so no libexec rewrite is needed. The builder
+# inventories and $ORIGIN-rewrites every ELF under the keg (including the
+# site-packages Python extensions; the psycopg2 wheel's baked
+# $ORIGIN/../psycopg2_binary.libs RPATH is preserved) and folds the
+# brewed openldap/cyrus-sasl RPATH entries into the package lib/ entry;
+# the host supplies libldap.so.2/liblber.so.2/libsasl2.so.3 (distro
+# libldap2 + libsasl2-2). The rewrites run whenever the launcher exists,
+# for kegs built under any HOMEBREW_PREFIX (rybbit/openregex parity).
+relocate_ocs_inventory_ng() {
+  [[ "$PACKAGE" == "ocs-inventory-ng" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/ocs-inventory-ng"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^OCS_INVENTORY_NG_PYTHON=.*|OCS_INVENTORY_NG_PYTHON="python3.13"|' \
+    -e 's|^OCS_INVENTORY_NG_NGINX=.*|OCS_INVENTORY_NG_NGINX="nginx"|' \
+    -e 's|^OCS_INVENTORY_NG_VAR_DEFAULT=.*|OCS_INVENTORY_NG_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/ocs-inventory-ng"|' \
+    -e 's|^OCS_INVENTORY_NG_ENV_DEFAULT=.*|OCS_INVENTORY_NG_ENV_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/ocs-inventory-ng/ocs-inventory-ng.env"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/nginx/state paths)\n' "$launcher"
+}
+relocate_ocs_inventory_ng
+
 # LightRAG standalone relocation. The Homebrew keg is the staged
 # Python sources + built WebUI under libexec/lightrag, the vendored
 # cp312 wheels under libexec/site-packages, and a self-locating text

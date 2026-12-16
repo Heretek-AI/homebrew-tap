@@ -4384,6 +4384,129 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("KOITO_DEFAULT_PASSWORD", section)
         self.assertIn("SQLite", section)
 
+    def test_ocs_inventory_ng_standalone_registration_and_port(self):
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("ocs-inventory-ng", data["packages"])
+        entry = data["packages"]["ocs-inventory-ng"]
+        formula = (REPO_ROOT / "Formula" / "ocs-inventory-ng.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "ocs-inventory-ng")
+        self.assertEqual(
+            entry["repo"], "OCSInventory-NG/OCSInventory-Server-Backend-Rework"
+        )
+        url_version = re.search(
+            r"releases/download/([^/]+)/ocsinventory-backend-(\1)\.tar\.gz",
+            formula,
+        )
+        self.assertIsNotNone(
+            url_version, "formula url must carry a matching backend release version"
+        )
+        version = url_version.group(1)
+        self.assertEqual(entry["version"], version)
+        self.assertEqual(entry["binaries"], ["bin/ocs-inventory-ng"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertNotIn('\n  version "', formula)
+        self.assertIn(
+            "OCSInventory-NG/OCSInventory-Server-Backend-Rework/releases/download/"
+            f"{version}/ocsinventory-backend-{version}.tar.gz",
+            formula,
+        )
+        self.assertIn(
+            "OCSInventory-NG/OCSInventory-Server-Frontend-Rework/releases/download/"
+            f"{version}/ocsinventory-frontend-{version}.tar.gz",
+            formula,
+        )
+        self.assertIn('license "GPL-3.0-only"', formula)
+        self.assertIn('depends_on "python@3.13"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "openldap"', formula)
+        self.assertIn('depends_on "cyrus-sasl"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn("OCS_INVENTORY_NG_DATA_DIR", formula)
+        self.assertIn("PostgreSQL is external and not bundled", formula)
+        self.assertIn("changepassword admin", formula)
+        self.assertIn("ocs-inventory-ng automation", formula)
+        self.assertIn("127.0.0.1:18120", formula)
+        self.assertIn("relocate_ocs_inventory_ng", entry["note"])
+        self.assertIn("python3.13", entry["note"])
+        self.assertIn("libldap.so.2", entry["note"])
+        self.assertIn("127.0.0.1:18120", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["ocs-inventory-ng"]
+        self.assertEqual(pin["formula"], "ocs-inventory-ng")
+        self.assertEqual(
+            pin["repo"], "OCSInventory-NG/OCSInventory-Server-Backend-Rework"
+        )
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["branch"], "dev")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["rocm"]["status"], "excluded")
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["ocs-inventory-ng"]["port"], 18120)
+        self.assertTrue(ports["services"]["ocs-inventory-ng"]["configurable"])
+        self.assertGreaterEqual(ports["reserved_range"][1], 18120)
+        service = re.search(r'OCS_INVENTORY_NG_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18120)
+        launcher_default = re.search(r"OCS_INVENTORY_NG_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18120)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18120
+        }
+        self.assertEqual(claimed, {"ocs-inventory-ng": 18120})
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["ocs-inventory-ng"]
+        self.assertEqual(spec["binaries"], entry["binaries"])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/ocs-inventory-ng", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/ocs-inventory-ng", "--help"])
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_ocs_inventory_ng()", builder)
+        self.assertRegex(builder, r"(?m)^relocate_ocs_inventory_ng\s*$")
+        self.assertIn("OCS_INVENTORY_NG_PYTHON=", builder)
+        self.assertIn("OCS_INVENTORY_NG_NGINX=", builder)
+        self.assertIn("OCS_INVENTORY_NG_VAR_DEFAULT=", builder)
+        self.assertIn("OCS_INVENTORY_NG_ENV_DEFAULT=", builder)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- ocs-inventory-ng", workflow)
+        self.assertIn("ocs-inventory-ng)", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "ocs-inventory-ng" ]', composite)
+        self.assertIn("for dep in openldap cyrus-sasl", composite)
+        self.assertIn("export LD_LIBRARY_PATH=", composite)
+        self.assertIn("for dep in openldap cyrus-sasl", workflow)
+
+    def test_ocs_inventory_ng_formula_runtime_checks_are_self_contained(self):
+        formula = (REPO_ROOT / "Formula" / "ocs-inventory-ng.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('Dir[libexec/"site-packages/_ldap*.so"]', formula)
+        self.assertNotIn("site-packages/ldap/*.so", formula)
+        self.assertIn('test_env = testpath/"ocs-inventory-ng.env"', formula)
+        self.assertIn('cp pkgshare/"ocs-inventory-ng.env.sample", test_env', formula)
+        self.assertIn("OCS_INVENTORY_NG_ENV_FILE=#{test_env} ", formula)
+        self.assertIn("OCS_INVENTORY_NG_VAR=#{testpath}/var ", formula)
+
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")

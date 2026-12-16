@@ -1098,6 +1098,18 @@
       ],
       "libraries": [],
       "note": "Text-keg Docker Compose wrapper for M3U Editor (upstream m3ue/m3u-editor v0.14.9, proxy m3ue/m3u-proxy v0.5.3; upstream publishes zero release assets and ships only Docker images). The keg contains no ELF and no application runtime: bin/m3u-editor -> libexec/m3u-editor is a self-locating shell launcher that drives upstream's published images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22) with adapted compose files under libexec/compose (proxy default, or aio) and a placeholder env sample under share/m3u-editor/. Standalone relocation (relocate_m3u_editor in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/m3u-editor; no Homebrew prefix is needed at runtime. Host requirements: Docker Engine with Compose v2 (docker compose) on PATH plus Docker Hub network access to pull the pinned images; no PHP/Node/Python/PostgreSQL packages are needed. Defaults to 127.0.0.1:18154 (M3U_EDITOR_BIND_HOST/APP_PORT in the mode-0600 env file; upstream default 0.0.0.0:36400). First use seeds the env file with generated M3U_PROXY_TOKEN, PG_PASSWORD and REDIS_PASSWORD values and never overwrites an existing file; in aio mode embedded Redis uses M3U_PROXY_TOKEN per upstream. Upstream default admin/admin login must be changed immediately; no TLS listener is bundled. License fields conflict in-tree (LICENSE/README CC BY-NC-SA 4.0 vs Dockerfile/composer.json MIT): review upstream terms before commercial use."
+    },
+    "ocs-inventory-ng": {
+      "formula": "ocs-inventory-ng",
+      "repo": "OCSInventory-NG/OCSInventory-Server-Backend-Rework",
+      "version": "3.1.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/ocs-inventory-ng"
+      ],
+      "libraries": [],
+      "note": "OCS Inventory NG 3.1.0 (GPL-3.0): Django REST backend (OCSInventory-Server-Backend-Rework) and prebuilt Vue console (OCSInventory-Server-Frontend-Rework), staged from the two pinned 3.1.0 GitHub release assets instead of the upstream Docker images. The self-locating text launcher (bin/ocs-inventory-ng -> libexec/ocs-inventory-ng) supervises gunicorn on a private unix socket and nginx on the single loopback tap port 127.0.0.1:18120 (console at /ocsreports/, health check GET /api-check/); ELF payloads are the cp313 site-packages extension modules under libexec/site-packages (python-ldap, psycopg2-binary's bundled libs, lxml, cryptography, PyYAML). Standalone relocation (relocate_ocs_inventory_ng in pkg/build-standalone.sh) rewrites the baked python@3.13 and nginx paths to python3.13/nginx from PATH and the var/env defaults to <package>/var/ocs-inventory-ng (OCS_INVENTORY_NG_VAR/OCS_INVENTORY_NG_ENV_FILE still override). Host must provide CPython 3.13, nginx, the distro libldap2/liblber and libsasl2 libraries for python-ldap (libldap.so.2/liblber.so.2/libsasl2.so.3), and nmap/fping for IpDiscover automation. External PostgreSQL is not bundled (DB_* operator-supplied); SECRET_KEY and FIELD_ENCRYPTION_KEY (Fernet key for saved LDAP/OIDC secrets) are required and never seeded. Copy share/ocs-inventory-ng/ocs-inventory-ng.env.sample to var/ocs-inventory-ng/ocs-inventory-ng.env (mode 600), fill DB_*/secrets, run ./bin/ocs-inventory-ng migrate once (creates default admin/admin -- change it immediately), then ./bin/ocs-inventory-ng; schedule ./bin/ocs-inventory-ng automation every minute separately. settings.py and extension/sync.py are patched to honor OCS_INVENTORY_NG_DATA_DIR for logs/media/extensions under var/ocs-inventory-ng, and the launcher puts that directory on PYTHONPATH so installed extensions are importable."
     }
   }
 }

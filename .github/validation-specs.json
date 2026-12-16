@@ -1684,6 +1684,22 @@
           "--help"
         ]
       }
+    },
+    "ocs-inventory-ng": {
+      "binaries": [
+        "bin/ocs-inventory-ng"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/ocs-inventory-ng",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/ocs-inventory-ng",
+          "--help"
+        ]
+      }
     }
   }
 }

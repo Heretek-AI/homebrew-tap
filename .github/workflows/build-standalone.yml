@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw, mythtv, plausible, xwiki, bigbluebutton, moodle, sillytavern, apache-superset, psono, invokeai, alexandrie, janitorr, web-opendronemap, jellyplex-watched, ory-dockertest, glass-keep, diskover-ce, farmos, hypermind, koito)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw, mythtv, plausible, xwiki, bigbluebutton, moodle, sillytavern, apache-superset, psono, invokeai, alexandrie, janitorr, web-opendronemap, jellyplex-watched, ory-dockertest, glass-keep, diskover-ce, farmos, hypermind, koito, ocs-inventory-ng)
         type: choice
         options:
           - libosmos
@@ -108,6 +108,7 @@ on:
           - plausible
           - hypermind
           - koito
+          - ocs-inventory-ng
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -547,6 +548,17 @@ jobs:
             done
             export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
           fi
+          # ocs-inventory-ng mirrors the composite build step: python-ldap
+          # links brewed openldap/cyrus-sasl and this re-validation is a
+          # separate step without that export.
+          if [ "${PACKAGE}" = "ocs-inventory-ng" ]; then
+            ocs_lib_dirs=""
+            for dep in openldap cyrus-sasl; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              ocs_lib_dirs="${ocs_lib_dirs:+${ocs_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${ocs_lib_dirs}"
+          fi
           # owntone mirrors the composite build step: the validator needs
           # the brew dependency keg lib dirs for DT_NEEDED resolution and
           # this re-validation is a separate step without that export.
@@ -583,7 +595,7 @@ jobs:
           fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh|vert|ente-io|pipped|m3u-editor|huly|koha|tldraw|plausible|xwiki|bigbluebutton|moodle|sillytavern|apache-superset|psono|invokeai|alexandrie|janitorr|web-opendronemap|jellyplex-watched|ory-dockertest|glass-keep|diskover-ce|farmos|hypermind|koito) script_only=1 ;;
+            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh|vert|ente-io|pipped|m3u-editor|huly|koha|tldraw|plausible|xwiki|bigbluebutton|moodle|sillytavern|apache-superset|psono|invokeai|alexandrie|janitorr|web-opendronemap|jellyplex-watched|ory-dockertest|glass-keep|diskover-ce|farmos|hypermind|koito|ocs-inventory-ng) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \

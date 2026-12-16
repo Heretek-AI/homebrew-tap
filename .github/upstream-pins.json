@@ -3974,6 +3974,44 @@
           "reason": "Docker-only Laravel IPTV editor; no Vulkan backend upstream"
         }
       }
+    },
+    "ocs-inventory-ng": {
+      "formula": "ocs-inventory-ng",
+      "remote": "https://github.com/OCSInventory-NG/OCSInventory-Server-Backend-Rework.git",
+      "repo": "OCSInventory-NG/OCSInventory-Server-Backend-Rework",
+      "branch": "dev",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "a7c78e40f44d265ab12f90cec003884cd3681987fb007234328a1b24a3c69c71",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "3.1.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Django/Python inventory server and Vue console; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Django/Python inventory server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Django/Vue web server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

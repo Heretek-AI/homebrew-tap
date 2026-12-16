@@ -595,6 +595,12 @@
       "executable": "m3u-editor",
       "configurable": true,
       "notes": "Text-keg Docker Compose wrapper: the launcher publishes the editor container on M3U_EDITOR_BIND_HOST:APP_PORT (default 127.0.0.1:18154; upstream default publishes 0.0.0.0:36400 for LAN players). proxy mode (default) runs the pinned sparkison/m3u-editor:0.14.9 + sparkison/m3u-proxy:0.5.3 + redis:alpine3.22 Compose stack; aio mode runs the single editor container. Requires Docker Engine with the Compose v2 plugin on the host. Assigned wave54c port 18154 (the earlier assessment recorded 18055 as unreserved when no formula was proposed)."
+    },
+    "ocs-inventory-ng": {
+      "port": 18120,
+      "executable": "ocs-inventory-ng",
+      "configurable": true,
+      "notes": "Set with OCS_INVENTORY_NG_HOST=127.0.0.1 OCS_INVENTORY_NG_PORT=18120 in the editable etc/ocs-inventory-ng/ocs-inventory-ng.env (standalone: var/ocs-inventory-ng/ocs-inventory-ng.env). The launcher runs nginx on this single loopback port (console at /ocsreports/, static assets, generated /config/config.json) and proxies API paths to gunicorn on a private unix socket. Upstream's compose defaults are the frontend on :8080 and the backend nginx proxy on :80/:443; the legacy 2.x console used Apache on :80. Requires an external PostgreSQL (DB_*), SECRET_KEY and FIELD_ENCRYPTION_KEY. Port 18120 assigned to wave54c; the registry reserved range is extended to 18000-18199."
     }
   }
 }
