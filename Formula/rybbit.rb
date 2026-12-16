@@ -33,10 +33,10 @@ class Rybbit < Formula
   # tsc + analytics-script bundle, `pnpm deploy --legacy --prod` for
   # the backend tree, `build:client` Next standalone output staged
   # with .next/static and public/). The backend listen is patched at
-  # build time from 0.0.0.0:3001 to the internal loopback port 18029
+  # build time from 0.0.0.0:3001 to the internal loopback port 18037
   # (upstream exposes no host/port env knob), and one launcher
   # supervises backend + client + an embedded nginx frontend on the
-  # tap-facing port 18028 (openregex pattern), reproducing the
+  # tap-facing port 18035 (openregex pattern), reproducing the
   # upstream Caddy same-origin routing. The client is built with a
   # placeholder NEXT_PUBLIC_BACKEND_URL that the launcher rewrites to
   # the runtime BASE_URL on first start (cal-com pattern).
@@ -71,15 +71,15 @@ class Rybbit < Formula
     # Internal backend port: upstream hardcodes 0.0.0.0:3001 in
     # server/src/index.ts with no env knob. Patch the listen (and its
     # log line) to the internal loopback port the embedded nginx
-    # proxies to; 18029 is not a tap-facing port (see
+    # proxies to; 18037 is not a tap-facing port (see
     # scripts/port_registry.json).
     backend_src = buildpath/"server/src/index.ts"
     inreplace backend_src,
               'await server.listen({ port: 3001, host: "0.0.0.0" });',
-              'await server.listen({ port: 18029, host: "127.0.0.1" });'
+              'await server.listen({ port: 18037, host: "127.0.0.1" });'
     inreplace backend_src,
               "http://0.0.0.0:3001",
-              "http://127.0.0.1:18029"
+              "http://127.0.0.1:18037"
 
     # --- Backend (upstream server/Dockerfile builder) ---
     system "pnpm", "--filter", "rybbit-backend...", "install",
@@ -220,10 +220,10 @@ class Rybbit < Formula
       Usage: rybbit [command]
 
         (no command)  run the backend, client, and nginx frontend together
-        backend       run only the Fastify backend (internal 127.0.0.1:18029)
+        backend       run only the Fastify backend (internal 127.0.0.1:18037)
         client        run only the Next.js client (internal, RYBBIT_CLIENT_PORT)
         frontend      run only the nginx frontend (RYBBIT_HOST/RYBBIT_PORT,
-                      default 127.0.0.1:18028; proxies /api/* and
+                      default 127.0.0.1:18035; proxies /api/* and
                       /.well-known/* to the backend, the rest to the client)
         migrate       apply pending PostgreSQL migrations (run once
                       before first start and after upgrades)
@@ -265,10 +265,10 @@ class Rybbit < Formula
       # Internal backend port patched into the backend at build time
       # (upstream hardcodes the listen); the client port is honored
       # by Next standalone via PORT; HOST/PORT are the nginx frontend.
-      RYBBIT_BACKEND_PORT="18029"
-      RYBBIT_CLIENT_PORT="${RYBBIT_CLIENT_PORT:-18030}"
+      RYBBIT_BACKEND_PORT="18037"
+      RYBBIT_CLIENT_PORT="${RYBBIT_CLIENT_PORT:-18038}"
       RYBBIT_HOST="${RYBBIT_HOST:-127.0.0.1}"
-      RYBBIT_PORT="${RYBBIT_PORT:-18028}"
+      RYBBIT_PORT="${RYBBIT_PORT:-18035}"
       # These values are rendered into the generated nginx.conf below;
       # reject anything that is not a plain host/port before rendering.
       if [[ ! "$RYBBIT_CLIENT_PORT" =~ ^[0-9]+$ ]] \
@@ -279,7 +279,7 @@ class Rybbit < Formula
       fi
 
       rybbit_apply_defaults() {
-        export BASE_URL="${BASE_URL:-http://127.0.0.1:18028}"
+        export BASE_URL="${BASE_URL:-http://127.0.0.1:18035}"
         export CLICKHOUSE_DB="${CLICKHOUSE_DB:-analytics}"
         export POSTGRES_HOST="${POSTGRES_HOST:-127.0.0.1}"
         export POSTGRES_PORT="${POSTGRES_PORT:-5432}"
@@ -530,10 +530,10 @@ class Rybbit < Formula
       Rybbit (#{version}) is a privacy-friendly analytics platform:
       a Fastify backend (tracking ingestion + API) and a Next.js
       dashboard client, fronted here by an embedded nginx on the
-      tap-facing loopback port 127.0.0.1:18028. The nginx routes
+      tap-facing loopback port 127.0.0.1:18035. The nginx routes
       /api/* and /.well-known/* to the internal backend
-      (127.0.0.1:18029) and everything else to the internal client
-      (127.0.0.1:18030), mirroring upstream's Caddyfile. Override the
+      (127.0.0.1:18037) and everything else to the internal client
+      (127.0.0.1:18038), mirroring upstream's Caddyfile. Override the
       frontend bind with RYBBIT_HOST/RYBBIT_PORT and the internal
       client port with RYBBIT_CLIENT_PORT in the service env file;
       the internal backend port is patched at build time and not
@@ -574,7 +574,7 @@ class Rybbit < Formula
       the analytics databases when unset):
         BETTER_AUTH_SECRET   strong random secret (openssl rand -hex 32)
         BASE_URL             URL users (and tracked sites) open, e.g.
-                             http://127.0.0.1:18028 loopback-only, or
+                             http://127.0.0.1:18035 loopback-only, or
                              your public https:// URL behind a TLS
                              reverse proxy; no trailing slash
         CLICKHOUSE_HOST      e.g. http://127.0.0.1:8123
@@ -605,7 +605,7 @@ class Rybbit < Formula
         $EDITOR "$env_file"
       Add one KEY=value line per variable (no quotes):
         BETTER_AUTH_SECRET=<openssl rand -hex 32 output>
-        BASE_URL=http://127.0.0.1:18028
+        BASE_URL=http://127.0.0.1:18035
         CLICKHOUSE_HOST=http://127.0.0.1:8123
         CLICKHOUSE_PASSWORD=<strong password>
         POSTGRES_USER=frog
@@ -648,11 +648,11 @@ class Rybbit < Formula
       (one-shot, like upstream's own container start). Set BASE_URL
       correctly before the first start; changing the public origin
       afterwards requires reinstalling the formula. For public use,
-      front 127.0.0.1:18028 with your own TLS reverse proxy (the
+      front 127.0.0.1:18035 with your own TLS reverse proxy (the
       whole origin forwards to the embedded nginx; TLS termination
       is not bundled) and set BASE_URL to the public https:// URL.
       Verify a running instance with:
-        curl http://127.0.0.1:18028/api/health
+        curl http://127.0.0.1:18035/api/health
       Service logs are at #{var}/log/rybbit.log. PDF export is the
       only feature needing Chromium: the formula skips Puppeteer's
       download, so point PUPPETEER_EXECUTABLE_PATH at a system
@@ -670,7 +670,7 @@ class Rybbit < Formula
     # launcher's `env bash` lookup needs.
     environment_variables PATH:        std_service_path_env,
                           RYBBIT_HOST: "127.0.0.1",
-                          RYBBIT_PORT: "18028"
+                          RYBBIT_PORT: "18035"
     log_path var/"log/rybbit.log"
     error_log_path var/"log/rybbit.log"
   end
@@ -743,7 +743,7 @@ class Rybbit < Formula
     assert_match "generated systemd", caveats
     assert_match "ClickHouse", caveats
     assert_match "rybbit migrate", caveats
-    assert_match "127.0.0.1:18028", caveats
+    assert_match "127.0.0.1:18035", caveats
 
     # 3. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
