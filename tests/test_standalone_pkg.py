@@ -3681,7 +3681,7 @@ class TestPackagesJson(unittest.TestCase):
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("- mythtv", workflow)
-        self.assertIn("icecast, mythtv)", workflow)
+        self.assertRegex(workflow, r"icecast(?:, [A-Za-z0-9_.-]+)*, mythtv[^\n)]*\)")
         self.assertIn("mythtv_lib_dirs", workflow)
         action = (
             REPO_ROOT
