@@ -1509,7 +1509,7 @@
       "branch": "main",
       "track": "bundle_release",
       "timeout_minutes": 60,
-      "formula_sha256": "ddc77b551db27dcefd7db06e47d223f416527dd2a1b6c6b4529f26e9691276ee",
+      "formula_sha256": "1bb7dd6476ab23ffb4e3da47711a456c9eeb2cdc368497b6fdd1a692d4f9ae24",
       "variants": {
         "cpu": {
           "status": "enabled",

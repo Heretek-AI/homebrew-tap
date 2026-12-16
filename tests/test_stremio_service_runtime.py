@@ -16,6 +16,7 @@ test_gamevault_runtime.py.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -24,8 +25,12 @@ import textwrap
 import unittest
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FORMULA = REPO_ROOT / "Formula" / "stremio-service.rb"
+PORT_REGISTRY = REPO_ROOT / "scripts" / "port_registry.json"
+AUTOBUMP_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "autobump.yml"
 
 FAKE_NODE = textwrap.dedent(
     """\
@@ -120,6 +125,46 @@ class TestStremioServiceRuntime(unittest.TestCase):
     def test_casting_disabled_empty_stays_disabled(self) -> None:
         recorded = self.run_launcher({"CASTING_DISABLED": ""})
         self.assertEqual(recorded.get("CASTING_DISABLED_SET"), "1")
+
+
+class TestStremioServiceMetadataRegressions(unittest.TestCase):
+    """Regressions for PR #229 review findings."""
+
+    def test_formula_caveat_requires_proxy_access_control(self) -> None:
+        # TLS alone does not restrict proxy users; the caveat must require
+        # access control because an unauthenticated POST /settings persists.
+        source = FORMULA.read_text(encoding="utf-8")
+        caveat_match = re.search(r"def caveats\n(.*?)\n  end\n", source, re.DOTALL)
+        self.assertIsNotNone(caveat_match, "missing caveats block")
+        caveats = caveat_match.group(1)
+        self.assertIn("enforce access control compatible with your clients", caveats)
+        self.assertIn("TLS alone", caveats)
+        self.assertIn("unauthenticated POST /settings", caveats)
+        self.assertIn("must stay\n      loopback-only", caveats)
+        self.assertIn("HTTPS listener disabled", caveats)
+
+    def test_port_registry_marks_port_fixed_by_formula(self) -> None:
+        registry = json.loads(PORT_REGISTRY.read_text(encoding="utf-8"))
+        service = registry["services"]["stremio-service"]
+        self.assertEqual(service["port"], 18049)
+        self.assertIs(service["configurable"], False)
+        self.assertIn("18049", service["notes"])
+        self.assertIn("fixed by the formula", service["notes"])
+
+    def test_autobump_release_job_excludes_stremio_service(self) -> None:
+        # brew bump rewrites Formula/stremio-service.rb without syncing
+        # formula_sha256, so the bundle_release formula must be left to the
+        # per-formula syncing updater.
+        workflow = yaml.safe_load(AUTOBUMP_WORKFLOW.read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["release-bump"]["steps"]
+        bump_step = next(
+            step for step in steps if step.get("name") == "Bump formulae and casks"
+        )
+        script = bump_step["run"]
+        match = re.search(r"grep -vxE '([^']+)'", script)
+        self.assertIsNotNone(match, "missing release-bump exclusion list")
+        excluded = set(match.group(1).split("|"))
+        self.assertIn("stremio-service", excluded)
 
 
 if __name__ == "__main__":

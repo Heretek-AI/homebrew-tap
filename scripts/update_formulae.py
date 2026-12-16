@@ -127,6 +127,32 @@ def load_config_from_ledger():
 
 CONFIG = load_config_from_ledger()
 
+
+def select_targets(
+    repo: str,
+    *,
+    builders_only: bool = False,
+    skip_upstream_releases: bool = False,
+) -> list[str]:
+    """Resolve the target list from a repo/formula key and CLI filters.
+
+    ``--skip-upstream-releases`` only skips ``upstream_release`` formulae
+    that ``brew bump`` handles on its own. Bundle formulae (``bundle_release``)
+    stay in the per-formula updater so their ``--sync-pins`` step refreshes
+    ``formula_sha256`` alongside the rewritten bundle URL/sha256.
+    """
+    targets = list(CONFIG.keys()) if repo == "all" else [repo]
+    if repo == "all":
+        targets = [target for target in targets if CONFIG[target]["type"] != "runtime"]
+    if builders_only:
+        targets = [target for target in targets if CONFIG[target]["type"] == "builder"]
+    if skip_upstream_releases:
+        targets = [
+            target for target in targets if CONFIG[target]["type"] != "upstream_release"
+        ]
+    return targets
+
+
 # Per-formula release-asset families. Prefixes are intentionally formula
 # specific: rocmfpx must never accept kingjones-rocmfpx or q38rocm assets.
 ASSET_RULES: Dict[str, Dict[str, Tuple[str, ...]]] = {
@@ -1350,7 +1376,10 @@ def main():
     parser.add_argument(
         "--skip-upstream-releases",
         action="store_true",
-        help="Skip upstream release-tag and bundle formulae handled by brew bump",
+        help=(
+            "Skip upstream release-tag formulae handled by brew bump "
+            "(bundle formulae stay on the syncing bundle updater)"
+        ),
     )
     parser.add_argument(
         "--sync-pins",
@@ -1371,17 +1400,11 @@ def main():
 
     args = parser.parse_args()
 
-    targets = list(CONFIG.keys()) if args.repo == "all" else [args.repo]
-    if args.repo == "all":
-        targets = [t for t in targets if CONFIG[t]["type"] != "runtime"]
-    if args.builders_only:
-        targets = [target for target in targets if CONFIG[target]["type"] == "builder"]
-    if args.skip_upstream_releases:
-        targets = [
-            target
-            for target in targets
-            if CONFIG[target]["type"] not in ("upstream_release", "bundle_release")
-        ]
+    targets = select_targets(
+        args.repo,
+        builders_only=args.builders_only,
+        skip_upstream_releases=args.skip_upstream_releases,
+    )
 
     ledger_path = os.path.join(
         os.path.dirname(__file__), "..", ".github", "upstream-pins.json"

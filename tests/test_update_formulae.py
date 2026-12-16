@@ -657,6 +657,15 @@ end
             update_formulae.CONFIG["stremio-service"]["type"], "bundle_release"
         )
 
+    def test_scheduled_all_targets_keep_bundle_release_for_pin_sync(self):
+        # --skip-upstream-releases only hands upstream_release formulae to
+        # brew bump; bundle_release must stay on the per-formula updater so
+        # --sync-pins refreshes formula_sha256 after a bundle bump.
+        targets = update_formulae.select_targets("all", skip_upstream_releases=True)
+        self.assertIn("stremio-service", targets)
+        self.assertNotIn("hickory-dns", targets)  # upstream_release
+        self.assertNotIn("rocm-runtime", targets)  # runtime
+
     def test_bundle_version_parser_picks_newest_livecheck_tag(self):
         data = {
             "results": [

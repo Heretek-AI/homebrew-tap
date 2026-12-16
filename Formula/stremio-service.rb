@@ -178,7 +178,11 @@ class StremioService < Formula
       Reach the server from other devices through a TLS reverse
       proxy (for example the tap's Caddy proxy host) forwarding to
       http://127.0.0.1:18049; the server itself must stay
-      loopback-only. Verify locally while the service runs:
+      loopback-only. Require that proxy (or its private network) to
+      enforce access control compatible with your clients: TLS alone
+      does not restrict use, and an unauthenticated POST /settings
+      can change and persist server settings. Verify locally while
+      the service runs:
         curl -sI http://127.0.0.1:18049/ | head -1
       (307 redirects the browser to the configured web UI, default
       https://app.strem.io/shell-v4.4/, with this server offered as
