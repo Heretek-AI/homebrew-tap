@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -53,7 +54,7 @@ class TestKeilaRuntime(unittest.TestCase):
         # Stub release binary: records argv + cwd for assertions.
         stub = cls.app / "bin" / "keila"
         stub.write_text(
-            '#!/usr/bin/env bash\nprintf "args=%s cwd=%s\\n" "$*" "$PWD"\n',
+            '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}"\n',
             encoding="utf-8",
         )
         stub.chmod(0o755)
@@ -71,25 +72,33 @@ class TestKeilaRuntime(unittest.TestCase):
         cls.temp.cleanup()
 
     def run_launcher(
-        self, *args: str, cwd: str | None = None
+        self, *args: str, cwd: str | None = None, extra_env: dict | None = None
     ) -> subprocess.CompletedProcess:
+        env = {
+            k: v
+            for k, v in __import__("os").environ.items()
+            if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE")
+        }
+        env["KEILA_TEST_MARKER"] = "1"
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             [str(self.bin_dir / "keila"), *args],
             capture_output=True,
             text=True,
             cwd=cwd or str(self.temp.name),
-            env={**__import__("os").environ, "KEILA_TEST_MARKER": "1"},
+            env=env,
         )
 
     def test_generated_launcher_parses(self) -> None:
         bash_n(self.launcher)
 
     def test_generated_launcher_shellcheck_clean(self) -> None:
+        if shutil.which("shellcheck") is None:
+            self.skipTest("shellcheck not installed")
         res = subprocess.run(
             ["shellcheck", str(self.launcher)], capture_output=True, text=True
         )
-        if "No such file" in res.stderr or res.returncode == 127:
-            self.skipTest("shellcheck not installed")
         assert res.returncode == 0, f"shellcheck failed:\n{res.stdout}{res.stderr}"
 
     def test_help_is_fast_and_needs_no_env(self) -> None:
@@ -126,6 +135,72 @@ class TestKeilaRuntime(unittest.TestCase):
         res = self.run_launcher("start", cwd="/tmp")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(f"cwd={self.app}", res.stdout)
+
+    @staticmethod
+    def _field(stdout: str, name: str) -> str:
+        match = re.search(rf"{name}=(\S+)", stdout)
+        assert match, stdout
+        return match.group(1)
+
+    def test_uploads_default_to_var_outside_keg(self) -> None:
+        # CodeRabbit PR #207: without USER_CONTENT_DIR the launcher must
+        # default uploads to the persistent var tree, not upstream's
+        # ./uploads (which its cd would resolve inside the keg).
+        res = self.run_launcher("start")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        ucd = self._field(res.stdout, "ucd")
+        self.assertEqual(ucd, str(Path(self.temp.name) / "var" / "keila" / "uploads"))
+        self.assertTrue(Path(ucd).is_dir())
+        self.assertFalse((self.app / "uploads").exists())
+
+    def test_user_content_dir_override_preserved(self) -> None:
+        res = self.run_launcher(
+            "start", extra_env={"USER_CONTENT_DIR": "/custom/uploads"}
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self._field(res.stdout, "ucd"), "/custom/uploads")
+
+    def test_per_install_erlang_cookie(self) -> None:
+        # CodeRabbit PR #207: no shared releases/COOKIE may ship; the
+        # launcher generates a stable mode-600 per-install cookie
+        # under var and exports it as ERLANG_COOKIE.
+        cookie_file = Path(self.temp.name) / "var" / "keila" / ".erlang.cookie"
+        res1 = self.run_launcher("start")
+        cookie1 = self._field(res1.stdout, "cookie")
+        self.assertTrue(cookie1)
+        self.assertEqual(cookie_file.read_text(encoding="utf-8").strip(), cookie1)
+        self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
+        res2 = self.run_launcher("start")
+        self.assertEqual(self._field(res2.stdout, "cookie"), cookie1)
+        res3 = self.run_launcher("start", extra_env={"ERLANG_COOKIE": "preset-cookie"})
+        self.assertEqual(self._field(res3.stdout, "cookie"), "preset-cookie")
+
+    def test_help_and_version_create_no_state(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            libexec = root / "libexec"
+            app = libexec / "keila-app"
+            (app / "bin").mkdir(parents=True)
+            stub = app / "bin" / "keila"
+            stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            stub.chmod(0o755)
+            launcher = libexec / "keila"
+            launcher.write_text(
+                heredoc("EOS").replace("__VERSION__", FORMULA_VERSION),
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            self.assertEqual(
+                subprocess.run([str(launcher), "--help"], capture_output=True).returncode,
+                0,
+            )
+            self.assertEqual(
+                subprocess.run(
+                    [str(launcher), "--version"], capture_output=True
+                ).returncode,
+                0,
+            )
+            self.assertFalse((root / "var").exists())
 
     def test_formula_documents_required_env_and_migrate_step(self) -> None:
         formula = FORMULA.read_text(encoding="utf-8")

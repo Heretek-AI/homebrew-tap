@@ -41,12 +41,16 @@ class Keila < Formula
   #     start. The keg owns no port of its own: PORT (upstream
   #     default 4000) is set by the service block.
   # Postgresql is external (the Ecto/postgrex driver needs no libpq
-  # runtime dependency): DB_URL is required, CREATE/MIGRATE are not
-  # run by the server itself — the Docker image likewise does not
-  # migrate on boot; the release task supplement below documents the
-  # one-time `Keila.ReleaseTasks.migrate()` eval step. Required
-  # DB_URL / SECRET_KEY_BASE / MAILER_SMTP_* values are documented
-  # in caveats and supplied via the per-service `brew services` env
+  # runtime dependency): DB_URL is required. Upstream's application
+  # otherwise runs Keila.ReleaseTasks.init() (migrate + seed) on
+  # every boot unless :skip_migrations is set, so the packaged
+  # production config sets that flag before `mix release`: the
+  # server never migrates or seeds on start, and the documented
+  # one-time `Keila.ReleaseTasks.init()` / post-upgrade
+  # `Keila.ReleaseTasks.migrate()` eval steps own schema changes
+  # and the seeded root account. Required DB_URL /
+  # SECRET_KEY_BASE / MAILER_SMTP_* values are documented in
+  # caveats and supplied via the per-service `brew services` env
   # file, never committed here.
 
   def install
@@ -81,6 +85,15 @@ class Keila < Formula
     system "mix", "assets.deploy"
 
     # --- Release (upstream Dockerfile) ---
+    # Upstream Keila.Application auto-runs ReleaseTasks.init()
+    # (migrate + seed) at boot unless :skip_migrations is set, and
+    # neither config/prod.exs nor the Docker image sets it. Append
+    # the flag to the packaged production config so restarts never
+    # mutate the database; schema changes stay explicit eval steps
+    # (see caveats).
+    (buildpath/"config/prod.exs").open("a") do |f|
+      f.write "\nconfig :keila, :skip_migrations, true\n"
+    end
     system "mix", "release"
 
     # Stage the release tree exactly as the Dockerfile runtime stage
@@ -90,6 +103,14 @@ class Keila < Formula
     (buildpath/"_build/prod/rel/keila").children.each do |entry|
       app_dir.install entry
     end
+
+    # `mix release` bakes a single distribution cookie into
+    # releases/COOKIE; publishing it in a bottle would give every
+    # install the same Erlang distribution secret. The launcher
+    # generates a per-install cookie under var/keila instead (see
+    # below), so drop the shipped one.
+    shipped_cookie = app_dir/"releases/COOKIE"
+    shipped_cookie.unlink if shipped_cookie.exist?
 
     # Self-locating launcher: resolve this script's real directory
     # (through the bin/ symlink) and exec the packaged release start
@@ -136,7 +157,31 @@ class Keila < Formula
           ;;
       esac
 
-      KEILA_APP="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/keila-app" && pwd -P)"
+      KEILA_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+      KEILA_APP="$KEILA_LIBEXEC/keila-app"
+      KEILA_VAR="$(cd "$KEILA_LIBEXEC/.." && pwd -P)/var/keila"
+      mkdir -p "$KEILA_VAR/uploads" || true
+      # Direct starts must not fall back to upstream's ./uploads
+      # default: the cd below would resolve it inside the versioned
+      # keg, losing uploads on upgrade. Default to the persistent
+      # var tree (the brew service sets the same path explicitly);
+      # an explicit USER_CONTENT_DIR always wins.
+      export USER_CONTENT_DIR="${USER_CONTENT_DIR:-$KEILA_VAR/uploads}"
+      # Per-install Erlang distribution cookie (mode 600 under var);
+      # the bottle ships no releases/COOKIE, so ERLANG_COOKIE is
+      # always set from this file unless the caller provided one.
+      if [ -z "${ERLANG_COOKIE:-}" ]; then
+        cookie_file="$KEILA_VAR/.erlang.cookie"
+        if [ ! -s "$cookie_file" ]; then
+          (umask 077; head -c 48 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$cookie_file") || true
+        fi
+        if [ -s "$cookie_file" ]; then
+          ERLANG_COOKIE="$(cat "$cookie_file")"
+        else
+          ERLANG_COOKIE="$(head -c 48 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+        fi
+        export ERLANG_COOKIE
+      fi
       cd "$KEILA_APP"
       exec ./bin/keila "${@:-start}"
     EOS
@@ -217,23 +262,39 @@ class Keila < Formula
       upgrade Homebrew, or run `keila` directly with the variables
       set in your shell.
 
-      Apply the database migrations once before first start, and
-      again after upgrades that ship new migrations (the server
-      itself never migrates). Your shell does not inherit the
-      service env file, so set the variables there first,
-      single-quoted so shell operators such as `&` in the password
-      are not interpreted; do not source the service env file, its
-      unquoted values are not safe to source:
+      Initialize the database once before first start, and apply
+      migrations again after upgrades that ship new ones. The
+      packaged server never migrates or seeds on start (its
+      production config sets :skip_migrations, overriding
+      upstream's boot-time init), so these explicit eval steps own
+      all schema changes: init() migrates and seeds the root
+      account (set KEILA_USER/KEILA_PASSWORD beforehand to choose
+      its credentials; otherwise a root@localhost account is
+      created with a generated password printed by the eval run),
+      migrate() applies later migrations after upgrades. Your
+      shell does not inherit the service env file, so set the
+      variables there first, single-quoted so shell operators such
+      as `&` in the password are not interpreted; do not source
+      the service env file, its unquoted values are not safe to
+      source:
         export DB_URL='postgres://keila:password@127.0.0.1:5432/keila'
         export SECRET_KEY_BASE='<openssl rand -hex 48 output>'
         export MAILER_SMTP_HOST='smtp.example.com'
         export MAILER_SMTP_FROM_EMAIL='noreply@example.com'
         export MAILER_SMTP_PASSWORD='<smtp password>'
-        keila eval "Keila.ReleaseTasks.migrate()"
+        keila eval "Keila.ReleaseTasks.init()"      # first install only
+        keila eval "Keila.ReleaseTasks.migrate()"   # after upgrades
 
       The brew service sets PORT=18040 and USER_CONTENT_DIR under
       #{var}/keila/uploads (upstream defaults to port 4000 and a
-      ./uploads directory relative to the working directory). The
+      ./uploads directory relative to the working directory); the
+      launcher defaults direct starts to the same var path (an
+      explicit USER_CONTENT_DIR overrides it), so uploads never
+      land in the versioned keg. Each install gets its own Erlang
+      distribution cookie at #{var}/keila/.erlang.cookie (mode
+      600, generated by the launcher on first start; an explicit
+      ERLANG_COOKIE overrides it) — no shared cookie ships in the
+      bottle. The
       endpoint has no host knob upstream, so the port binds all
       interfaces rather than loopback: keep it behind your own TLS
       reverse proxy and firewall (upstream fronts the Docker image
@@ -316,6 +377,8 @@ class Keila < Formula
     assert_match "generated systemd", caveats
     assert_match "DB_URL", caveats
     assert_match "Keila.ReleaseTasks.migrate()", caveats
+    assert_match "Keila.ReleaseTasks.init()", caveats
+    assert_match "skip_migrations", caveats
     assert_match "PORT=18040", caveats
 
     # 3. Build Metadata
