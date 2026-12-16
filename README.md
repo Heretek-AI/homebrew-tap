@@ -21,6 +21,7 @@ Install a formula by its fully qualified name. Homebrew adds the tap automatical
 brew install heretek-ai/tap/gufo
 
 # crucible
+brew install heretek-ai/tap/crucible
 crucible --version
 crucible serve /path/to/Qwen4-35B-A3B-EXL3-5.05bpw --host 127.0.0.1 --port 18159 --no-update-check
 ```
@@ -393,7 +394,7 @@ crucible serve /path/to/Qwen4-35B-A3B-EXL3-5.05bpw --host 127.0.0.1 --port 18159
 brew services start heretek-ai/tap/crucible
 ```
 
-Model weights are not bundled: download a checkpoint separately (for example `ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw` or the native FP8/EXL3 pack of choice) and point `serve` at it. The brew service binds `127.0.0.1:18159` (tap port registry; upstream default is `127.0.0.1:8790`) with `CRUCIBLE_PLE_HOST=1` and expects the checkpoint at `$(brew --prefix)/var/crucible/model` (symlink or download a pack there); logs go to `$(brew --prefix)/var/log/crucible.log`. The engine targets AMD Strix Halo (`gfx1151`, Ryzen AI Max+ 395) with 96 to 128 GB unified memory and needs the host `amdgpu.gttsize`/`ttm.pages_limit` kernel parameters from upstream's quickstart. Non-loopback binds require `--api-key-file` (upstream exits 2 without one). The standalone package (`crucible-<version>-linux-x86_64.tar.zst`) ships `bin/crucible` plus the five `lib/libcrucible_*.so` plugins with `$ORIGIN/../lib` / `$ORIGIN` RPATHs and the co-installed `rocm-runtime` libraries under `lib/` for root consumption inside LXCs; the ProxmoxVE `tap-pkg` contract installs it under `/opt/crucible/current`, where the same layout loads the plugins and the installer generates the API key and service wrapper.
+Model weights are not bundled: download a checkpoint separately (for example `ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw` or the native FP8/EXL3 pack of choice) and point `serve` at it. The brew service binds `127.0.0.1:18159` (tap port registry; upstream default is `127.0.0.1:8790`) with `CRUCIBLE_PLE_HOST=1` and expects the checkpoint at `$(brew --prefix)/var/crucible/model` (symlink or download a pack there); logs go to `$(brew --prefix)/var/log/crucible.log`. The engine targets AMD Strix Halo (`gfx1151`, Ryzen AI Max+ 395) with 96 to 128 GB unified memory and needs the host `amdgpu.gttsize`/`ttm.pages_limit` kernel parameters from upstream's quickstart. Non-loopback binds require `--api-key-file` (upstream exits 2 without one). The standalone package (`crucible-<version>-linux-x86_64.tar.zst`) ships `bin/crucible` plus the five `lib/libcrucible_*.so` plugins with `$ORIGIN/../lib` / `$ORIGIN` RPATHs (the plugins keep `$ORIGIN` and `$ORIGIN/..` so the `lib/crucible/` discovery symlinks resolve the co-installed `rocm-runtime` libraries in `lib/`) and the co-installed `rocm-runtime` libraries under `lib/` for root consumption inside LXCs; the ProxmoxVE `tap-pkg` contract installs it under `/opt/crucible/current`, where the same layout loads the plugins and the installer generates the API key and service wrapper.
 ### error-pages
 
 **Upstream:** [tarampampam/error-pages](https://github.com/tarampampam/error-pages)
