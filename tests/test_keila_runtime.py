@@ -189,6 +189,10 @@ class TestKeilaRuntime(unittest.TestCase):
         # RELEASE_COOKIE (catting the deleted releases/COOKIE and
         # exiting 1 under set -e when unset), so the launcher must
         # export RELEASE_COOKIE too, fed by a preset ERLANG_COOKIE.
+        # Follow-up: concurrent first starts publish through a
+        # no-replace link and converge on the winning file, and an
+        # un-persistable cookie aborts startup instead of booting a
+        # node later remote/rpc commands cannot reach.
         cookie_file = Path(self.temp.name) / "var" / "keila" / ".erlang.cookie"
         res1 = self.run_launcher("start")
         cookie1 = self._field(res1.stdout, "cookie")
@@ -206,6 +210,109 @@ class TestKeilaRuntime(unittest.TestCase):
         )
         self.assertEqual(self._field(res4.stdout, "rcookie"), "release-preset")
         self.assertEqual(self._field(res4.stdout, "cookie"), "release-preset")
+
+    def test_concurrent_first_starts_converge_on_one_cookie(self) -> None:
+        # No contender may replace another's cookie: temp-file +
+        # no-replace publish means both invocations read the winning
+        # file. Exercise the real launcher twice in parallel against
+        # one shared var root (the cookie file is the shared state).
+        import concurrent.futures
+
+        with tempfile.TemporaryDirectory() as td:
+            prefix = Path(td)
+            # One flat-layout stub tree; pin its var root at a shared
+            # directory so parallel runs contend on one cookie file.
+            libexec = prefix / "libexec"
+            libexec.mkdir(parents=True)
+            app = libexec / "keila-app"
+            (app / "bin").mkdir(parents=True)
+            stub = app / "bin" / "keila"
+            stub.write_text(
+                '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s rcookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}" "${RELEASE_COOKIE:-}"\n',
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            shared_var = prefix / "shared-var" / "keila"
+            body = heredoc("EOS").replace("__VERSION__", FORMULA_VERSION)
+            body = body.replace(
+                'KEILA_VAR="$KEILA_PACKAGE_ROOT/var/keila"',
+                f'KEILA_VAR="{shared_var}"',
+            )
+            launcher = libexec / "keila"
+            launcher.write_text(body, encoding="utf-8")
+            launcher.chmod(0o755)
+            env = {
+                k: v
+                for k, v in __import__("os").environ.items()
+                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
+            }
+            env["KEILA_TEST_MARKER"] = "1"
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                futs = [
+                    pool.submit(
+                        subprocess.run,
+                        [str(launcher), "start"],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                    for _ in range(2)
+                ]
+                results = [f.result() for f in futs]
+            for res in results:
+                self.assertEqual(res.returncode, 0, res.stderr)
+            cookies = {self._field(res.stdout, "rcookie") for res in results}
+            self.assertEqual(len(cookies), 1)
+            cookie_file = shared_var / ".erlang.cookie"
+            self.assertEqual(
+                cookie_file.read_text(encoding="utf-8").strip(), next(iter(cookies))
+            )
+            self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
+
+    def test_cookie_persist_failure_aborts_startup(self) -> None:
+        # A cookie that cannot be persisted must abort startup rather
+        # than boot a node later remote/rpc commands cannot reach.
+        # Simulate by pointing KEILA_VAR at a path whose .erlang.cookie
+        # is an existing non-empty *directory*: the launcher's publish
+        # and read-back both fail there, and startup must not reach
+        # the release (the stub records if it is exec'ed).
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            var = root / "var" / "keila"
+            var.mkdir(parents=True)
+            (var / ".erlang.cookie").mkdir()
+            reached = root / "reached-stub"
+            libexec = root / "libexec"
+            libexec.mkdir(parents=True)
+            app = libexec / "keila-app"
+            (app / "bin").mkdir(parents=True)
+            stub = app / "bin" / "keila"
+            stub.write_text(
+                f'#!/usr/bin/env bash\ntouch "{reached}"\nexit 0\n',
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            body = heredoc("EOS").replace("__VERSION__", FORMULA_VERSION)
+            body = body.replace(
+                'KEILA_VAR="$KEILA_PACKAGE_ROOT/var/keila"', f'KEILA_VAR="{var}"'
+            )
+            launcher = libexec / "keila"
+            launcher.write_text(body, encoding="utf-8")
+            launcher.chmod(0o755)
+            env = {
+                k: v
+                for k, v in __import__("os").environ.items()
+                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
+            }
+            res = subprocess.run(
+                [str(launcher), "start"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("cookie", (res.stdout + res.stderr).lower())
+            self.assertFalse(reached.exists())
 
     def test_help_and_version_create_no_state(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -294,6 +401,18 @@ class TestKeilaRuntime(unittest.TestCase):
             "PORT=18040",
         ):
             self.assertIn(needle, formula)
+
+    def test_readme_documents_eval_exports_and_public_url(self) -> None:
+        # CodeRabbit PR #207: DB_URL in only the brew service env file
+        # never reaches `keila eval`, so the README must show the
+        # shell exports before both eval commands (never sourcing the
+        # service env file); and without URL_HOST the endpoint URL
+        # stays http://localhost, breaking unsubscribe links.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("do not source", readme)
+        self.assertIn("Keila.ReleaseTasks.init()", readme)
+        self.assertIn("URL_HOST", readme)
+        self.assertIn("unsubscribe", readme)
 
 
 if __name__ == "__main__":
