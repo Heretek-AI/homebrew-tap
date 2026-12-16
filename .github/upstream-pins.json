@@ -3670,6 +3670,44 @@
           "reason": "Python web application; no Vulkan backend upstream"
         }
       }
+    },
+    "psono": {
+      "formula": "psono",
+      "remote": "https://gitlab.com/esaqa/psono/psono-server.git",
+      "repo": "psono/psono-server",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 90,
+      "formula_sha256": "4614c7259cefdee6c73fc56b5fd3fb007f444e1ebfdce89cae2ffc031200ea0d",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v7.5.16",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Django/Python password-manager API server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Django/Python password-manager API server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Django/Python password-manager API server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

@@ -1552,6 +1552,22 @@
           "--help"
         ]
       }
+    },
+    "psono": {
+      "binaries": [
+        "bin/psono"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/psono",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/psono",
+          "--help"
+        ]
+      }
     }
   }
 }

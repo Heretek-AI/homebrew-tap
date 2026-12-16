@@ -225,7 +225,7 @@ runs:
         # --allow-no-elf for the wrappers; the builder still
         # inventories and rewrites every ELF in the package (incl.
         # libexec/**/*.node, cal-com's libexec/app Prisma
-        # engines/deasync addon, openregex's/nutify's
+        # engines/deasync addon, openregex's/nutify's/psono's
         # site-packages extension wheels and claper's bundled
         # ERTS) and the validator scans every extracted ELF, so
         # no ELF ships unchecked (ETCv5).

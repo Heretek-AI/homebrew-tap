@@ -7072,6 +7072,100 @@ class TestPackagesJson(unittest.TestCase):
 
 
 
+    def test_psono_standalone_registration_and_pinned_source(self):
+        # Psono (psono/psono-server) is a Django/DRF ASGI server served
+        # by Daphne; upstream's canonical source is GitLab (GitHub mirror
+        # has no releases/tags) and only Docker images are published, so
+        # the formula patches together the pinned v7.5.16 source tarball
+        # into per-package layout. The standalone registry must match the
+        # formula pin, external PostgreSQL requirement, operator secrets,
+        # template override, port 18115 and script-only publish wiring.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("psono", data["packages"])
+        entry = data["packages"]["psono"]
+        formula = (REPO_ROOT / "Formula" / "psono.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "psono")
+        self.assertEqual(entry["repo"], "psono/psono-server")
+        self.assertEqual(entry["version"], "7.5.16")
+        self.assertEqual(entry["binaries"], ["bin/psono"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # Homebrew scans the version from the GitLab archive tag; a redundant
+        # explicit `version` line fails `brew audit --strict`.
+        url_version = re.search(r"/archive/v([^/]+)/psono-server-", formula)
+        self.assertIsNotNone(url_version)
+        self.assertEqual(entry["version"], url_version.group(1))
+        self.assertIn(
+            "https://gitlab.com/esaqa/psono/psono-server/-/archive/v7.5.16/psono-server-v7.5.16.tar.gz",
+            formula,
+        )
+        self.assertRegex(formula, r'(?m)^\s*sha256 "[0-9a-f]{64}"')
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["psono"]
+        self.assertEqual(pin["formula"], "psono")
+        self.assertEqual(pin["repo"], "psono/psono-server")
+        self.assertEqual(pin["remote"], "https://gitlab.com/esaqa/psono/psono-server.git")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(
+            pin["variants"]["cpu"]["status"], "enabled"
+        )
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v7.5.16")
+        self.assertEqual(pin["variants"]["cuda"]["status"], "excluded")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(specs["formulas"]["psono"]["binaries"], ["bin/psono"])
+        self.assertEqual(
+            specs["formulas"]["psono"]["cpu"]["version_cmd"],
+            ["bin/psono", "--version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["psono"]["port"]), 18115)
+        claimed = {
+            name
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18115
+        }
+        self.assertEqual(claimed, {"psono"})
+        self.assertRegex(formula, r'PSONO_PORT:\s*"18115"')
+        self.assertRegex(formula, r"PSONO_PORT:-18115")
+        self.assertIn("relocate_psono", BUILD.read_text(encoding="utf-8"))
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "psono" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^\s+- psono\s*$")
+        self.assertRegex(workflow, r"claper(?:\|[A-Za-z0-9_.-]+)*\|psono")
+        # Registry/license/scope honesty: external PostgreSQL + operator
+        # secrets + no bundled clients + the tag's VERSION.txt caveat.
+        self.assertIn("Apache-2.0", formula)
+        self.assertIn("PostgreSQL", formula)
+        self.assertIn("not bundled", formula)
+        self.assertIn("settings.yaml", formula)
+        self.assertIn("PSONO_TEMPLATES", formula)
+        self.assertIn("PSONO_DATABASE_URL", entry["note"])
+        self.assertIn("external PostgreSQL", entry["note"])
+        self.assertIn("libcrypto.so.3", entry["note"])
+        self.assertIn("VERSION.txt", entry["note"])
+        # README manual section exists in the alphabetical manual region.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`psono`](#psono) |", readme)
+        psono = readme.index("\n### psono\n")
+        photoview = readme.index("\n### photoview\n")
+        redmine = readme.index("\n### redmine\n")
+        self.assertLess(photoview, psono)
+        self.assertLess(psono, redmine)
+        section = readme[psono:redmine]
+        self.assertIn("psono/psono-server", section)
+        self.assertIn("18115", section)
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:
@@ -11876,6 +11970,110 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                     / "superset_config.py.sample"
                 ).is_file()
             )
+
+    def test_relocate_psono_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # python3.14 resolves from PATH and the home default becomes
+        # <package>/var/psono (PSONO_HOME still overrides).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec" / "psono-app").mkdir(parents=True)
+            (prefix / "share" / "psono").mkdir(parents=True)
+            (prefix / "libexec" / "psono-app" / "manage.py").write_text(
+                "# stub\n", encoding="utf-8"
+            )
+            (prefix / "share" / "psono" / "settings.yaml").write_text(
+                "# sample\n", encoding="utf-8"
+            )
+            tool = prefix / "bin" / "psono"
+            tool.symlink_to("../libexec/psono")
+            (prefix / "libexec" / "psono").write_text(
+                "#!/usr/bin/env bash\n"
+                'PSONO_VERSION="7.5.16"\n'
+                'PSONO_PYTHON="/opt/brew/opt/python@3.14/bin/python3.14"\n'
+                'PSONO_HOME_DEFAULT="/opt/brew/var/psono"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "psono",
+                    "--version",
+                    "7.5.16",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "psono").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('PSONO_PYTHON="python3.14"', extracted)
+            self.assertIn(
+                'PSONO_HOME_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/psono"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_psono_symlinked_libexec(self):
+        # Parity with openregex/nutify: if <prefix>/libexec is an
+        # absolute symlink, cp -a staging preserves it and sed -i would
+        # rewrite the caller's original launcher through the link.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "psono"
+            tool.write_text("#!/bin/sh\necho p\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'PSONO_VERSION="7.5.16"\n'
+                'PSONO_PYTHON="/opt/brew/opt/python@3.14/bin/python3.14"\n'
+                'PSONO_HOME_DEFAULT="/opt/brew/var/psono"\n'
+            )
+            (real_libexec / "psono").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "psono",
+                    "--version",
+                    "7.5.16",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "psono").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('PSONO_PYTHON="python3.14"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(
+                (real_libexec / "psono").read_text(encoding="utf-8"), original
+            )
+
 
 
 

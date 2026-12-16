@@ -282,6 +282,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `pgbackweb` | `pgbackweb`; `change-password` under `libexec` | None |
 | `openhands` | `openhands` (launcher for Agent Canvas; `--help`/`--version`/`--info` read-only) | None |
 | `prefetcharr` | `prefetcharr` (`--config <path>`) | None |
+| `psono` | `psono` (server launcher; `psono migrate`, `psono manage <args>`) | None |
 | `redmine` | `redmine` (server launcher; `redmine migrate`, rails pass-through) | None |
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
 | `rtorrent` | `rtorrent` | None |
@@ -1615,6 +1616,31 @@ brew services start heretek-ai/tap/pipped   # nginx router on http://127.0.0.1:1
 ```
 
 PostgreSQL is required and external (embedded Liquibase migrations run at backend startup): create the database/user, then edit `$(brew --prefix)/etc/pipped/config.properties` (seeded owner-only from the pristine `share/pipped/config.properties` sample) with the database credentials and the three public URLs (`PROXY_PART`, `API_URL`, `FRONTEND_URL`, `BG_HELPER_URL`). Three hostnames are required — frontend, API and proxy — because the bundle and the backend use absolute URLs: the launcher's nginx routes them by `Host` on the single loopback tap port `127.0.0.1:18158` to the internal backend (config `PORT`, default 18259; upstream has no host knob and binds all interfaces, so firewall that port), the proxy on `127.0.0.1:18260` and the bg-helper on `127.0.0.1:18261`. Front `18158` with a TLS reverse proxy forwarding all three hostnames preserving `Host`, and set `PIPPED_API_URL`, `PIPPED_PROXY_URL` plus `PIPPED_*_HOST` in the `pipped.env` service env file to match (the served frontend copy under `var/pipped/run/frontend` re-renders when `PIPPED_API_URL` or `PIPPED_PROXY_URL` changes; both are baked as placeholders so browser thumbnails and API calls use the local nginx routes rather than upstream's public defaults). For a private instance set `DISABLE_REGISTRATION:true` in the config (the sample carries upstream's placeholder captcha key). All four upstream components are AGPL-3.0-only; the formula builds from pinned commit tarballs because upstream publishes no tags or releases (update pins by moving the formula URLs/commits and `pkg/packages.json` together). The standalone package ships the same launcher/jar/frontend/proxy/helper with `$ORIGIN` RPATHs and rewrites the baked `java`/`bun`/`nginx` paths to PATH names (host provides OpenJDK 21+, Bun, nginx, PostgreSQL).
+
+### psono
+
+**Upstream:** [psono/psono-server](https://gitlab.com/esaqa/psono/psono-server) (canonical source on GitLab.com; the [GitHub repository](https://github.com/psono/psono-server) is a mirror without tags or releases)
+**Purpose:** Self-hosted password-manager API server (Psono): a Django 5.2/DRF application served over ASGI by Daphne, backed by PostgreSQL. The web client (`psono-client`), admin client, browser extensions and mobile apps are separate upstream projects and are not bundled.
+**Platforms/backends:** Linux only, CPU only. Upstream publishes only Docker images, so the formula builds the pinned `v7.5.16` GitLab source tarball following `DockerfileDebian`: `requirements.txt` plus the amd64 telemetry closure `requirements-amd64.txt` installed for CPython 3.14 with `uv` (wheels except `scrypt==0.8.27`, compiled from its sdist against `openssl@3`; `patchelf` points the compiled extension and the `libz.so.1` users at the brewed `openssl@3` and `zlib-ng-compat` libs and gives every vendored `*.libs` ELF its own `$ORIGIN` RPATH), the upstream `psono/` source tree under `libexec/psono-app`, and the pristine settings sample at `share/psono/settings.yaml`. The standalone package is script-only published: the launcher and every inventoried ELF are checked by the validator.
+**Options:** None.
+**Commands:** `psono` (`start` default; `migrate` runs upstream's `manage.py presetup` then `manage.py migrate`; `manage <args>` passes through to `manage.py`, e.g. `psono manage generateserverkeys` / `psono manage createuser`; `--help`/`--version` are read-only).
+
+PostgreSQL is required and external (no database server is bundled). Create a database and role allowed to create the `pgcrypto` and `ltree` extensions (upstream's `presetup` and first migration create them), then configure the connection string and secrets:
+
+```bash
+export PSONO_DATABASE_URL='postgresql://psono:CHANGE_ME@127.0.0.1:5432/psono'
+export PSONO_HOME="$(brew --prefix)/var/psono"
+mkdir -p "$PSONO_HOME/.psono_server"
+cp "$(brew --prefix)/share/psono/settings.yaml" "$PSONO_HOME/.psono_server/settings.yaml"
+chmod 600 "$PSONO_HOME/.psono_server/settings.yaml"
+psono manage generateserverkeys   # fresh installations only; save the output securely
+$EDITOR "$PSONO_HOME/.psono_server/settings.yaml"  # replace the placeholder secrets/DB values, set HOST_URL/ALLOWED_DOMAINS/WEB_CLIENT_URL/EMAIL_*
+psono migrate
+brew services start heretek-ai/tap/psono
+curl http://127.0.0.1:18115/healthcheck/
+```
+
+The brew service binds `127.0.0.1:18115` (tap port registry; `PSONO_HOST`/`PSONO_PORT` in the service environment; upstream's Docker default is `0.0.0.0:80`) and logs to `$(brew --prefix)/var/log/psono.log`. The server speaks plain HTTP and has no TLS listener: front the loopback port with your own TLS reverse proxy for public use. The launcher requires `$PSONO_HOME/.psono_server/settings.yaml` to exist and be mode 600 and refuses group/world-readable settings; it exports `PSONO_TEMPLATES` pointing at the packaged email templates so the sample's `/path/to/psono-server` placeholder does not break mail rendering. Required secrets (`SECRET_KEY`, `ACTIVATION_LINK_SECRET`, `DB_SECRET`, `EMAIL_SECRET_SALT`, `PRIVATE_KEY`, `PUBLIC_KEY`) and `PSONO_DATABASE_URL` are operator-supplied, never generated or baked into the formula; they may be edited into the private settings file or supplied as documented `PSONO_*` environment overrides. Do not put them in Homebrew's `services/psono.env` file: Linux `brew services` merges that file into the mode-0644 systemd unit. Redis is optional (`CACHE_REDIS` defaults to false; without it Django's local-memory cache is used and throttling is per-process). Upstream's `v7.5.16` tag still ships `psono/VERSION.txt` saying `7.5.15 (Build 09a35ca9)` because its CI bumps the version during the container build; the package version follows the release tag, and `/info/` reports that internal version string. The standalone package (`psono-7.5.16-linux-x86_64.tar.zst`) carries the same launcher, sources, dependency closure and pristine settings sample; its relocation rewrites the baked Python path to `python3.14` from PATH (the host must provide CPython 3.14) and the home default to `<package>/var/psono` (`PSONO_HOME` still overrides), and the host loader must resolve `libcrypto.so.3` (scrypt) and `libz.so.1` (psycopg's libpq is bundled in its wheel). License: Apache-2.0 (bundled Python dependencies keep their own licenses).
 
 ### redmine
 

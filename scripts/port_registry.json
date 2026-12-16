@@ -547,6 +547,12 @@
       "executable": "apache-superset",
       "configurable": true,
       "notes": "Set with SUPERSET_BIND_ADDRESS=127.0.0.1 SUPERSET_PORT=18126 in the service environment (launcher defaults). Upstream Docker/Gunicorn default binds 0.0.0.0:8088. External PostgreSQL (metadata database; psycopg2-binary driver bundled) and Redis (cache/Celery) are required; configuration is read from var/apache-superset/superset_config.py via SUPERSET_CONFIG_PATH (mode-600 sample in pkgshare). 18126 is the wave54c assigned port for ProxmoxVE issue #436."
+    },
+    "psono": {
+      "port": 18115,
+      "executable": "psono",
+      "configurable": true,
+      "notes": "Set with PSONO_HOST=127.0.0.1 PSONO_PORT=18115 in the service environment (launcher defaults passed to daphne -b/-p). Upstream Docker default binds 0.0.0.0:80. Requires an external PostgreSQL database (PSONO_DATABASE_URL) and operator-supplied Psono secrets/settings under PSONO_HOME/.psono_server/settings.yaml (mode 600); the API server only, web/admin clients are separate upstream projects. Port 18115 is the wave54c assignment within the reserved range 18000-18099."
     }
   }
 }
