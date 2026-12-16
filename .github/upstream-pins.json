@@ -1425,6 +1425,44 @@
           "reason": "Python media scanner; no Vulkan backend upstream"
         }
       }
+    },
+    "redmine": {
+      "formula": "redmine",
+      "remote": "https://github.com/redmine/redmine.git",
+      "repo": "redmine/redmine",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "718b785b298b5cb568b81915a65d6be6deb727282091931c6f9d1a2d9eed64bd",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "7.0.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Ruby on Rails web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Ruby on Rails web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Ruby on Rails web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Ruby on Rails web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }
