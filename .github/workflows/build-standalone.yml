@@ -60,6 +60,7 @@ on:
           - jellyplex-watched
           - claper
           - openhands
+          - plausible
           - icecast
           - dasharr
           - keila
@@ -105,7 +106,6 @@ on:
           - glass-keep
           - diskover-ce
           - farmos
-          - plausible
           - hypermind
           - koito
           - ocs-inventory-ng
@@ -543,7 +543,7 @@ jobs:
           # claper mirrors the composite build step: the bundled ERTS
           # links brewed openssl@4/ncurses/zlib-ng-compat and this
           # re-validation is a separate step without that export.
-          if [ "${PACKAGE}" = "claper" ]; then
+          if [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "plausible" ]; then
             claper_lib_dirs=""
             for dep in openssl@4 ncurses zlib-ng-compat; do
               dep_lib_dir="$(brew --prefix "${dep}")/lib"

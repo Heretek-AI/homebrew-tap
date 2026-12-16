@@ -368,11 +368,11 @@
       "configurable": true,
       "notes": "Set with BRAVE_SYNC_SERVER_HOST=127.0.0.1 BRAVE_SYNC_SERVER_PORT=18110 in the editable var/brave-sync-server/brave-sync-server.env (launcher defaults; GOSYNC_LISTEN_ADDR overrides both). Upstream server/server.go hardcodes port ':8295' on all interfaces with no env knob, so the formula patches that single line to read GOSYNC_LISTEN_ADDR (falling back to upstream's ':8295'); the launcher composes GOSYNC_LISTEN_ADDR from HOST:PORT and defaults loopback 127.0.0.1:18110. Requires external DynamoDB (AWS_ENDPOINT/AWS_* + TABLE_NAME, upstream schema schema/dynamodb/table.json incl. ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL parsed as an address list with no AUTH; ENV=local selects the standalone client); neither datastore is bundled by the formula, while the LXC installer provisions DynamoDB Local and loopback Redis in-container. Upstream default is all interfaces on 8295."
     },
-    "janitorr": {
-      "port": 18139,
-      "executable": "janitorr",
-      "configurable": false,
-      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
+    "m3u-editor": {
+      "port": 18154,
+      "executable": "m3u-editor",
+      "configurable": true,
+      "notes": "Text-keg Docker Compose wrapper: the launcher publishes the editor container on M3U_EDITOR_BIND_HOST:APP_PORT (default 127.0.0.1:18154; upstream default publishes 0.0.0.0:36400 for LAN players). proxy mode (default) runs the pinned sparkison/m3u-editor:0.14.9 + sparkison/m3u-proxy:0.5.3 + redis:alpine3.22 Compose stack; aio mode runs the single editor container. Requires Docker Engine with the Compose v2 plugin on the host. Assigned wave54c port 18154 (the earlier assessment recorded 18055 as unreserved when no formula was proposed)."
     },
     "gerbera": {
       "port": 18107,
@@ -385,6 +385,12 @@
       "executable": "huly",
       "configurable": true,
       "notes": "Set with HTTP_BIND=127.0.0.1 HTTP_PORT=18119 in the editable per-instance env file (var/huly/huly.env for Homebrew; /opt/huly/huly.env in the LXC) consumed as Docker Compose variables; the compose nginx service publishes ${HTTP_BIND}:${HTTP_PORT}:80 and fronts the Huly UI on 127.0.0.1:18119. Upstream's sample defaults to all interfaces on port 8080. The service runs the multi-container Huly selfhost stack (13 services) via Docker Engine + Compose v2, which Homebrew does not bundle; only nginx is published, the other 12 services stay on the private Compose network. 18119 is the assigned wave54c parallel-leaf port in the extended 18100-18199 tap range."
+    },
+    "janitorr": {
+      "port": 18139,
+      "executable": "janitorr",
+      "configurable": false,
+      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
     },
     "xwiki": {
       "port": 18121,
@@ -590,12 +596,6 @@
       "configurable": true,
       "notes": "Set with KOITO_BIND_ADDR=127.0.0.1 KOITO_LISTEN_PORT=18117 in the service environment (launcher defaults; upstream defaults to 0.0.0.0:4110). Upstream has no host knob name but honors KOITO_BIND_ADDR/KOITO_LISTEN_PORT; the launcher validates both and exports them. Assigned tap port 18117 for this wave; no external database is needed (SQLite under KOITO_CONFIG_DIR, default var/koito/config) and the host must provide libvips.so.42 for the Go server. The service env file must supply KOITO_DEFAULT_PASSWORD (>=8 chars); plain HTTP only, front with a TLS reverse proxy."
     },
-    "m3u-editor": {
-      "port": 18154,
-      "executable": "m3u-editor",
-      "configurable": true,
-      "notes": "Text-keg Docker Compose wrapper: the launcher publishes the editor container on M3U_EDITOR_BIND_HOST:APP_PORT (default 127.0.0.1:18154; upstream default publishes 0.0.0.0:36400 for LAN players). proxy mode (default) runs the pinned sparkison/m3u-editor:0.14.9 + sparkison/m3u-proxy:0.5.3 + redis:alpine3.22 Compose stack; aio mode runs the single editor container. Requires Docker Engine with the Compose v2 plugin on the host. Assigned wave54c port 18154 (the earlier assessment recorded 18055 as unreserved when no formula was proposed)."
-    },
     "ocs-inventory-ng": {
       "port": 18120,
       "executable": "ocs-inventory-ng",
@@ -619,6 +619,12 @@
       "executable": "opencti",
       "configurable": true,
       "notes": "Set with APP__PORT=18143 and APP__BASE_URL (e.g. http://127.0.0.1:18143) in the service environment (launcher defaults match). Upstream's httpServer.listen(PORT) has no bind-host knob, so the platform listens on ALL interfaces on APP__PORT (not loopback-only): front it with your own TLS reverse proxy and/or a firewall on a trusted network. Upstream Docker default is 4000. 18143 is the wave54c assigned tap-facing port in the new 181xx range (registry reserved_range extended to 18000-18199); Elasticsearch 8.x/OpenSearch, Redis, RabbitMQ and S3/MinIO/Silo are external and not bundled."
+    },
+    "plausible": {
+      "port": 18131,
+      "executable": "plausible",
+      "configurable": true,
+      "notes": "Set with LISTEN_IP=127.0.0.1 HTTP_PORT=18131 BASE_URL=http://127.0.0.1:18131 in the service environment (launcher defaults match; upstream config/runtime.exs honors LISTEN_IP/HTTP_PORT/PORT/BASE_URL). Upstream default binds 0.0.0.0:8000. Port 18131 is the wave54 parallel-leaf assignment for issue #425 (Heretek-AI/ProxmoxVE), outside the original 18000-18099 reserved range; the formula launcher, service unit and LXC installer all agree on 18131. Requires external PostgreSQL (plausible_db) and ClickHouse (plausible_events_db) plus SECRET_KEY_BASE; neither datastore is bundled in the tap package."
     }
   }
 }

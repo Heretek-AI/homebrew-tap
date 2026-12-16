@@ -596,6 +596,18 @@
       "libraries": [],
       "note": "Brave Sync Server v2 (brave/go-sync, MPL-2.0) built from the pinned master commit 76745a639255 (2026-11-06, go.mod Go 1.25; upstream publishes no release binary assets and its latest tag v0.1.21 is from 2023) with CGO_ENABLED=0 as a statically linked Go ELF, mirroring the upstream Dockerfile's go build and server.version/commit ldflags. The formula patches the single hardcoded listener line in server/server.go (port := \":8295\", all interfaces, no env knob) to honor GOSYNC_LISTEN_ADDR (defaulting to upstream ':8295'); the self-locating text launcher ships in libexec/brave-sync-server with bin/brave-sync-server as the symlink, defaults to loopback 127.0.0.1:18110 via BRAVE_SYNC_SERVER_HOST/BRAVE_SYNC_SERVER_PORT (or GOSYNC_LISTEN_ADDR), seeds the mode-0600 env file under <package>/var/brave-sync-server/brave-sync-server.env from the pkgshare sample on first start only, and provides read-only --help/--version. Standalone relocation (relocate_brave_sync_server in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/brave-sync-server and creates the staged var directory. No ROCm/GPU libraries; the static binary needs no host dynamic libraries. Requires external DynamoDB (AWS_ENDPOINT/AWS_REGION/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY + TABLE_NAME, table schema schema/dynamodb/table.json with ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL comma-separated host:port list, no AUTH; ENV=local for standalone client), both unbundled; the server speaks plain HTTP and has no admin UI or default credentials (Brave clients sign their own ed25519 tokens)."
     },
+    "m3u-editor": {
+      "formula": "m3u-editor",
+      "repo": "m3ue/m3u-editor",
+      "version": "0.14.9",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/m3u-editor"
+      ],
+      "libraries": [],
+      "note": "Text-keg Docker Compose wrapper for M3U Editor (upstream m3ue/m3u-editor v0.14.9, proxy m3ue/m3u-proxy v0.5.3; upstream publishes zero release assets and ships only Docker images). The keg contains no ELF and no application runtime: bin/m3u-editor -> libexec/m3u-editor is a self-locating shell launcher that drives upstream's published images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22) with adapted compose files under libexec/compose (proxy default, or aio) and a placeholder env sample under share/m3u-editor/. Standalone relocation (relocate_m3u_editor in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/m3u-editor; no Homebrew prefix is needed at runtime. Host requirements: Docker Engine with Compose v2 (docker compose) on PATH plus Docker Hub network access to pull the pinned images; no PHP/Node/Python/PostgreSQL packages are needed. Defaults to 127.0.0.1:18154 (M3U_EDITOR_BIND_HOST/APP_PORT in the mode-0600 env file; upstream default 0.0.0.0:36400). First use seeds the env file with generated M3U_PROXY_TOKEN, PG_PASSWORD and REDIS_PASSWORD values and never overwrites an existing file; in aio mode embedded Redis uses M3U_PROXY_TOKEN per upstream. Upstream default admin/admin login must be changed immediately; no TLS listener is bundled. License fields conflict in-tree (LICENSE/README CC BY-NC-SA 4.0 vs Dockerfile/composer.json MIT): review upstream terms before commercial use."
+    },
     "gerbera": {
       "formula": "gerbera",
       "repo": "gerbera/gerbera",
@@ -1087,18 +1099,6 @@
       "libraries": [],
       "note": "Self-hosted, themeable ListenBrainz-compatible music scrobbler built from the pinned v0.3.2 source tarball (upstream publishes no binary release assets, only Docker images): the React Router SPA is built with Yarn 4.14.1 and static-gzipped, and the Go API server is built with CGO_ENABLED=1 against libvips and main.Version stamped. The self-locating launcher (bin/koito -> libexec/koito) defaults the loopback bind to 127.0.0.1:18117 (KOITO_BIND_ADDR/KOITO_LISTEN_PORT; upstream default 0.0.0.0:4110), runs the server from the staged libexec/koito-app tree (client/build/client, client/public, assets), requires KOITO_DEFAULT_PASSWORD (>=8 chars; never falls back to upstream changeme) and refuses to start while it is unset, stores state under KOITO_CONFIG_DIR (default <package>/var/koito/config, mode 0700/umask 077; standalone relocation rewrites KOITO_VAR_DEFAULT to the package-relative var/koito), and rejects invalid bind/port values. SQLite is embedded via modernc.org/sqlite (pure Go; embedded goose migrations run at startup) and no external database is needed or supported: KOITO_DATABASE_URL from v0.1.x PostgreSQL makes v0.3.2 refuse to start. The host must provide libvips.so.42 (Debian libvips42 on bookworm or libvips42t64 on trixie, plus its glib/gio/gobject dependencies; the bottle links the brewed vips keg); the compiled server and static frontend need no Node at runtime. The build patches the downloaded bimg v1.1.9 module to drop the vips7compat header/legacy macro that Homebrew's libvips 8.19 omits (deprecated=false). A host libvips.so.42 is not bundled, so the standalone builder/validator locates it via the build host's vips keg (CI exports the vips/glib lib dirs on LD_LIBRARY_PATH for validation only). The build patches upstream's first-start credentials log line so the admin password is never written to stdout/journal; change the admin password after login or use bin/koito reset-password. Back up the whole config dir (koito.db, WAL, imports, image cache) before updates; plain HTTP only, front with a TLS reverse proxy for LAN/public use."
     },
-    "m3u-editor": {
-      "formula": "m3u-editor",
-      "repo": "m3ue/m3u-editor",
-      "version": "0.14.9",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/m3u-editor"
-      ],
-      "libraries": [],
-      "note": "Text-keg Docker Compose wrapper for M3U Editor (upstream m3ue/m3u-editor v0.14.9, proxy m3ue/m3u-proxy v0.5.3; upstream publishes zero release assets and ships only Docker images). The keg contains no ELF and no application runtime: bin/m3u-editor -> libexec/m3u-editor is a self-locating shell launcher that drives upstream's published images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22) with adapted compose files under libexec/compose (proxy default, or aio) and a placeholder env sample under share/m3u-editor/. Standalone relocation (relocate_m3u_editor in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/m3u-editor; no Homebrew prefix is needed at runtime. Host requirements: Docker Engine with Compose v2 (docker compose) on PATH plus Docker Hub network access to pull the pinned images; no PHP/Node/Python/PostgreSQL packages are needed. Defaults to 127.0.0.1:18154 (M3U_EDITOR_BIND_HOST/APP_PORT in the mode-0600 env file; upstream default 0.0.0.0:36400). First use seeds the env file with generated M3U_PROXY_TOKEN, PG_PASSWORD and REDIS_PASSWORD values and never overwrites an existing file; in aio mode embedded Redis uses M3U_PROXY_TOKEN per upstream. Upstream default admin/admin login must be changed immediately; no TLS listener is bundled. License fields conflict in-tree (LICENSE/README CC BY-NC-SA 4.0 vs Dockerfile/composer.json MIT): review upstream terms before commercial use."
-    },
     "ocs-inventory-ng": {
       "formula": "ocs-inventory-ng",
       "repo": "OCSInventory-NG/OCSInventory-Server-Backend-Rework",
@@ -1147,6 +1147,22 @@
       ],
       "libraries": [],
       "note": "Open cyber threat intelligence platform (STIX2 knowledge base, GraphQL API/UI) staged from the official 7.261215.0 GitHub release tarball (opencti-release-7.261215.0.tar.gz): production build/ without source maps and foreign/musl @datadog/pprof prebuilds, config/, public/, static/, src/python/runtime/ and worker/; node_modules/dev sources/connectors repo not staged. Python deps from src/python/requirements.txt plus worker extra opentelemetry-exporter-prometheus==0.56b0 installed as CPython 3.13 wheels under libexec/python-packages; the node-calls-python N-API addon is rebuilt at build time against python@3.13 (the release tarball ships it linked to libpython3.11). Standalone relocation (relocate_opencti in pkg/build-standalone.sh) rewrites OPENCTI_NODE to node on PATH, the python-bin wrappers and worker launcher to python3.13/python3.13-config, and the var default to <package>/var/opencti. Builder $ORIGIN-rewrites every ELF (incl. node-calls-python addon, re2 addon and python wheel extensions); host must provide Node 24.x, CPython 3.13, python3.13-config and libpython3.13.so.1.0 (Debian 13 python3.13/python3.13-dev/libpython3.13). Defaults to all-interface APP__PORT=18143 (upstream listen(PORT) has no bind-host knob) and APP__BASE_URL=http://127.0.0.1:18143; required operator-supplied APP__ADMIN__EMAIL/APP__ADMIN__PASSWORD/APP__ADMIN__TOKEN (UUIDv4)/APP__ENCRYPTION_KEY, RABBITMQ__USERNAME/PASSWORD, MINIO__ACCESS_KEY/SECRET_KEY and external Elasticsearch 8.x/OpenSearch, Redis, RabbitMQ and S3 (MinIO/pgsty silo) services (NOT bundled). Worker launcher requires OPENCTI_URL/OPENCTI_TOKEN; connector images not bundled. Plain HTTP; front with a TLS reverse proxy/firewall."
+    },
+    "plausible": {
+      "formula": "plausible",
+      "repo": "plausible/analytics",
+      "version": "3.2.2",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/plausible",
+        "libexec/release/bin/plausible"
+      ],
+      "libraries": [
+        "lib/libcrypto.so.4",
+        "lib/libssl.so.4"
+      ],
+      "note": "Plausible Community Edition (privacy-friendly web analytics) Elixir/Phoenix release built from the pinned v3.2.2 source tarball mirroring the upstream Dockerfile builder stage (Elixir 1.19.4 on Erlang/OTP 27, MIX_ENV=ce, Node assets/tracker build, mix release plausible, DB-IP country-lite geodb download; the Sentry source-code upload step is omitted because SENTRY_DSN is unset for self-hosted use). The release bundles its own ERTS; text launcher bin/plausible -> libexec/plausible supports start (default), createdb and migrate (Plausible.Release.createdb / interweave_migrate, mirroring upstream's db entrypoint) but does not auto-migrate on boot or run the dev/test seeds. Standalone relocation (relocate_plausible in pkg/build-standalone.sh) rewrites the baked keg release-bin and var paths to package-relative locations and bundles the openssl@4 libcrypto.so.4/libssl.so.4 closure under lib/ because the ERTS crypto NIF links libcrypto.so.4. Requires operator-supplied DATABASE_URL (PostgreSQL 16 plausible_db), CLICKHOUSE_DATABASE_URL (ClickHouse 24.12 plausible_events_db; neither datastore is bundled) and SECRET_KEY_BASE (>= 32 bytes, openssl rand -hex 32; never seeded), plus a TLS reverse proxy for public use. Defaults to 127.0.0.1:18131 plain HTTP (LISTEN_IP/HTTP_PORT/BASE_URL overridable); state lives under var/plausible (DATA_DIR/TMPDIR). Erlang distribution defaults off (RELEASE_DISTRIBUTION=none); the launcher refuses distributed modes. The bundled DB-IP country-lite database is the default geolocation source; city geolocation needs MAXMIND_LICENSE_KEY or IP_GEOLOCATION_DB."
     }
   }
 }

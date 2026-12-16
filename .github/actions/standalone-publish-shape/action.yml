@@ -398,7 +398,7 @@ runs:
         # builder's internal validation fails on crypto.so (yac
         # precedent: provision the dep keg lib dirs on
         # LD_LIBRARY_PATH for this builder invocation only).
-        if [ "${PACKAGE}" = "claper" ]; then
+        if [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "plausible" ]; then
           claper_lib_dirs=""
           for dep in openssl@4 ncurses zlib-ng-compat; do
             dep_lib_dir="$(brew --prefix "${dep}")/lib"

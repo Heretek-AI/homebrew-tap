@@ -3150,6 +3150,88 @@ relocate_m3u_editor() {
 }
 relocate_m3u_editor
 
+# Plausible standalone relocation (mirrors claper): the Homebrew keg is
+# an Elixir release (bundled ERTS) plus a self-locating text launcher
+# carrying baked keg release-bin and var paths. Rewrite those two lines
+# to package-relative locations derived from the launcher's own real path,
+# and bundle the OpenSSL 4 closure (libcrypto.so.4/libssl.so.4) from the
+# brewed openssl@4 dependency into lib/ because the ERTS crypto NIF links
+# libcrypto.so.4 and most distributions ship only libcrypto.so.3. The
+# builder inventories and $ORIGIN-rewrites every ELF incl. the bundled
+# ERTS (bin/ -> $ORIGIN/../lib, erts-*/bin/ -> $ORIGIN, lib/*.so ->
+# $ORIGIN), so the bundled OpenSSL libraries resolve from the package lib/.
+relocate_plausible() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/plausible"
+  # Reject a symlinked bin/ before any early return (relocate_claper
+  # parity): cp -a staging preserves an absolute bin link verbatim, and
+  # later steps would operate through the link instead of the staged copy.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing so only the staged tree is
+  # touched (relocate_claper/openregex parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # Remember the baked keg var root before rewriting the assignments; it
+  # yields the build prefix that holds the openssl@4 dependency keg.
+  local baked_var
+  baked_var="$(sed -n 's|^PLAUSIBLE_VAR_DEFAULT="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^PLAUSIBLE_RELEASE_BIN=.*|PLAUSIBLE_RELEASE_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/release/bin/plausible"|' \
+    -e 's|^PLAUSIBLE_VAR_DEFAULT=.*|PLAUSIBLE_VAR_DEFAULT="${PLAUSIBLE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/plausible}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone release/state paths)\n' "$launcher"
+  # Bundle the OpenSSL 4 closure the bundled ERTS crypto NIF links
+  # (libcrypto.so.4, plus libssl.so.4 for completeness). Declared in
+  # pkg/packages.json "libraries" so the manifest lists them.
+  if [[ -n "$baked_var" ]]; then
+    local brew_prefix dep_lib dep_src candidate
+    brew_prefix="$(dirname -- "$(dirname -- "$baked_var")")"
+    mkdir -p "$keg/lib"
+    chmod u+w -- "$keg/lib" 2>/dev/null || true
+    for dep_lib in libcrypto.so.4 libssl.so.4; do
+      dep_src=""
+      for candidate in \
+        "$brew_prefix/opt/openssl@4/lib/$dep_lib" \
+        "$(dirname -- "$(dirname -- "$(dirname -- "$(readlink -f -- "$INPUT_DIR")")")")/opt/openssl@4/lib/$dep_lib" \
+        "$(cd "$INPUT_DIR" 2>/dev/null && pwd -P)/opt/openssl@4/lib/$dep_lib"; do
+        if [[ -f "$candidate" ]]; then
+          dep_src="$candidate"
+          break
+        fi
+      done
+      if [[ -n "$dep_src" ]]; then
+        if [[ -L "$keg/lib/$dep_lib" ]]; then
+          rm -f -- "$keg/lib/$dep_lib"
+        fi
+        cp -L -- "$dep_src" "$keg/lib/$dep_lib"
+        chmod u+w -- "$keg/lib/$dep_lib"
+        printf 'bundled: %s -> %s/lib/%s\n' "$dep_src" "$keg" "$dep_lib"
+      else
+        die "relocate_plausible: bundled library source not found for $dep_lib (tried $brew_prefix/opt/openssl@4/lib/)"
+      fi
+    done
+  fi
+}
+relocate_plausible
+
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
   # --package name and relocate_icecast keys off libexec/icecast, so a

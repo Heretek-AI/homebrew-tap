@@ -1061,6 +1061,22 @@
         ]
       }
     },
+    "m3u-editor": {
+      "binaries": [
+        "bin/m3u-editor"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/m3u-editor",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/m3u-editor",
+          "--help"
+        ]
+      }
+    },
     "gerbera": {
       "binaries": [
         "bin/gerbera",
@@ -1669,22 +1685,6 @@
         ]
       }
     },
-    "m3u-editor": {
-      "binaries": [
-        "bin/m3u-editor"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/m3u-editor",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/m3u-editor",
-          "--help"
-        ]
-      }
-    },
     "ocs-inventory-ng": {
       "binaries": [
         "bin/ocs-inventory-ng"
@@ -1746,6 +1746,24 @@
         ],
         "help_cmd": [
           "bin/opencti",
+          "--help"
+        ]
+      }
+    },
+    "plausible": {
+      "binaries": [
+        "bin/plausible",
+        "libexec/plausible",
+        "libexec/release/bin/plausible"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/plausible",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/plausible",
           "--help"
         ]
       }

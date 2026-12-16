@@ -8313,6 +8313,105 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("OPENCTI_WORKER_PYTHON=", builder)
         self.assertIn("python3.13-config", builder)
 
+    def test_plausible_standalone_registration_and_pinned_source(self):
+        # Plausible CE is an Elixir/Phoenix release (upstream vision:
+        # v3.2.2 source tarball, external PostgreSQL 16 + ClickHouse
+        # 24.12, no bundled datastores) with script launchers plus a
+        # bundled ERTS; the publish job must build it --script-only,
+        # relocate the baked release/state paths, and bundle the
+        # openssl@4 libcrypto.so.4 closure the ERTS crypto NIF links.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("plausible", data["packages"])
+        entry = data["packages"]["plausible"]
+        formula = (REPO_ROOT / "Formula" / "plausible.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "plausible")
+        self.assertEqual(entry["repo"], "plausible/analytics")
+        self.assertEqual(entry["version"], "3.2.2")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(
+            entry["binaries"], ["bin/plausible", "libexec/release/bin/plausible"]
+        )
+        self.assertEqual(entry["libraries"], ["lib/libcrypto.so.4", "lib/libssl.so.4"])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn('license "AGPL-3.0-or-later"', formula)
+        self.assertIn(
+            "https://github.com/plausible/analytics/archive/refs/tags/v3.2.2.tar.gz",
+            formula,
+        )
+        self.assertIn('MIX_ENV"] = "ce"', formula)
+        self.assertIn('mix", "release", "--overwrite"', formula)
+        self.assertIn("plausible createdb", formula)
+        self.assertIn("plausible migrate", formula)
+        self.assertIn("PostgreSQL 16", formula)
+        self.assertIn("ClickHouse 24.12", formula)
+        self.assertIn("18131", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(pins["packages"]["plausible"]["repo"], "plausible/analytics")
+        self.assertEqual(pins["packages"]["plausible"]["formula"], "plausible")
+        self.assertEqual(
+            pins["packages"]["plausible"]["variants"]["cpu"]["last_built_commit"],
+            "3.2.2",
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertIn("bin/plausible", specs["formulas"]["plausible"]["binaries"])
+        self.assertIn(
+            "libexec/release/bin/plausible",
+            specs["formulas"]["plausible"]["binaries"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["plausible"]["port"]), 18131)
+        self.assertEqual(ports["services"]["plausible"]["executable"], "plausible")
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18131
+        }
+        self.assertEqual(claimed, {"plausible": 18131})
+        service = re.search(r'HTTP_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18131)
+        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18131)
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "plausible" ]', action)
+        self.assertIn("plausible", workflow)
+        self.assertIn("relocate_plausible()", BUILD.read_text(encoding="utf-8"))
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("### plausible", readme)
+
+    def test_plausible_launcher_placeholder_and_env_contract(self):
+        # The generated launcher is a self-locating text script whose
+        # two baked paths are inreplace-replaced from placeholder names
+        # that relocate_plausible rewrites by assignment prefix.
+        formula = (REPO_ROOT / "Formula" / "plausible.rb").read_text(encoding="utf-8")
+        self.assertIn('PLAUSIBLE_RELEASE_BIN="__RELEASE_BIN__"', formula)
+        self.assertIn('PLAUSIBLE_VAR_DEFAULT="__VAR_DEFAULT__"', formula)
+        self.assertIn("PLAUSIBLE_ENV_FILE", formula)
+        self.assertIn("chmod 600", formula)
+        self.assertIn("RELEASE_DISTRIBUTION=none", formula)
+        self.assertIn("Plausible.Release.interweave_migrate", formula)
+        self.assertIn("Plausible.Release.createdb", formula)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("^PLAUSIBLE_RELEASE_BIN=", builder)
+        self.assertIn("^PLAUSIBLE_VAR_DEFAULT=", builder)
+        self.assertIn("libcrypto.so.4 libssl.so.4", builder)
+
+
 
 
 
@@ -14457,3 +14556,69 @@ class TestMusicbrainzServerStandalone(unittest.TestCase):
             )
             self.assertTrue((out / "manifest.json").is_file())
             self.assertTrue((out / "SHA256SUMS").is_file())
+
+@unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")
+class TestPlausibleRelocation(unittest.TestCase):
+    def test_relocate_plausible_rewrites_launcher_and_bundles_openssl(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec" / "release" / "bin").mkdir(parents=True)
+            (prefix / "var").mkdir()
+            launcher = prefix / "libexec" / "plausible"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'PLAUSIBLE_VERSION="3.2.2"\n'
+                'PLAUSIBLE_RELEASE_BIN="/opt/brew/opt/plausible/libexec/release/bin/plausible"\n'
+                'PLAUSIBLE_VAR_DEFAULT="/opt/brew/var/plausible"\n'
+                'printf "%s\\n" "$PLAUSIBLE_RELEASE_BIN" "$PLAUSIBLE_VAR_DEFAULT"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            # bin/plausible is a relative symlink to libexec/plausible.
+            (prefix / "bin" / "plausible").symlink_to("../libexec/plausible")
+            release_bin = prefix / "libexec" / "release" / "bin" / "plausible"
+            release_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            release_bin.chmod(0o755)
+            (prefix / "opt" / "openssl@4" / "lib").mkdir(parents=True)
+            for lib in ("libcrypto.so.4", "libssl.so.4"):
+                (prefix / "opt" / "openssl@4" / "lib" / lib).write_bytes(b"stub")
+                (prefix / "opt" / "openssl@4" / "lib" / lib).chmod(0o444)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "plausible",
+                    "--version",
+                    "3.2.2",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "plausible").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'PLAUSIBLE_RELEASE_BIN="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/release/bin/plausible"',
+                extracted,
+            )
+            self.assertIn(
+                'PLAUSIBLE_VAR_DEFAULT="${PLAUSIBLE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/plausible}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            for lib in ("libcrypto.so.4", "libssl.so.4"):
+                bundled = out / "extracted" / "lib" / lib
+                self.assertTrue(bundled.is_file(), lib)
+                self.assertEqual(bundled.read_bytes(), b"stub")
+            # The caller's keg is never mutated in place.
+            self.assertIn("/opt/brew", launcher.read_text(encoding="utf-8"))
