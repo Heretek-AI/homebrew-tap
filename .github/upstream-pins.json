@@ -3708,6 +3708,44 @@
           "reason": "Django/Python password-manager API server; no Vulkan backend upstream"
         }
       }
+    },
+    "invokeai": {
+      "formula": "invokeai",
+      "remote": "https://github.com/invoke-ai/InvokeAI.git",
+      "repo": "invoke-ai/InvokeAI",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "52f7e95e03d62ed34a4c1f16a1e1e2ff7dc4f36729212e1296fbf4dc81a5dac2",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v7.0.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Text-keg script-only package with a single cpu bottle; first-run bootstrap accepts INVOKEAI_TORCH_BACKEND=cu130 using an operator-supplied NVIDIA driver, so no CUDA bottle or hosted HW validation is built"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); upstream macOS support is not packaged by this tap"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Text-keg script-only package with a single cpu bottle; first-run bootstrap accepts INVOKEAI_TORCH_BACKEND=rocm7.2 (ROCM 10 target-specific AMD index kernels are not automated), so no ROCm bottle or hosted HW validation is built"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "No Vulkan torch backend in this tap build"
+        }
+      }
     }
   }
 }

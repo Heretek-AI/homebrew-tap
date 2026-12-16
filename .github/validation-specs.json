@@ -1568,6 +1568,24 @@
           "--help"
         ]
       }
+    },
+    "invokeai": {
+      "binaries": [
+        "bin/invokeai",
+        "bin/invokeai-web",
+        "bin/invokeai-setup"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/invokeai",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/invokeai",
+          "--help"
+        ]
+      }
     }
   }
 }

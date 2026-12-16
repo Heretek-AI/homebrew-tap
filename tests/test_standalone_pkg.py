@@ -7166,6 +7166,79 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("psono/psono-server", section)
         self.assertIn("18115", section)
 
+    def test_invokeai_standalone_registration_and_port(self):
+        # InvokeAI is a text-only script keg around the pinned PyPI wheel:
+        # cpu torch backend by default, first-run venv under var, loopback
+        # port 18122, no bundled models/database/API keys.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("invokeai", data["packages"])
+        entry = data["packages"]["invokeai"]
+        formula = (REPO_ROOT / "Formula" / "invokeai.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "invokeai")
+        self.assertEqual(entry["repo"], "invoke-ai/InvokeAI")
+        self.assertEqual(entry["version"], "7.0.0")
+        self.assertEqual(
+            entry["binaries"],
+            ["bin/invokeai", "bin/invokeai-web", "bin/invokeai-setup"],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertRegex(formula, r'INVOKEAI_PORT:\s*"18122"')
+        self.assertIn("INVOKEAI_TORCH_BACKEND", formula)
+        self.assertIn("relocate_invokeai", BUILD.read_text(encoding="utf-8"))
+        self.assertIn("first runtime-creating invocation", entry["note"])
+        self.assertIn("127.0.0.1:18122", entry["note"])
+        self.assertIn("ROCm 10", entry["note"])
+        self.assertIn("SQLite", entry["note"])
+        self.assertIn('"invokeai==#{version}"', formula)
+        self.assertIn("INVOKEAI_PACKAGE_SPEC", formula)
+        self.assertNotIn("libexec/wheels", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(pins["packages"]["invokeai"]["track"], "release")
+        self.assertEqual(
+            pins["packages"]["invokeai"]["variants"]["cpu"]["status"], "enabled"
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["invokeai"]["port"], 18122)
+        self.assertTrue(ports["services"]["invokeai"]["configurable"])
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["invokeai"]["binaries"], entry["binaries"])
+        # Both script-only conditions (composite action + workflow shadow
+        # validation) must include invokeai: its bin/ entries are wrappers.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "invokeai" ]', composite)
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|whishper(?:\|[A-Za-z0-9_.-]+)*\|bluesky\-pds(?:\|[A-Za-z0-9_.-]+)*\|cal\-com(?:\|[A-Za-z0-9_.-]+)*\|openregex(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|gamevault(?:\|[A-Za-z0-9_.-]+)*\|nutify(?:\|[A-Za-z0-9_.-]+)*\|phanpy(?:\|[A-Za-z0-9_.-]+)*\|mermaid\-live\-editor(?:\|[A-Za-z0-9_.-]+)*\|inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|invokeai")
+        self.assertIn("          - invokeai\n", workflow)
+        # The hand-written README section sits between inbox-zero and kanidm.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`invokeai`](#invokeai) |", readme)
+        inbox = readme.index("\n### inbox-zero\n")
+        kanidm = readme.index("\n### kanidm\n")
+        invokeai = readme.index("\n### invokeai\n")
+        self.assertLess(inbox, invokeai)
+        self.assertLess(invokeai, kanidm)
+        section = readme[invokeai:kanidm]
+        self.assertIn(
+            "[invoke-ai/InvokeAI](https://github.com/invoke-ai/InvokeAI)", section
+        )
+        self.assertIn("18122", section)
+
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:
@@ -12073,6 +12146,66 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "psono").read_text(encoding="utf-8"), original
             )
+
+    def test_relocate_invokeai_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg recurses to PATH
+        # python3.12/uv, package-relative var dir and root-enabled setup;
+        # the wrapper's baked libexec helper path becomes self-relative.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "invokeai"
+            tool.write_text("#!/bin/sh\necho i\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "invokeai-version").write_text(
+                'INVOKEAI_PACKAGE_SPEC="invokeai==7.0.0"\n'
+                'INVOKEAI_WHEEL_FILE="invokeai-7.0.0-py3-none-any.whl"\n'
+                'INVOKEAI_PYTHON="/opt/brew/opt/python@3.12/bin/python3.12"\n'
+                'INVOKEAI_UV="/opt/brew/opt/uv/bin/uv"\n'
+                'INVOKEAI_VAR_ROOT="${INVOKEAI_VAR:-/opt/brew/var/invokeai}"\n'
+                "INVOKEAI_ALLOW_ROOT=0\n",
+                encoding="utf-8",
+            )
+            (prefix / "libexec" / "invokeai-common.sh").write_text(
+                '#!/usr/bin/env bash\nsource "/opt/brew/opt/invokeai/libexec/invokeai-version"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "invokeai",
+                    "--version",
+                    "7.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "invokeai-version").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('INVOKEAI_PYTHON="python3.12"', extracted)
+            self.assertIn('INVOKEAI_UV="uv"', extracted)
+            self.assertIn('INVOKEAI_PACKAGE_SPEC="invokeai==7.0.0"', extracted)
+            self.assertIn("INVOKEAI_ALLOW_ROOT=1", extracted)
+            self.assertIn("INVOKEAI_PACKAGE_ROOT=", extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            wrapper = (out / "extracted" / "libexec" / "invokeai-common.sh").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("/opt/brew", wrapper)
+            self.assertIn('readlink -f -- "${BASH_SOURCE[0]}"', wrapper)
+
 
 
 

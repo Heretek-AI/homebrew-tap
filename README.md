@@ -269,6 +269,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
 | `hickory-dns` | `hickory-dns` | None |
 | `immich-power-tools` | `immich-power-tools` | None |
+| `invokeai` | `invokeai`, `invokeai-web`, `invokeai-setup` | None |
 | `kanidm` | `kanidmd`, `kanidm`, `kanidm_ssh_authorizedkeys_direct` | None |
 | `kyojin` | `kyojin-serve`, `kyojin-bench`, `kyojin-convert`, `kyojin-chat`, `kyojin-setup` | `--with-rdna4` |
 | `lemmy` | `lemmy_server` | None |
@@ -1075,6 +1076,24 @@ jellyplex-watched login plex
 ```
 
 The brew service runs `jellyplex-watched` with `YAML_FILE=$(brew --prefix)/etc/jellyplex-watched/config.yaml` (seeded once mode 0600 from the pristine `share/jellyplex-watched/config.yaml` sample; upgrades never overwrite etc) and logs to `$(brew --prefix)/var/log/jellyplex-watched.log`; the working directory is `var/jellyplex-watched`, where the default relative `log_file`/`mark_file` land. The sample carries placeholder media-server URLs and `PLEX_TOKEN_HERE`/`JELLYFIN_API_KEY_HERE`/`EMBY_API_KEY_HERE` credentials, and upstream defaults `dryrun: true`: edit the config (and set `dryrun: false` or `JPW_DRYRUN=false` once satisfied) before expecting watched changes. `JPW_`-prefixed environment variables override YAML fields; legacy dotenv `ENV_FILE`/`.env` files remain supported upstream. Plex, Jellyfin, Emby and their metadata are external and not bundled. JellyPlex-Watched binds no network port — it is an outbound-only periodic sync client toward the configured media-server hosts, so tap port 18129 is reserved in `scripts/port_registry.json` only (`configurable: false`) and nothing listens locally. The standalone package (`jellyplex-watched-9.1.0-linux-x86_64.tar.zst`) carries the same Python source, pinned cp313 wheels and relocated launcher (`python3.13` from PATH, default state under `<package>/var/jellyplex-watched`) for root consumption inside LXCs; the host must provide CPython 3.13 and the system glibc loader libraries, no Linuxbrew. Upstream is licensed GPL-3.0-only.
+
+### invokeai
+
+**Upstream:** [invoke-ai/InvokeAI](https://github.com/invoke-ai/InvokeAI)
+**Purpose:** Invoke (InvokeAI) is a free, open-source creative engine for local image and video generation: a FastAPI backend with a React workbench UI (webv2 plus the legacy webv1 fallback), layered canvas, Projects, node workflows, model manager and multiuser sign-in. Models and optional external provider keys are operator-supplied and never bundled.
+**Platforms/backends:** Linux x86_64; CPU by default. The formula is a text-only script keg: the pinned v7.0.0 source tarball supplies the upstream license texts and metadata, and no Python/PyTorch runtime enters the bottle. The first runtime-creating invocation creates a CPython 3.12 venv under `$(brew --prefix)/var/invokeai/<backend>` with `uv` and installs the exact `invokeai==7.0.0` PyPI distribution (wheel sha256 `55904cd598998bff7187054c3c4b4885bf1dead83f1446f5d82ac084d14de92c`; it already carries both built frontends and all application Python sources) plus its torch closure (`--torch-backend=cpu` by default). `INVOKEAI_TORCH_BACKEND` can select `cu130` (NVIDIA host driver/device passthrough supplied by the operator), `xpu` or `rocm7.2`; upstream's ROCm 10 path needs target-specific AMD index kernel packages rather than `uv --torch-backend` and is not automated by this tap. No GPU driver or device passthrough is bundled.
+**Options:** None.
+**Commands:** `invokeai` (server launcher; `setup` subcommand forwards to `invokeai-setup`), `invokeai-web` (upstream-compatible server launcher name), `invokeai-setup` (first-run runtime manager: `--status`, `--json`, `--check`, `--repair`, `--reset --yes`, `--log`, `--backend`).
+
+```bash
+invokeai --version
+invokeai-setup
+invokeai-setup --status
+brew services start heretek-ai/tap/invokeai
+curl -fsS --max-time 5 http://127.0.0.1:18122/api/v1/app/version
+```
+
+The first setup downloads several GB of PyTorch and dependency wheels (network required), requires at least 20 GiB free under `var/invokeai` unless `INVOKEAI_SKIP_DISK_CHECK=1`, and takes several minutes; `invokeai --help`/`--version` and `invokeai-setup --status` skip setup and write no runtime files. The brew service binds `127.0.0.1:18122` (`INVOKEAI_HOST`/`INVOKEAI_PORT`; upstream's default is `127.0.0.1:9090` and the upstream Docker image binds `0.0.0.0:9090`) and logs to `$(brew --prefix)/var/log/invokeai.log`. Front any LAN or public deployment with your own TLS reverse proxy (uvicorn speaks plain HTTP unless you configure `INVOKEAI_SSL_CERTFILE`/`INVOKEAI_SSL_KEYFILE`). Multiuser auth is upstream's default (`multiuser=true`): there are no default credentials; the first visitor on the loopback bind completes "Set up Invoke" to create the administrator account, so create it before changing the bind. Data lives under `$(brew --prefix)/var/invokeai/data` (`INVOKEAI_ROOT`): `invokeai.yaml`, the SQLite `invokeai.db` (upstream default; no external database is needed), `models/`, `outputs/`, `configs/`, `custom_nodes/` and the HuggingFace cache. Models are not bundled and download into that tree; an external MySQL 8.4+/MariaDB is optional only through upstream's `mysql` extra, which this formula does not install. The pinned wheel's sha256 is recorded in `share/invokeai/build-manifest.json`; application code is Apache-2.0 with separate model-component terms in the packaged `LICENSE-*` files, and downloaded weights retain their own licenses. The standalone package (`invokeai-7.0.0-linux-x86_64.tar.zst`) ships the same text keg with relocation rewriting the tool paths to PATH `python3.12`/`uv`, the var default to a package-relative location, and `INVOKEAI_ALLOW_ROOT=1` so root/LXC consumers can run first-run setup (the host must provide `python3.12`, `uv`, and OpenGL/GLib libraries such as `libgl1`/`libglx-mesa0`/`libglib2.0-0`); its state lives under `<package>/var/invokeai` and first setup installs `invokeai==7.0.0` from PyPI with uv.
 ### kanidm
 
 **Upstream:** [kanidm/kanidm](https://github.com/kanidm/kanidm)

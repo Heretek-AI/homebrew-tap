@@ -435,6 +435,53 @@ relocate_artlite() {
 }
 relocate_artlite
 
+# InvokeAI standalone relocation. The Homebrew keg is text plus
+# self-locating text launchers; invokeai-version bakes Homebrew opt-bin
+# paths (python3.12, uv) and the var root. On a standalone host:
+#   * INVOKEAI_PACKAGE_ROOT is derived from invokeai-version's own
+#     location and the var root defaults to <package>/var/invokeai
+#     (INVOKEAI_VAR still overrides it).
+#   * python3.12 and uv resolve from PATH at runtime (the standalone host
+#     must provide both; the Python/torch venv is still created under
+#     var/invokeai/<backend> on first use and is never baked in, and the
+#     bootstrap installs the pinned invokeai==7.0.0 PyPI distribution).
+#   * the wrappers bake the keg libexec path (__LIBEXEC__ inreplace) into
+#     source/exec/helper invocations; relativize them to the wrapper's
+#     own real path (bin/<cmd> are symlinks into libexec/, so resolve
+#     BASH_SOURCE through readlink -f).
+# The standalone tarball is consumed as root inside LXCs, so relocation
+# also sets INVOKEAI_ALLOW_ROOT=1: the bootstrap EUID guard then permits
+# root only in the standalone build, while the Homebrew keg keeps the root
+# refusal. The version-file rewrites run whenever the file exists, for
+# kegs built under any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with
+# kyojin/whishper).
+relocate_invokeai() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/invokeai-version"
+  [[ -f "$version_file" ]] || return 0
+  # shellcheck disable=SC2016 # $(...) must reach the file literally
+  sed -i \
+    -e '1i INVOKEAI_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+    -e 's|^INVOKEAI_PYTHON=.*|INVOKEAI_PYTHON="python3.12"|' \
+    -e 's|^INVOKEAI_UV=.*|INVOKEAI_UV="uv"|' \
+    -e 's|^INVOKEAI_VAR_ROOT=.*|INVOKEAI_VAR_ROOT="${INVOKEAI_VAR:-$INVOKEAI_PACKAGE_ROOT/var/invokeai}"|' \
+    -e 's|^INVOKEAI_ALLOW_ROOT=.*|INVOKEAI_ALLOW_ROOT=1|' \
+    "$version_file"
+  grep -q '^INVOKEAI_ALLOW_ROOT=' "$version_file" || printf 'INVOKEAI_ALLOW_ROOT=1\n' >>"$version_file"
+  printf 'relocated: %s (standalone tool/state paths)\n' "$version_file"
+  local wrapper
+  for wrapper in invokeai-common.sh invokeai-bootstrap invokeai-setup invokeai-web invokeai; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # $() must reach sed literally, not expand in bash
+      sed -i \
+        -e 's|"/[^"]*/libexec/|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: invokeai wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_invokeai
+
 relocate_bluesky_pds() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/bluesky-pds"
