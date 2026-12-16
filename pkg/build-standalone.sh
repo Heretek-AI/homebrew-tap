@@ -2412,6 +2412,69 @@ relocate_mythtv() {
 }
 relocate_mythtv
 
+# WebODM standalone relocation. The Homebrew keg is the pinned WebODM
+# source tree with prebuilt browser/plugin assets and a self-locating
+# text launcher; no Python runtime or Node packages are baked in. Only
+# four baked absolute paths need rewriting for a standalone host:
+#   * WEBODM_PYTHON_DEFAULT: the keg's python@3.14 opt-bin path ->
+#     "python3.14" from PATH (WEBODM_PYTHON still overrides it; the
+#     host must provide CPython 3.14 because the first-run bootstrap
+#     builds the venv and compiles rasterio/pyproj/gdal).
+#   * WEBODM_NGINX_DEFAULT: the keg's nginx opt-bin path -> "nginx"
+#     from PATH (WEBODM_NGINX still overrides it).
+#   * WEBODM_PROJ_DATA_DEFAULT: the keg's brew proj data path -> "" so
+#     the launcher falls back to /usr/share/proj (or PROJ_DATA/PROJ_LIB).
+#   * WEBODM_VAR_DEFAULT: the keg var path -> <package>/var/
+#     webopendronemap derived from the launcher's own real location
+#     (WEBODM_VAR still overrides it).
+# The launcher already derives libexec/webodm-src from readlink -f of
+# its own path, so no libexec rewrite is needed. The rewrites run
+# whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with openregex/rybbit/claper).
+relocate_web_opendronemap() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/web-opendronemap"
+  # Reject a symlinked bin/ before any early return (relocate_peergos
+  # parity): staging would preserve an absolute link and sed through
+  # the link could edit outside the private stage.
+  if [[ -L "$keg/bin" ]]; then
+    die "symlinked bin/ directory in staged package: $keg/bin"
+  fi
+  [[ -f "$launcher" ]] || return 0
+  local input_root
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    case "$resolved_libexec" in
+    "$STAGE_DIR" | "$STAGE_DIR"/* | "$input_root" | "$input_root"/*) ;;
+    *) die "symlink escapes staged package: $keg/libexec -> $(readlink -- "$keg/libexec")" ;;
+    esac
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    case "$resolved_launcher" in
+    "$STAGE_DIR" | "$STAGE_DIR"/* | "$input_root" | "$input_root"/*) ;;
+    *) die "symlink escapes staged package: $launcher -> $(readlink -- "$launcher")" ;;
+    esac
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^WEBODM_PYTHON_DEFAULT=.*|WEBODM_PYTHON_DEFAULT="python3.14"|' \
+    -e 's|^WEBODM_NGINX_DEFAULT=.*|WEBODM_NGINX_DEFAULT="nginx"|' \
+    -e 's|^WEBODM_PROJ_DATA_DEFAULT=.*|WEBODM_PROJ_DATA_DEFAULT=""|' \
+    -e 's|^WEBODM_VAR_DEFAULT=.*|WEBODM_VAR_DEFAULT="${WEBODM_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/webopendronemap}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/nginx/proj/state paths)\n' "$launcher"
+}
+relocate_web_opendronemap
+
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
   # --package name and relocate_icecast keys off libexec/icecast, so a

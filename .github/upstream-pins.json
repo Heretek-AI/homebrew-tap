@@ -2377,6 +2377,120 @@
         }
       }
     },
+    "pipped": {
+      "formula": "pipped",
+      "remote": "https://github.com/TeamPiped/Piped-Backend.git",
+      "repo": "TeamPiped/Piped-Backend",
+      "branch": "master",
+      "track": "commit",
+      "timeout_minutes": 180,
+      "formula_sha256": "b143738d8c54dbd00995a28aaf37581707a33adb275898c2054935975ac35ab2",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "1.0.20260529230331-git6d0ad06",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no Vulkan backend upstream"
+        }
+      }
+    },
+    "brave-sync-server": {
+      "formula": "brave-sync-server",
+      "remote": "https://github.com/brave/go-sync.git",
+      "repo": "brave/go-sync",
+      "branch": "master",
+      "track": "commit",
+      "timeout_minutes": 60,
+      "formula_sha256": "4920551866f2fe172d1f15b3df5e35d90e69af68630e8831e5bae0411888e229",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "76745a639255f81c5a4a3d5093d6a3f0fa53f50e",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go sync server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Go sync server; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go sync server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go sync server; no Vulkan backend upstream"
+        }
+      }
+    },
+    "huly": {
+      "formula": "huly",
+      "remote": "https://github.com/hcengineering/huly-selfhost.git",
+      "repo": "hcengineering/huly-selfhost",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 30,
+      "formula_sha256": "3e588f5f76f5af0c56485d57ff1aea0efbb7c4e69133b79741a5ad047d3d7533",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v0.7.242",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Docker Compose web workspace; no Vulkan backend upstream"
+        }
+      }
+    },
     "artlite": {
       "formula": "artlite",
       "remote": "https://github.com/artlite-project/artlite.git",
@@ -2949,44 +3063,6 @@
         }
       }
     },
-    "huly": {
-      "formula": "huly",
-      "remote": "https://github.com/hcengineering/huly-selfhost.git",
-      "repo": "hcengineering/huly-selfhost",
-      "branch": "main",
-      "track": "release",
-      "timeout_minutes": 30,
-      "formula_sha256": "3e588f5f76f5af0c56485d57ff1aea0efbb7c4e69133b79741a5ad047d3d7533",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "v0.7.242",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Docker Compose web workspace; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Docker Compose web workspace; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Docker Compose web workspace; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Docker Compose web workspace; no Vulkan backend upstream"
-        }
-      }
-    },
     "koha": {
       "formula": "koha",
       "remote": "https://github.com/Koha-Community/Koha.git",
@@ -3101,14 +3177,14 @@
         }
       }
     },
-    "pipped": {
-      "formula": "pipped",
-      "remote": "https://github.com/TeamPiped/Piped-Backend.git",
-      "repo": "TeamPiped/Piped-Backend",
+    "web-opendronemap": {
+      "formula": "web-opendronemap",
+      "remote": "https://github.com/WebODM/WebODM.git",
+      "repo": "WebODM/WebODM",
       "branch": "master",
-      "track": "commit",
-      "timeout_minutes": 180,
-      "formula_sha256": "b143738d8c54dbd00995a28aaf37581707a33adb275898c2054935975ac35ab2",
+      "track": "release",
+      "timeout_minutes": 120,
+      "formula_sha256": "f16875b724d12cc149f8e0412f3ed14efc9098729d76ad1939b806a71656c10c",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -3117,63 +3193,25 @@
           "runner": "hosted-linux",
           "bottle_tag": "x86_64_linux",
           "hw_validate": false,
-          "last_built_commit": "1.0.20260529230331-git6d0ad06",
+          "last_built_commit": "v4.1.1",
           "last_rocm_stamp": null,
           "last_success_at": null
         },
         "cuda": {
           "status": "excluded",
-          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no CUDA backend upstream"
+          "reason": "Python/Django web application; no CUDA backend upstream"
         },
         "metal": {
           "status": "excluded",
-          "reason": "Linux-only formula; no Metal backend upstream"
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
         },
         "rocm": {
           "status": "excluded",
-          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no ROCm backend upstream"
+          "reason": "Python/Django web application; no ROCm backend upstream"
         },
         "vulkan": {
           "status": "excluded",
-          "reason": "Java/Kotlin backend + Rust proxy + Vue frontend; no Vulkan backend upstream"
-        }
-      }
-    },
-    "brave-sync-server": {
-      "formula": "brave-sync-server",
-      "remote": "https://github.com/brave/go-sync.git",
-      "repo": "brave/go-sync",
-      "branch": "master",
-      "track": "commit",
-      "timeout_minutes": 60,
-      "formula_sha256": "4920551866f2fe172d1f15b3df5e35d90e69af68630e8831e5bae0411888e229",
-      "variants": {
-        "cpu": {
-          "status": "enabled",
-          "backend": "cpu",
-          "default": true,
-          "runner": "hosted-linux",
-          "bottle_tag": "x86_64_linux",
-          "hw_validate": false,
-          "last_built_commit": "76745a639255f81c5a4a3d5093d6a3f0fa53f50e",
-          "last_rocm_stamp": null,
-          "last_success_at": null
-        },
-        "cuda": {
-          "status": "excluded",
-          "reason": "Go sync server; no CUDA backend upstream"
-        },
-        "metal": {
-          "status": "excluded",
-          "reason": "Go sync server; no Metal backend upstream"
-        },
-        "rocm": {
-          "status": "excluded",
-          "reason": "Go sync server; no ROCm backend upstream"
-        },
-        "vulkan": {
-          "status": "excluded",
-          "reason": "Go sync server; no Vulkan backend upstream"
+          "reason": "Python/Django web application; no Vulkan backend upstream"
         }
       }
     }

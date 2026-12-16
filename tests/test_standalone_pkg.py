@@ -5607,6 +5607,167 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("DynamoDB Local", section)
         self.assertIn("relocate_brave_sync_server", section)
 
+    def test_web_opendronemap_standalone_registration_and_port(self):
+        # WebODM (WebODM/WebODM v4.1.1) is a Django 5.2/Celery web app
+        # built from the pinned source tarball mirroring the upstream
+        # Dockerfile frontend/plugin stages, with a text-only launcher
+        # whose first-run bootstrap creates the CPython 3.14 venv under
+        # var (no Python packages baked into the keg). The standalone
+        # entry must match the formula pin, the tap port 18145, the
+        # script-only publish shape, and the README manual section.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("web-opendronemap", data["packages"])
+        entry = data["packages"]["web-opendronemap"]
+        formula = (REPO_ROOT / "Formula" / "web-opendronemap.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "web-opendronemap")
+        self.assertEqual(entry["repo"], "WebODM/WebODM")
+        self.assertEqual(entry["binaries"], ["bin/web-opendronemap"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # The URL tag is the source of truth for the version pin
+        # (claper/fider pattern): a bump rewrites formula + registry.
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(
+            "https://github.com/WebODM/WebODM/releases/download/v4.0.1/webxr-input-profiles.zip",
+            formula,
+        )
+        self.assertIn(
+            "525d91417ea654431d7acf3292d82de521f160f8cc6cdc4af8cca17696983590",
+            formula,
+        )
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "gdal"', formula)
+        self.assertIn('depends_on "proj"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "python@3.14"', formula)
+        # Runtime bootstrap mirrors the Dockerfile's pinned toolchain.
+        self.assertIn("--no-binary rasterio,pyproj", formula)
+        self.assertIn("gdal[numpy]==$(gdal-config --version).*", formula)
+        self.assertIn("WEBODM_NO_BOOTSTRAP", formula)
+        self.assertIn("webopendronemap", entry["note"].lower())
+        self.assertIn("PostgreSQL 18", entry["note"])
+        self.assertIn("NodeODX", entry["note"])
+        self.assertIn("Entwine", entry["note"])
+        self.assertIn("relocate_web_opendronemap", entry["note"])
+        self.assertIn("127.0.0.1:18145", entry["note"])
+        # Pins entry shape/variants.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["web-opendronemap"]
+        self.assertEqual(pin["repo"], "WebODM/WebODM")
+        self.assertEqual(pin["formula"], "web-opendronemap")
+        self.assertEqual(pin["remote"], "https://github.com/WebODM/WebODM.git")
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
+        self.assertEqual(pin["variants"]["cpu"]["bottle_tag"], "x86_64_linux")
+        for backend in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][backend]["status"], "excluded")
+        # Validation spec names the same launcher and probes.
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec_entry = specs["formulas"]["web-opendronemap"]
+        self.assertEqual(spec_entry["binaries"], ["bin/web-opendronemap"])
+        self.assertEqual(
+            spec_entry["cpu"]["version_cmd"],
+            ["bin/web-opendronemap", "--version"],
+        )
+        self.assertEqual(
+            spec_entry["cpu"]["help_cmd"],
+            ["bin/web-opendronemap", "--help"],
+        )
+        # Port agreement: registry, formula service env, launcher
+        # default and caveats all say 18145 (assigned wave54c leaf
+        # port), distinct from every other registered service port.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["web-opendronemap"]["port"]), 18145)
+        self.assertIs(ports["services"]["web-opendronemap"]["configurable"], True)
+        service = re.search(r'WEBODM_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18145)
+        launcher_default = re.search(
+            r'WEBODM_PORT="\$\{WEBODM_PORT:-([0-9]+)\}"', formula
+        )
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18145)
+        self.assertIn("127.0.0.1:18145", formula)
+        for name, cfg in ports["services"].items():
+            if name != "web-opendronemap":
+                self.assertNotEqual(18145, int(cfg["port"]), name)
+        # Script-only publish shape: both the shared composite action
+        # and the workflow re-validation case list must include it.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^\s+- web-opendronemap\s*$")
+        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|whishper(?:\|[A-Za-z0-9_.-]+)*\|bluesky\-pds(?:\|[A-Za-z0-9_.-]+)*\|cal\-com(?:\|[A-Za-z0-9_.-]+)*\|openregex(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|gamevault(?:\|[A-Za-z0-9_.-]+)*\|nutify(?:\|[A-Za-z0-9_.-]+)*\|phanpy(?:\|[A-Za-z0-9_.-]+)*\|mermaid\-live\-editor(?:\|[A-Za-z0-9_.-]+)*\|inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|web\-opendronemap(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "web-opendronemap" ]', composite)
+        self.assertRegex(
+            composite,
+            r"web-opendronemap[^\n]*\]; then\n[^\n]*extra_args\+=\(--script-only\)",
+        )
+        # The builder must relocate all four baked keg paths.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_web_opendronemap\s*$")
+        self.assertIn("relocate_web_opendronemap()", builder)
+        for rewrite in (
+            "WEBODM_PYTHON_DEFAULT=",
+            "WEBODM_NGINX_DEFAULT=",
+            "WEBODM_VAR_DEFAULT=",
+            "WEBODM_PROJ_DATA_DEFAULT=",
+        ):
+            self.assertIn(rewrite, builder)
+        # README manual section sits in the alphabetical manual region
+        # (before whishper) and carries the upstream link and port.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`web-opendronemap`](#web-opendronemap) |", readme)
+        tail = readme.index("\n### taggarr\n")
+        section = readme.index("\n### web-opendronemap\n")
+        whishper = readme.index("\n### whishper\n")
+        self.assertLess(tail, section)
+        self.assertLess(section, whishper)
+        body = readme[section:whishper]
+        self.assertIn("[WebODM/WebODM](https://github.com/WebODM/WebODM)", body)
+        self.assertIn("18145", body)
+        self.assertIn("NodeODX", body)
+        self.assertIn("var/log/web-opendronemap.log", body)
+        self.assertNotIn("webopendronemap.log", body)
+        code_start = body.index("```bash")
+        code_end = body.index("```", code_start + 7)
+        quickstart = body[code_start:code_end]
+        self.assertLess(
+            quickstart.index("web-opendronemap setup"),
+            quickstart.index("web-opendronemap migrate"),
+        )
+        self.assertLess(
+            quickstart.index("web-opendronemap migrate"),
+            quickstart.index("web-opendronemap addnode"),
+        )
+
+
 
 
 

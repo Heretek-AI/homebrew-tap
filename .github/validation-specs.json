@@ -995,6 +995,55 @@
         ]
       }
     },
+    "pipped": {
+      "binaries": [
+        "bin/pipped"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/pipped",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/pipped",
+          "--help"
+        ]
+      }
+    },
+    "brave-sync-server": {
+      "binaries": [
+        "bin/brave-sync-server",
+        "libexec/brave-sync-server.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/brave-sync-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/brave-sync-server",
+          "--help"
+        ]
+      }
+    },
+    "huly": {
+      "binaries": [
+        "bin/huly"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/huly",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/huly",
+          "--help"
+        ]
+      }
+    },
     "artlite": {
       "binaries": [
         "bin/artlite-server",
@@ -1240,22 +1289,6 @@
         ]
       }
     },
-    "huly": {
-      "binaries": [
-        "bin/huly"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/huly",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/huly",
-          "--help"
-        ]
-      }
-    },
     "koha": {
       "binaries": [
         "bin/koha"
@@ -1311,35 +1344,18 @@
         ]
       }
     },
-    "pipped": {
+    "web-opendronemap": {
       "binaries": [
-        "bin/pipped"
+        "bin/web-opendronemap"
       ],
       "cpu": {
         "required_libs": [],
         "version_cmd": [
-          "bin/pipped",
+          "bin/web-opendronemap",
           "--version"
         ],
         "help_cmd": [
-          "bin/pipped",
-          "--help"
-        ]
-      }
-    },
-    "brave-sync-server": {
-      "binaries": [
-        "bin/brave-sync-server",
-        "libexec/brave-sync-server.real"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/brave-sync-server",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/brave-sync-server",
+          "bin/web-opendronemap",
           "--help"
         ]
       }

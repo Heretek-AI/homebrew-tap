@@ -344,6 +344,24 @@
       "configurable": false,
       "notes": "Reserved only: the Cloudflare Mesh node connector opens no listening socket (outbound Cloudflare One Client connector; local warp-svc IPC is root-only), so nothing listens on 18106; the service runs `cloudflare-mesh start` to enroll/connect via warp-cli and follow `warp-cli --listen`. Upstream is the proprietary Cloudflare One Client `cloudflare-mesh` Debian package from pkg.cloudflareclient.com; this tap installs only a text-keg orchestration wrapper and requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN)."
     },
+    "pipped": {
+      "port": 18158,
+      "executable": "pipped",
+      "configurable": true,
+      "notes": "Set with PIPPED_HOST=127.0.0.1 PIPPED_PORT=18158 in the service environment (launcher defaults); the launcher's nginx routes three hostnames on that one loopback port (PIPPED_FRONTEND_HOST, PIPPED_API_HOST, PIPPED_PROXY_HOST) to the internal backend (PORT in the editable etc/pipped/config.properties, default 18259; upstream has no host knob and binds all interfaces), the internal proxy on 127.0.0.1:18260 (PIPPED_PROXY_PORT) and the bg-helper on 127.0.0.1:18261 (PIPPED_BG_HELPER_PORT). Upstream Docker AIO default is one host-routed port 8080. 18158 is the wave54c assigned tap-facing port for pipped (renumbered from the earlier wave50 attempt's 18043, which error-pages now holds on main); 18101-18158 are the wave54c leaf slots and 18259-18261 are pipped's internal ports and must not be reused as tap-facing."
+    },
+    "brave-sync-server": {
+      "port": 18110,
+      "executable": "brave-sync-server",
+      "configurable": true,
+      "notes": "Set with BRAVE_SYNC_SERVER_HOST=127.0.0.1 BRAVE_SYNC_SERVER_PORT=18110 in the editable var/brave-sync-server/brave-sync-server.env (launcher defaults; GOSYNC_LISTEN_ADDR overrides both). Upstream server/server.go hardcodes port ':8295' on all interfaces with no env knob, so the formula patches that single line to read GOSYNC_LISTEN_ADDR (falling back to upstream's ':8295'); the launcher composes GOSYNC_LISTEN_ADDR from HOST:PORT and defaults loopback 127.0.0.1:18110. Requires external DynamoDB (AWS_ENDPOINT/AWS_* + TABLE_NAME, upstream schema schema/dynamodb/table.json incl. ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL parsed as an address list with no AUTH; ENV=local selects the standalone client); neither datastore is bundled by the formula, while the LXC installer provisions DynamoDB Local and loopback Redis in-container. Upstream default is all interfaces on 8295."
+    },
+    "huly": {
+      "port": 18119,
+      "executable": "huly",
+      "configurable": true,
+      "notes": "Set with HTTP_BIND=127.0.0.1 HTTP_PORT=18119 in the editable per-instance env file (var/huly/huly.env for Homebrew; /opt/huly/huly.env in the LXC) consumed as Docker Compose variables; the compose nginx service publishes ${HTTP_BIND}:${HTTP_PORT}:80 and fronts the Huly UI on 127.0.0.1:18119. Upstream's sample defaults to all interfaces on port 8080. The service runs the multi-container Huly selfhost stack (13 services) via Docker Engine + Compose v2, which Homebrew does not bundle; only nginx is published, the other 12 services stay on the private Compose network. 18119 is the assigned wave54c parallel-leaf port in the extended 18100-18199 tap range."
+    },
     "mantisbt": {
       "port": 18059,
       "executable": "mantisbt",
@@ -434,12 +452,6 @@
       "configurable": true,
       "notes": "Set with CHANDRA_HOST=127.0.0.1 CHANDRA_PORT=18147 in the operator env file var/chandra-ocr/chandra-ocr.env (sourced by the launchers; the formula service block also pins 127.0.0.1:18147). Upstream viewer default is 127.0.0.1:8000. The viewer has NO authentication and serves plain HTTP, so keep it loopback or front it with a TLS reverse proxy. 18147 is this wave's assigned tap port. OCR inference is external: the default vllm method needs a reachable OpenAI-compatible vLLM server (VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME) serving datalab-to/chandra-ocr-2; no vLLM server, model weights, or hf extra (torch/transformers, multi-GB) are bundled. GET /info is the local liveness probe and works without a backend."
     },
-    "huly": {
-      "port": 18119,
-      "executable": "huly",
-      "configurable": true,
-      "notes": "Set with HTTP_BIND=127.0.0.1 HTTP_PORT=18119 in the editable per-instance env file (var/huly/huly.env for Homebrew; /opt/huly/huly.env in the LXC) consumed as Docker Compose variables; the compose nginx service publishes ${HTTP_BIND}:${HTTP_PORT}:80 and fronts the Huly UI on 127.0.0.1:18119. Upstream's sample defaults to all interfaces on port 8080. The service runs the multi-container Huly selfhost stack (13 services) via Docker Engine + Compose v2, which Homebrew does not bundle; only nginx is published, the other 12 services stay on the private Compose network. 18119 is the assigned wave54c parallel-leaf port in the extended 18100-18199 tap range."
-    },
     "koha": {
       "port": 18118,
       "executable": "koha serve",
@@ -458,17 +470,11 @@
       "configurable": true,
       "notes": "Set with MYTHTV_HOST=127.0.0.1 MYTHTV_PORT=18146 MYTHTV_PROTOCOL_PORT=18147 in the service environment (mythbackend launcher defaults, passed as session -O overrides for ListenOnAllIps=0, AllowLinkLocal=0, IPv6Support=0, BackendServerIP/BackendStatusPort/BackendServerPort/MasterServerName). 18146 is the assigned tap-facing loopback port (HTTP status and services API, GET /Status/GetStatus); the Myth protocol listener on 127.0.0.1:18147 is internal and not tap-facing. Upstream defaults bind all interfaces on 6544 (status) and 6543 (protocol). MySQL/MariaDB and config.xml credentials are external/operator-supplied; the backend is headless (no mythfrontend GUI)."
     },
-    "pipped": {
-      "port": 18158,
-      "executable": "pipped",
+    "web-opendronemap": {
+      "port": 18145,
+      "executable": "web-opendronemap",
       "configurable": true,
-      "notes": "Set with PIPPED_HOST=127.0.0.1 PIPPED_PORT=18158 in the service environment (launcher defaults); the launcher's nginx routes three hostnames on that one loopback port (PIPPED_FRONTEND_HOST, PIPPED_API_HOST, PIPPED_PROXY_HOST) to the internal backend (PORT in the editable etc/pipped/config.properties, default 18259; upstream has no host knob and binds all interfaces), the internal proxy on 127.0.0.1:18260 (PIPPED_PROXY_PORT) and the bg-helper on 127.0.0.1:18261 (PIPPED_BG_HELPER_PORT). Upstream Docker AIO default is one host-routed port 8080. 18158 is the wave54c assigned tap-facing port for pipped (renumbered from the earlier wave50 attempt's 18043, which error-pages now holds on main); 18101-18158 are the wave54c leaf slots and 18259-18261 are pipped's internal ports and must not be reused as tap-facing."
-    },
-    "brave-sync-server": {
-      "port": 18110,
-      "executable": "brave-sync-server",
-      "configurable": true,
-      "notes": "Set with BRAVE_SYNC_SERVER_HOST=127.0.0.1 BRAVE_SYNC_SERVER_PORT=18110 in the editable var/brave-sync-server/brave-sync-server.env (launcher defaults; GOSYNC_LISTEN_ADDR overrides both). Upstream server/server.go hardcodes port ':8295' on all interfaces with no env knob, so the formula patches that single line to read GOSYNC_LISTEN_ADDR (falling back to upstream's ':8295'); the launcher composes GOSYNC_LISTEN_ADDR from HOST:PORT and defaults loopback 127.0.0.1:18110. Requires external DynamoDB (AWS_ENDPOINT/AWS_* + TABLE_NAME, upstream schema schema/dynamodb/table.json incl. ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL parsed as an address list with no AUTH; ENV=local selects the standalone client); neither datastore is bundled by the formula, while the LXC installer provisions DynamoDB Local and loopback Redis in-container. Upstream default is all interfaces on 8295."
+      "notes": "Set with WEBODM_HOST=127.0.0.1 WEBODM_PORT=18145 in the service environment (launcher defaults). Upstream Docker image listens on 8000 behind nginx (WO_PORT maps the host port); this launcher binds nginx to the tap port and proxies to Gunicorn over a private Unix socket under var/webopendronemap/run. External PostgreSQL 18, Redis/Valkey (WO_BROKER) and an ODX processing node (webodm/nodeodx; WO_DEFAULT_NODES defaults 0) are required and not bundled. 18145 is this wave54c leaf's assigned port; live-registry uniqueness was checked at push time."
     }
   }
 }

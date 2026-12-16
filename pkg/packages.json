@@ -546,6 +546,43 @@
       "libraries": [],
       "note": "Text-keg orchestration wrapper (shell launcher only; no ELF or Cloudflare binaries bundled) for Cloudflare Mesh nodes, which upstream distributes only as the proprietary `cloudflare-mesh` Debian/RPM package (Cloudflare One Client, the GUI-less `cloudflare-warp` variant) from pkg.cloudflareclient.com; there is no upstream source repository or GitHub release feed. The standalone tarball provides the wrapper; the ProxmoxVE LXC installer apt-installs cloudflare-mesh from Cloudflare's repository and passes TUN through (/dev/net/tun). Requires an operator Cloudflare Zero Trust Mesh node token in a mode-0600 env file (MESH_NODE_TOKEN, never seeded with a working credential) and a MASQUE Mesh-node device profile; `cloudflare-mesh start` registers via `warp-cli connector new` once then `warp-cli connect` and follows `warp-cli --listen`. No listening socket: tap port 18106 is reserved-only (configurable false). Do not co-locate with cloudflared (the Mesh node captures outbound traffic and breaks it). Upstream licence is proprietary/unknown; no Cloudflare binary is redistributed by this package."
     },
+    "pipped": {
+      "formula": "pipped",
+      "repo": "TeamPiped/Piped-Backend",
+      "version": "1.0.20260529230331-git6d0ad06",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/pipped"
+      ],
+      "libraries": [],
+      "note": "Privacy-friendly YouTube frontend (TeamPiped/Piped + Piped-Backend + piped-proxy + bg-helper-server at pinned commits; upstream publishes no releases or binaries, only rolling :latest Docker images) built from source following the upstream Dockerfiles: Java 21 backend shadowJar (Gradle wrapper), Vue/Vite frontend built with pnpm (VITE_PIPED_API and VITE_PIPED_PROXY baked as placeholder tokens the launcher rewrites to PIPPED_API_URL/PIPPED_PROXY_URL per install in a var copy), Rust piped-proxy (cargo install --locked), and the Bun bg-helper bundle (upstream hardcoded 0.0.0.0:3000 listen patched at build to loopback BG_HELPER_PORT). One launcher supervises all four plus an nginx router mirroring upstream's AIO host topology (frontend/API/proxy hostnames on one loopback port). PostgreSQL is required and external (Liquibase migrations run at backend startup; edit the copied config.properties). Relocation (relocate_pipped in pkg/build-standalone.sh) rewrites the baked java/bun/nginx paths to PATH names (host must provide OpenJDK 21+, Bun and nginx) and defaults var/config to <package>/var/pipped; the backend's internal PORT (default 18259) binds all interfaces upstream-side, so restrict it with a host firewall. Ports: tap-facing nginx 127.0.0.1:18158 (PIPPED_HOST/PIPPED_PORT), internal proxy 127.0.0.1:18260, bg-helper 127.0.0.1:18261. The Rust proxy is the only ELF payload (system libraries only; $ORIGIN rpath in the standalone tarball)."
+    },
+    "brave-sync-server": {
+      "formula": "brave-sync-server",
+      "repo": "brave/go-sync",
+      "version": "0.1.21.20261106223504-git76745a6",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/brave-sync-server",
+        "libexec/brave-sync-server.real"
+      ],
+      "libraries": [],
+      "note": "Brave Sync Server v2 (brave/go-sync, MPL-2.0) built from the pinned master commit 76745a639255 (2026-11-06, go.mod Go 1.25; upstream publishes no release binary assets and its latest tag v0.1.21 is from 2023) with CGO_ENABLED=0 as a statically linked Go ELF, mirroring the upstream Dockerfile's go build and server.version/commit ldflags. The formula patches the single hardcoded listener line in server/server.go (port := \":8295\", all interfaces, no env knob) to honor GOSYNC_LISTEN_ADDR (defaulting to upstream ':8295'); the self-locating text launcher ships in libexec/brave-sync-server with bin/brave-sync-server as the symlink, defaults to loopback 127.0.0.1:18110 via BRAVE_SYNC_SERVER_HOST/BRAVE_SYNC_SERVER_PORT (or GOSYNC_LISTEN_ADDR), seeds the mode-0600 env file under <package>/var/brave-sync-server/brave-sync-server.env from the pkgshare sample on first start only, and provides read-only --help/--version. Standalone relocation (relocate_brave_sync_server in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/brave-sync-server and creates the staged var directory. No ROCm/GPU libraries; the static binary needs no host dynamic libraries. Requires external DynamoDB (AWS_ENDPOINT/AWS_REGION/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY + TABLE_NAME, table schema schema/dynamodb/table.json with ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL comma-separated host:port list, no AUTH; ENV=local for standalone client), both unbundled; the server speaks plain HTTP and has no admin UI or default credentials (Brave clients sign their own ed25519 tokens)."
+    },
+    "huly": {
+      "formula": "huly",
+      "repo": "hcengineering/huly-selfhost",
+      "version": "0.7.242",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/huly"
+      ],
+      "libraries": [],
+      "note": "Text-keg Docker Compose wrapper over hcengineering/huly-selfhost v0.7.242 (EPL-2.0): upstream publishes only a 13-service Docker Compose stack (nginx, cockroach, redpanda, minio, elastic, rekoni, transactor, collaborator, account, workspace, front, fulltext, stats) and no native binaries/release assets. The keg stages the pinned upstream compose.yml, .huly.nginx and reference files under share/huly, and bin/huly -> libexec/huly is a script-only launcher (no ELF, no container images bundled). Requires Docker Engine with the Compose v2 plugin and registry network access on the host (Homebrew does not provision a Docker daemon; the ProxmoxVE LXC installer provisions Docker). Standalone relocation (relocate_huly in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/huly (HULY_VAR still overrides); the launcher self-locates share/huly and HULY_ENV_FILE overrides the env path. First init/up generates <state>/huly.env mode 0600 with SECRET, CR_USER_PASSWORD and REDPANDA_ADMIN_PWD preserved across upgrades, and materializes compose.yml + .huly.nginx; the launcher exports HULY_VERSION=v0.7.242 so images match the package version. Defaults to loopback 127.0.0.1:18119 plain HTTP (HTTP_BIND/HTTP_PORT; upstream sample binds all interfaces on 8080); put a TLS reverse proxy in front beyond loopback and set HOST_ADDRESS/SECURE for public use. Data lives in Docker named volumes (huly_v7_elastic/files/cr_data/cr_certs/redpanda) or operator VOLUME_*_PATH dirs; MinIO internal credentials are upstream-hardcoded minioadmin/minioadmin on the private network. Upstream warns its CockroachDB/Redpanda dev settings are not production-ready; v0.7.242 needs no config migration but direct v6->v7 upgrades require the documented backup/restore migration."
+    },
     "artlite": {
       "formula": "artlite",
       "repo": "artlite-project/artlite",
@@ -745,18 +782,6 @@
       "libraries": [],
       "note": "Python OCR model client + zero-extra-dependency web viewer (datalab-to/chandra v0.3.0; code Apache-2.0, model weights AI Pubs OpenRAIL-M and upstream states commercial self-hosting requires a licence). Built from the pinned source tarball: the uv.lock base dependency closure (no-dev, no hf extra) is installed as cp312 wheels into libexec/site-packages with uv --only-binary :all:, the upstream chandra/ package tree is staged under libexec/src/chandra, and three self-locating text launchers (bin/chandra CLI, bin/chandra_app viewer, bin/chandra_vllm container helper) carry baked python/var paths. Standalone relocation (relocate_chandra in pkg/build-standalone.sh) rewrites the python path to python3.12 from PATH and defaults the var tree to <package>/var/chandra-ocr (CHANDRA_VAR overrides); the host must provide CPython 3.12, a system libz.so.1 (Pillow/pypdfium2 NEEDs; the formula points them at brewed zlib-ng-compat for bottle linkage) and the glibc loader. The viewer binds 127.0.0.1:18147 by default (CHANDRA_HOST/CHANDRA_PORT; upstream default 127.0.0.1:8000) and has NO authentication: keep it loopback or front it with a TLS reverse proxy. OCR inference is external: the default vllm method requires a reachable OpenAI-compatible vLLM server configured via VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME in a mode-600 var/chandra-ocr/chandra-ocr.env sourced by the launchers; no model weights, no vLLM server, and no hf extra (torch/torchvision/transformers/accelerate) are packaged. chandra_vllm only launches the upstream Docker/Podman NVIDIA container and needs docker/podman plus an NVIDIA GPU on the host (not usable inside an unprivileged LXC). The viewer GET /info route answers for local health probes without a backend; OCR calls fail until a server is configured."
     },
-    "huly": {
-      "formula": "huly",
-      "repo": "hcengineering/huly-selfhost",
-      "version": "0.7.242",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/huly"
-      ],
-      "libraries": [],
-      "note": "Text-keg Docker Compose wrapper over hcengineering/huly-selfhost v0.7.242 (EPL-2.0): upstream publishes only a 13-service Docker Compose stack (nginx, cockroach, redpanda, minio, elastic, rekoni, transactor, collaborator, account, workspace, front, fulltext, stats) and no native binaries/release assets. The keg stages the pinned upstream compose.yml, .huly.nginx and reference files under share/huly, and bin/huly -> libexec/huly is a script-only launcher (no ELF, no container images bundled). Requires Docker Engine with the Compose v2 plugin and registry network access on the host (Homebrew does not provision a Docker daemon; the ProxmoxVE LXC installer provisions Docker). Standalone relocation (relocate_huly in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/huly (HULY_VAR still overrides); the launcher self-locates share/huly and HULY_ENV_FILE overrides the env path. First init/up generates <state>/huly.env mode 0600 with SECRET, CR_USER_PASSWORD and REDPANDA_ADMIN_PWD preserved across upgrades, and materializes compose.yml + .huly.nginx; the launcher exports HULY_VERSION=v0.7.242 so images match the package version. Defaults to loopback 127.0.0.1:18119 plain HTTP (HTTP_BIND/HTTP_PORT; upstream sample binds all interfaces on 8080); put a TLS reverse proxy in front beyond loopback and set HOST_ADDRESS/SECURE for public use. Data lives in Docker named volumes (huly_v7_elastic/files/cr_data/cr_certs/redpanda) or operator VOLUME_*_PATH dirs; MinIO internal credentials are upstream-hardcoded minioadmin/minioadmin on the private network. Upstream warns its CockroachDB/Redpanda dev settings are not production-ready; v0.7.242 needs no config migration but direct v6->v7 upgrades require the documented backup/restore migration."
-    },
     "koha": {
       "formula": "koha",
       "repo": "Koha-Community/Koha",
@@ -800,30 +825,17 @@
       "libraries": [],
       "note": "Headless C++/Qt6 MythTV backend suite built from the pinned v36.0 source tarball (upstream publishes no GitHub release assets; ENABLE_FRONTEND=OFF, MYTH_BUILD_PLUGINS=OFF, bindings/BD-J/QtWebEngine/VAAPI/VDPAU/NVDEC/X11/Wayland/DRM/audio-off, Vulkan rendering off with Qt's Vulkan interface still linked as libvulkan). Self-locating shell wrappers in bin/ exec the compiled ELFs under libexec/mythtv/bin/ (the builder inventories and $ORIGIN-rewrites every ELF and lib/libmyth*.so); standalone relocation (relocate_mythtv in pkg/build-standalone.sh) rewrites the launcher's baked etc/mythtv and var/mythtv defaults to <package>-relative paths. The host loader path must provide Qt6 (Core, Gui, Widgets, Network, OpenGL, Sql plus the QMYSQL/QMARIADB SQL driver plugin, Xml, DBus, Test), libmariadb, libzip, taglib, libexiv2, libudfread, libbluray, libsamplerate, SoundTouch, lame, libass, libgnutls, libxml2, freetype/fontconfig, libcrypto, libvulkan, xz/liblzma and the embedded FFmpeg codec dependencies (x264, x265, aom, dav1d, bzip2, lame); no Qt or external runtime libraries are bundled. Requires an external MySQL/MariaDB server with time-zone tables loaded and operator credentials in etc/mythtv/config.xml (copied from share/mythtv/config.xml; first start initializes the mythconverg schema); tuner hardware/XMLTV/storage paths are operator-configured. Defaults to loopback 127.0.0.1:18146 HTTP status/services API plus internal Myth protocol 127.0.0.1:18147 (MYTHTV_HOST/MYTHTV_PORT/MYTHTV_PROTOCOL_PORT overridable); check GET /Status/GetStatus, front public use with a TLS reverse proxy."
     },
-    "pipped": {
-      "formula": "pipped",
-      "repo": "TeamPiped/Piped-Backend",
-      "version": "1.0.20260529230331-git6d0ad06",
+    "web-opendronemap": {
+      "formula": "web-opendronemap",
+      "repo": "WebODM/WebODM",
+      "version": "4.1.1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
-        "bin/pipped"
+        "bin/web-opendronemap"
       ],
       "libraries": [],
-      "note": "Privacy-friendly YouTube frontend (TeamPiped/Piped + Piped-Backend + piped-proxy + bg-helper-server at pinned commits; upstream publishes no releases or binaries, only rolling :latest Docker images) built from source following the upstream Dockerfiles: Java 21 backend shadowJar (Gradle wrapper), Vue/Vite frontend built with pnpm (VITE_PIPED_API and VITE_PIPED_PROXY baked as placeholder tokens the launcher rewrites to PIPPED_API_URL/PIPPED_PROXY_URL per install in a var copy), Rust piped-proxy (cargo install --locked), and the Bun bg-helper bundle (upstream hardcoded 0.0.0.0:3000 listen patched at build to loopback BG_HELPER_PORT). One launcher supervises all four plus an nginx router mirroring upstream's AIO host topology (frontend/API/proxy hostnames on one loopback port). PostgreSQL is required and external (Liquibase migrations run at backend startup; edit the copied config.properties). Relocation (relocate_pipped in pkg/build-standalone.sh) rewrites the baked java/bun/nginx paths to PATH names (host must provide OpenJDK 21+, Bun and nginx) and defaults var/config to <package>/var/pipped; the backend's internal PORT (default 18259) binds all interfaces upstream-side, so restrict it with a host firewall. Ports: tap-facing nginx 127.0.0.1:18158 (PIPPED_HOST/PIPPED_PORT), internal proxy 127.0.0.1:18260, bg-helper 127.0.0.1:18261. The Rust proxy is the only ELF payload (system libraries only; $ORIGIN rpath in the standalone tarball)."
-    },
-    "brave-sync-server": {
-      "formula": "brave-sync-server",
-      "repo": "brave/go-sync",
-      "version": "0.1.21.20261106223504-git76745a6",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/brave-sync-server",
-        "libexec/brave-sync-server.real"
-      ],
-      "libraries": [],
-      "note": "Brave Sync Server v2 (brave/go-sync, MPL-2.0) built from the pinned master commit 76745a639255 (2026-11-06, go.mod Go 1.25; upstream publishes no release binary assets and its latest tag v0.1.21 is from 2023) with CGO_ENABLED=0 as a statically linked Go ELF, mirroring the upstream Dockerfile's go build and server.version/commit ldflags. The formula patches the single hardcoded listener line in server/server.go (port := \":8295\", all interfaces, no env knob) to honor GOSYNC_LISTEN_ADDR (defaulting to upstream ':8295'); the self-locating text launcher ships in libexec/brave-sync-server with bin/brave-sync-server as the symlink, defaults to loopback 127.0.0.1:18110 via BRAVE_SYNC_SERVER_HOST/BRAVE_SYNC_SERVER_PORT (or GOSYNC_LISTEN_ADDR), seeds the mode-0600 env file under <package>/var/brave-sync-server/brave-sync-server.env from the pkgshare sample on first start only, and provides read-only --help/--version. Standalone relocation (relocate_brave_sync_server in pkg/build-standalone.sh) rewrites the baked var default to <package>/var/brave-sync-server and creates the staged var directory. No ROCm/GPU libraries; the static binary needs no host dynamic libraries. Requires external DynamoDB (AWS_ENDPOINT/AWS_REGION/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY + TABLE_NAME, table schema schema/dynamodb/table.json with ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL comma-separated host:port list, no AUTH; ENV=local for standalone client), both unbundled; the server speaks plain HTTP and has no admin UI or default credentials (Brave clients sign their own ed25519 tokens)."
+      "note": "Django 5.2/Celery WebODM v4.1.1 web application built from the pinned v4.1.1 source tarball mirroring the upstream Dockerfile frontend/plugin stages (npm install + webpack --mode production, core plugin JSX bundles, pinned WebODM v4.0.1 webxr-input-profiles asset; root node_modules removed from the keg). Text launcher (bin/web-opendronemap -> libexec/web-opendronemap) has no baked Python/Node packages: first run or `web-opendronemap setup` creates a private CPython 3.14 venv under <package>/var/webopendronemap/venv (WEBODM_VAR overrides) and copies the source to <var>/app, installs pinned requirements.txt with rasterio/pyproj built against system GDAL/PROJ plus matching gdal[numpy], and runs collectstatic; persistent media lives under <var>/media. Standalone relocation (relocate_web_opendronemap in pkg/build-standalone.sh) rewrites the baked python/nginx/proj-data/var paths to python3.14/nginx on PATH, empty PROJ_DATA fallback (/usr/share/proj) and <package>/var/webopendronemap. Defaults to 127.0.0.1:18145 (WEBODM_HOST/WEBODM_PORT) with nginx proxying Gunicorn over a private Unix socket; external PostgreSQL 18, Redis/Valkey (WO_BROKER) and an ODX/NodeODX processing node are required (none bundled; WO_DEFAULT_NODES defaults 0) and required env (WO_DATABASE_HOST/NAME/USER/PASSWORD, WO_SECRET_KEY, WO_BROKER) is operator-supplied, never seeded. Entwine is not packaged (point-cloud EPT tiling unavailable; the brew pdal dependency covers export/splat conversion); ffmpeg (video), splat-tools and cnxt are host-supplied optional tools; first-run runtime needs network, a C++ compiler and GDAL/PROJ development headers (gdal-config)."
     }
   }
 }
