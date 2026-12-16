@@ -1053,7 +1053,7 @@
       "branch": "master",
       "track": "commit",
       "timeout_minutes": 60,
-      "formula_sha256": "d0c4195b75fcd73d952acabea9f4e1c96045d73361583f4a62cacf81f6bca726",
+      "formula_sha256": "92d970a58a82777ea8edded73592547e769c7cbc783222d46f6c27eea42b1acf",
       "variants": {
         "cpu": {
           "status": "enabled",

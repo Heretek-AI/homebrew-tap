@@ -216,30 +216,39 @@ class MermaidLiveEditor < Formula
       # and fail to start. Absolute defaults are unchanged.
       run_dir="$(cd "$run_dir" && pwd -P)"
       cp "$MERMAID_LIVE_EDITOR_LIBEXEC/nginx-mime.types" "$run_dir/mime.types"
+      # Escape path values for the rendered nginx.conf: a quote or
+      # backslash in MERMAID_LIVE_EDITOR_VAR (or in an install prefix)
+      # would otherwise terminate the quoted nginx token early and
+      # nginx would reject the following characters. Backslashes are
+      # escaped first, then quotes.
+      nginx_run_dir="${run_dir//\\/\\\\}"
+      nginx_run_dir="${nginx_run_dir//\"/\\\"}"
+      nginx_libexec="${MERMAID_LIVE_EDITOR_LIBEXEC//\\/\\\\}"
+      nginx_libexec="${nginx_libexec//\"/\\\"}"
       # Rendered on every launch from the current env, so host/port
       # overrides take effect on the next (re)start, with upstream's
       # nginx.conf semantics (static root, index.html fallback for
       # client-side routes). Path values are quoted so install
       # prefixes containing spaces stay valid.
       cat > "$run_dir/nginx.conf" <<EOF
-      pid "$run_dir/nginx.pid";
-      error_log "$run_dir/logs/error.log";
+      pid "$nginx_run_dir/nginx.pid";
+      error_log "$nginx_run_dir/logs/error.log";
       worker_processes 1;
       events { worker_connections 1024; }
       http {
-          access_log "$run_dir/logs/access.log";
-          client_body_temp_path "$run_dir/tmp/client_body";
-          proxy_temp_path "$run_dir/tmp/proxy";
-          fastcgi_temp_path "$run_dir/tmp/fastcgi";
-          uwsgi_temp_path "$run_dir/tmp/uwsgi";
-          scgi_temp_path "$run_dir/tmp/scgi";
-          include "$run_dir/mime.types";
+          access_log "$nginx_run_dir/logs/access.log";
+          client_body_temp_path "$nginx_run_dir/tmp/client_body";
+          proxy_temp_path "$nginx_run_dir/tmp/proxy";
+          fastcgi_temp_path "$nginx_run_dir/tmp/fastcgi";
+          uwsgi_temp_path "$nginx_run_dir/tmp/uwsgi";
+          scgi_temp_path "$nginx_run_dir/tmp/scgi";
+          include "$nginx_run_dir/mime.types";
           default_type application/octet-stream;
           sendfile on;
           server {
               listen ${MERMAID_LIVE_EDITOR_HOST}:${MERMAID_LIVE_EDITOR_PORT};
               server_name localhost;
-              root "$MERMAID_LIVE_EDITOR_LIBEXEC/site";
+              root "$nginx_libexec/site";
               index index.html;
               location / { try_files \$uri /index.html; }
           }
@@ -453,6 +462,27 @@ class MermaidLiveEditor < Formula
     )
     assert_match "-c #{rel_run_dir}/nginx.conf -p #{rel_run_dir}", rel_output
     assert_match "listen 127.0.0.1:18029;", rel_output
+
+    # Path values rendered into nginx.conf are quoted: a quote or
+    # backslash in MERMAID_LIVE_EDITOR_VAR must be escaped, or nginx
+    # closes the quoted token at the quote and rejects the rest of
+    # the path. The real nginx binary (a runtime dependency) must
+    # accept the rendered configuration.
+    quoted_var = testpath/'stub-var"quo\\te'
+    quoted_output = shell_output(
+      "MERMAID_LIVE_EDITOR_VAR='#{quoted_var}' #{stub_launcher} 2>&1",
+    )
+    quoted_run_dir = File.realpath((quoted_var/"run/nginx").to_s)
+    escaped_run_dir = quoted_run_dir.gsub("\\") { "\\\\" }.gsub("\"") { "\\\"" }
+    assert_match "pid \"#{escaped_run_dir}/nginx.pid\";", quoted_output
+    assert_match "listen 127.0.0.1:18029;", quoted_output
+    conf_path = (quoted_var/"run/nginx/nginx.conf").to_s
+    real_nginx = (formula_opt_bin("nginx")/"nginx").to_s
+    nginx_test_output = shell_output(
+      "#{real_nginx} -t -c '#{conf_path}' " \
+      "-p '#{quoted_run_dir}' -g 'daemon off;' 2>&1",
+    )
+    assert_match "syntax is ok", nginx_test_output
 
     # 4. Service wiring and baked-integration honesty stay documented
     # in caveats: loopback tap port, the external renderer/Kroki
