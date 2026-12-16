@@ -195,7 +195,7 @@ class Taggarr < Formula
       #{var}/log/taggarr.log.
 
       The stable daemon binds no network port (upstream's Docker image
-      exposes none); tap port 18042 is reserved in
+      exposes none); tap port = 18042 is reserved in
       scripts/port_registry.json for a future stabilized web UI.
       Upstream's beta UI release 0.6.1b is intentionally not packaged
       here: it binds 0.0.0.0 with no host knob, so it cannot be
