@@ -544,6 +544,20 @@ pgbackweb
 
 The UI listens on `127.0.0.1:18015` via the brew service (`PBW_LISTEN_HOST`/`PBW_LISTEN_PORT`); upstream's default is `0.0.0.0:8085`. Two environment variables are required before the service can start (`PBW_ENCRYPTION_KEY`, `PBW_POSTGRES_CONN_STRING`); optional variables are `PBW_PATH_PREFIX` and `TZ`. Backups shell out to the Debian `psql`/`pg_dump` clients at the hardcoded `/usr/lib/postgresql/<major>/bin/` paths (PostgreSQL 13–18) with no PATH/env lookup, so Homebrew's `postgresql`/`postgresql@<major>` clients do not satisfy them: on Linux install the matching `postgresql-client-<major>` packages, and on macOS those paths cannot be populated under the sealed system volume, so backup/restore execution is unsupported there until upstream makes the client path configurable. Remote restores also exec `wget`/`unzip`, and migrations are applied with `goose`; all three are declared runtime dependencies. The pinned migrations ship in the keg at `share/pgbackweb/migrations` (`goose -dir <prefix>/share/pgbackweb/migrations postgres "$PBW_POSTGRES_CONN_STRING" up`). Local destinations write to the fixed `/backups` directory with no relocation knob: on Linux link it once to `$(brew --prefix)/var/pgbackweb/backups` (`sudo ln -s ... /backups`), while on macOS create it with sufficient privilege or use S3 destinations only. The standalone package (`pgbackweb-0.5.2-linux-x86_64.tar.zst`) carries the same binaries with `$ORIGIN` RPATHs for root consumption inside LXCs.
 
+### photoview
+
+**Upstream:** [photoview/photoview](https://github.com/photoview/photoview)
+**Purpose:** Photo and video gallery for self-hosted personal servers (Go API + Vite/React UI), with face detection/recognition, EXIF data and map features.
+**Platforms/backends:** Linux + macOS, CPU only. Upstream publishes no binary release assets (only Docker images), so the formula builds both stages from the pinned `v2.4.0` source tarball, mirroring upstream's Dockerfile: `npm ci --omit=dev --ignore-scripts` + `npm run build -- --base=/` for `ui/` with `node@24`, then a CGO `go build` of `api/` with go-face/dlib face detection and HEIC/AVIF decoding via the brewed `libheif`.
+**Options:** None.
+**Commands:** `photoview` (API server; serves the built UI when `PHOTOVIEW_SERVE_UI=1`).
+
+```bash
+brew services start heretek-ai/tap/photoview
+```
+
+The service defaults to a self-contained SQLite database at `$(brew --prefix)/var/photoview/photoview.db` (`PHOTOVIEW_DATABASE_DRIVER=sqlite`; upstream AutoMigrate creates the schema on first start), with face-recognition models shipped in the keg at `share/photoview/models` (`PHOTOVIEW_FACE_RECOGNITION_MODELS_PATH`) and the built UI at `share/photoview/dist` (`PHOTOVIEW_UI_PATH`, `PHOTOVIEW_SERVE_UI=1`). The service sets `PHOTOVIEW_LISTEN_PORT=18054`, but upstream passes only the port to `http.ListenAndServe`, so the port always binds all interfaces (`0.0.0.0`) regardless of `PHOTOVIEW_LISTEN_IP`, which only composes URLs/logging: do not expose it raw to the internet — front it with a TLS reverse proxy and/or a host firewall. Complete the initial-setup wizard in the UI on first start to create the admin account bound to a root photo path readable by the service user. `ffmpeg`/`ffprobe` (video encoding, thumbnails and metadata) and `exiftool` (EXIF parsing) are declared runtime dependencies resolved by name from the service PATH; `darktable-cli` is not bundled (RAW processing degrades gracefully without it — install the `darktable` formula separately to enable it, or set `PHOTOVIEW_DISABLE_RAW_PROCESSING=1`). For PostgreSQL/MySQL overrides and the per-service environment file, see `brew info heretek-ai/tap/photoview` caveats. The media cache lives under `var/photoview/media-cache`; back that tree up together with the SQLite database.
+
 ### rtorrent
 
 **Upstream:** [rakshasa/rtorrent](https://github.com/rakshasa/rtorrent)

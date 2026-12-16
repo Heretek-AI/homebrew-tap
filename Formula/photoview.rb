@@ -18,6 +18,12 @@ class Photoview < Formula
   # Upstream's Dockerfile builds the UI with node:18; node@18 is no longer
   # in homebrew-core, and the pinned Vite 2 build is verified with node@24.
   depends_on "node@24" => :build
+  # The pinned libheif Go binding resolves its cgo flags via `pkg-config`
+  # at build/cgo time (blank-imported HEIC/AVIF registration); declare it
+  # so the bottle builders, which do not put the prefix bin on PATH,
+  # provide it. Local dev machines happen to have it linked already,
+  # which masked this until CI (both bottle jobs failed on it).
+  depends_on "pkgconf" => :build
   # go-face links dlib/openblas/lapack/jpeg-turbo and the blank-imported
   # libheif Go binding registers HEIC/AVIF decoding, so all five are
   # runtime dependencies of the CGO binary (upstream's Docker build stage
@@ -66,15 +72,19 @@ class Photoview < Formula
     cd "api" do
       system "go", "mod", "download"
 
-      mod_cache = Pathname(Utils.safe_popen_read("go", "env", "GOMODCACHE").strip)
-
       # Patch the downloaded go-face module in the module cache, as
       # upstream's Dockerfile does with sed: drop -march=native so bottles
       # stay portable, and link -lopenblas instead of -lcblas (Homebrew's
-      # openblas ships libblas/liblapack but no libcblas).
-      face_go = Dir[mod_cache/"github.com/!kagami/go-face@*/face.go"].first
-      odie "go-face module not found in #{mod_cache}" if face_go.blank?
-      face_go = Pathname(face_go)
+      # openblas ships libblas/liblapack but no libcblas). Resolve the
+      # module directory the build actually selects (a glob .first could
+      # pick a stale cached version when several versions are present).
+      face_dir = Pathname(Utils.safe_popen_read(
+        "go", "list", "-m", "-f", "{{.Dir}}",
+        "github.com/Kagami/go-face"
+      ).strip)
+      odie "go-face module directory not found" if face_dir.blank? || !face_dir.directory?
+
+      face_go = face_dir/"face.go"
       face_go.chmod 0644
       # Rewrite in place (no sibling temp file: Go extracts modules into
       # 0555 directories, and the shared module cache may already carry
@@ -86,9 +96,13 @@ class Photoview < Formula
       # which current cgo rejects now that C enum typedefs are distinct
       # types. Cast to the C enum types instead; the symbols and values
       # are unchanged against the brewed libheif.
-      heif_go = Dir[mod_cache/"github.com/strukturag/libheif@*/go/heif/heif.go"].first
-      odie "libheif Go binding not found in #{mod_cache}" if heif_go.blank?
-      heif_go = Pathname(heif_go)
+      heif_module_dir = Pathname(Utils.safe_popen_read(
+        "go", "list", "-m", "-f", "{{.Dir}}",
+        "github.com/strukturag/libheif"
+      ).strip)
+      odie "libheif Go module directory not found" if heif_module_dir.blank? || !heif_module_dir.directory?
+
+      heif_go = heif_module_dir/"go/heif/heif.go"
       heif_go.chmod 0644
       File.write(heif_go, heif_go.read
         .gsub("uint32(compression)", "C.heif_compression_format(compression)")
