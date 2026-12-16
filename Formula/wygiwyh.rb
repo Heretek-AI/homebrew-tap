@@ -160,8 +160,9 @@ class Wygiwyh < Formula
         --help, -h    show this help
         --version     print the package and upstream version
 
-      Required environment (see formula caveats; for brew services they
-      come from the wygiwyh.env service env file):
+      Required environment (see formula caveats; for brew services secrets
+      come from the owner-only wygiwyh.secrets file and other settings from
+      the wygiwyh.env service env file):
         SECRET_KEY               Django secret key (openssl rand -hex 32)
         SQL_DATABASE             PostgreSQL database name
         SQL_USER                 PostgreSQL role
@@ -171,6 +172,7 @@ class Wygiwyh < Formula
       Optional:
         WYGIWYH_HOST (default 127.0.0.1), WYGIWYH_PORT (default 18116),
         WYGIWYH_VAR (state dir, default var/wygiwyh),
+        WYGIWYH_SECRETS_FILE (override secrets file path),
         WYGIWYH_ATTACHMENT_MEDIA_ROOT (default <var>/attachments),
         IMPORT_TEMP_ROOT (default <var>/temp), CACHE_ROOT (default <var>/cache),
         DJANGO_ALLOWED_HOSTS, URL (CSRF trusted origins), HTTPS_ENABLED,
@@ -214,6 +216,64 @@ class Wygiwyh < Formula
       if [[ ! "$WYGIWYH_HOST" =~ ^[A-Za-z0-9.:-]+$ ]]; then
         printf 'wygiwyh: invalid WYGIWYH_HOST: %s\n' "$WYGIWYH_HOST" >&2
         exit 1
+      fi
+
+      # Homebrew merges services/wygiwyh.env into a mode-0644 systemd
+      # unit, so secrets live in a separate owner-only file that the
+      # launcher reads itself at runtime. Direct environment variables
+      # still work for standalone use.
+      wygiwyh_config_home() {
+        if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+          printf '%s/homebrew\n' "$XDG_CONFIG_HOME"
+        elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
+          printf '%s/homebrew\n' "$HOMEBREW_XDG_CONFIG_HOME"
+        else
+          printf '%s/.homebrew\n' "${HOME:-}"
+        fi
+      }
+
+      wygiwyh_load_secrets() {
+        local file="$1" line key value perms mode owner
+        if [[ -L "$file" || ! -f "$file" || ! -r "$file" ]]; then
+          printf 'wygiwyh: secrets file must be a readable regular file: %s\n' "$file" >&2
+          exit 1
+        fi
+        perms="$(stat -c '%a %u' -- "$file")"
+        mode="${perms%% *}"
+        owner="${perms##* }"
+        if [[ "$owner" != "${EUID:-$(id -u)}" ]]; then
+          printf 'wygiwyh: secrets file must be owned by the current user: %s\n' "$file" >&2
+          exit 1
+        fi
+        if (( 8#$mode & 077 )); then
+          printf 'wygiwyh: secrets file must be owner-only (mode 0600): %s\n' "$file" >&2
+          exit 1
+        fi
+        while IFS= read -r line || [[ -n "$line" ]]; do
+          line="${line%$'\r'}"
+          if [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]]; then
+            continue
+          fi
+          if [[ ! "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            printf 'wygiwyh: invalid line in secrets file %s: expected KEY=value\n' "$file" >&2
+            exit 1
+          fi
+          key="${BASH_REMATCH[1]}"
+          value="${BASH_REMATCH[2]}"
+          if [[ -z "${!key:-}" ]]; then
+            declare -gx "$key=$value"
+          fi
+        done < "$file"
+      }
+
+      wygiwyh_secrets_file="${WYGIWYH_SECRETS_FILE:-}"
+      if [[ -n "$wygiwyh_secrets_file" ]]; then
+        wygiwyh_load_secrets "$wygiwyh_secrets_file"
+      else
+        wygiwyh_secrets_file="$(wygiwyh_config_home)/services/wygiwyh.secrets"
+        if [[ -e "$wygiwyh_secrets_file" || -L "$wygiwyh_secrets_file" ]]; then
+          wygiwyh_load_secrets "$wygiwyh_secrets_file"
+        fi
       fi
 
       missing=0
@@ -296,6 +356,14 @@ class Wygiwyh < Formula
       wait -n "$web_pid" "$worker_pid"
       rc=$?
       set -e
+      # An unexpected clean exit would leave the supervised service stopped
+      # (Homebrew renders keep_alive true as Restart=on-failure), so report it
+      # as a failure while preserving nonzero child statuses. Explicit
+      # TERM/INT stops exit through the traps above before reaching here.
+      if ((rc == 0)); then
+        printf 'wygiwyh: child process exited unexpectedly with status 0\n' >&2
+        rc=1
+      fi
       kill "$web_pid" "$worker_pid" 2>/dev/null || true
       wait "$web_pid" 2>/dev/null || true
       wait "$worker_pid" 2>/dev/null || true
@@ -334,11 +402,15 @@ class Wygiwyh < Formula
       WYGIWYH is a Django web app with a Vite frontend and a procrastinate
       background worker. PostgreSQL is external and not bundled: provision
       a database and role first (upstream's compose uses postgres:15/16),
-      then supply the required variables through the per-service
+      then supply non-secret settings through the per-service
       wygiwyh.env environment file that `brew services` reads on every
-      (re)start (Homebrew 6.0.15+; it persists across upgrades). Never
-      commit them to this formula's `environment_variables`. Resolve the
-      config home the way brew does (XDG vars win over ~/.homebrew):
+      (re)start (Homebrew 6.0.15+; it persists across upgrades), and keep
+      SECRET_KEY, SQL_PASSWORD (and optional ADMIN_PASSWORD) in a separate
+      owner-only wygiwyh.secrets file that the launcher reads at runtime.
+      Never put secrets in wygiwyh.env or this formula's
+      `environment_variables`: Homebrew merges wygiwyh.env into the
+      generated systemd unit mode 0644. Resolve the config home the way
+      brew does (XDG vars win over ~/.homebrew):
         if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
           config_home="$XDG_CONFIG_HOME/homebrew"
         elif [[ -n "${HOMEBREW_XDG_CONFIG_HOME:-}" ]]; then
@@ -347,15 +419,21 @@ class Wygiwyh < Formula
           config_home="$HOME/.homebrew"
         fi
         env_file="$config_home/services/wygiwyh.env"
+        secrets_file="$config_home/services/wygiwyh.secrets"
         mkdir -p "$(dirname -- "$env_file")"
-        touch "$env_file" && chmod 600 "$env_file"
+        touch "$env_file" "$secrets_file"
+        chmod 600 "$env_file" "$secrets_file"
         $EDITOR "$env_file"
-      Add one KEY=value line per variable (no quotes). Required:
+        $EDITOR "$secrets_file"
+      Add one KEY=value line per variable (no quotes) to wygiwyh.secrets:
         SECRET_KEY       Django secret key; generate once with
                          `openssl rand -hex 32` and keep it stable
+        SQL_PASSWORD     PostgreSQL password for the SQL_USER role
+        ADMIN_PASSWORD   optional first-run superuser password (remove
+                         after the first successful login)
+      Add non-secret settings to wygiwyh.env. Required there:
         SQL_DATABASE     PostgreSQL database name (e.g. wygiwyh)
         SQL_USER         PostgreSQL role (e.g. wygiwyh)
-        SQL_PASSWORD     PostgreSQL password for that role
       Optional (defaults in parentheses): SQL_HOST (127.0.0.1), SQL_PORT
       (5432), WYGIWYH_HOST (127.0.0.1), WYGIWYH_PORT (18116), URL (CSRF
       trusted origins, e.g. https://finance.example.com for a public TLS
@@ -367,9 +445,12 @@ class Wygiwyh < Formula
       ENABLE_SOFT_DELETE (false), plus the OIDC_* / MCP_* settings from the
       pristine upstream sample installed at #{pkgshare}/.env.example.
       Homebrew skips an env file that is group- or world-writable (hence
-      600 above) and merges it into the generated systemd unit mode 0644
-      on Linux, so keep real secrets out of multi-user hosts or run
-      `wygiwyh` directly with the variables in your own shell.
+      600 above) and merges wygiwyh.env into the generated systemd unit
+      mode 0644 on Linux, so secrets never belong there. The launcher
+      enforces that wygiwyh.secrets (or WYGIWYH_SECRETS_FILE) is a
+      regular file owned by the service user with no group/other
+      permissions (mode 0600). Standalone users can still export all
+      required variables directly in their own shell.
 
       The launcher performs upstream's single-container startup steps on
       every service start: `manage.py migrate --noinput`, `setup_users`
@@ -463,6 +544,8 @@ class Wygiwyh < Formula
 
     output = shell_output(
       "env -u SECRET_KEY -u SQL_DATABASE -u SQL_USER -u SQL_PASSWORD " \
+      "-u WYGIWYH_SECRETS_FILE HOME=#{testpath} " \
+      "XDG_CONFIG_HOME=#{testpath}/xdg " \
       "#{bin}/wygiwyh 2>&1",
       1,
     )
@@ -476,6 +559,8 @@ class Wygiwyh < Formula
     assert_match "0700", caveats
     assert_match "AGPL-3.0-only", caveats
     assert_match "0644", caveats
+    assert_match "wygiwyh.secrets", caveats
+    assert_match "WYGIWYH_SECRETS_FILE", caveats
 
     # The generated unit carries only the loopback bind, state path and
     # PATH; no database password or secret is baked into it.
