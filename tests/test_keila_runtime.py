@@ -54,7 +54,7 @@ class TestKeilaRuntime(unittest.TestCase):
         # Stub release binary: records argv + cwd for assertions.
         stub = cls.app / "bin" / "keila"
         stub.write_text(
-            '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}"\n',
+            '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s rcookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}" "${RELEASE_COOKIE:-}"\n',
             encoding="utf-8",
         )
         stub.chmod(0o755)
@@ -77,7 +77,7 @@ class TestKeilaRuntime(unittest.TestCase):
         env = {
             k: v
             for k, v in __import__("os").environ.items()
-            if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE")
+            if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
         }
         env["KEILA_TEST_MARKER"] = "1"
         if extra_env:
@@ -163,17 +163,28 @@ class TestKeilaRuntime(unittest.TestCase):
     def test_per_install_erlang_cookie(self) -> None:
         # CodeRabbit PR #207: no shared releases/COOKIE may ship; the
         # launcher generates a stable mode-600 per-install cookie
-        # under var and exports it as ERLANG_COOKIE.
+        # under var and exports it as ERLANG_COOKIE. Regression (bottle
+        # run 49714468147): the upstream release script reads
+        # RELEASE_COOKIE (catting the deleted releases/COOKIE and
+        # exiting 1 under set -e when unset), so the launcher must
+        # export RELEASE_COOKIE too, fed by a preset ERLANG_COOKIE.
         cookie_file = Path(self.temp.name) / "var" / "keila" / ".erlang.cookie"
         res1 = self.run_launcher("start")
         cookie1 = self._field(res1.stdout, "cookie")
         self.assertTrue(cookie1)
+        self.assertEqual(self._field(res1.stdout, "rcookie"), cookie1)
         self.assertEqual(cookie_file.read_text(encoding="utf-8").strip(), cookie1)
         self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
         res2 = self.run_launcher("start")
         self.assertEqual(self._field(res2.stdout, "cookie"), cookie1)
         res3 = self.run_launcher("start", extra_env={"ERLANG_COOKIE": "preset-cookie"})
         self.assertEqual(self._field(res3.stdout, "cookie"), "preset-cookie")
+        self.assertEqual(self._field(res3.stdout, "rcookie"), "preset-cookie")
+        res4 = self.run_launcher(
+            "start", extra_env={"RELEASE_COOKIE": "release-preset"}
+        )
+        self.assertEqual(self._field(res4.stdout, "rcookie"), "release-preset")
+        self.assertEqual(self._field(res4.stdout, "cookie"), "release-preset")
 
     def test_help_and_version_create_no_state(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -223,7 +234,7 @@ class TestKeilaRuntime(unittest.TestCase):
             (app / "bin").mkdir(parents=True)
             stub = app / "bin" / "keila"
             stub.write_text(
-                '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}"\n',
+                '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s rcookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}" "${RELEASE_COOKIE:-}"\n',
                 encoding="utf-8",
             )
             stub.chmod(0o755)
@@ -244,7 +255,7 @@ class TestKeilaRuntime(unittest.TestCase):
                 env={
                     k: v
                     for k, v in __import__("os").environ.items()
-                    if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE")
+                    if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE")
                 },
             )
             self.assertEqual(res.returncode, 0, res.stderr)
@@ -255,6 +266,10 @@ class TestKeilaRuntime(unittest.TestCase):
             cookie_file = prefix / "var" / "keila" / ".erlang.cookie"
             self.assertEqual(
                 cookie_file.read_text(encoding="utf-8").strip(),
+                self._field(res.stdout, "cookie"),
+            )
+            self.assertEqual(
+                self._field(res.stdout, "rcookie"),
                 self._field(res.stdout, "cookie"),
             )
             self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
