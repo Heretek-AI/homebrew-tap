@@ -30,22 +30,29 @@ class TestClassifyChangedFormulae(unittest.TestCase):
             os.chdir(directory)
             (Path("Formula")).mkdir()
             (Path("Formula") / "added.rb").write_text("class Added < Formula\nend\n")
-            diff = "Formula/added.rb\nFormula/removed.rb\n"
+            (Path("Formula") / "modified.rb").write_text(
+                "class Modified < Formula\nend\n"
+            )
+            diff = (
+                "A\tFormula/added.rb\nM\tFormula/modified.rb\nD\tFormula/removed.rb\n"
+            )
             with mock.patch.object(
                 classifier.subprocess, "check_output", return_value=diff
             ):
                 self.assertEqual(
-                    classifier.git_changed_formulae("base", "head"), ["added"]
+                    classifier.git_changed_formulae("base", "head"),
+                    ["added", "modified"],
                 )
+                added, deleted = classifier.git_added_deleted_formulae("base", "head")
+                self.assertEqual(added, ["added"])
+                self.assertEqual(deleted, ["removed"])
 
     def test_missing_formula_is_skipped(self) -> None:
         self.assertEqual(classifier.classify(["missing-formula"], "stx-halo"), [])
 
     def test_prebuilt_rocm_formulae_route_to_stx_halo(self) -> None:
         self.assertEqual(classifier.classify(["hipfire"], "stx-halo"), ["hipfire"])
-        self.assertEqual(
-            classifier.classify(["hipfire"], "hosted-rocm"), ["hipfire"]
-        )
+        self.assertEqual(classifier.classify(["hipfire"], "hosted-rocm"), ["hipfire"])
         self.assertEqual(classifier.classify(["hipfire"], "hosted-linux"), [])
         self.assertEqual(classifier.classify(["hipfire"], "hosted-cuda"), [])
 

@@ -60,29 +60,93 @@ HOSTED_LINUX_FORMULAE = frozenset({"cuda-runtime"})
 ROCM_LINUX_MACOS_FORMULAE = frozenset({"stable-diffusion-cpp"})
 
 
-def git_changed_formulae(base: str, head: str) -> list[str]:
-    """Return formula names touched between *base* and *head*."""
+def git_diff_name_status(base: str, head: str) -> list[tuple[str, str]]:
+    """Return ``(status, name)`` pairs for ``Formula/*.rb`` in the diff.
+
+    Uses ``--name-status`` so deleted formulae are not silently dropped:
+    callers need the added/deleted sets for ``brew test-bot``
+    (``--added-formulae`` triggers the ``--new`` audit tier and
+    ``--deleted-formulae`` triggers the ``brew uses`` check).
+    """
     try:
         output = subprocess.check_output(
-            ["git", "diff", "--name-only", f"{base}...{head}", "--", "Formula/"],
+            [
+                "git",
+                "diff",
+                "--name-status",
+                "--no-renames",
+                f"{base}...{head}",
+                "--",
+                "Formula/",
+            ],
             text=True,
             stderr=subprocess.DEVNULL,
         )
     except subprocess.CalledProcessError:
         output = subprocess.check_output(
-            ["git", "diff", "--name-only", base, head, "--", "Formula/"],
+            [
+                "git",
+                "diff",
+                "--name-status",
+                "--no-renames",
+                base,
+                head,
+                "--",
+                "Formula/",
+            ],
             text=True,
             stderr=subprocess.DEVNULL,
         )
-    names = []
+    pairs = []
     for line in output.splitlines():
-        path = Path(line)
+        status, _, filename = line.partition("\t")
+        path = Path(filename.strip())
         if path.parent != FORMULA_DIR or path.suffix != ".rb":
             continue
-        # Deleted formulae appear in the diff but cannot be read or built.
-        if (FORMULA_DIR / path.name).is_file():
-            names.append(path.stem)
+        pairs.append((status.strip().upper()[:1], path.stem))
+    return pairs
+
+
+def git_changed_formulae(base: str, head: str) -> list[str]:
+    """Return formula names touched between *base* and *head*.
+
+    Deleted formulae are excluded: they cannot be read or built. Use
+    :func:`git_added_deleted_formulae` for the test-bot added/deleted sets.
+    """
+    return _present_names(git_diff_name_status(base, head))
+
+
+def _present_names(pairs: list[tuple[str, str]]) -> list[str]:
+    names = []
+    for status, name in pairs:
+        if status != "D" and (FORMULA_DIR / f"{name}.rb").is_file():
+            names.append(name)
     return sorted(set(names))
+
+
+def git_added_deleted_formulae(base: str, head: str) -> tuple[list[str], list[str]]:
+    """Return ``(added, deleted)`` formula names between *base* and *head*.
+
+    ``added`` is restricted to formulae present on disk (a rename shows up
+    as a delete plus an add of the new name); ``deleted`` lists names whose
+    file is gone.
+    """
+    pairs = git_diff_name_status(base, head)
+    added = sorted(
+        {
+            name
+            for status, name in pairs
+            if status == "A" and (FORMULA_DIR / f"{name}.rb").is_file()
+        }
+    )
+    deleted = sorted(
+        {
+            name
+            for status, name in pairs
+            if status == "D" and not (FORMULA_DIR / f"{name}.rb").is_file()
+        }
+    )
+    return added, deleted
 
 
 def all_formulae() -> list[str]:
@@ -260,7 +324,14 @@ def build_matrix_entries(names: list[str], runner: str) -> list[dict]:
     return entries
 
 
-def emit(names: list[str], fmt: str = "csv", runner: str = "") -> None:
+def emit(
+    names: list[str],
+    fmt: str = "csv",
+    runner: str = "",
+    *,
+    added: list[str] | None = None,
+    deleted: list[str] | None = None,
+) -> None:
     if fmt == "matrix":
         value = json.dumps(build_matrix_entries(names, runner))
     elif fmt == "json":
@@ -273,6 +344,10 @@ def emit(names: list[str], fmt: str = "csv", runner: str = "") -> None:
         with open(github_output, "a", encoding="utf-8") as handle:
             handle.write(f"formulae={value}\n")
             handle.write(f"non_empty={'true' if names else 'false'}\n")
+            if added is not None:
+                handle.write(f"added_formulae={','.join(added)}\n")
+            if deleted is not None:
+                handle.write(f"deleted_formulae={','.join(deleted)}\n")
 
 
 def main() -> int:
@@ -310,6 +385,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    added: list[str] | None = None
+    deleted: list[str] | None = None
     if args.formulae:
         names = sorted(
             {name.strip() for name in args.formulae.split(",") if name.strip()}
@@ -319,6 +396,10 @@ def main() -> int:
     else:
         if not args.base:
             parser.error("--base is required unless --all or --formulae is used")
+        added, deleted = git_added_deleted_formulae(args.base, args.head)
+        # Intersect with the names selected for this runner below; the raw
+        # added/deleted sets are still emitted so test-bot sees the full
+        # new/deleted audit tier for the PR.
         names = git_changed_formulae(args.base, args.head)
 
     selected = classify(
@@ -326,7 +407,7 @@ def main() -> int:
     )
     if args.exclude_runtime:
         selected = [n for n in selected if n not in ("rocm-runtime", "cuda-runtime")]
-    emit(selected, fmt=args.format, runner=args.runner)
+    emit(selected, fmt=args.format, runner=args.runner, added=added, deleted=deleted)
     return 0
 
 

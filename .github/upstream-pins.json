@@ -577,7 +577,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "236a893b0de19e2396ba3d310e5c6470867f92e1cf0bd12899c625ee823fbe70",
+      "formula_sha256": "8cb42f10ffa20d7122b464f432a9106148350b9f6a9893e1a4c3c3809563659c",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -615,7 +615,7 @@
       "branch": "master",
       "track": "release",
       "timeout_minutes": 120,
-      "formula_sha256": "3406948038df2f2af63112fb284104c3022d352588ffc820151cc81b128f60a1",
+      "formula_sha256": "0e5f752db455ba74dc9e51ec556bfd85c00b1437d1b88a723d728196d43d5a23",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -863,7 +863,7 @@
       "branch": "main",
       "track": "commit",
       "timeout_minutes": 60,
-      "formula_sha256": "f740f31ef123e370cc58f9c35e6d205b721b97a07229741f20cbe8bbc473c481",
+      "formula_sha256": "7fd20e4f63262eb8c8176854feef8d2b029f4e9492e58a127fecfba6ec988738",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -901,7 +901,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 90,
-      "formula_sha256": "fdf1246fb5e517ab428b8ab404499969073b3630b1d2ac1e116e9dec269c03a9",
+      "formula_sha256": "adeee32adbe155ae3a00d832318478c400f8ed7332560f04915a1e0fde220fe9",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -977,7 +977,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 90,
-      "formula_sha256": "3b99d412b5d48f9ef24c31465e35bd3da1610d4f689d580d4273405be42dc80b",
+      "formula_sha256": "59b35ac11d927e3867ffb3f2851cd014ac3368871682a0b77f5fb84e6bca3043",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -1015,7 +1015,7 @@
       "branch": "production",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "c3b7f01642bcbf964b8cbf13a611bde418ace616729aacc3921da35c2970bc2a",
+      "formula_sha256": "24a179742314adab70251af66146109be84403b3ce5323d0f9a34a031c7513ac",
       "variants": {
         "cpu": {
           "status": "enabled",

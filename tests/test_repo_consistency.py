@@ -18,8 +18,137 @@ PORTS_PATH = REPO_ROOT / "scripts" / "port_registry.json"
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 
 
+# Formula-side port mentions that must agree with scripts/port_registry.json.
+# Anchored patterns only, so URLs/caveats/prose that merely quote a port do
+# not count as the binding declaration. Each pattern captures the port in
+# group 1. The patterns cover every shape present in this tap:
+#   * service env vars / flags:  PORT: "18026", --port 18001, -port 18023,
+#     127.0.0.1:18011, PBW_LISTEN_PORT=... style env assignments
+#   * shipped config templates:  port = 18018 (mcaptcha), port: 18036 (lemmy),
+#     listen_port = 18053 (hickory), SERVER_PORT = 18039 (nutify),
+#     bindaddress = "127.0.0.1:18044" (kanidm), SERVER_PORT:-18024 (gamevault)
 def load_workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS_DIR / name).read_text(encoding="utf-8"))
+
+
+# Anchored declaration shapes for a formula's own tap-facing bind port.
+# The tap reserves 18000-18099 (scripts/port_registry.json
+# ``reserved_range``); only ports in that range count as tap-facing
+# declarations. That keeps external-service ports (PostgreSQL 5432,
+# Redis 6379, NUT upsd 3493, IPFS 5001), internal backend ports named
+# ``*_BACKEND_PORT``, and quoted upstream defaults out of the check,
+# while any formula accidentally binding another reserved-range port is
+# still caught. Covers every shape present in this tap:
+#   * service flags:  --port 18001, -port 18023, positional 127.0.0.1:18011
+#   * service env:    PORT: "18026", PBW_LISTEN_PORT=..., STUMP_PORT=...
+#   * config files:   port = 18018 (mcaptcha), port: 18036 (lemmy),
+#     listen_port = 18053 (hickory), SERVER_PORT = 18039 (nutify),
+#     bindaddress = "127.0.0.1:18044" (kanidm)
+#   * launcher default: ${SERVER_PORT:-18024} (gamevault)
+PORT_VALUE_PATTERNS = (
+    re.compile(r'--port["\s,]*"?(\d{4,5})'),
+    re.compile(r'(?<![\w-])-port["\s,]*"?(\d{4,5})'),
+    re.compile(r"127\.0\.0\.1:(\d{4,5})"),
+    re.compile(r'\b(?:[A-Z][A-Z0-9_]*?)?PORT\s*[:=]\s*"?(\d{4,5})'),
+    re.compile(r'\bport\s*[:=]\s*"?(\d{4,5})'),
+    re.compile(r"\blisten_port\s*=\s*(\d{4,5})"),
+    re.compile(r"\bSERVER_PORT:?-(\d{4,5})"),
+)
+RESERVED_RANGE = (18000, 18099)
+# A token is an internal backend port when BACKEND appears in its own
+# identifier (OPENREGEX_BACKEND_PORT), in the env key directly attached to
+# the value, or in the sentence immediately introducing `127.0.0.1:<port>`
+# (openregex caveats: "internal loopback port 127.0.0.1:18022").
+BACKEND_PORT_RE = re.compile(r"BACKEND|\binternal\b[^.]*?$", re.IGNORECASE)
+
+
+def formula_declared_ports(source: str) -> set[int]:
+    """Tap-facing ports (reserved range) a formula declares as its bind port.
+
+    Only anchored declaration shapes are extracted (see
+    ``PORT_VALUE_PATTERNS``); ports outside the reserved range and
+    ``*_BACKEND_PORT`` internal ports are ignored. Matches are filtered
+    per-token on their own line so a tap-facing declaration sharing a
+    line with a backend one still counts.
+    """
+    ports: set[int] = set()
+    for line in source.splitlines():
+        for pattern in PORT_VALUE_PATTERNS:
+            for match in pattern.finditer(line):
+                # Skip matches that belong to a *_BACKEND_PORT declaration:
+                # BACKEND in the identifier attached to this value, which
+                # for `OPENREGEX_BACKEND_PORT: "18022"` is the text just
+                # before the port, and for the caveat sentence is the
+                # "internal ... 127.0.0.1:<port>" phrasing on the same line.
+                prefix = line[max(0, match.start() - 48) : match.start()]
+                # The identifier attached to this value: for
+                # `OPENREGEX_BACKEND_PORT: "18022"` it is in *beginning*
+                # of the match itself (the env pattern consumes it), so
+                # check the matched text as well as the prefix.
+                attached = match.group(0)
+                if "BACKEND" in attached or BACKEND_PORT_RE.search(prefix):
+                    continue
+                port = int(match.group(1))
+                if RESERVED_RANGE[0] <= port <= RESERVED_RANGE[1]:
+                    ports.add(port)
+    return ports
+
+
+def port_mismatches(source: str, registered_port: int) -> list[int]:
+    """Declared tap-facing ports in *source* disagreeing with the registry."""
+    return sorted(
+        port for port in formula_declared_ports(source) if port != registered_port
+    )
+
+
+# npm fetch-hardening standard (D3: cache+retry+serialize, no vendoring).
+# Every `npm ci`/`npm install` statement in Formula/*.rb must carry the
+# four flags, in either `"--flag", "value"` or `"--flag=value"` spelling.
+NPM_INSTALL_RE = re.compile(r'system\s+"npm",\s+"(?:ci|install)"')
+
+
+def npm_install_statements(source: str) -> list[str]:
+    """Each ``system "npm", "ci"|"install", ...`` statement (may span lines)."""
+    statements = []
+    lines = source.splitlines()
+    for index, line in enumerate(lines):
+        if NPM_INSTALL_RE.search(line):
+            statement = line
+            # Gather continuation lines (the call does not end with a
+            # trailing comma) up to the end of the Ruby statement.
+            lookahead = index + 1
+            while statement.rstrip().endswith(",") and lookahead < len(lines):
+                statement += "\n" + lines[lookahead]
+                lookahead += 1
+            statements.append(statement)
+    return statements
+
+
+def npm_hardening_gaps(source: str) -> list[str]:
+    """Human-readable gaps for every npm install missing the tap standard."""
+    gaps = []
+    required = (
+        (('"--maxsockets", "1"', "--maxsockets=1"), "--maxsockets 1"),
+        (('"--fetch-retries=5"', "--fetch-retries=5"), "--fetch-retries=5"),
+        (
+            ('"--fetch-retry-mintimeout=20000"', "--fetch-retry-mintimeout=20000"),
+            "--fetch-retry-mintimeout=20000",
+        ),
+        (
+            ('"--fetch-retry-maxtimeout=120000"', "--fetch-retry-maxtimeout=120000"),
+            "--fetch-retry-maxtimeout=120000",
+        ),
+    )
+    for statement in npm_install_statements(source):
+        missing = [
+            label
+            for spellings, label in required
+            if not any(spelling in statement for spelling in spellings)
+        ]
+        if missing:
+            snippet = " ".join(statement.split())[:120]
+            gaps.append(f"npm install missing {missing}: {snippet}")
+    return gaps
 
 
 class TestRepoConsistency(unittest.TestCase):
@@ -81,6 +210,93 @@ class TestRepoConsistency(unittest.TestCase):
                     services,
                     f"Formula/{name}.rb defines a service block but is missing from scripts/port_registry.json",
                 )
+
+    def test_formula_ports_match_port_registry(self) -> None:
+        # Every registered formula must declare exactly its registry port:
+        # the test above only proved the port is unique within the registry,
+        # never that the formula binds that value. A formula binding a
+        # different (or additional) anchored port is drift.
+        services = self.ports.get("services", {})
+        for name, cfg in services.items():
+            with self.subTest(formula=name):
+                formula_path = FORMULA_DIR / f"{name}.rb"
+                self.assertTrue(
+                    formula_path.is_file(),
+                    f"scripts/port_registry.json registers {name} but Formula/{name}.rb is missing",
+                )
+                source = formula_path.read_text(encoding="utf-8")
+                registered = int(cfg["port"])
+                mismatched = port_mismatches(source, registered)
+                self.assertEqual(
+                    mismatched,
+                    [],
+                    f"Formula/{name}.rb declares port(s) {mismatched} but "
+                    f"scripts/port_registry.json reserves {registered} for {name}; "
+                    "make the formula service/launcher/config port and the registry agree",
+                )
+                self.assertIn(
+                    registered,
+                    formula_declared_ports(source),
+                    f"Formula/{name}.rb never declares its registered port {registered}; "
+                    "the binding declaration must be visible for the registry check",
+                )
+
+    def test_port_checker_flags_synthetic_mismatch(self) -> None:
+        # Unit-test the checker itself: a formula binding a port other than
+        # the registered one must be reported, and an agreeing formula must
+        # be clean. This is the fail-before proof for the test above.
+        mismatched_source = (
+            "service do\n"
+            '  run [opt_bin/"demo", "--port", "18099"]\n'
+            "end\n"
+            "# caveats mention 127.0.0.1:18099 and upstream default 3000\n"
+        )
+        self.assertEqual(port_mismatches(mismatched_source, 18026), [18099])
+        agreeing_source = (
+            "service do\n"
+            '  run [opt_bin/"demo"]\n'
+            '  environment_variables PORT: "18026"\n'
+            "end\n"
+        )
+        self.assertEqual(port_mismatches(agreeing_source, 18026), [])
+        self.assertEqual(formula_declared_ports(agreeing_source), {18026})
+
+    def test_every_npm_install_carries_fetch_hardening(self) -> None:
+        # Tap standard (D3): every npm ci/install serializes fetches with
+        # --maxsockets 1 and retries with backoff. Dasharr run 49695650278
+        # failed all three attempts on registry egress with the default 15
+        # sockets; fider carried the precedent alone. Mitigation, not a
+        # cure for runner DNS/outages — see CONTRIBUTING.md.
+        checked = 0
+        for name in self.formulae:
+            source = (FORMULA_DIR / f"{name}.rb").read_text(encoding="utf-8")
+            statements = npm_install_statements(source)
+            checked += len(statements)
+            with self.subTest(formula=name):
+                self.assertEqual(
+                    npm_hardening_gaps(source),
+                    [],
+                    f"Formula/{name}.rb npm installs must add --maxsockets 1 "
+                    "--fetch-retries=5 --fetch-retry-mintimeout=20000 "
+                    "--fetch-retry-maxtimeout=120000 (CONTRIBUTING.md npm standard)",
+                )
+        self.assertGreater(
+            checked, 0, "expected at least one npm ci/install in Formula/*.rb"
+        )
+
+    def test_npm_hardening_checker_flags_synthetic_gap(self) -> None:
+        # Unit-test the checker itself (fail-before proof for the test above).
+        bare = 'system "npm", "ci", "--ignore-scripts"\n'
+        self.assertEqual(len(npm_install_statements(bare)), 1)
+        self.assertTrue(npm_hardening_gaps(bare))
+        hardened = (
+            'system "npm", "ci", *std_npm_args(prefix: false),\n'
+            '       "--maxsockets", "1",\n'
+            '       "--fetch-retries=5",\n'
+            '       "--fetch-retry-mintimeout=20000",\n'
+            '       "--fetch-retry-maxtimeout=120000"\n'
+        )
+        self.assertEqual(npm_hardening_gaps(hardened), [])
 
     def test_standalone_packages_are_publishable_choices(self) -> None:
         # Every package registered in pkg/packages.json must be selectable
