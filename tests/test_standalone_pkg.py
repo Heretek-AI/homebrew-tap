@@ -6005,12 +6005,10 @@ class TestPackagesJson(unittest.TestCase):
             / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "glass-keep" ]', composite)
-        self.assertIn(
-            "# mermaid-live-editor, inbox-zero, claper and glass-keep", composite
-        )
+        self.assertRegex(composite, '\\[ "\\$\\{PACKAGE\\}" = "glass-keep" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)')
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- glass-keep", workflow)
-        self.assertIn("glass-keep) script_only=1 ;;", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])glass\-keep(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_glass_keep()", builder)
         self.assertIn("GLASS_KEEP_NODE=", builder)
