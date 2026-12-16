@@ -1212,7 +1212,7 @@ class TestPackagesJson(unittest.TestCase):
         # validation step and the shared publish/shadow composite action.
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(
-            workflow, r"(?m)^\s*.*mermaid-live-editor\|inbox-zero\|claper\|dasharr\)"
+            workflow, r"(?m)^\s*.*mermaid-live-editor\|inbox-zero\|claper\|dasharr[^\n]*\)"
         )
         composite = (
             REPO_ROOT
