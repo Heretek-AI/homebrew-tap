@@ -333,5 +333,30 @@ class TestXwikiLauncher(unittest.TestCase):
         self.assertIn('inreplace bin/"xwiki", "__VAR__"', formula)
 
 
+class TestXwikiFormulaInstall(unittest.TestCase):
+    def formula(self) -> str:
+        return FORMULA.read_text(encoding="utf-8")
+
+    def test_tomcat_stages_from_resource_working_directory(self) -> None:
+        # Homebrew enters the archive's sole top-level directory
+        # (apache-tomcat-10.1.63) before yielding the resource block, so
+        # a nested apache-tomcat-* glob is empty and Pathname(nil) aborts
+        # the install. Copy the staged working directory's children and
+        # still remove the sample apps afterward.
+        formula = self.formula()
+        match = re.search(
+            r'resource\("apache-tomcat"\)\.stage do\n(.*?)\n    end',
+            formula,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        stage_block = match.group(1)
+        self.assertIn("cp_r Pathname.pwd.children, tomcat_home", stage_block)
+        self.assertNotIn("apache-tomcat-*", stage_block)
+        self.assertNotIn("tomcat_src", stage_block)
+        for sample_dir in ("webapps", "logs", "temp", "work"):
+            self.assertIn(f'rm_r tomcat_home/"{sample_dir}"', formula)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -52,9 +52,10 @@ class Xwiki < Formula
     # widen the attack surface).
     tomcat_home = libexec/"tomcat"
     resource("apache-tomcat").stage do
-      tomcat_src = Pathname(Dir["apache-tomcat-*"].first)
+      # Homebrew enters the archive's sole top-level directory before
+      # yielding the block, so copy the staged working directory itself.
       tomcat_home.mkpath
-      cp_r tomcat_src.children, tomcat_home
+      cp_r Pathname.pwd.children, tomcat_home
     end
     rm_r tomcat_home/"webapps"
     rm_r tomcat_home/"logs"
