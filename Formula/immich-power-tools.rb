@@ -681,7 +681,10 @@ class ImmichPowerTools < Formula
       "IMMICH_POWER_TOOLS_VAR=#{cred_var} " \
       "#{stub_root}/libexec/immich-power-tools 2>&1",
     )
-    assert_match Regexp.escape("stub-jwt=prefix$(touch #{testpath}/pwned)"), output
+    # assert_match escapes a String matcher literally (Minitest), so
+    # the raw value is the pattern — no Regexp.escape (which would
+    # be escaped a second time and never match).
+    assert_match "stub-jwt=prefix$(touch #{testpath}/pwned)", output
     refute_path_exists testpath/"pwned"
 
     cred_file.chmod 0644
