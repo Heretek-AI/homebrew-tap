@@ -718,6 +718,18 @@
       ],
       "libraries": [],
       "note": "Pydio Cells Home Edition 4.4.19 (Go server with embedded web UI and Caddy gateway) installed from the pinned upstream linux-amd64 release zip on download.pydio.com (upstream GitHub releases carry no assets). bin/cells is a static Go executable (no host libraries beyond the kernel); bin/cells-fuse is the glibc-only offline snapshot recovery helper (mounting needs FUSE/fusermount on the host). Requires an external MySQL 5.7+ (except 8.0.22) or MariaDB 10.3+ database: run `cells configure --cli` with CELLS_WORKING_DIR pointing at a writable state dir (e.g. <package>/var/cells) to create the schema, datasource and pydio.json (mode 600 holds the database password and vault secrets); no sample config or database is bundled. Bind/port: CELLS_SITE_BIND=127.0.0.1:18109 with CELLS_SITE_NO_TLS=true selects plain HTTP on 18109, but upstream 4.4.19's Caddy adapter emits `listen :18109` (the site host becomes a matcher), so the gateway actually listens on all interfaces \u2014 restrict with a host firewall and/or front with a TLS reverse proxy. AGPL-3.0-or-later Home Edition only; Cells Connect/Enterprise are separate paid editions not packaged."
+    },
+    "ente-io": {
+      "formula": "ente-io",
+      "repo": "ente-io/ente",
+      "version": "0.0.0.20261216161326-git65a5ee9",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/ente-io"
+      ],
+      "libraries": [],
+      "note": "Self-hosted Ente stack built from the pinned upstream commit 65a5ee938a5c790647458f9a883c1048d3b3daee tarball (no upstream release binaries; stock distribution is multi-container). The keg carries the static CGO_ENABLED=0 Go museum API server with its configurations/, 356 SQL migrations, mail-templates/ and web-templates/ trees (museum runs its golang-migrate Up on every start), plus the Next.js static exports of the Ente Photos and public Albums web apps built with Node 24 (`npm ci`, upstream build:photos and build:albums; Rust wasm32-unknown-unknown crates via rustup). A self-locating text launcher (bin/ente-io -> libexec/ente-io) supervises museum + the embedded brew nginx serving Photos+API/S3 reverse proxy on 127.0.0.1:18101 and Albums on 127.0.0.1:3002 (museum internal 127.0.0.1:8080; museum's hardcoded metrics listener patched to loopback 127.0.0.1:2112). Standalone relocation (relocate_ente_io in pkg/build-standalone.sh) rewrites the baked nginx opt-bin path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/ente-io (ENTE_VAR still overrides). The built web bundles carry ENTE_API_ORIGIN_PLACEHOLDER, rewritten to ENTE_API_ORIGIN on first start into the var tree (mirrors upstream web image entrypoint; one-shot). Requires operator-supplied PostgreSQL (ENTE_DB_USER/ENTE_DB_PASSWORD and database; nothing bundled), S3-compatible object storage (ENTE_S3_B2_EU_CEN_KEY/SECRET/ENDPOINT/REGION/BUCKET; optionally ENTE_S3_PROXY_TARGET=http://127.0.0.1:3200 to proxy bucket paths on the Photos origin via nginx), and fresh ENTE_KEY_ENCRYPTION/ENTE_KEY_HASH/ENTE_JWT_SECRET (the built-in local.yaml self-host defaults are dev placeholders and launcher refuses to boot without explicit values). The other eight upstream web apps (accounts/auth/cast/share/embed/paste/locker/memories/etc.) are NOT bundled; mobile/desktop clients talk to museum directly and upstream's quickstart enables only Photos and Albums."
     }
   }
 }

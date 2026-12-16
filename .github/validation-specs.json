@@ -1205,6 +1205,22 @@
           "--help"
         ]
       }
+    },
+    "ente-io": {
+      "binaries": [
+        "bin/ente-io"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/ente-io",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/ente-io",
+          "--help"
+        ]
+      }
     }
   }
 }

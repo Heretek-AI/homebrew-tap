@@ -421,6 +421,12 @@
       "executable": "cells start",
       "configurable": true,
       "notes": "Set with CELLS_SITE_BIND=127.0.0.1:18109 and CELLS_SITE_NO_TLS=true in the service environment (the tap formula pins CELLS_WORKING_DIR to var/cells; config lives in that working dir's pydio.json). Upstream default is all interfaces on 8080 with a self-signed certificate. Honest bind limitation: upstream 4.4.19's Caddy adapter converts the site address into a host matcher and emits `listen :18109` in its generated Caddy JSON, so the gateway listener actually binds all interfaces despite the 127.0.0.1 site bind; restrict port 18109 with a host firewall and/or put a TLS reverse proxy in front. Internal Cells gRPC binds loopback 127.0.0.1. Requires an external MySQL 5.7+ (except 8.0.22) or MariaDB 10.3+ database. 18109 is assigned by the wave54c port map, extending the tap-facing reservation to 18100-18199."
+    },
+    "ente-io": {
+      "port": 18101,
+      "executable": "ente-io",
+      "configurable": true,
+      "notes": "Set with ENTE_HOST=127.0.0.1 ENTE_PORT=18101 in the service environment (launcher defaults). Embedded nginx serves the static Ente Photos app there and reverse-proxies museum API paths (and optionally local S3 bucket paths when ENTE_S3_PROXY_TARGET is set) to the internal museum listener on 127.0.0.1:8080 (ENTE_API_HOST/ENTE_API_PORT, upstream default port 8080); the static public Albums app is served on 127.0.0.1:3002 (ENTE_ALBUMS_HOST/ENTE_ALBUMS_PORT, upstream quickstart default 3002); museum metrics are patched to loopback 127.0.0.1:2112. Upstream compose exposes museum:8080, web:3000/3002 and MinIO:3200; none of the internal ports is tap-facing. Requires external PostgreSQL and S3-compatible storage plus operator-generated ENTE_KEY_ENCRYPTION/ENTE_KEY_HASH/ENTE_JWT_SECRET (never bundled). 18101 is the assigned wave54c port block (outside the former 18000-18099 range, which reserved_range now extends to 18199)."
     }
   }
 }

@@ -2872,6 +2872,44 @@
           "reason": "Go web application; no Vulkan backend upstream"
         }
       }
+    },
+    "ente-io": {
+      "formula": "ente-io",
+      "remote": "https://github.com/ente-io/ente.git",
+      "repo": "ente-io/ente",
+      "branch": "main",
+      "track": "commit",
+      "timeout_minutes": 180,
+      "formula_sha256": "e11c03a5e33373c85626972692cda76ef6edf95c3fe0d9eafe8e03d0847b21b3",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "65a5ee938a5c790647458f9a883c1048d3b3daee",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Go API server + static web apps; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Go API server + static web apps; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Go API server + static web apps; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

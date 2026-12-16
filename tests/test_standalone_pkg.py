@@ -4705,6 +4705,127 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("### pydio-cells-home", readme)
         self.assertIn("Pydio Cells Home Edition", readme)
 
+    def test_ente_io_standalone_registration_port_and_relocation(self):
+        # Ente self-hosted package: static Go museum API server + built
+        # Photos/Albums Next.js exports + embedded nginx launcher. The
+        # registry/version/pins/formula must agree on 18101 (wave54c port
+        # block), the version pin and the script-only publish wiring.
+        formula = (REPO_ROOT / "Formula" / "ente-io.rb").read_text(encoding="utf-8")
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('depends_on "go" => :build', formula)
+        self.assertIn('depends_on "node@24" => :build', formula)
+        self.assertIn('depends_on "rustup" => :build', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn("ENTE_API_ORIGIN_PLACEHOLDER", formula)
+        self.assertIn("127.0.0.1:18101", formula)
+        self.assertIn("127.0.0.1:2112", formula)
+        self.assertIn("ENTE_KEY_ENCRYPTION", formula)
+        self.assertIn("ENTE_S3_B2_EU_CEN", formula)
+        self.assertIn("PostgreSQL", formula)
+        self.assertIn("NOT bundled", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["ente-io"]
+        self.assertEqual(entry["formula"], "ente-io")
+        self.assertEqual(entry["repo"], "ente-io/ente")
+        self.assertEqual(entry["binaries"], ["bin/ente-io"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("18101", entry["note"])
+        self.assertIn("8080", entry["note"])
+        self.assertIn("3002", entry["note"])
+        self.assertIn("nginx", entry["note"])
+        self.assertIn("NOT bundled", entry["note"])
+        explicit = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(explicit)
+        self.assertEqual(entry["version"], explicit.group(1))
+        self.assertRegex(explicit.group(1), r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+        self.assertIn("/65a5ee9", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["ente-io"]
+        self.assertEqual(pin["repo"], entry["repo"])
+        self.assertEqual(pin["track"], "commit")
+        self.assertEqual(pin["branch"], "main")
+        self.assertEqual(
+            pin["variants"]["cpu"]["last_built_commit"],
+            "65a5ee938a5c790647458f9a883c1048d3b3daee",
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        port = int(ports["services"]["ente-io"]["port"])
+        self.assertEqual(port, 18101)
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        service = re.search(r'ENTE_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), port)
+        launcher_default = re.search(r"ENTE_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), port)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == port
+        }
+        self.assertEqual(claimed, {"ente-io": port})
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "ente-io" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- ente-io", workflow)
+        self.assertIn("|ente-io) script_only=1 ;;", workflow)
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["ente-io"]["binaries"], ["bin/ente-io"])
+        # Standalone relocation rewrites the baked nginx opt-bin path and
+        # the var default to package-relative values while keeping the
+        # launcher's self-derived libexec logic.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_ente_io\s*$")
+        func = re.search(r"(?ms)^relocate_ente_io\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        self.assertIn('ENTE_NGINX="nginx"', func.group(0))
+        self.assertIn("ENTE_VAR_DEFAULT=", func.group(0))
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            (stage / "libexec").mkdir(parents=True)
+            (stage / "bin").mkdir(parents=True)
+            launcher = stage / "libexec" / "ente-io"
+            launcher.write_text(
+                'ENTE_VERSION="0.0.0-test"\n'
+                'ENTE_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'ENTE_VAR_DEFAULT="/opt/brew/var/ente-io"\n'
+                'ENTE_GIT_COMMIT="65a5ee9"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (stage / "bin" / "ente-io").symlink_to(launcher)
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\nINPUT_DIR="{stage}"\n'
+                + func.group(0)
+                + "\nrelocate_ente_io\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('ENTE_NGINX="nginx"', relocated)
+            self.assertIn('ENTE_VAR_DEFAULT="${ENTE_VAR:-', relocated)
+            self.assertIn('/var/ente-io}"', relocated)
+            self.assertNotIn("/opt/brew", relocated)
+
+
 
 
 

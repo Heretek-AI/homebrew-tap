@@ -578,6 +578,16 @@ export DLLAMA_TOKENIZER=/path/to/dllama_tokenizer_qwen3_0.6b_q40.t
 ./bin/distributed-llama --help
 ./bin/distributed-llama
 ```
+
+### ente-io
+
+**Upstream:** [ente-io/ente](https://github.com/ente-io/ente)
+**Purpose:** Self-hosted Ente: end-to-end encrypted photo storage (Ente Photos) and 2FA platform, with the museum Go API server and the Photos/Albums static web apps.
+**Platforms/backends:** Linux x86_64, CPU only (upstream's stack is multi-container: museum, PostgreSQL 15, MinIO/S3 and the `ghcr.io/ente/web` static web image). The formula builds the museum API server (`CGO_ENABLED=0`, static, with its configurations/356 SQL migrations/mail/web templates) and the Next.js static exports of Ente Photos and public Albums from the pinned commit tarball (`65a5ee9`, 2026-12-16) using Node 24 and a rustup `wasm32-unknown-unknown` toolchain; the other eight web apps in the web image (accounts, auth, cast, share, embed, paste, locker, memories/legacy/space) are not bundled.
+**Options:** None.
+**Commands:** `ente-io` (service launcher supervising museum plus embedded nginx).
+
+The launcher serves Photos on `127.0.0.1:18101` (tap port) and reverse-proxies museum API paths on that same origin to the internal museum listener `127.0.0.1:8080`; Albums is served on `127.0.0.1:3002` (upstream's quickstart port) and museum's metrics listener is patched to loopback `127.0.0.1:2112`. Both web exports carry the `ENTE_API_ORIGIN_PLACEHOLDER` endpoint placeholder, rewritten from `ENTE_API_ORIGIN` into `var/ente-io/web` on first start (one-shot, mirroring upstream's web entrypoint); set `ENTE_API_ORIGIN` and `ENTE_APPS_PUBLIC_ALBUMS` to your public origins before first start (defaults are `http://127.0.0.1:18101` and `http://127.0.0.1:3002`). PostgreSQL and S3-compatible object storage are external and not bundled: supply `ENTE_DB_USER`/`ENTE_DB_PASSWORD` (plus optional `ENTE_DB_HOST`/`PORT`/`NAME`/`SSLMODE`) and the five `ENTE_S3_B2_EU_CEN_*` values, and generate fresh `ENTE_KEY_ENCRYPTION` (`openssl rand -base64 32`), `ENTE_KEY_HASH` (`openssl rand -base64 64`) and `ENTE_JWT_SECRET` (`openssl rand -base64 32 | tr '+/' '-_'`) — never use the development defaults shipped in museum's `local.yaml`. For a local HTTP MinIO behind the single Photos origin, set `ENTE_S3_ARE_LOCAL_BUCKETS=true`, `ENTE_S3_USE_PATH_STYLE_URLS=true`, `ENTE_S3_B2_EU_CEN_ENDPOINT` to the Photos origin and `ENTE_S3_PROXY_TARGET=http://127.0.0.1:3200` so nginx proxies the bucket paths preserving the SigV4 Host header. Supply all variables through the per-service `ente-io.env` file documented in `brew info heretek-ai/tap/ente-io` caveats, front the loopback ports with your own TLS reverse proxy for LAN/public use, and copy secrets to a private mode-600 file on multi-user hosts (Homebrew writes generated user units mode 0644). With no SMTP configured, signup/login OTPs appear only in `var/log/ente-io.log` (brew service). Upstream is AGPL-3.0-only. The standalone package (`ente-io-0.0.0.20261216161326-git65a5ee9-linux-x86_64.tar.zst`) ships the same launcher, museum tree and static exports; standalone relocation rewrites the baked nginx path to `nginx` from PATH and the var default to `<package>/var/ente-io` (`ENTE_VAR` overrides).
 ### error-pages
 
 **Upstream:** [tarampampam/error-pages](https://github.com/tarampampam/error-pages)
@@ -1809,6 +1819,7 @@ Service logs live under `$(brew --prefix)/var/log/`. Where a service block defin
 
 [`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18199` for its own services. A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
 [`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18199` for its own services (the original `18000-18099` block plus the wave54c `18100-18199` extension). A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
+[`scripts/port_registry.json`](scripts/port_registry.json) is the single source of truth for every service's port, executable, and configurability. The tap reserves ports `18000-18199` for its own services (the original 18000-18099 block and the wave54c 18100-18199 allocation). A new or changed service must update the registry, the formula's `service` block, its caveats, and the generated table below in the same pull request.
 The table between the generated markers is maintained from the registry.
 
 <!-- BEGIN GENERATED: port-registry -->
