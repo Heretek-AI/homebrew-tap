@@ -31,6 +31,7 @@ VALIDATE = PKG_DIR / "validate-standalone.py"
 BUILD = PKG_DIR / "build-standalone.sh"
 PACKAGES_JSON = PKG_DIR / "packages.json"
 PINS_JSON = REPO_ROOT / ".github" / "upstream-pins.json"
+SPECS = REPO_ROOT / ".github" / "validation-specs.json"
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
 
 CC = shutil.which("gcc") or shutil.which("cc")
@@ -6671,6 +6672,111 @@ class TestPackagesJson(unittest.TestCase):
             self.assertIn('/../var/moodle"', relocated)
             self.assertNotIn("/opt/brew/opt/php@8.4", relocated)
             self.assertTrue((stage / "var" / "moodle").is_dir())
+
+    def test_sillytavern_standalone_registration_and_pinned_source(self):
+        # SillyTavern is a pure-JS Node app built from the pinned
+        # 1.19.1 source tarball mirroring the upstream Dockerfile
+        # (npm ci --omit=dev --ignore-scripts, build-lib.js) on node@24.
+        # The formula carries only a shell launcher plus the app tree
+        # (no ELF), seeds a mode-600 loopback config on port 18134 with
+        # generated basic-auth credentials, and the standalone builder
+        # relocates the baked node/app/sample/var paths to PATH node and
+        # package-relative locations.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("sillytavern", data["packages"])
+        entry = data["packages"]["sillytavern"]
+        formula = (REPO_ROOT / "Formula" / "sillytavern.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "sillytavern")
+        self.assertEqual(entry["repo"], "SillyTavern/SillyTavern")
+        self.assertEqual(entry["version"], "1.19.1")
+        self.assertEqual(entry["binaries"], ["bin/sillytavern"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            "SillyTavern/SillyTavern/archive/refs/tags/1.19.1.tar.gz", formula
+        )
+        self.assertIn(
+            'sha256 "ea6f8a324055f787eeb6f9dfb5e7b012489ebb6905fb70f9dbf6e5cdfb0e04e4"',
+            formula,
+        )
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('"--omit=dev", "--ignore-scripts"', formula)
+        self.assertIn("--maxsockets", formula)
+        self.assertIn("sillyTavernStateRoot", formula)
+        self.assertIn("path.resolve(PUBLIC_DIRECTORIES.backups", formula)
+        self.assertIn('pkgshare/"config.yaml"', formula)
+        self.assertIn('pkgshare/"default-config.yaml"', formula)
+        self.assertIn("127.0.0.1:18134", formula)
+        self.assertIn("basicAuthMode", formula)
+        self.assertIn("generated 64-hex", formula)
+        self.assertIn("AGPL-3.0-only", formula)
+        self.assertIn("Node 24", formula)
+        # Registration metadata matches the formula and the ledger.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["sillytavern"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(
+            pin["remote"], "https://github.com/SillyTavern/SillyTavern.git"
+        )
+        self.assertEqual(pin["branch"], "release")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "1.19.1")
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][variant]["status"], "excluded")
+        specs = json.loads(SPECS.read_text(encoding="utf-8"))
+        self.assertEqual(
+            specs["formulas"]["sillytavern"]["binaries"], ["bin/sillytavern"]
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["sillytavern"]["port"]), 18134)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18134
+        }
+        self.assertEqual(claimed, {"sillytavern": 18134})
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        # The listed binary is a script launcher over a pure-JS tree, so
+        # the publish pipeline must mark sillytavern script-only in both
+        # the shared composite action and the workflow's shadow re-check.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "sillytavern" ]', composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("          - sillytavern\n", workflow)
+        self.assertRegex(workflow, r"inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|sillytavern(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_sillytavern()", builder)
+        self.assertIn('[[ "$PACKAGE" == "sillytavern" ]] || return 0', builder)
+        self.assertIn("SILLYTAVERN_NODE=", builder)
+        self.assertIn("SILLYTAVERN_APP=", builder)
+        self.assertIn("SILLYTAVERN_VAR_DEFAULT=", builder)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`sillytavern`](#sillytavern) |", readme)
+        self.assertIn("| `sillytavern` | `sillytavern` | None |", readme)
+        rybbit = readme.index("\n### rybbit\n")
+        stremio = readme.index("\n### stremio-service\n")
+        silly = readme.index("\n### sillytavern\n")
+        self.assertLess(rybbit, silly)
+        self.assertLess(silly, stremio)
+        section = readme[silly:stremio]
+        self.assertIn(
+            "[SillyTavern/SillyTavern](https://github.com/SillyTavern/SillyTavern)",
+            section,
+        )
+        self.assertIn("18134", section)
+        self.assertIn("AGPL-3.0-only", section)
+
 
 
 

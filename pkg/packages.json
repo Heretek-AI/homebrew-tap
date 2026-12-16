@@ -962,6 +962,18 @@
       ],
       "libraries": [],
       "note": "PHP learning management system (Moodle 5.3.2 LTS) installed from the official SHA-256-verified moodle.org release tarball (no build step; Moodle 5.3 vendors its Composer libs under public/lib). Application tree under libexec/moodle-app; text launcher (bin/moodle -> libexec/moodle) runs PHP's built-in HTTP server via a router at the packaged public/ web root or Moodle CLI commands (install-database, upgrade, cron, checks, purge-caches, admin/cli scripts). Standalone relocation (relocate_moodle in pkg/build-standalone.sh) rewrites MOODLE_PHP to PATH php and MOODLE_VAR_DEFAULT to <package>/var/moodle. Host must provide PHP >= 8.3 (8.4 recommended) with the Moodle extensions (pgsql/pdo_pgsql, gd, intl, mbstring, xml/dom/simplexml/xmlreader, zip, curl, openssl, sodium, fileinfo, iconv, ctype, zlib, json, hash, pcre, spl) and an external PostgreSQL >= 17 server (not bundled). Operator supplies MOODLE_DB_PASSWORD and optional DB settings in a mode-600 env file named by MOODLE_ENV_FILE; editable config.php is seeded once from share/moodle/config.php.sample and dataroot defaults to <package>/var/moodle/moodledata. Defaults to 127.0.0.1:18128; set MOODLE_WWWROOT to the public origin and front the loopback bind with a TLS reverse proxy. PHP's built-in server is for single-instance self-hosting; institutional scale needs nginx/Apache + PHP-FPM over the same public/ tree. Licensed GPL-3.0-or-later."
+    },
+    "sillytavern": {
+      "formula": "sillytavern",
+      "repo": "SillyTavern/SillyTavern",
+      "version": "1.19.1",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/sillytavern"
+      ],
+      "libraries": [],
+      "note": "SillyTavern 1.19.1 Node.js LLM roleplay web UI/server built from the pinned 1.19.1 source tarball mirroring the upstream Dockerfile (npm ci --omit=dev --ignore-scripts with fetch hardening, then node ./docker/build-lib.js) on Homebrew node@24 (package.json engines requires Node >=20; dependency tree is pure JS/WASM with no native .node addons). Text launcher (bin/sillytavern -> libexec/sillytavern) with the app tree at libexec/sillytavern-app; standalone relocation (relocate_sillytavern in pkg/build-standalone.sh) rewrites SILLYTAVERN_NODE to PATH node and the app/sample/var paths to package-relative locations, so the host must provide Node 24.x on PATH (the launcher enforces major 24). On first run the launcher seeds <package>/var/sillytavern/config.yaml (mode 600) from share/sillytavern/config.yaml (pristine upstream default remains share/sillytavern/default-config.yaml) with listen: true, listenAddress.ipv4 127.0.0.1, port 18134 (upstream Docker default 0.0.0.0:8000 with basicAuthMode false), basicAuthMode: true and a generated 64-hex basic-auth password for admin; existing configs are never overwritten. Data, backups and global extensions live under SILLYTAVERN_VAR (<package>/var/sillytavern by default; src/constants.js and src/users.js are patched to honour it). SILLYTAVERN_VAR/SILLYTAVERN_CONFIG/SILLYTAVERN_DATA override the defaults. LLM backends/API keys are external and configured in the web UI; the server speaks plain HTTP with no TLS listener, so front public/LAN use with your own TLS reverse proxy. Licence AGPL-3.0-only."
     }
   }
 }

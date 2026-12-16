@@ -282,6 +282,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `rocm-runtime` | None (keg-only; installs shared libraries and kernel packs) | None |
 | `rtorrent` | `rtorrent` | None |
 | `rybbit` | `rybbit` (all components; `backend`, `client`, `frontend`, `migrate` subcommands) | None |
+| `sillytavern` | `sillytavern` | None |
 | `stremio-service` | `stremio-service` | None |
 | `stump` | `stump_server` | None |
 | `vert` | `vert` | None |
@@ -1637,6 +1638,26 @@ curl http://127.0.0.1:18047/
 ```
 
 The service binds the WebUI to `127.0.0.1:18047` (`SOULARR_HOST`/`SOULARR_PORT`, tap port registry; upstream's Docker default is `0.0.0.0:8265`) and runs the worker every `SCRIPT_INTERVAL` seconds (default 300; `WEBUI_ENABLED=false` runs the loop without the WebUI). The WebUI has **no authentication** and can read/write `config.ini` — which holds both the Lidarr and Slskd API keys — so keep the upstream bind on loopback even when fronting it with your own authenticated TLS reverse proxy (a non-loopback `SOULARR_HOST` lets clients reach the WebUI directly, bypassing the proxy), and never put API keys in the service env file (Homebrew serializes it into the generated unit). Configuration and worker state live under `$(brew --prefix)/var/soularr` (sample seeded on first install only, mode 0600); see `brew info heretek-ai/tap/soularr` caveats for the full config walkthrough. No standalone `.tar.zst` package is published yet (Python runtime relocation deferred); the Homebrew install is the supported path.
+
+### sillytavern
+
+**Upstream:** [SillyTavern/SillyTavern](https://github.com/SillyTavern/SillyTavern)
+**Purpose:** LLM frontend for power users: a browser web UI and Node.js server for roleplay and chat against external LLM backends such as OpenRouter, Ollama, OpenAI, Anthropic, Google and others, with characters, worlds, chats, presets, themes, extensions and secrets stored as local files.
+**Platforms/backends:** Linux only (Homebrew keg and ProxmoxVE LXC standalone package), CPU only; no GPU or local model runtime is bundled. Upstream ships source (package.json engines Node >= 20; the dependency tree is pure JS/WASM with no native `.node` addons) and a Docker image (`Dockerfile`: `npm ci --omit=dev --ignore-scripts`, then `node ./docker/build-lib.js`); this formula mirrors that build from the pinned `1.19.1` source tarball on the Homebrew `node@24` runtime, and the launcher enforces major 24. No database is required — data, backups and global extensions live under `var/sillytavern` (`SILLYTAVERN_VAR`); upstream's writable backups/global-extension paths are patched to honour it.
+**Options:** None.
+**Commands:** `sillytavern` (`--help`/`--version` are read-only; otherwise runs the server launcher; extra args pass through to upstream `server.js`).
+
+```bash
+sillytavern --help
+sillytavern --version
+brew services start heretek-ai/tap/sillytavern
+# read the generated basic-auth password from the seeded mode-600 config:
+grep -E '^  (username|password):' "$(brew --prefix)/var/sillytavern/config.yaml"
+pass="$(sed -n 's/^  password: "\([0-9a-f]*\)"$/\1/p' "$(brew --prefix)/var/sillytavern/config.yaml")"
+printf 'user = "admin:%s"\n' "$pass" | curl -sS -K - http://127.0.0.1:18134/version
+```
+
+The brew service binds `127.0.0.1:18134` (tap port registry; upstream's Docker default is all interfaces on port 8000 with `basicAuthMode: false`). On first run the launcher seeds `var/sillytavern/config.yaml` (mode 600) from `share/sillytavern/config.yaml` (the pristine upstream default remains at `share/sillytavern/default-config.yaml`) with `listen: true` and `listenAddress.ipv4: 127.0.0.1` — upstream enables its basic-auth middleware only while `listen` is true — `basicAuthMode: true`, username `admin`, a generated 64-hex password, and `browserLaunch.enabled: false`; existing configs are never overwritten, so operator edits and the generated password persist across upgrades. Edit the YAML and restart (`brew services restart sillytavern`) to change the port/bind, credentials, whitelist/hostWhitelist, TLS or backend settings; deleting the file seeds a fresh password next start. Data defaults to `var/sillytavern/data` (`SILLYTAVERN_DATA`), with `backups/` and `extensions/third-party/` beside it (`SILLYTAVERN_VAR`); these live outside the versioned app tree, so upgrades do not orphan them. LLM backends and API keys are external and configured in the web UI; no model, provider key, database or external service is bundled. Optional extension model downloads (Hugging Face/ONNX) need outbound HTTPS and can be disabled in config when offline. The server speaks plain HTTP with no TLS listener enabled (`ssl.enabled: false`): `127.0.0.1:18134` is for local/private use, and any LAN or public deployment needs your own TLS reverse proxy (plus matching whitelist/proxy settings) rather than exposing the port raw. Licence AGPL-3.0-only: as network-facing AGPL software, serving it to others carries source-availability obligations. The standalone package (`sillytavern-1.19.1-linux-x86_64.tar.zst`) carries the same launcher and pure-JS app tree with `SILLYTAVERN_NODE` relocated to PATH `node` (the host must provide Node 24.x; the launcher refuses other majors), the app/sample paths derived package-relative and the default var tree at `<package>/var/sillytavern`; `SILLYTAVERN_VAR`/`SILLYTAVERN_CONFIG`/`SILLYTAVERN_DATA` override it, and there is no Homebrew `post_install` there (the launcher creates the config/data/backups/extensions tree itself on first start).
 
 ### stremio-service
 

@@ -503,6 +503,37 @@ relocate_musicbrainz_server() {
 }
 relocate_musicbrainz_server
 
+# SillyTavern standalone relocation. The Homebrew keg is a pure-JS
+# Node app tree under libexec/sillytavern-app (no ELF payloads) plus a
+# self-locating text launcher; four baked absolute assignments are
+# rewritten for a standalone host:
+#   * SILLYTAVERN_NODE: the keg's node@24 opt-bin path -> "node" from
+#     PATH (the host must provide Node 24.x; the launcher enforces
+#     major 24).
+#   * SILLYTAVERN_APP / SILLYTAVERN_SAMPLE / SILLYTAVERN_VAR_DEFAULT:
+#     the baked keg/libexec/share/var paths -> locations derived from
+#     the launcher's own real path (libexec sibling app tree, ../share
+#     seed template, ../var/sillytavern state root). SILLYTAVERN_VAR,
+#     SILLYTAVERN_CONFIG and SILLYTAVERN_DATA environment overrides
+#     still win at runtime (PVE pins stable state outside the version).
+# The rewrite runs only for the sillytavern package and whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_sillytavern() {
+  [[ "$PACKAGE" == "sillytavern" ]] || return 0
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/sillytavern"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^SILLYTAVERN_NODE=.*|SILLYTAVERN_NODE="node"|' \
+    -e 's|^SILLYTAVERN_APP=.*|SILLYTAVERN_APP="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/sillytavern-app"|' \
+    -e 's|^SILLYTAVERN_SAMPLE=.*|SILLYTAVERN_SAMPLE="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/sillytavern/config.yaml"|' \
+    -e 's|^SILLYTAVERN_VAR_DEFAULT=.*|SILLYTAVERN_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/sillytavern"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/app/sample/var paths)\n' "$launcher"
+}
+relocate_sillytavern
+
 relocate_cal_com() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/cal-com"

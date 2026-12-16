@@ -3556,6 +3556,44 @@
           "reason": "PHP web application; no Vulkan backend upstream"
         }
       }
+    },
+    "sillytavern": {
+      "formula": "sillytavern",
+      "remote": "https://github.com/SillyTavern/SillyTavern.git",
+      "repo": "SillyTavern/SillyTavern",
+      "branch": "release",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "d16dbbe049a702619a5049bae7edc0d4326cd0cf2553d6fdf345c9268f17104e",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "1.19.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js web UI/server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js web UI/server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js web UI/server; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

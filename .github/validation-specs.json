@@ -1504,6 +1504,22 @@
           "--help"
         ]
       }
+    },
+    "sillytavern": {
+      "binaries": [
+        "bin/sillytavern"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/sillytavern",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/sillytavern",
+          "--help"
+        ]
+      }
     }
   }
 }
