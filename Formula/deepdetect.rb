@@ -135,7 +135,21 @@ class Deepdetect < Formula
         [[ -f "$DEEPDETECT_READY" ]] || return 1
         [[ "$(cat "$DEEPDETECT_READY" 2>/dev/null || true)" == "$DEEPDETECT_RUNTIME_ID" ]] || return 1
         [[ -x "$DEEPDETECT_VENV/bin/deepdetect" ]] || return 1
-        [[ -x "$DEEPDETECT_VENV/bin/python" ]]
+        [[ -x "$DEEPDETECT_VENV/bin/python" ]] || return 1
+        "$DEEPDETECT_PYTHON" - "$DEEPDETECT_STATE/state.json" "$DEEPDETECT_RUNTIME_ID" <<'PY'
+      import json, sys
+      try:
+          data = json.load(open(sys.argv[1]))
+      except (OSError, ValueError):
+          sys.exit(1)
+      ok = (
+          isinstance(data, dict)
+          and data.get("schema") == 1
+          and data.get("status") == "ready"
+          and data.get("runtime_id") == sys.argv[2]
+      )
+      sys.exit(0 if ok else 1)
+      PY
       }
 
       deepdetect_lock_shared() {
@@ -183,7 +197,7 @@ class Deepdetect < Formula
       set -Eeuo pipefail
 
       # shellcheck disable=SC1091
-      source "__LIBEXEC__/deepdetect-version"
+      source "__LIBEXEC__/deepdetect-common.sh"
 
       STATUS=0 JSON=0 CHECK=0 REPAIR=0 RESET=0 YES=0 LOGONLY=0 QUIET=0
 
@@ -248,32 +262,12 @@ class Deepdetect < Formula
         exit 0
       fi
 
-      state_is_current() {
-        [[ -f "$STATE_JSON" && -f "$READY" ]] || return 1
-        [[ "$(cat "$READY" 2>/dev/null || true)" == "$DEEPDETECT_RUNTIME_ID" ]] || return 1
-        [[ -x "$VENV/bin/deepdetect" && -x "$VENV/bin/python" ]] || return 1
-        "$DEEPDETECT_PYTHON" - "$STATE_JSON" "$DEEPDETECT_RUNTIME_ID" <<'PY'
-      import json, sys
-      try:
-          data = json.load(open(sys.argv[1]))
-      except (OSError, ValueError):
-          sys.exit(1)
-      ok = (
-          isinstance(data, dict)
-          and data.get("schema") == 1
-          and data.get("status") == "ready"
-          and data.get("runtime_id") == sys.argv[2]
-      )
-      sys.exit(0 if ok else 1)
-      PY
-      }
-
       emit_status() {
         local ready=false status="absent"
         if [[ -f "$STATE_JSON" ]]; then
           status="$("$DEEPDETECT_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status","unknown"))' "$STATE_JSON" 2>/dev/null || echo unknown)"
         fi
-        if state_is_current; then
+        if deepdetect_is_ready; then
           ready=true
         fi
         if (( JSON )); then
@@ -333,20 +327,27 @@ class Deepdetect < Formula
         exit 0
       fi
 
-      # Fast path: no network, no writes. --check still verifies imports.
-      if (( ! REPAIR )) && state_is_current; then
-        if (( CHECK )); then
-          mkdir -p "$DEEPDETECT_VAR_ROOT"
-          exec 9>"$LOCK"
-          flock -s 9
-          if state_is_current; then
-            "$VENV/bin/python" -c 'import deepdetect, torch; info = deepdetect.DeepDetect().build_info; assert info is not None' >/dev/null
-            exit 0
-          fi
-          exec 9>&-
-        else
-          exit 0
+      # --check verifies imports in an existing runtime; it must never
+      # install a missing runtime or fall through to the bootstrap path.
+      if (( CHECK && ! REPAIR )); then
+        if ! deepdetect_is_ready; then
+          printf 'deepdetect-setup: runtime not initialized. Run: deepdetect-setup\n' >&2
+          exit 2
         fi
+        mkdir -p "$DEEPDETECT_VAR_ROOT"
+        exec 9>"$LOCK"
+        flock -s 9
+        if ! deepdetect_is_ready; then
+          printf 'deepdetect-setup: runtime changed while waiting for its lock; retry the command\n' >&2
+          exit 2
+        fi
+        "$VENV/bin/python" -c 'import deepdetect, torch; info = deepdetect.DeepDetect().build_info; assert info is not None' >/dev/null
+        exit 0
+      fi
+
+      # Fast path: no network, no writes.
+      if (( ! REPAIR )) && deepdetect_is_ready; then
+        exit 0
       fi
 
       if (( ! QUIET )); then
@@ -358,12 +359,12 @@ class Deepdetect < Formula
         printf 'deepdetect-setup: another setup is running; waiting...\n' >&2
         flock 9
       fi
-      if (( ! REPAIR )) && state_is_current; then
+      if (( ! REPAIR )) && deepdetect_is_ready; then
         exit 0
       fi
 
       PRESERVE_READY=0
-      if (( REPAIR )) && state_is_current; then
+      if (( REPAIR )) && deepdetect_is_ready; then
         PRESERVE_READY=1
       fi
       mkdir -p "$STATE/cache/uv" "$STATE/tmp"
@@ -372,6 +373,27 @@ class Deepdetect < Formula
       CURRENT_STEP=preflight
       # shellcheck disable=SC2034
       STATE_WRITTEN=0
+      WHEEL_TMP=""
+      cleanup_wheel_tmp() {
+        if [[ -n "$WHEEL_TMP" ]]; then
+          rm -f -- "$WHEEL_TMP"
+        fi
+      }
+      on_exit() {
+        local rc="$1"
+        cleanup_wheel_tmp
+        if (( rc != 0 )); then
+          printf '[deepdetect] failed at %s (exit %d)\n' "${CURRENT_STEP:-unknown}" "$rc" >&2
+          if (( STATE_WRITTEN == 0 && PRESERVE_READY == 0 )); then
+            write_state failed "${CURRENT_STEP:-unknown}" 2>/dev/null || true
+          fi
+        fi
+      }
+      # shellcheck disable=SC2154
+      trap 'on_exit "$?"' EXIT
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      trap 'exit 129' HUP
       fail() {
         printf '[deepdetect] ERROR: %s\n' "$*" >&2
         if (( PRESERVE_READY == 0 )); then
@@ -380,8 +402,6 @@ class Deepdetect < Formula
         printf '[deepdetect] log: %s\n' "$LOG" >&2
         exit 1
       }
-      # shellcheck disable=SC2154
-      trap 'rc=$?; if (( rc != 0 )); then printf "[deepdetect] failed at %s (exit %d)\n" "${CURRENT_STEP:-unknown}" "$rc" >&2; if (( STATE_WRITTEN == 0 && PRESERVE_READY == 0 )); then write_state failed "${CURRENT_STEP:-unknown}" 2>/dev/null || true; fi; fi' EXIT
 
       if ! command -v "$DEEPDETECT_PYTHON" >/dev/null 2>&1; then
         fail "python3.12 not found at $DEEPDETECT_PYTHON"
@@ -415,15 +435,17 @@ class Deepdetect < Formula
       }
       if ! wheel_ok "$WHEEL"; then
         rm -f -- "$WHEEL"
-        tmp_wheel="$WHEEL.tmp.$$"
+        WHEEL_TMP="$WHEEL.tmp.$$"
         curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-          -o "$tmp_wheel" "$DEEPDETECT_WHEEL_URI" \
+          -o "$WHEEL_TMP" "$DEEPDETECT_WHEEL_URI" \
           || fail "failed to download $DEEPDETECT_WHEEL_URI"
-        if ! wheel_ok "$tmp_wheel"; then
-          rm -f -- "$tmp_wheel"
+        if ! wheel_ok "$WHEEL_TMP"; then
+          rm -f -- "$WHEEL_TMP"
+          WHEEL_TMP=""
           fail "SHA256 mismatch for deepdetect-cpu ${DEEPDETECT_VERSION}"
         fi
-        mv -f -- "$tmp_wheel" "$WHEEL"
+        mv -f -- "$WHEEL_TMP" "$WHEEL"
+        WHEEL_TMP=""
       fi
 
       CURRENT_STEP=venv
@@ -601,8 +623,10 @@ class Deepdetect < Formula
               self.wfile.write(raw)
 
           def read_json(self) -> dict:
+              if self.headers.get("Transfer-Encoding") is not None:
+                  raise ValueError("unsupported Transfer-Encoding; use Content-Length")
               length_header = self.headers.get("Content-Length")
-              if not length_header:
+              if length_header is None:
                   self._body_read = True
                   return {}
               try:
@@ -910,10 +934,15 @@ class Deepdetect < Formula
       filesystem under paths you pass in API requests (for example
       #{var}/deepdetect/models). The server process runs with your
       account's file permissions and can read/write paths reachable in
-      API requests, so keep the bind on loopback and front it with your
-      own TLS reverse proxy (plus the separate upstream Python REST
-      client dd_client.py) for remote access. Never expose the
-      unauthenticated loopback HTTP port raw to the internet.
+      API requests. The facade has no authentication or authorization of
+      its own, so keep the bind on loopback. For remote access, require an
+      authenticated and authorized reverse proxy (for example mutual TLS
+      or an authenticating API gateway) or place the service behind a
+      private access boundary such as a VPN; a TLS-only proxy encrypts
+      traffic but does not restrict who can send requests. The separate
+      upstream Python REST client dd_client.py can then reach it through
+      that boundary. Never expose the unauthenticated loopback HTTP port
+      raw to the internet.
 
       The standalone package (pkg/packages.json) is a text-only keg:
       the host must provide CPython 3.12 and uv on PATH plus the usual

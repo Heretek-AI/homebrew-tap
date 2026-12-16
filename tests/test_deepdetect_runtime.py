@@ -7,7 +7,9 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -117,6 +119,9 @@ class TestDeepdetectFormulaStructure(unittest.TestCase):
         self.assertIn('DEEPDETECT_PORT: "18144"', self.source)
         self.assertIn("deepdetect-cpu", self.source)
         self.assertIn("no authentication", self.source)
+        self.assertIn("no authentication or authorization", self.source)
+        self.assertIn("authenticated and authorized", self.source)
+        self.assertIn("private access boundary", self.source)
         self.assertIn("LGPL-3.0-or-later", self.source)
 
     def test_registry_pins_specs_and_script_only_lists(self) -> None:
@@ -428,6 +433,255 @@ class TestDeepdetectRuntimeScripts(unittest.TestCase):
             )
             self.assertEqual(status.returncode, 0, status.stderr)
             self.assertTrue(json.loads(status.stdout)["ready"])
+
+    def test_readiness_requires_current_state_json_and_matches_launchers(self) -> None:
+        state = self.var_root / "cpu"
+        shutil.rmtree(state, ignore_errors=True)
+        (state / "venv" / "bin").mkdir(parents=True)
+        for name in ("deepdetect", "python"):
+            exe = state / "venv" / "bin" / name
+            exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            exe.chmod(0o755)
+        (state / ".ready").write_text("runtime-id-test", encoding="utf-8")
+        valid_state = {
+            "schema": 1,
+            "formula_version": VERSION,
+            "runtime_id": "runtime-id-test",
+            "status": "ready",
+            "step": "",
+        }
+
+        def write_state(payload) -> None:
+            state_json = state / "state.json"
+            if payload is None:
+                state_json.unlink(missing_ok=True)
+            elif isinstance(payload, str):
+                state_json.write_text(payload, encoding="utf-8")
+            else:
+                state_json.write_text(json.dumps(payload), encoding="utf-8")
+
+        cases = [
+            ("missing state.json", None),
+            ("invalid JSON", "{not json"),
+            ("mismatched runtime id", {**valid_state, "runtime_id": "other-runtime"}),
+            ("stale status", {**valid_state, "status": "failed"}),
+            ("unsupported schema", {**valid_state, "schema": 2}),
+        ]
+        try:
+            for label, payload in cases:
+                with self.subTest(label):
+                    write_state(payload)
+                    predicate = subprocess.run(
+                        [
+                            "bash",
+                            "-c",
+                            'source "$0"; deepdetect_is_ready && echo ready || echo not-ready',
+                            str(self.paths["deepdetect-common.sh"]),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        env=self.env,
+                    )
+                    self.assertEqual(predicate.returncode, 0, predicate.stderr)
+                    self.assertEqual(predicate.stdout.strip(), "not-ready", label)
+
+                    status = subprocess.run(
+                        [
+                            "bash",
+                            str(self.paths["deepdetect-setup"]),
+                            "--status",
+                            "--json",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        env=self.env,
+                    )
+                    self.assertEqual(status.returncode, 0, status.stderr)
+                    self.assertFalse(json.loads(status.stdout)["ready"], label)
+
+                    launch = subprocess.run(
+                        ["bash", str(self.paths["deepdetect"]), "inspect", "models"],
+                        capture_output=True,
+                        text=True,
+                        env=self.env,
+                    )
+                    self.assertEqual(launch.returncode, 2, label + ": " + launch.stderr)
+                    self.assertIn(
+                        "runtime not initialized. Run: deepdetect-setup",
+                        launch.stderr,
+                    )
+
+            write_state(valid_state)
+            predicate = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$0"; deepdetect_is_ready && echo ready || echo not-ready',
+                    str(self.paths["deepdetect-common.sh"]),
+                ],
+                capture_output=True,
+                text=True,
+                env=self.env,
+            )
+            self.assertEqual(predicate.stdout.strip(), "ready")
+        finally:
+            shutil.rmtree(state, ignore_errors=True)
+
+    def test_check_does_not_install_missing_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uv_marker = root / "uv-called"
+            curl_marker = root / "curl-called"
+            uv_body = f"#!/bin/sh\ntouch {shlex.quote(str(uv_marker))}\nexit 0\n"
+            curl_body = f"#!/bin/sh\ntouch {shlex.quote(str(curl_marker))}\nexit 1\n"
+            paths, var_root, env = self._runtime_tree(
+                root, uv_body=uv_body, curl_body=curl_body
+            )
+            result = subprocess.run(
+                ["bash", str(paths["deepdetect-setup"]), "--check"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn(
+                "runtime not initialized. Run: deepdetect-setup", result.stderr
+            )
+            self.assertFalse((var_root / "cpu").exists())
+            self.assertFalse(uv_marker.exists(), "uv was invoked by --check")
+            self.assertFalse(curl_marker.exists(), "curl was invoked by --check")
+
+    def test_check_verifies_existing_runtime_without_install(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uv_marker = root / "uv-called"
+            curl_marker = root / "curl-called"
+            uv_body = f"#!/bin/sh\ntouch {shlex.quote(str(uv_marker))}\nexit 0\n"
+            curl_body = f"#!/bin/sh\ntouch {shlex.quote(str(curl_marker))}\nexit 1\n"
+            paths, var_root, env = self._runtime_tree(
+                root, uv_body=uv_body, curl_body=curl_body
+            )
+            state = var_root / "cpu"
+            self._seed_ready_runtime(state)
+            probe_marker = root / "probe-called"
+            probe = state / "venv" / "bin" / "python"
+            probe.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s' \"$*\" > {shlex.quote(str(probe_marker))}\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            probe.chmod(0o755)
+            result = subprocess.run(
+                ["bash", str(paths["deepdetect-setup"]), "--check"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(
+                "import deepdetect, torch", probe_marker.read_text(encoding="utf-8")
+            )
+            self.assertFalse(uv_marker.exists(), "uv was invoked by --check")
+            self.assertFalse(curl_marker.exists(), "curl was invoked by --check")
+
+    def test_failed_wheel_download_removes_partial_temp_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            partial_path = root / "partial-path"
+            curl_body = textwrap.dedent(
+                f"""\
+                #!/usr/bin/env bash
+                out=""
+                while (($#)); do
+                  if [[ "$1" == "-o" ]]; then
+                    out="$2"
+                    shift 2
+                  else
+                    shift
+                  fi
+                done
+                printf 'partial wheel bytes' > "$out"
+                printf '%s' "$out" > {shlex.quote(str(partial_path))}
+                exit 22
+                """
+            )
+            paths, var_root, env = self._runtime_tree(
+                root, uv_body="#!/bin/sh\nexit 0\n", curl_body=curl_body
+            )
+            result = subprocess.run(
+                ["bash", str(paths["deepdetect-setup"])],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            temp_wheel = Path(partial_path.read_text(encoding="utf-8"))
+            self.assertIn(".tmp.", temp_wheel.name)
+            self.assertFalse(
+                temp_wheel.exists(), "partial wheel download was left behind"
+            )
+            leftovers = list(
+                (var_root / "cpu" / "cache").glob("deepdetect_cpu-*.whl.tmp.*")
+            )
+            self.assertEqual(leftovers, [])
+
+    def test_cancelled_wheel_download_removes_partial_temp_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            started = root / "curl-started"
+            curl_body = textwrap.dedent(
+                f"""\
+                #!/usr/bin/env bash
+                out=""
+                while (($#)); do
+                  if [[ "$1" == "-o" ]]; then
+                    out="$2"
+                    shift 2
+                  else
+                    shift
+                  fi
+                done
+                printf 'partial wheel bytes' > "$out"
+                : > {shlex.quote(str(started))}
+                sleep 30
+                """
+            )
+            paths, var_root, env = self._runtime_tree(
+                root, uv_body="#!/bin/sh\nexit 0\n", curl_body=curl_body
+            )
+            proc = subprocess.Popen(
+                ["bash", str(paths["deepdetect-setup"])],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+                start_new_session=True,
+            )
+            try:
+                deadline = time.time() + 10
+                while not started.exists():
+                    if proc.poll() is not None:
+                        stdout, stderr = proc.communicate()
+                        self.fail(
+                            f"setup exited before download started: {stdout} {stderr}"
+                        )
+                    if time.time() > deadline:
+                        self.fail("setup never started the curl download")
+                    time.sleep(0.05)
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=10)
+            finally:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+            leftovers = list(
+                (var_root / "cpu" / "cache").glob("deepdetect_cpu-*.whl.tmp.*")
+            )
+            self.assertEqual(leftovers, [])
 
     def test_reset_waits_for_runtime_lock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -864,6 +1118,33 @@ class TestDeepdetectRuntimeScripts(unittest.TestCase):
                 expected_status=400,
                 body=b"{}\n",
                 headers={"Content-Length": "not-a-number"},
+            )
+            delete_count = len(delete_log.read_text(encoding="utf-8").splitlines())
+            assert_rejected_body_closes(
+                "DELETE",
+                "/services/img",
+                expected_status=400,
+                body=b'1a\r\n{"clear":"full"}\r\n0\r\n\r\n',
+                headers={"Transfer-Encoding": "chunked"},
+            )
+            assert_rejected_body_closes(
+                "PUT",
+                "/services/img",
+                expected_status=400,
+                body=b"2\r\n{}\r\n0\r\n\r\n",
+                headers={"Transfer-Encoding": "chunked"},
+            )
+            assert_rejected_body_closes(
+                "POST",
+                "/predict",
+                expected_status=400,
+                body=b"0\r\n\r\n",
+                headers={"Transfer-Encoding": "chunked"},
+            )
+            self.assertEqual(
+                len(delete_log.read_text(encoding="utf-8").splitlines()),
+                delete_count,
+                "chunked DELETE mutated service state",
             )
         finally:
             proc.terminate()
