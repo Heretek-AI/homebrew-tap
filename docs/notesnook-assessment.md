@@ -318,15 +318,19 @@ Live registry on `origin/main` (`scripts/port_registry.json`):
 18018 mcaptcha, 18019 crawlab, 18020 cal-com, 18021 openregex,
 18022 (openregex internal backend), 18023 peergos, 18024 gamevault,
 18026 fider, 18027 stump, 18036 lemmy, 18044 kanidm, 18053 hickory-dns.
-Open branches/PRs: 18025 yac-reader-library (PR #181), 18028
-photo-gallery (PR #184), 18029 mermaid-live-editor (PR #185), 18030
-dasharr (PR #191), 18054 photoview (PR #187). The next free sequential
-tap-facing port for a future genuine candidate is therefore **18031**
-(dasharr's internal backend sits on 18031 in its branch registry, so
-18031 must not be used as a tap-facing port either; 18032 is the first
-fully free sequential port). This assessment reserves **nothing**:
-registering a port for a non-existent loopback service would only
-block the range, and Notesnook's ports (5264/6264/7264/8264/9000) are
+Open PR heads (re-checked 2026-12-15): 18025 yac-reader-library
+(#181), 18028 photo-gallery (#184) **and** rybbit (#199, whose
+internal backends also sit on 18029/18030), 18029 mermaid-live-editor
+(#185), 18030 dasharr (#191; 18031 is its internal backend) **and**
+icecast (#197), 18032 phanpy (#198), 18054 photoview (#187). Two
+claims are therefore contested (18028, 18030) and renumbering is in
+flight on those branches (nutify has no open PR at audit time), so
+this assessment deliberately names no "next free" port: a future
+genuine candidate must recompute the first free sequential port once
+the in-flight renumbering settles. What is certain is that it reserves
+**nothing** here: registering a port for a non-existent loopback
+service would only block the range, and Notesnook's ports
+(5264/6264/7264/8264/9000, plus derived WAMP/metrics listeners) are
 upstream defaults that must stay as-is behind the reverse proxy.
 
 ## Supported installer alternative (ProxmoxVE, not Homebrew)
@@ -375,12 +379,12 @@ LXC installer following upstream's own guide
 Keep issue 277 in Heretek-AI/ProxmoxVE as a Docker-Compose LXC/VM
 installer script following upstream's self-hosting guide, citing this
 assessment; do not add a Notesnook formula, standalone package, or
-port reservation to this tap. Notesnook's server is a seven-service
+port reservation to this tap. Notesnook's server is a multi-service
 Compose stack (MongoDB replica set, S3 attachments store, three
-`.NET 9` servers binding `ListenAnyIP`, a closed-source monograph
-image, and a Docker-socket autoheal watcher) whose clients require
-four public HTTPS URLs — none of which a single loopback `180xx`
-Homebrew service can express.
+`.NET 9` servers binding `ListenAnyIP`, a monograph web app from the
+clients monorepo, and a Docker-socket autoheal watcher) whose clients
+require four separately reachable server URLs — none of which a
+single loopback `180xx` Homebrew service can express.
 
 The verdict would only change if upstream shipped a single-machine,
 prefix-relocatable server (a loopback-bindable host knob, an embedded
