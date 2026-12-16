@@ -3135,7 +3135,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "linuxgsm" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- linuxgsm", workflow)
-        self.assertIn("|claper|linuxgsm) script_only=1", workflow)
+        self.assertRegex(workflow, r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_linuxgsm\s*$")
         func = re.search(r"(?ms)^relocate_linuxgsm\(\) \{.*?^\}", builder)
