@@ -421,6 +421,55 @@ def _commit_version(base_version: str, commit_timestamp: str, commit_sha: str) -
     return f"{base_version}.{commit_timestamp}-git{commit_sha[:7]}"
 
 
+_XIPH_TARBALL_HOST = "downloads.xiph.org"
+_XIPH_TARBALL_PATH_RE = re.compile(r"^/[^/]+/[^/]+/icecast-\d[^/\s\"'<>]*\.tar\.gz$")
+_FORMULA_URL_RE = re.compile(r'^\s*url\s+"([^"]+)"', re.MULTILINE)
+
+
+def is_xiph_tarball_url(url: str) -> bool:
+    """Return True only for an exact-host Xiph icecast tarball URL.
+
+    Substring containment (e.g. ``"https://downloads.xiph.org/" in
+    url``) is not validation: the needle may sit in the path of an
+    attacker's host, after a ``@`` userinfo separator, or inside a
+    lookalike hostname. Parse the URL and require the https scheme,
+    the exact ``downloads.xiph.org`` hostname, no userinfo/port/
+    query/fragment, and the expected tarball path shape.
+    """
+    if not url or any(ch.isspace() for ch in url) or "\\" in url:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        # Accessing .port raises ValueError for a malformed/out-of-range
+        # port; treat that as rejection rather than propagation.
+        port = parsed.port
+        username = parsed.username
+        password = parsed.password
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname == _XIPH_TARBALL_HOST
+        and parsed.netloc == _XIPH_TARBALL_HOST
+        and username is None
+        and password is None
+        and port is None
+        and not parsed.query
+        and not parsed.fragment
+        and _XIPH_TARBALL_PATH_RE.match(parsed.path) is not None
+        and ".." not in parsed.path.split("/")
+    )
+
+
+def _formula_xiph_tarball_url(content: str) -> Optional[str]:
+    """Return the formula's first url that is an exact-host Xiph tarball."""
+    for match in _FORMULA_URL_RE.finditer(content):
+        candidate = match.group(1)
+        if is_xiph_tarball_url(candidate):
+            return candidate
+    return None
+
+
 def _is_monotonic_bump(new_version: str, current_version: str) -> bool:
     """Return whether new_version sorts after current_version."""
     new_parts = _split_commit_version(new_version)
@@ -735,27 +784,58 @@ def update_upstream_release_formula(
             content, repo, tag_name, asset_shas
         )
 
+    # Parsed once here so both Xiph gates below share the same
+    # exact-host verdict (CodeQL py/incomplete-url-substring-sanitization:
+    # a substring check would let an attacker's host smuggle the Xiph
+    # prefix through in its path or userinfo).
+    existing_xiph_url = _formula_xiph_tarball_url(content)
+
     # Xiph.org source tarballs (e.g. icecast: downloads.xiph.org) are
     # not GitHub archives, so neither rewrite above matches them. The
     # GitHub tag here (e.g. "2.6.0", "v2.6.0") names that tarball
     # directly: icecast-<ver>.tar.gz on downloads.xiph.org. Refresh the
     # URL and its paired sha256 from the new tag; never check the
     # (absent) GitHub URL for a checksum this path never downloaded.
-    if not replacements and "https://downloads.xiph.org/" in content:
+    if not replacements and existing_xiph_url is not None:
         xiph_url = (
             "https://downloads.xiph.org/releases/icecast/"
             f"icecast-{tag_name.lstrip('v')}.tar.gz"
         )
+        # The tag comes from the GitHub release API, not the formula,
+        # so guard the derived URL with the same exact-host check
+        # before following it: a tag carrying `/`, `..`, whitespace or
+        # a query/fragment would otherwise bend the download target
+        # away from the real Xiph host/path.
+        if not is_xiph_tarball_url(xiph_url):
+            print(
+                f"[-] Refusing to follow Xiph tarball URL derived from "
+                f"tag {tag_name!r}: {xiph_url!r} is not an exact-host "
+                "downloads.xiph.org tarball URL"
+            )
+            return False
         print(f"[*] Computing SHA256 for Xiph tarball {xiph_url}...")
         xiph_sha256 = download_and_compute_sha256(xiph_url)
+        # Rewrite only the exact-host URL this formula already carries
+        # (group 2 is its path), so a lookalike URL elsewhere in the
+        # file can never be the pair that gets replaced.
         xiph_and_sha = re.compile(
-            r'(url\s+")https://downloads\.xiph\.org/[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
+            r'(url\s+")https://downloads\.xiph\.org'
+            r'([^"\s]+)("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
         )
-        content, _xreplacements = xiph_and_sha.subn(
-            lambda m: f"{m.group(1)}{xiph_url}{m.group(2)}{xiph_sha256}{m.group(3)}",
-            content,
-            count=1,
-        )
+
+        _xreplacements = 0
+
+        def _xiph_replacer(m: re.Match) -> str:
+            nonlocal _xreplacements
+            if is_xiph_tarball_url(f"https://downloads.xiph.org{m.group(2)}"):
+                _xreplacements += 1
+                return f"{m.group(1)}{xiph_url}{m.group(3)}{xiph_sha256}{m.group(4)}"
+            return m.group(0)
+
+        # count=0 (all): the guarded replacer leaves lookalike pairs
+        # untouched, so the first regex match must not consume the one
+        # replacement slot. _xreplacements counts actual rewrites.
+        content, _ = xiph_and_sha.subn(_xiph_replacer, content)
         if _xreplacements == 0:
             print(
                 f"[-] Failed to update Xiph source URL in {formula_path}: "
@@ -773,7 +853,7 @@ def update_upstream_release_formula(
                 f.write(content)
             print(f"[OK] Updated {formula_path} to {tag_name}")
         return True
-    elif not replacements and "https://downloads.xiph.org/" not in content:
+    elif not replacements and existing_xiph_url is None:
         # Neither the GitHub tag-archive nor a Xiph tarball URL was
         # matched: this formula's source URL was never checked, so
         # reporting "already at <tag>" would be a false clean result.

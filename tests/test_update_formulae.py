@@ -813,6 +813,140 @@ end
             self.assertIn(new_sha, updated)
             self.assertNotIn("2.5.0", updated)
 
+    def test_is_xiph_tarball_url_accepts_only_exact_xiph_host(self):
+        # CodeQL py/incomplete-url-substring-sanitization: substring
+        # containment of "https://downloads.xiph.org/" anywhere in a
+        # URL must not qualify it as a Xiph tarball URL. Only an exact
+        # scheme + hostname + expected tarball path shape does.
+        accepted = (
+            "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz",
+        )
+        rejected = (
+            # substring in the path of an attacker's host
+            "https://evil.example/https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+            # userinfo trick: real host is evil.example
+            "https://downloads.xiph.org@evil.example/releases/icecast/icecast-2.5.0.tar.gz",
+            # lookalike suffix/prefix hosts
+            "https://downloads.xiph.org.evil.example/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://evil-downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://downloads.xiph.orgevil/releases/icecast/icecast-2.5.0.tar.gz",
+            # plain http, port, credentials, query, fragment
+            "http://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://downloads.xiph.org:8443/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://user:pass@downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz?next=evil",
+            "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz#frag",
+            # unexpected path shapes on the real host
+            "https://downloads.xiph.org/releases/icecast/../icecast-2.5.0.tar.gz",
+            "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz/extra",
+            "https://downloads.xiph.org/releases/icecast/icecast-evil.tar.gz",
+            "https://downloads.xiph.org/other/icecast-2.5.0.tar.gz",
+            "https://downloads.xiph.org/releases/icecast/",
+            # not even a URL
+            "downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+            "",
+        )
+        for url in accepted:
+            self.assertTrue(
+                update_formulae.is_xiph_tarball_url(url), f"should accept: {url}"
+            )
+        for url in rejected:
+            self.assertFalse(
+                update_formulae.is_xiph_tarball_url(url), f"should reject: {url}"
+            )
+
+    def test_update_upstream_release_formula_rejects_lookalike_xiph_url(self):
+        # Regression (CodeQL py/incomplete-url-substring-sanitization):
+        # a formula whose source URL merely *contains* the Xiph prefix
+        # as a substring (userinfo trick, evil host, or substring in
+        # the path) must not enter the Xiph path: no Xiph download is
+        # attempted for it and the update fails explicitly without
+        # rewriting the URL.
+        evil_urls = (
+            "https://downloads.xiph.org@evil.example/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://downloads.xiph.org.evil.example/releases/icecast/icecast-2.5.0.tar.gz",
+            "https://evil.example/https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+            "http://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz",
+        )
+        for evil_url in evil_urls:
+            sample_evil = f"""class Evil < Formula
+  homepage "https://evil.example/"
+  url "{evil_url}"
+  sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  license "GPL-2.0-only"
+end
+"""
+            with tempfile.TemporaryDirectory() as tmpdir:
+                formula_file = self._write_formula(tmpdir, "evil.rb", sample_evil)
+                with (
+                    patch(
+                        "update_formulae.get_latest_release",
+                        return_value={"tag_name": "2.6.0"},
+                    ),
+                    patch(
+                        "update_formulae.download_and_compute_sha256",
+                        return_value="c" * 64,
+                    ) as mock_sha,
+                ):
+                    changed = update_formulae.update_upstream_release_formula(
+                        str(formula_file), "xiph/icecast-server", dry_run=False
+                    )
+                # Only the always-computed GitHub tarball download may
+                # run; the Xiph URL must never be derived/followed.
+                mock_sha.assert_called_once_with(
+                    "https://github.com/xiph/icecast-server/archive/refs/tags/2.6.0.tar.gz",
+                    None,
+                )
+                self.assertFalse(changed)
+                updated = formula_file.read_text(encoding="utf-8")
+                self.assertEqual(updated, sample_evil)
+
+    def test_update_upstream_release_formula_mixed_lookalike_and_real_url(self):
+        # A lookalike url+sha pair earlier in the file must not steal
+        # the one Xiph rewrite from the real exact-host pair.
+        sample_mixed = """class Mixed < Formula
+  homepage "https://example.com/mixed"
+  url "https://downloads.xiph.org@evil.example/releases/icecast/icecast-2.5.0.tar.gz"
+  sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  url "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz"
+  sha256 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  license "GPL-2.0-only"
+end
+"""
+        new_sha = "d" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "mixed.rb", sample_mixed)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "2.6.0"},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_sha,
+                ) as mock_sha,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "xiph/icecast-server", dry_run=False
+                )
+            mock_sha.assert_any_call(
+                "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"
+            )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                'url "https://downloads.xiph.org/releases/icecast/icecast-2.6.0.tar.gz"',
+                updated,
+            )
+            self.assertIn(f'sha256 "{new_sha}"', updated)
+            # The lookalike pair is untouched.
+            self.assertIn(
+                'url "https://downloads.xiph.org@evil.example/releases/icecast/icecast-2.5.0.tar.gz"',
+                updated,
+            )
+            self.assertIn('sha256 "' + "a" * 64 + '"', updated)
+
     def test_update_upstream_release_formula_unmatched_url_fails_explicitly(self):
         # A formula whose source URL matches neither the GitHub
         # tag-archive nor the Xiph pattern was never checked; the
