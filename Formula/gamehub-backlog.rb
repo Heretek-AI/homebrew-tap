@@ -143,27 +143,34 @@ class GamehubBacklog < Formula
                        "Boolean(process.env.NEXTAUTH_STEAM_SECRET);"
     inreplace buildpath/"src/lib/auth/authConfig.ts",
               steam_import_old, steam_import_new
-    steam_block_old = <<~OLD_TS.strip
-      providers: [
-          // Steam provider (authjs-steam-provider)
-          SteamProvider((req ?? new Request(`${process.env.NEXTAUTH_URL}/api/auth`)) as Request, {
-              clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,
-              callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,
-          }),
-    OLD_TS
-    steam_req = "(req ?? new Request(`${process.env.NEXTAUTH_URL}/api/auth`)) as Request"
-    steam_block_new = <<~NEW_TS.strip
-      providers: [
-          // Steam registers only when NEXTAUTH_STEAM_SECRET is set;
-          // the throw-on-missing-secret provider would otherwise
-          // reject every auth route for non-Steam operators.
-          ...(steamConfigured ? [SteamProvider(#{steam_req}, {
-              clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,
-              callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,
-          })] : []),
-    NEW_TS
-    inreplace buildpath/"src/lib/auth/authConfig.ts",
-              steam_block_old, steam_block_new
+    # Whitespace-tolerant Steam gate: the pinned tree indents the
+    # providers array (4-space base), so an exact whole-block literal
+    # misses even against the pinned commit. Anchor on the Steam
+    # construction plus its clientSecret/callbackUrl lines instead;
+    # the match tolerates indentation and CRLF drift while still
+    # failing loudly (odie) when the anchor is absent.
+    steam_anchor = %r{
+      ^(?<comment_indent>[ \t]*)//\ Steam\ provider\ \(authjs-steam-provider\)\r?\n
+      (?<indent>[ \t]*)SteamProvider\(\(req\ \?\?\ new\ Request\(
+        `\$\{process\.env\.NEXTAUTH_URL\}/api/auth`\)\)\ as\ Request,\ \{\r?\n
+      [ \t]*clientSecret:\ process\.env\.NEXTAUTH_STEAM_SECRET!,\r?\n
+      [ \t]*callbackUrl:\ `\$\{process\.env\.NEXTAUTH_URL\}/api/auth/oauth-proxy`,\r?\n
+      [ \t]*\}\),
+    }x
+    inreplace buildpath/"src/lib/auth/authConfig.ts" do |s|
+      anchor = s.match(steam_anchor)
+      odie "Steam provider anchor not found in src/lib/auth/authConfig.ts" if anchor.nil?
+      indent = anchor[:indent]
+      gated = "#{indent}// Steam registers only when NEXTAUTH_STEAM_SECRET is set;\n" \
+              "#{indent}// the throw-on-missing-secret provider would otherwise\n" \
+              "#{indent}// reject every auth route for non-Steam operators.\n" \
+              "#{indent}...(steamConfigured ? [SteamProvider((req ?? new Request(" \
+              "`${process.env.NEXTAUTH_URL}/api/auth`)) as Request, {\n" \
+              "#{indent}    clientSecret: process.env.NEXTAUTH_STEAM_SECRET!,\n" \
+              "#{indent}    callbackUrl: `${process.env.NEXTAUTH_URL}/api/auth/oauth-proxy`,\n" \
+              "#{indent}})] : []),"
+      s.sub!(steam_anchor, gated)
+    end
 
     # CONTRIBUTING npm standard: serialize tarball fetches and retry
     # with backoff (registry-egress flake mitigation), keep audit/fund
@@ -623,6 +630,14 @@ class GamehubBacklog < Formula
     assert_match "steamConfigured = Boolean(process.env.NEXTAUTH_STEAM_SECRET)",
                  formula_source
     assert_match "steamConfigured ? [SteamProvider", formula_source
+    # Whitespace-tolerant anchor: the patch must match the Steam
+    # construction plus its clientSecret/callbackUrl lines (not an
+    # exact whole-block literal, which missed the pinned tree's
+    # 4-space providers indent) and must fail loudly when absent.
+    assert_match "Steam provider anchor not found", formula_source
+    assert_match "clientSecret:", formula_source
+    assert_match "callbackUrl:", formula_source
+    refute_match "steam_block_" + "old", formula_source
     stub_root = testpath/"stub-keg"
     (stub_root/"app").mkpath
     cp libexec/LAUNCHER_NAME, stub_root/LAUNCHER_NAME

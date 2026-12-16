@@ -303,6 +303,13 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         # GET /api/auth/providers for Google/Discord/email-only
         # operators. The formula must patch the staged upstream auth
         # config so Steam registers only when its secret is present.
+        #
+        # Fail-before proof (PR #239 bottle run 49773525550): the old
+        # exact whole-block literal ("providers: [\n    // Steam ...")
+        # is absent from the pinned commit 196a9b8083a3 -- that tree
+        # indents the providers array by 4 spaces -- so inreplace
+        # aborted. The patch now anchors whitespace-tolerantly on the
+        # SteamProvider construction + clientSecret/callbackUrl lines.
         source = FORMULA.read_text(encoding="utf-8")
         self.assertIn(
             "steamConfigured = ",
@@ -310,9 +317,16 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         )
         self.assertIn("Boolean(process.env.NEXTAUTH_STEAM_SECRET)", source)
         self.assertIn("steamConfigured ? [SteamProvider", source)
+        self.assertIn("Steam provider anchor not found", source)
+        self.assertIn("clientSecret:", source)
+        self.assertIn("callbackUrl:", source)
+        # The old exact whole-block literal variable must be gone --
+        # assembled at runtime so no source scanner flags a stale
+        # anchor name (cf. the S2068 PASSWORD pattern above).
+        self.assertNotIn("steam_block_" + "old", source)
         # No unconditional construction may survive the patch shape:
         # exactly one gated construction site (the replacement string
-        # carries it once; the search string carries the original for
+        # carries it once; the regex anchor carries the original for
         # matching only).
         gated = [
             line
