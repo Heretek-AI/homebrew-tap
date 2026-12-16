@@ -656,6 +656,18 @@
       ],
       "libraries": [],
       "note": "Django personal finance tracker built from the pinned 0.28.0 source tarball mirroring the upstream Dockerfile: the Vite frontend is npm-built (node build-only), the uv.lock-pinned runtime closure is exported with uv and installed as cp314 wheels into libexec/site-packages with uv pip install --only-binary :all:, and compilemessages/collectstatic populate translated messages and static files in the staged app tree. One build-time settings patch makes ATTACHMENT_MEDIA_ROOT honor WYGIWYH_ATTACHMENT_MEDIA_ROOT so uploads live under var/wygiwyh instead of the versioned keg (IMPORT_TEMP_ROOT and CACHE_ROOT already read env). Text launcher (bin/wygiwyh -> libexec/wygiwyh) runs upstream single-container startup steps on every start (migrate --noinput, setup_users, setup_oauth, defer check_for_updates) and supervises gunicorn WYGIWYH.wsgi:application plus manage.py procrastinate worker together; standalone relocation (relocate_wygiwyh in pkg/build-standalone.sh) rewrites WYGIWYH_PYTHON to python3.14 from PATH (the host must provide CPython 3.14) and the var default to <package>/var/wygiwyh. Requires operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD and an external PostgreSQL (not bundled); defaults to 127.0.0.1:18116 (WYGIWYH_HOST/WYGIWYH_PORT). The builder inventories and $ORIGIN-rewrites every ELF (cp314 extension wheels such as psycopg-binary, pydantic-core, cryptography, curl-cffi, numpy and pandas); host loader must resolve their system libraries."
+    },
+    "adsb-feeder-image": {
+      "formula": "adsb-feeder-image",
+      "repo": "dirkhh/adsb-feeder-image",
+      "version": "3.0.16",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/adsb-feeder-image"
+      ],
+      "libraries": [],
+      "note": "Text keg mirroring upstream src/modules/adsb-feeder/filesystem/root/opt/adsb (the Flask setup/management UI and shell orchestration scripts/compose templates from the pinned v3.0.16 source tarball; the SBC/x86 SD-card image builder is not packaged). Python closure pinned as cp312 wheels under libexec/site-packages (Flask 3.1.3, requests 2.34.2, cryptography 51.0.1 with transitive pins; no ROCm/GPU libraries, so no rocm_version); the launcher needs CPython 3.12 on PATH as python3.12 after standalone relocation. The setup UI drives upstream Docker Compose feeder containers (ghcr.io images, not bundled): Docker Engine + Compose plugin, root privileges and USB/network SDR hardware passthrough are required for actual reception. Default loopback bind 127.0.0.1:18103 (ADSB_FEEDER_IMAGE_HOST/PORT; upstream app mode 0.0.0.0:1099); reads the editable runtime base from ADSB_FEEDER_IMAGE_BASE/ADSB_BASE_DIR (package var/adsb-feeder-image by default; the ProxmoxVE installer pins /opt/adsb because many upstream scripts hardcode that path) and seeds config/.env from share/adsb-feeder-image/env.sample only when absent, preserving operator config across upgrades."
     }
   }
 }

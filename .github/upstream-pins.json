@@ -2682,6 +2682,44 @@
           "reason": "Django/Python web application; no Vulkan backend upstream"
         }
       }
+    },
+    "adsb-feeder-image": {
+      "formula": "adsb-feeder-image",
+      "remote": "https://github.com/dirkhh/adsb-feeder-image.git",
+      "repo": "dirkhh/adsb-feeder-image",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "373b9e8b76ae484498b096f4c4f1a1f5ff79d3b454f5f5b9b22b73c6e661b5b9",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v3.0.16",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Python Flask ADS-B setup UI and feeder orchestration; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only helper stack; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Python Flask ADS-B setup UI and feeder orchestration; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Python Flask ADS-B setup UI and feeder orchestration; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

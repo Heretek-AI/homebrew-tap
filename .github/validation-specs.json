@@ -1124,6 +1124,22 @@
           "--help"
         ]
       }
+    },
+    "adsb-feeder-image": {
+      "binaries": [
+        "bin/adsb-feeder-image"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/adsb-feeder-image",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/adsb-feeder-image",
+          "--help"
+        ]
+      }
     }
   }
 }

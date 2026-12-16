@@ -391,6 +391,12 @@
       "executable": "wygiwyh",
       "configurable": true,
       "notes": "Set with WYGIWYH_HOST=127.0.0.1 WYGIWYH_PORT=18116 in the service environment (launcher defaults; gunicorn binds that address, and the procrastinate worker shares the database rather than a socket). Upstream Docker default is 0.0.0.0:8000. Requires an external PostgreSQL and operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD via the service env file; the launcher runs migrate/setup_users/setup_oauth at start. Port 18116 is the wave54c tap assignment (reserved range extended to 18199 for the wave54c batch)."
+    },
+    "adsb-feeder-image": {
+      "port": 18103,
+      "executable": "adsb-feeder-image",
+      "configurable": true,
+      "notes": "Set with ADSB_FEEDER_IMAGE_HOST=127.0.0.1 ADSB_FEEDER_IMAGE_PORT=18103 in the service environment (launcher defaults; the launcher seeds AF_WEBPORT=18103 into the runtime base config/.env on first run and passes ADSBIM_HOST/ADSBIM_PORT to the patched Flask setup app). Upstream app mode listens all interfaces on 1099 (80 on image builds); the loopback bind is the safe default. The Flask setup stack drives upstream Docker Compose feeder containers (not bundled; Docker Engine + Compose plugin and USB/network SDR hardware required). Many upstream scripts hardcode /opt/adsb, so the standalone LXC pins the runtime base there. 18103 is assigned to wave54c (ProxmoxVE issue #577) in the 18000-18199 reserved range."
     }
   }
 }

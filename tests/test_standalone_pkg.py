@@ -4254,6 +4254,78 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(spec["cpu"]["version_cmd"], ["bin/wygiwyh", "--version"])
         self.assertEqual(spec["cpu"]["help_cmd"], ["bin/wygiwyh", "--help"])
 
+    def test_adsb_feeder_image_standalone_registration_and_port(self):
+        # ADS-B Feeder Image is a text-keg mirror of upstream's opt/adsb
+        # Flask setup/management stack (upstream builds SD-card images;
+        # this tap packages the Debian app-install tree, pinned cp312
+        # wheels and a self-locating launcher). Port 18103 is the assigned
+        # wave54c port; the loopback bind and env seed must agree.
+        formula = (REPO_ROOT / "Formula" / "adsb-feeder-image.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("GPL-3.0-only", formula)
+        self.assertIn("python@3.12", formula)
+        self.assertIn("site-packages", formula)
+        self.assertIn("adsb-root", formula)
+        self.assertIn("ADSBIM_HOST", formula)
+        self.assertIn("ADSBIM_PORT", formula)
+        self.assertIn("127.0.0.1:18103", formula)
+        self.assertIn("Docker Engine", formula)
+        self.assertIn("not bundled", formula.lower())
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["adsb-feeder-image"]
+        self.assertEqual(entry["formula"], "adsb-feeder-image")
+        self.assertEqual(entry["repo"], "dirkhh/adsb-feeder-image")
+        self.assertEqual(entry["version"], "3.0.16")
+        self.assertEqual(entry["binaries"], ["bin/adsb-feeder-image"])
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["adsb-feeder-image"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/dirkhh/adsb-feeder-image/archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "adsb-feeder-image formula URL tag not found")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertGreaterEqual(ports["reserved_range"][1], 18103)
+        self.assertEqual(int(ports["services"]["adsb-feeder-image"]["port"]), 18103)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18103
+        }
+        self.assertEqual(claimed, {"adsb-feeder-image": 18103})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("          - adsb-feeder-image\n", workflow)
+        self.assertIn("|adsb-feeder-image) script_only=1", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "adsb-feeder-image" ]', composite)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_adsb_feeder_image()", builder)
+        self.assertIn("ADSB_FEEDER_IMAGE_PYTHON=", builder)
+        specs = (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('"adsb-feeder-image"', specs)
+
+
 
 
 class TestGenerateManifest(unittest.TestCase):

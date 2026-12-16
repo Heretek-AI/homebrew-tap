@@ -2500,6 +2500,51 @@ relocate_distributed_llama() {
 }
 relocate_distributed_llama
 
+# AdsB Feeder Image standalone relocation. The Homebrew keg is the
+# upstream opt/adsb app tree under libexec/adsb-root (Flask setup UI,
+# orchestration scripts, compose templates, pinned wheels under
+# libexec/site-packages) plus a self-locating text launcher. Two baked
+# absolute paths need rewriting for a standalone host:
+#   * ADSB_FEEDER_IMAGE_PYTHON: the keg's python@3.12 opt-bin path ->
+#     "python3.12" from PATH (the standalone host must provide CPython
+#     3.12, matching the cp312 wheel closure; the PVE installer
+#     provisions it via setup_uv and symlinks python3.12).
+#   * ADSB_FEEDER_IMAGE_VAR_DEFAULT: the keg var path -> <package>/var/
+#     adsb-feeder-image derived from the launcher's own real location
+#     (ADSB_FEEDER_IMAGE_VAR still overrides it). The ProxmoxVE LXC
+#     installer pins ADSB_FEEDER_IMAGE_BASE=/opt/adsb because upstream
+#     scripts hardcode that path.
+# The launcher already derives libexec/app-root/site-packages/share from
+# its own real path, so no libexec rewrite is needed; the builder
+# inventories and $ORIGIN-rewrites every ELF (the pinned wheel extension
+# modules under site-packages). The rewrite runs whenever the launcher
+# exists, for kegs built under any HOMEBREW_PREFIX.
+relocate_adsb_feeder_image() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/adsb-feeder-image"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^ADSB_FEEDER_IMAGE_PYTHON=.*|ADSB_FEEDER_IMAGE_PYTHON="python3.12"|' \
+    -e 's|^ADSB_FEEDER_IMAGE_VAR_DEFAULT=.*|ADSB_FEEDER_IMAGE_VAR_DEFAULT="${ADSB_FEEDER_IMAGE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/adsb-feeder-image}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/state paths)\n' "$launcher"
+}
+relocate_adsb_feeder_image
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0
