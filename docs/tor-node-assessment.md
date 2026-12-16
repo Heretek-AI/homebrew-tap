@@ -57,9 +57,15 @@ was not requested:
   must bind loopback and use a port from
   `scripts/port_registry.json`", and "The tap reserves `18000-18099`".
   The registry itself declares `"bind_host": "127.0.0.1"`.
-- `tests/test_repo_consistency.py` enforces that every formula with a
-  `service do` block is registered in `scripts/port_registry.json` with a
-  unique port — one tap-facing port per service.
+- `tests/test_repo_consistency.py:64-83` enforces only that registry
+  ports are unique across services and that every formula with a
+  `service do` block is registered in `scripts/port_registry.json`;
+  it does not count listeners or prohibit additional ports.
+  (One tap-facing registry port per service is the tap's contract and
+  registry practice — e.g. `openregex`'s unregistered internal backend
+  on 18022 behind its registered 18021 — not a limit this test enforces.
+  A bridge's public ORPort/obfs4 ports would be tap-facing, not internal,
+  so they do not fit even that practice.)
 - The `pgbackweb` exemplar follows exactly this shape: its service block
   sets `PBW_LISTEN_HOST: "127.0.0.1"` and `PBW_LISTEN_PORT: "18015"`,
   with credentials supplied through the per-service environment file.
@@ -89,9 +95,12 @@ lemmy, 18044 kanidm, 18053 hickory-dns.
   `127.0.0.1` fails that test by construction: no other relay or client
   can connect to it, so the published descriptor points at an address
   nobody can reach. For a bridge the failure is total — a bridge line
-  handed to a censored user contains the bridge's public IP/ORPort plus
-  its obfs4 address and certificate; `127.0.0.1` in that line connects
-  the user to their own machine.
+  handed to a censored user contains the bridge's obfs4 endpoint
+  (public IP and obfs4 port, not its ORPort) plus its fingerprint and
+  obfs4 certificate; `127.0.0.1` in that line connects the user to
+  their own machine. The Tor Project bridge post-install guide is
+  explicit: in `Bridge obfs4 <IP>:<PORT> ...`, `<PORT>` "is the obfs4
+  port you chose — and not the OR port".
 - **Public IPv4 is a stated requirement, not a deployment nicety.** The
   relay requirements page: "Every relay needs a public IPv4 address —
   either directly on the host (preferred) or via NAT and port
@@ -160,12 +169,14 @@ lemmy, 18044 kanidm, 18053 hickory-dns.
   descriptor, no bridge line anyone can dial. This is the fake-it path
   this assessment exists to refuse.
 - **Relay/bridge bound publicly on a reserved 180xx port.** Violates
-  the loopback contract outright, consumes a one-port registry slot for
-  a daemon that needs at least ORPort plus (bridge) a distinct obfs4
+  the loopback contract outright. It also tries to fit a daemon that
+  needs at least a public ORPort plus (bridge) a distinct public obfs4
   port, optionally a second IPv6 ORPort line, and host NAT/firewall
-  rules the formula cannot create — while still lacking the operator
-  identity, bandwidth/accounting, exit-policy, and family settings a
-  real relay needs.
+  rules the formula cannot create, into the tap's one-tap-facing-port
+  registry practice (as noted above, a registry/contract mismatch, not
+  a limit `test_repo_consistency.py` itself enforces) — while still
+  lacking the operator identity, bandwidth/accounting, exit-policy,
+  and family settings a real relay needs.
 
 ## Supported installer alternative (ProxmoxVE LXC, native apt)
 
@@ -181,10 +192,13 @@ system package plus configuration, not a tap bottle.
   to the LXC); enable the Tor Project apt repository and automatic
   security updates; `apt install tor`; write `/etc/tor/torrc` with the
   operator's `Nickname`, published `ContactInfo`, chosen external
-  `ORPort` (443 recommended), `ExitRelay 0`, `SocksPort 0`; restart
-  `tor@default`; verify the "ORPort is reachable" self-test and Relay
-  Search listing; apply `RelayBandwidthRate`/`AccountingMax` etc. when
-  the link is metered; back up `/var/lib/tor/keys`.
+  `ORPort` (443 recommended), `ExitRelay 0`, `SocksPort 0`, and — on a
+  metered link — the operator's `RelayBandwidthRate`/`AccountingMax`
+  (et al.) limits **before** starting the relay (Tor does not limit
+  bandwidth by default, so a relay that starts unlimited can burn a
+  metered allowance before its ~3-hour-later Relay Search listing);
+  restart `tor@default`; verify the "ORPort is reachable" self-test
+  and Relay Search listing; back up `/var/lib/tor/keys`.
 - **obfs4 bridge:** additionally `apt install obfs4proxy`, configure
   `BridgeRelay 1`, externally reachable `ORPort`, `ServerTransportPlugin
   obfs4 exec /usr/bin/obfs4proxy`, a distinct externally reachable
