@@ -495,6 +495,18 @@
       ],
       "libraries": [],
       "note": "Java 25 Spring Boot digital-library server for ebooks, comics and audiobooks (successor to BookLore), installed from the pinned upstream v3.6.0 grimmory.jar release asset (the same fat jar the Docker image runs; it embeds the Angular web UI under BOOT-INF/classes/static, so the separate frontend.zip asset is not needed). Text-only keg: self-locating bin/grimmory launcher plus share/grimmory/grimmory.jar; no ELF and no JRE is bundled. Standalone relocation (relocate_grimmory in pkg/build-standalone.sh) rewrites the launcher java default to PATH java (host must provide Java >= 25, or set GRIMMORY_JAVA) and the var default to <package>/var/grimmory. Requires an operator-supplied external MariaDB database via DATABASE_URL/DATABASE_USERNAME/DATABASE_PASSWORD (never seeded; MariaDB is the only supported database because the pinned jar bundles only the MariaDB JDBC driver); Flyway migrations embedded in the jar run at startup. Defaults to loopback 127.0.0.1:18102 (SERVER_ADDRESS/SERVER_PORT; upstream Docker default 0.0.0.0:6060) with APP_PATH_CONFIG and APP_BOOKDROP_FOLDER under var/grimmory; ffprobe (ffmpeg) enables audiobook chapter extraction and kepubify enables Kobo epub-to-kepub conversion (both optional host tools). First visit opens /setup to create the initial admin; no default credentials. Licence AGPL-3.0-only."
+    },
+    "jellyfin-vue": {
+      "formula": "jellyfin-vue",
+      "repo": "jellyfin/jellyfin-vue",
+      "version": "0.3.1.20261202000227-git112c143",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/jellyfin-vue"
+      ],
+      "libraries": [],
+      "note": "Experimental browser-only Vue 3 web client for Jellyfin (jellyfin/jellyfin-vue) built from the pinned master commit 112c143f91b7c65c2d9425e4d3292cd46bb458f9 tarball (upstream's last tag is the 2023 prerelease 0.3.1 and the README states there are no stable releases yet; package.json 0.3.1). The formula mirrors upstream packaging/docker/Dockerfile: Node 24 + pnpm install --frozen-lockfile + pnpm build in packages/frontend (IS_STABLE=0, COMMIT_HASH pinned, pnpm honors the lockfile packageManager 12.15.0) into libexec/site, served by nginx (sole runtime dependency; Node/pnpm are build-only; text-only keg with no ELF). The self-locating launcher renders an nginx config under var/jellyfin-vue/run/nginx at every launch from JELLYFIN_VUE_HOST/JELLYFIN_VUE_PORT (defaults 127.0.0.1:18114; upstream Docker nginx listens on port 80) with the upstream index.html fallback, and renders /config.json no-store from DEFAULT_SERVERS, HISTORY_ROUTER_MODE and DISABLE_SERVER_SELECTION mirroring upstream packaging/docker/contents/setup.sh (or copies an operator-supplied JELLYFIN_VUE_CONFIG_FILE verbatim). Standalone relocation (relocate_jellyfin_vue in pkg/build-standalone.sh) rewrites the baked nginx path to nginx from PATH (the host must provide nginx) and the var default to <package>/var/jellyfin-vue (JELLYFIN_VUE_VAR still overrides), so no Homebrew prefix is needed at runtime. The pristine upstream config.json sample ships at share/jellyfin-vue/config.json. No server-side accounts, database, or state: the browser talks directly to the user's Jellyfin server; accounts/preferences live in browser storage, and the browser must be able to reach that Jellyfin server (HTTPS frontend requires an HTTPS Jellyfin server; CORS or same-origin proxy otherwise). License GPL-3.0-only."
     }
   }
 }

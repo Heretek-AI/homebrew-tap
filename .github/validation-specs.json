@@ -920,6 +920,22 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "jellyfin-vue": {
+      "binaries": [
+        "bin/jellyfin-vue"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/jellyfin-vue",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/jellyfin-vue",
+          "--help"
+        ]
+      }
     }
   }
 }

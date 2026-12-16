@@ -319,6 +319,12 @@
       "executable": "grimmory",
       "configurable": true,
       "notes": "Set with SERVER_ADDRESS=127.0.0.1 SERVER_PORT=18102 in the service environment (Spring Boot server.address/server.port; launcher defaults match). Upstream Docker default binds all interfaces on 6060. A MariaDB database is required and external to the formula (MariaDB is the only supported database because the pinned jar bundles only the MariaDB JDBC driver): DATABASE_URL (default jdbc:mariadb://127.0.0.1:3306/grimmory), DATABASE_USERNAME (default grimmory) and the operator-supplied DATABASE_PASSWORD (never seeded); Spring Boot has no editable config file, all settings are environment variables. Flyway migrations embedded in grimmory.jar run at startup. APP_PATH_CONFIG and APP_BOOKDROP_FOLDER default under var/grimmory. 18102 is this wave's assigned tap port (outside the original 18000-18099 sequential range, which is extended to 18199)."
+    },
+    "jellyfin-vue": {
+      "port": 18114,
+      "executable": "jellyfin-vue",
+      "configurable": true,
+      "notes": "Set with JELLYFIN_VUE_HOST=127.0.0.1 JELLYFIN_VUE_PORT=18114 in the service environment (launcher defaults rendered into the nginx listen directive). Jellyfin Vue is a pure static browser SPA with no server of its own: upstream's Docker nginx listens on port 80; this tap launcher serves the pinned static site with the brew nginx on loopback 127.0.0.1:18114. Runtime /config.json is rendered under var/jellyfin-vue/run/nginx from DEFAULT_SERVERS / HISTORY_ROUTER_MODE / DISABLE_SERVER_SELECTION (or copied verbatim from JELLYFIN_VUE_CONFIG_FILE). Port 18114 is the wave54c assigned sequential tap-facing port; the tap reserved range is widened to 18000-18199 for the wave54c ports."
     }
   }
 }

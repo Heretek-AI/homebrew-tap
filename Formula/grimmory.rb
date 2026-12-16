@@ -162,10 +162,12 @@ class Grimmory < Formula
         brew services restart grimmory
       Homebrew skips the file if it is group- or world-writable (hence
       600 above) and ignores overrides for root/`sudo` services, so
-      keep the default user service. Take care with the password in
-      the generated service unit (Homebrew merges the file into it),
-      or run `grimmory` directly with the variables exported in your
-      shell if you do not want the secret in a unit file.
+      keep the default user service. On Linux, Homebrew copies the env
+      file values into the generated systemd user unit (mode 0644), so
+      other local users who can traverse your home directory can read
+      DATABASE_PASSWORD despite the env file's 0600 mode. On a
+      multi-user host, run `grimmory` directly with the variables
+      exported in your shell instead of via `brew services`.
 
       The brew service binds loopback 127.0.0.1:18102 (the tap port
       registry; upstream's Docker default binds all interfaces on
