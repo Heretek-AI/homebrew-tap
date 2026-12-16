@@ -1,9 +1,9 @@
 class Openregex < Formula
   desc "Self-hosted platform for testing and debugging regular expressions"
   homepage "https://github.com/SunneV/OpenRegex"
-  url "https://github.com/SunneV/OpenRegex/archive/85f0a80154eb6298647c5df2a7263c4e8e985be9.tar.gz"
-  version "2.3.1.20260823075524-git85f0a80"
-  sha256 "8d34266b1feccdfa6cc70e3b1a218de2f88af17466688897a195ed90daba1e39"
+  url "https://github.com/SunneV/OpenRegex/archive/65d5233ce59aec6eb501457a105b413ba1ad4922.tar.gz"
+  version "2.3.1.20260823083441-git65d5233"
+  sha256 "ddc9dd367622ef38bb1cdc6af76fab0fc4b2f37bc646038f1d6615535e92e6fb"
   license "Apache-2.0"
 
   livecheck do
@@ -27,10 +27,11 @@ class Openregex < Formula
   # Perl, POSIX/GNU, Vim, V8) plus PostgreSQL/MySQL-backed workers and an
   # optional AI worker. Upstream publishes only Docker images
   # (sunnev/openregex-*) and per-component git tags; there are no binary
-  # release assets and no unified release tag. The pinned commit is the
-  # tree where the apps/openregex-frontend@2.3.0 and
-  # apps/openregex-backend@2.3.1 tags coincide (identical trees), so the
-  # component versions below are the ones in that tree.
+  # release assets and no unified release tag. The component tags
+  # (apps/openregex-frontend@2.3.0 and apps/openregex-backend@2.3.1)
+  # both resolve to 85f0a80; the pinned commit 65d5233 is one commit
+  # ahead and differs only in docker-compose.yml, so the component
+  # versions below are the ones in that tree (unchanged).
   #
   # This formula bundles the three pieces that share this tap's Python/
   # Node/nginx stack and supervises them from one launcher, mirroring the
