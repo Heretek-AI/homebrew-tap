@@ -424,7 +424,7 @@ class TestGamehubBacklogRuntime(unittest.TestCase):
         self.assertNotIn("do |s|", source)
         self.assertIn("auth_config_source = auth_config_path.read", source)
         self.assertIn("anchor = auth_config_source.match(steam_anchor)", source)
-        self.assertIn("auth_config_path.write(", source)
+        self.assertIn("File.write(auth_config_path,", source)
 
     # private runtime env file (credentials outside generated service files)
 
