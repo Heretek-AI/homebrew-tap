@@ -430,6 +430,27 @@ jobs:
           if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ]; then
             extra_args+=(--script-only)
           fi
+          # yac-reader-library bundles no Qt6/poppler/libarchive/mesa
+          # libraries (pkg/packages.json "libraries": []; the standalone
+          # host provides them) and the RUNPATH rewrite drops the
+          # Homebrew entries that located them. The validator resolves
+          # each DT_NEEDED soname only from the package lib/, from
+          # LD_LIBRARY_PATH, or from fixed system directories, and this
+          # job provisions none of those for Qt6 -- so publish validation
+          # would depend on the runner image coincidentally shipping
+          # Qt6 in a system directory. Export the brew-installed dep
+          # keg lib dirs (populated by the ingestion step above) on
+          # LD_LIBRARY_PATH for this builder invocation only: a soname
+          # missing from every searched directory still fails
+          # validation, and other packages' checks are unchanged.
+          if [ "${PACKAGE}" = "yac-reader-library" ]; then
+            yac_lib_dirs=""
+            for dep in qtbase qt5compat poppler-qt6 mesa libarchive; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              yac_lib_dirs="${yac_lib_dirs:+${yac_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
+          fi
           bash pkg/build-standalone.sh \
             --package "${PACKAGE}" --version "${VERSION}" \
             --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out" \

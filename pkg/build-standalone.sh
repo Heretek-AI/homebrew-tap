@@ -703,7 +703,8 @@ relocate_mermaid_live_editor
 # Rewrite that one NUL-terminated string in place to ./share (same file
 # size, NUL-padded, so the QString(const char*) read stops at the new
 # terminator), move the ELF to libexec/, and leave a self-locating
-# bin/ launcher: it cds to the package root for `start` so
+# bin/ launcher: it cds to the package root for `start` (also when
+# leading options precede it, e.g. `--port 18025 start`) so
 # ./share/yacreader/server/docroot resolves from any working directory,
 # while every other subcommand keeps the caller's working directory so
 # relative library paths resolve as invoked. Fail the build if the
@@ -724,6 +725,17 @@ relocate_yac_reader_library() {
   if [[ -L "$keg/bin" ]]; then
     die "symlinked bin/ directory in staged package: $keg/bin"
   fi
+  # Reject a symlinked libexec/ before patching or moving (path
+  # containment): `cp -a` staging preserves an absolute libexec link
+  # verbatim, so the `mkdir -p` + `mv` below would write the patched
+  # ELF into the link target outside the private stage; the later
+  # relativize_links containment check aborts, but its cleanup removes
+  # only STAGE_DIR and cannot undo that external write. Ordinary kegs
+  # ship no libexec/ at all (this relocation creates it), so reject
+  # rather than materialize foreign content into the stage.
+  if [[ -L "$keg/libexec" ]]; then
+    die "symlinked libexec/ directory in staged package: $keg/libexec"
+  fi
   # Materialize a symlinked binary before patching (openregex parity):
   # only the staged copy is ever modified.
   if [[ -L "$elf" ]]; then
@@ -731,6 +743,11 @@ relocate_yac_reader_library() {
     resolved_elf="$(readlink -f -- "$elf")"
     rm -f -- "$elf"
     cp -a -- "$resolved_elf" "$elf"
+    # `cp -a` preserves the keg mode (0555 binaries); the writable-stage
+    # pass above ran before this copy existed, so make the staged copy
+    # owner-writable before the in-place DATADIR patch opens it for
+    # writing. The source ELF at $resolved_elf is unchanged.
+    chmod u+w -- "$elf"
   fi
   python3 - "$elf" <<'PY'
 import re
@@ -783,7 +800,42 @@ PY
 # subcommand keeps the caller's working directory so relative library
 # paths resolve exactly as invoked.
 YAC_PACKAGE_ROOT="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"
-if [[ "${1:-}" == "start" ]]; then
+# Identify the command: the server accepts leading options before it
+# (`[options] command`, e.g. `--port 18025 start`), and --port/--loglevel
+# take a separate value argument (or --opt=value), so skip option
+# values and honour the `--` terminator before taking the first
+# positional word as the command. Only `start` cds (below); every
+# other command keeps the caller's directory.
+yac_command=""
+yac_skip_value=0
+yac_after_terminator=0
+for yac_arg in "$@"; do
+  if ((yac_skip_value)); then
+    yac_skip_value=0
+    continue
+  fi
+  if ((yac_after_terminator)); then
+    yac_command="$yac_arg"
+    break
+  fi
+  case "$yac_arg" in
+  --)
+    yac_after_terminator=1
+    ;;
+  --port | --loglevel)
+    yac_skip_value=1
+    ;;
+  --port=* | --loglevel=*)
+    ;;
+  -*)
+    ;;
+  *)
+    yac_command="$yac_arg"
+    break
+    ;;
+  esac
+done
+if [[ "$yac_command" == "start" ]]; then
   cd "$YAC_PACKAGE_ROOT" || exit 1
 fi
 exec "$YAC_PACKAGE_ROOT/libexec/YACReaderLibraryServer" "$@"
