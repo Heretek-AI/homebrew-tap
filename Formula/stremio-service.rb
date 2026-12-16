@@ -105,7 +105,15 @@ class StremioService < Formula
       # default like upstream's Docker image (SSDP/mDNS belong to a
       # LAN-facing deployment, not a loopback tap service).
       export NO_HTTPS_SERVER=1
-      export CASTING_DISABLED="${CASTING_DISABLED:-1}"
+      # CASTING_DISABLED is a presence flag upstream: any non-empty
+      # value (including "0") disables casting, so the documented
+      # CASTING_DISABLED=0 opt-in must unset the variable, not export
+      # "0". Every other value (unset, empty, "1", ...) stays disabled.
+      if [ "${CASTING_DISABLED:-}" = "0" ]; then
+        unset CASTING_DISABLED
+      else
+        export CASTING_DISABLED=1
+      fi
       export APP_PATH="${APP_PATH:-$STREMIO_SERVICE_VAR}"
       export FFMPEG_BIN="${FFMPEG_BIN:-__FFMPEG__}"
       export FFPROBE_BIN="${FFPROBE_BIN:-__FFPROBE__}"
@@ -233,6 +241,13 @@ class StremioService < Formula
     launcher = (libexec/"stremio-service").read
     assert_match "export NO_HTTPS_SERVER=1", launcher
     assert_match "CASTING_DISABLED", launcher
+    # Casting opt-in regression: upstream treats any non-empty
+    # CASTING_DISABLED (including "0") as disabled, so the launcher
+    # must translate the documented CASTING_DISABLED=0 into an unset
+    # variable and keep every other value disabled.
+    assert_match 'if [ "${CASTING_DISABLED:-}" = "0" ]; then', launcher
+    assert_match "unset CASTING_DISABLED", launcher
+    assert_match "export CASTING_DISABLED=1", launcher
 
     assert_match "127.0.0.1:18049", caveats
     assert_match "NO_HTTPS_SERVER", caveats

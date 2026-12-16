@@ -1507,9 +1507,9 @@
       "remote": "https://github.com/Stremio/server-docker.git",
       "repo": "Stremio/server-docker",
       "branch": "main",
-      "track": "release",
+      "track": "bundle_release",
       "timeout_minutes": 60,
-      "formula_sha256": "32ba2cac350d7dd762536ca8b82398b9fabbce1e6188fd3735937ce243244134",
+      "formula_sha256": "0f4f1848a99d00fb0270932f1943f21c2f71b965ab05c2998b256a3424e43386",
       "variants": {
         "cpu": {
           "status": "enabled",

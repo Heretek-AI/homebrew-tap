@@ -97,6 +97,63 @@ def fetch_latest_release(repo, token=None, retries=3):
     return None, "Max retries exceeded"
 
 
+def _latest_dotted_version(names):
+    """Newest dotted-numeric version among tag names, or None.
+
+    A leading ``v`` is stripped for comparison; non-version names
+    (e.g. Docker Hub's ``latest``) are ignored.
+    """
+    versions = []
+    for name in names:
+        match = re.match(r"^v?(\d+(?:\.\d+)+)$", str(name))
+        if match:
+            versions.append(match.group(1))
+    if not versions:
+        return None
+    return max(versions, key=lambda v: tuple(int(p) for p in v.split(".")))
+
+
+def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
+    """Latest ``v<version>`` from a bundle formula's livecheck listing.
+
+    Bundle formulae (track ``bundle_release``, e.g. stremio-service)
+    pin a vendor-hosted artifact rather than a GitHub release, so
+    their newest version is read from the formula's own ``livecheck``
+    URL (the Docker Hub tags API ``brew bump`` uses) instead of the
+    GitHub releases API. The ``v`` prefix matches the
+    ``last_built_commit`` convention release-tracked packages use.
+    No token is sent to the third-party listing host.
+    """
+    formula_path = Path(repo_root) / "Formula" / f"{formula_name}.rb"
+    try:
+        content = formula_path.read_text(encoding="utf-8")
+    except OSError as e:
+        return None, str(e)
+    livecheck = re.search(r'livecheck\s+do\s*\n\s*url\s+"([^"]+)"', content)
+    if not livecheck:
+        return None, f"No livecheck URL in {formula_path}"
+    req = urllib.request.Request(livecheck.group(1))
+    req.add_header("User-Agent", "Heretek-Tap-ChangeGate")
+    for attempt in range(1, retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            names = [
+                entry.get("name", "")
+                for entry in data.get("results", []) or []
+                if isinstance(entry, dict)
+            ]
+            version = _latest_dotted_version(names)
+            if version is None:
+                return None, "No dotted-numeric version in livecheck listing"
+            return f"v{version}", None
+        except Exception as e:
+            if attempt == retries:
+                return None, str(e)
+        time.sleep(attempt * 1.5)
+    return None, "Max retries exceeded"
+
+
 def resolve_rocm_metadata(repo_root, family="gfx1151", min_version="10.1.0", max_version="", offline_dir=None):
     if offline_dir:
         meta_file = Path(offline_dir) / f"rocm_{family}.json"
@@ -271,6 +328,8 @@ def main():
                 future = executor.submit(fetch_remote_commit, pkg_info["remote"], pkg_info["branch"])
             elif track_type in ("release", "rolling_release", "multi_asset_release", "builder"):
                 future = executor.submit(fetch_latest_release, pkg_info["repo"], args.token)
+            elif track_type == "bundle_release":
+                future = executor.submit(fetch_latest_bundle_version, pkg_info.get("formula", pkg_name), repo_root)
             else:
                 future = executor.submit(fetch_remote_commit, pkg_info["remote"], pkg_info.get("branch", "main"))
             future_to_pkg[future] = pkg_name

@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import subprocess
 import sys
@@ -114,3 +115,60 @@ def test_check_upstreams_detects_update(tmp_path):
     assert res.returncode == 0
     assert "Total jobs to execute: 1" in res.stdout
     assert "upstream-update" in res.stdout
+
+
+def _load_check_upstreams():
+    spec = importlib.util.spec_from_file_location("check_upstreams", SCRIPT_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_latest_dotted_version_picks_newest_tag():
+    module = _load_check_upstreams()
+    assert module._latest_dotted_version(["latest", "v4.23.0", "v4.24.1", "4.24.0"]) == "4.24.1"
+    assert module._latest_dotted_version(["latest"]) is None
+    assert module._latest_dotted_version([]) is None
+
+
+def test_fetch_latest_bundle_version_reads_formula_livecheck(tmp_path, monkeypatch):
+    # Regression for stremio-service (track bundle_release): the change
+    # gate must resolve the newest bundle version from the formula's
+    # livecheck listing (Docker Hub tags), not a GitHub release/commit.
+    module = _load_check_upstreams()
+    formula_dir = tmp_path / "Formula"
+    formula_dir.mkdir()
+    (formula_dir / "stremio-service.rb").write_text(
+        'class StremioService < Formula\n'
+        '  livecheck do\n'
+        '    url "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"\n'
+        '  end\n'
+        'end\n',
+        encoding="utf-8",
+    )
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {"results": [{"name": "v4.23.0"}, {"name": "v4.24.0"}, {"name": "latest"}]}
+            ).encode("utf-8")
+
+    seen_urls = []
+
+    def fake_urlopen(req, timeout=None):
+        seen_urls.append(req.full_url)
+        return FakeResponse()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    target, err = module.fetch_latest_bundle_version("stremio-service", tmp_path)
+    assert err is None
+    assert target == "v4.24.0"
+    assert seen_urls == [
+        "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+    ]

@@ -130,6 +130,21 @@ end
 """
 
 
+SAMPLE_BUNDLE_FORMULA = """class StremioService < Formula
+  desc "Stremio streaming server (server.js/EngineFS) for Stremio clients"
+  homepage "https://github.com/Stremio/server-docker"
+  url "https://dl.strem.io/server/v4.23.0/desktop/server.js"
+  sha256 "0a69dfdac6e08845bac3c33fe89c25f14c8c299d8f2bb2744576495a60dc43e8"
+  license "GPL-2.0-only"
+
+  livecheck do
+    url "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+    regex(/^v?(\\d+(?:\\.\\d+)+)$/i)
+  end
+end
+"""
+
+
 class TestUpdateFormulae(unittest.TestCase):
     def _write_formula(self, tmpdir: str, name: str, content: str) -> Path:
         formula_file = Path(tmpdir) / name
@@ -634,6 +649,122 @@ end
             self.assertIn("/tags/0.4.24.tar.gz", updated)
             self.assertIn(f'sha256 "{new_digest}"', updated)
             self.assertNotIn("0.4.23.tar.gz", updated)
+    def test_stremio_service_pins_track_selects_bundle_strategy(self):
+        # The ledger track must resolve to the bundle updater, not the
+        # GitHub release updater (which cannot rewrite dl.strem.io URLs).
+        self.assertEqual(
+            update_formulae.CONFIG["stremio-service"]["type"], "bundle_release"
+        )
+
+    def test_bundle_version_parser_picks_newest_livecheck_tag(self):
+        data = {
+            "results": [
+                {"name": "latest"},
+                {"name": "v4.23.0"},
+                {"name": "v4.24.1"},
+                {"name": "4.24.0"},
+                {"name": "not-a-version"},
+            ]
+        }
+        self.assertEqual(
+            update_formulae._bundle_version_from_livecheck_json(data), "4.24.1"
+        )
+        self.assertIsNone(update_formulae._bundle_version_from_livecheck_json({}))
+        self.assertIsNone(
+            update_formulae._bundle_version_from_livecheck_json({"results": []})
+        )
+
+    def test_update_bundle_release_formula_rewrites_vendor_url_and_sha(self):
+        # Regression for stremio-service: the GitHub release updater can
+        # only rewrite github.com tag-archive URLs, so the dl.strem.io
+        # bundle URL never advanced. The bundle strategy must select
+        # the newest livecheck version, substitute it into the vendor
+        # URL, and hash the published bundle (without sending the
+        # GitHub token to the vendor host).
+        new_digest = "d" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.fetch_json",
+                    return_value={
+                        "results": [
+                            {"name": "latest"},
+                            {"name": "v4.24.0"},
+                            {"name": "v4.23.0"},
+                        ]
+                    },
+                ) as fetch,
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ) as download,
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), token="gh-token", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                'url "https://dl.strem.io/server/v4.24.0/desktop/server.js"',
+                updated,
+            )
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+            self.assertNotIn("v4.23.0/desktop/server.js", updated)
+            fetch.assert_called_once_with(
+                "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+            )
+            download.assert_called_once_with(
+                "https://dl.strem.io/server/v4.24.0/desktop/server.js"
+            )
+
+    def test_update_bundle_release_formula_no_advance_leaves_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            with (
+                patch(
+                    "update_formulae.fetch_json",
+                    return_value={"results": [{"name": "v4.23.0"}]},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                ) as download,
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), dry_run=False
+                )
+            self.assertFalse(changed)
+            download.assert_not_called()
+            self.assertEqual(
+                formula_file.read_text(encoding="utf-8"), SAMPLE_BUNDLE_FORMULA
+            )
+
+    def test_update_bundle_release_formula_explicit_tag_wins(self):
+        new_digest = "e" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+            )
+            with (
+                patch("update_formulae.fetch_json") as fetch,
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_bundle_release_formula(
+                    str(formula_file), tag="v4.25.0", dry_run=False
+                )
+            self.assertTrue(changed)
+            fetch.assert_not_called()
+            self.assertIn(
+                "https://dl.strem.io/server/v4.25.0/desktop/server.js",
+                formula_file.read_text(encoding="utf-8"),
+            )
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
