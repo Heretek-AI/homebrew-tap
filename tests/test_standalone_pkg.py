@@ -8206,7 +8206,7 @@ class TestPackagesJson(unittest.TestCase):
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("- surfsense", workflow)
-        self.assertIn("|surfsense) script_only=1", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])surfsense(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         self.assertIn("for dep in openssl@3 vulkan-loader; do", workflow)
         composite = (
             REPO_ROOT
