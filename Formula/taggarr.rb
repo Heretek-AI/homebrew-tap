@@ -181,8 +181,12 @@ class Taggarr < Formula
       unchanged shows without applying any NFO or Sonarr tags.
       After that first real scan completes, remove WRITE_MODE=1
       (restore normal mode) and restart. WRITE_MODE selects
-      0 = normal, 1 = rewrite all tags and JSON, 2 = remove all
-      tags and JSON. Other optional variables: TARGET_LANGUAGES
+      0 = normal, 1 = rewrite all tags and JSON, 2 = remove Sonarr tags only:
+      it removes the dub/semi-dub/wrong-dub Sonarr tags and drops
+      each show from taggarr.json, which it rewrites (not deletes).
+      Mode 2 skips .nfo updates, so it cannot undo
+      tags already written to .nfo files. Other optional variables:
+      TARGET_LANGUAGES
       (default english), TARGET_GENRE, QUICK_MODE,
       TAG_DUB/TAG_SEMI/TAG_WRONG, ADD_TAG_TO_GENRE,
       RUN_INTERVAL_SECONDS (default 7200), LOG_LEVEL. The service
@@ -195,8 +199,13 @@ class Taggarr < Formula
       scripts/port_registry.json for a future stabilized web UI.
       Upstream's beta UI release 0.6.1b is intentionally not packaged
       here: it binds 0.0.0.0 with no host knob, so it cannot be
-      restricted to loopback. One-shot scans without the service:
-        START_RUNNING=false taggarr --dry-run
+      restricted to loopback. One-shot scans without the service
+      do not read the service env file above, so supply all three
+      required variables in your shell first (export them, or
+      prefix the command as shown):
+        SONARR_API_KEY='<your Sonarr API key>' \
+        SONARR_URL=http://sonarr:8989 \
+        ROOT_TV_PATH=/path/to/your/TV START_RUNNING=false taggarr --dry-run
 
       No standalone .tar.zst package is published for taggarr yet
       (the Python runtime relocation is deferred, as for kanidm);
@@ -308,6 +317,15 @@ class Taggarr < Formula
     refute_match "TAG_WRONG_DUB", caveats
     assert_match "0.6.1b", caveats
     assert_match "18042", caveats
+    # Mode 2 removes Sonarr tags only: it skips .nfo updates and
+    # rewrites taggarr.json, so it cannot undo .nfo tags.
+    assert_match "remove Sonarr tags only", caveats
+    assert_match(/cannot undo\s+tags already written to \.nfo files/, caveats)
+    refute_match(/2 = remove all/, caveats)
+    # Direct one-shot runs do not read the service env file, so the
+    # example must supply all three required variables explicitly.
+    assert_match(/do not read the service env file/, caveats)
+    assert_match "ROOT_TV_PATH=/path/to/your/TV START_RUNNING=false taggarr --dry-run", caveats
 
     # 6. Build metadata.
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)

@@ -747,10 +747,12 @@ The service binds `127.0.0.1:18027` via `STUMP_IP`/`STUMP_PORT` in its environme
 ```bash
 brew install heretek-ai/tap/taggarr
 brew services start taggarr
-START_RUNNING=false taggarr --dry-run
+SONARR_API_KEY='<your Sonarr API key>' \
+SONARR_URL=http://sonarr:8989 \
+ROOT_TV_PATH=/path/to/your/TV START_RUNNING=false taggarr --dry-run
 ```
 
-Three environment variables are required before the service can start (`SONARR_API_KEY`, `SONARR_URL`, `ROOT_TV_PATH`); supply them through the per-service env file documented in `brew info heretek-ai/tap/taggarr` caveats, never in the formula. The stable daemon binds no network socket — tap port `18042` is reserved only, held for a stabilized upstream web UI — so there is no endpoint to visit; it logs under `$(brew --prefix)/var/log/taggarr` (the launcher defaults `LOG_PATH` there when unset). Follow the caveats for the first run: dry run first (`DRY_RUN=true`), inspect `taggarr.json`, then make the first real scan with `WRITE_MODE=1` before restoring normal mode, because the dry run's saved season mtimes would otherwise make the next normal scan skip unchanged shows without applying tags. Upstream's beta UI release `0.6.1b` is intentionally not packaged (it binds `0.0.0.0` with no host knob, so it cannot be restricted to loopback). No standalone `.tar.zst` package is published for taggarr yet; the Homebrew install is the supported path.
+Three environment variables are required before the service can start (`SONARR_API_KEY`, `SONARR_URL`, `ROOT_TV_PATH`); supply them through the per-service env file documented in `brew info heretek-ai/tap/taggarr` caveats, never in the formula. Direct one-shot execution does not read that env file, so export `SONARR_API_KEY`, `SONARR_URL` and `ROOT_TV_PATH` in your shell first (or prefix the command as shown above). The stable daemon binds no network socket — tap port `18042` is reserved only, held for a stabilized upstream web UI — so there is no endpoint to visit; it logs under `$(brew --prefix)/var/log/taggarr` (the launcher defaults `LOG_PATH` there when unset). Follow the caveats for the first run: dry run first (`DRY_RUN=true`), inspect `taggarr.json`, then make the first real scan with `WRITE_MODE=1` before restoring normal mode, because the dry run's saved season mtimes would otherwise make the next normal scan skip unchanged shows without applying tags. Upstream's beta UI release `0.6.1b` is intentionally not packaged (it binds `0.0.0.0` with no host knob, so it cannot be restricted to loopback). No standalone `.tar.zst` package is published for taggarr yet; the Homebrew install is the supported path.
 
 ### whishper
 
