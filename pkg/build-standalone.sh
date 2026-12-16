@@ -1385,6 +1385,75 @@ relocate_icecast() {
 }
 relocate_icecast
 
+# Dasharr standalone relocation. The keg carries the Rust backend
+# (libexec/dasharr-backend), the built frontend under libexec/frontend,
+# and a self-locating launcher supervising backend+nginx; only two
+# baked absolute paths need rewriting for a standalone host:
+#   * DASHARR_NGINX: the keg's nginx opt-bin path -> "nginx" from PATH
+#     (the host must provide nginx for the frontend server).
+#   * DASHARR_VAR_DEFAULT: the keg var path -> <package>/var/dasharr
+#     derived from the launcher's own real location (DASHARR_VAR still
+#     overrides it, like OPENREGEX_VAR).
+# The launcher already derives libexec from readlink -f of its own path,
+# so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites the backend ELF, whose libssl.so.3/libcrypto.so.3 the
+# host resolves via the system loader path (system OpenSSL 3). The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/openregex).
+relocate_dasharr() {
+  local keg="$STAGE_DIR"
+  local source_root
+  source_root="$(cd "$INPUT_DIR" && pwd -P)"
+  local launcher="$keg/libexec/dasharr"
+  # A dangling launcher link must die, not silently skip (the -f test
+  # below follows links, so check -L first).
+  if [[ -L "$launcher" && ! -e "$launcher" ]]; then
+    die "dangling symlink: $launcher -> $(readlink -- "$launcher")"
+  fi
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies —
+  # but only when the target stays inside the staged package or the
+  # source prefix it was copied from; anything else (or a dangling
+  # link) dies here instead of silently importing external files into
+  # the package, which the later check could no longer reject.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec" 2>/dev/null || true)"
+    [[ -n "$resolved_libexec" && -e "$resolved_libexec" ]] ||
+      die "dangling symlink: $keg/libexec -> $(readlink -- "$keg/libexec")"
+    case "$resolved_libexec" in
+    "$keg" | "$keg"/* | "$source_root" | "$source_root"/*) ;;
+    *) die "symlink escapes staged package: $keg/libexec -> $(readlink -- "$keg/libexec")" ;;
+    esac
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher" 2>/dev/null || true)"
+    [[ -n "$resolved_launcher" && -e "$resolved_launcher" ]] ||
+      die "dangling symlink: $launcher -> $(readlink -- "$launcher")"
+    case "$resolved_launcher" in
+    "$keg" | "$keg"/* | "$source_root" | "$source_root"/*) ;;
+    *) die "symlink escapes staged package: $launcher -> $(readlink -- "$launcher")" ;;
+    esac
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^DASHARR_NGINX=.*|DASHARR_NGINX="nginx"|' \
+    -e 's|^DASHARR_VAR_DEFAULT=.*|DASHARR_VAR_DEFAULT="${DASHARR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/dasharr}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone nginx/state paths)\n' "$launcher"
+}
+relocate_dasharr
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute

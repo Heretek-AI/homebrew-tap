@@ -127,6 +127,12 @@
       "configurable": true,
       "notes": "Set with SERVER_PORT=18024 in the service environment (launcher default). Upstream has no host knob (app.listen(port) always binds 0.0.0.0, so no loopback bind is possible); upstream Docker default port is 8080. Front with a TLS reverse proxy. A host firewall must restrict the effective SERVER_PORT (18024 by default) to the proxy host; the proxy alone leaves the port reachable. Renumbered from 18021 after openregex (#177) merged on that port; 18022 is fider PR #179's claim (and openregex's internal backend port), 18023 is claimed by peergos PR #178 and yac-reader-library PR #181, so gamevault uses 18024."
     },
+    "dasharr": {
+      "port": 18030,
+      "executable": "dasharr",
+      "configurable": true,
+      "notes": "Set with DASHARR_HOST=127.0.0.1 DASHARR_PORT=18030 in the service environment (launcher defaults); the bundled nginx frontend listens there and proxies /api/ to the internal backend on 127.0.0.1:18031 (DASHARR_BACKEND_PORT, not a tap-facing port). Upstream Docker defaults are frontend 80 (nginx) and backend 8080 (WEB_SERVER_PORT); the backend bind host 127.0.0.1 is hardcoded upstream. Next free sequential tap-facing port after mermaid 18029 (PR #185; 18024 gamevault PR #175, 18025 yac-reader-library PR #181, 18026 fider merged, 18027 stump PR #183, 18028 photo-gallery PR #184)."
+    },
     "photoview": {
       "port": 18054,
       "executable": "photoview",

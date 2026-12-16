@@ -452,6 +452,15 @@
         "required_libs": []
       }
     },
+    "dasharr": {
+      "binaries": [
+        "bin/dasharr",
+        "libexec/dasharr-backend"
+      ],
+      "cpu": {
+        "required_libs": []
+      }
+    },
     "photoview": {
       "binaries": [
         "bin/photoview"
