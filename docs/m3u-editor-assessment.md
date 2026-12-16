@@ -1,4 +1,17 @@
-# M3U Editor packaging assessment — BLOCKER (no formula)
+# M3U Editor packaging assessment — no native formula; text-keg Docker wrapper
+
+> **Follow-up (2026-12-16, wave54c):** the original assessment below concluded
+> BLOCKER for a *native* formula (no invented supervisor/entrypoint) and
+> recommended the ProxmoxVE Docker-pattern installer. The wave54c standalone
+> track subsequently asked for a best-effort text-keg wrapper rather than no
+> tap package: `Formula/m3u-editor.rb` now ships a self-locating shell
+> launcher plus adapted `proxy`/`aio` Compose files that run upstream's
+> pinned published images (`sparkison/m3u-editor:0.14.9`,
+> `sparkison/m3u-proxy:0.5.3`, `redis:alpine3.22`) on host Docker Engine +
+> Compose v2, with an env sample seeded once at mode 0600. It still
+> reimplements no container entrypoint and builds no native binaries, so the
+> evidence and caveats below remain accurate; tap port 18154 is allocated for
+> this wrapper (the earlier 18055 note predates the wave54c assignment).
 
 Request: Heretek-AI/ProxmoxVE issue 338, "[Upstream request] m3u editor"
 (synced from community-scripts/ProxmoxVE discussion 8137). The issue

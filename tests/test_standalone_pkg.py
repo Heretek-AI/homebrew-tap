@@ -7747,6 +7747,130 @@ class TestPackagesJson(unittest.TestCase):
             self.assertEqual(other.returncode, 0, other.stderr)
             self.assertIn("/opt/brew", other_launcher.read_text(encoding="utf-8"))
 
+    def test_m3u_editor_standalone_registration_and_pinned_source(self):
+        # M3U Editor v0.14.9 has no genuine native single-service install:
+        # upstream publishes zero release assets and supports only Docker
+        # Compose (start-container + supervisord). This tap registration is
+        # a text-keg Docker wrapper (script launcher over adapted compose
+        # files, no ELF), with the pinned editor/proxy image tags and the
+        # assigned wave54c port 18154.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("m3u-editor", data["packages"])
+        entry = data["packages"]["m3u-editor"]
+        formula = (REPO_ROOT / "Formula" / "m3u-editor.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "m3u-editor")
+        self.assertEqual(entry["repo"], "m3ue/m3u-editor")
+        self.assertEqual(entry["version"], "0.14.9")
+        self.assertEqual(entry["binaries"], ["bin/m3u-editor"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            'url "https://github.com/m3ue/m3u-editor/archive/refs/tags/v0.14.9.tar.gz"',
+            formula,
+        )
+        self.assertIn("/archive/refs/tags/v0.14.9.tar.gz", formula)
+        self.assertIn(
+            'sha256 "82449c1b36d1fd8421453417d8d9a2b41df1eb9023db5d23471ce6c772df2ca2"',
+            formula,
+        )
+        self.assertIn('license any_of: ["CC-BY-NC-SA-4.0", "MIT"]', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('M3U_PROXY_VERSION = "0.5.3"', formula)
+        self.assertIn("sparkison/m3u-editor:__EDITOR_VERSION__", formula)
+        self.assertIn("sparkison/m3u-proxy:__PROXY_VERSION__", formula)
+        self.assertIn("redis:alpine3.22", formula)
+        self.assertIn("M3U_EDITOR_MODE", formula)
+        self.assertIn("M3U_PROXY_TOKEN", formula)
+        self.assertIn("PG_PASSWORD", formula)
+        self.assertIn("REDIS_PASSWORD", formula)
+        self.assertIn("admin / admin", formula)
+        self.assertIn("127.0.0.1", formula)
+        self.assertIn("18154", formula)
+        self.assertIn("relocate_m3u_editor", entry["note"])
+        self.assertIn("Docker Engine", entry["note"])
+        self.assertIn("sparkison/m3u-editor:0.14.9", entry["note"])
+        self.assertIn("sparkison/m3u-proxy:0.5.3", entry["note"])
+        self.assertIn("127.0.0.1:18154", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["m3u-editor"]
+        self.assertEqual(pin["formula"], "m3u-editor")
+        self.assertEqual(pin["repo"], "m3ue/m3u-editor")
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v0.14.9")
+        self.assertEqual(pin["variants"]["rocm"]["status"], "excluded")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["m3u-editor"]
+        self.assertEqual(spec["binaries"], ["bin/m3u-editor"])
+        self.assertEqual(spec["cpu"]["required_libs"], [])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/m3u-editor", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/m3u-editor", "--help"])
+        # Assigned port 18154, unique across registered services, with
+        # the launcher/service block agreeing.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["m3u-editor"]["port"]), 18154)
+        self.assertIn("Docker Compose", ports["services"]["m3u-editor"]["notes"])
+        for name, cfg in ports["services"].items():
+            if name != "m3u-editor":
+                self.assertNotEqual(18154, int(cfg["port"]), name)
+        service = re.search(r'APP_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18154)
+        launcher_default = re.search(r'M3U_EDITOR_PORT_DEFAULT="([0-9]+)"', formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18154)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- m3u-editor", workflow)
+        self.assertRegex(workflow, r"m3u\-editor(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "m3u-editor" ]', composite)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_m3u_editor()", builder)
+        self.assertRegex(builder, r"(?m)^relocate_m3u_editor\s*$")
+        func = re.search(r"(?ms)^relocate_m3u_editor\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        # Relocation behavior: the formula's baked var default rewrites
+        # to the package-relative state root derived from the launcher's
+        # own real path, with the symlinked bin/ launcher materialized.
+        assignment = re.search(r"(?m)^\s*(M3U_EDITOR_VAR_DEFAULT=.*)$", formula)
+        self.assertIsNotNone(assignment)
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            libexec = stage / "libexec"
+            libexec.mkdir()
+            launcher = libexec / "m3u-editor"
+            launcher.write_text(assignment.group(1).strip() + "\n", encoding="utf-8")
+            (stage / "bin").mkdir()
+            (stage / "bin" / "m3u-editor").symlink_to("../libexec/m3u-editor")
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_m3u_editor\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('M3U_EDITOR_VAR_DEFAULT="$(dirname --', relocated)
+            self.assertIn('/../var/m3u-editor"', relocated)
+            self.assertTrue((stage / "bin" / "m3u-editor").is_symlink())
+            self.assertEqual((stage / "bin" / "m3u-editor").resolve(), launcher)
+
+
 
 
 

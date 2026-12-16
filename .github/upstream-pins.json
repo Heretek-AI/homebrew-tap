@@ -2377,6 +2377,44 @@
         }
       }
     },
+    "owntone": {
+      "formula": "owntone",
+      "remote": "https://github.com/owntone/owntone-server.git",
+      "repo": "owntone/owntone-server",
+      "branch": "master",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "f433dbfcf70646f0347e4c6af7523b04a6292f7089967c6ed7278923786a972b",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "29.4",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "C music/media server; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux-only formula (depends_on :linux); upstream macOS build needs libinotify-kqueue which this tap does not package"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "C music/media server; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "C music/media server; no Vulkan backend upstream"
+        }
+      }
+    },
     "cloudflare-mesh": {
       "formula": "cloudflare-mesh",
       "remote": "https://pkg.cloudflareclient.com/",
@@ -3899,14 +3937,14 @@
         }
       }
     },
-    "owntone": {
-      "formula": "owntone",
-      "remote": "https://github.com/owntone/owntone-server.git",
-      "repo": "owntone/owntone-server",
+    "m3u-editor": {
+      "formula": "m3u-editor",
+      "remote": "https://github.com/m3ue/m3u-editor.git",
+      "repo": "m3ue/m3u-editor",
       "branch": "master",
       "track": "release",
-      "timeout_minutes": 60,
-      "formula_sha256": "f433dbfcf70646f0347e4c6af7523b04a6292f7089967c6ed7278923786a972b",
+      "timeout_minutes": 30,
+      "formula_sha256": "fb75ff891be0b263632074e72bf40f9cda72c41386abcb88525c793470f57b12",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -3915,25 +3953,25 @@
           "runner": "hosted-linux",
           "bottle_tag": "x86_64_linux",
           "hw_validate": false,
-          "last_built_commit": "29.4",
+          "last_built_commit": "v0.14.9",
           "last_rocm_stamp": null,
           "last_success_at": null
         },
         "cuda": {
           "status": "excluded",
-          "reason": "C music/media server; no CUDA backend upstream"
+          "reason": "Docker-only Laravel IPTV editor; no CUDA backend upstream"
         },
         "metal": {
           "status": "excluded",
-          "reason": "Linux-only formula (depends_on :linux); upstream macOS build needs libinotify-kqueue which this tap does not package"
+          "reason": "Linux-only Docker Compose text-keg wrapper (depends_on :linux); no Metal backend upstream"
         },
         "rocm": {
           "status": "excluded",
-          "reason": "C music/media server; no ROCm backend upstream"
+          "reason": "Docker-only Laravel IPTV editor; no ROCm backend upstream"
         },
         "vulkan": {
           "status": "excluded",
-          "reason": "C music/media server; no Vulkan backend upstream"
+          "reason": "Docker-only Laravel IPTV editor; no Vulkan backend upstream"
         }
       }
     }

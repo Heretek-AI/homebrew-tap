@@ -2974,6 +2974,42 @@ relocate_web_opendronemap() {
 }
 relocate_web_opendronemap
 
+# M3U Editor standalone relocation. The Homebrew keg is a text-only Docker
+# Compose wrapper (no ELF) with a self-locating launcher; its libexec/compose
+# assets and share env sample derive from the launcher's real location and
+# are already package-relative, so only the baked var default needs rewriting:
+#   * M3U_EDITOR_VAR_DEFAULT: the keg var/m3u-editor path -> the package's
+#     own var/m3u-editor derived from the launcher's real location
+#     (M3U_EDITOR_VAR still overrides it). The extraction lives under any
+#     prefix (Homebrew keg or root LXC /opt package) with no Homebrew prefix
+#     reference left at runtime.
+relocate_m3u_editor() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/m3u-editor"
+  [[ -f "$launcher" ]] || return 0
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^M3U_EDITOR_VAR_DEFAULT=.*|M3U_EDITOR_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/m3u-editor"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone state/var path)\n' "$launcher"
+}
+relocate_m3u_editor
+
 relocate_icecast() {
   # Generic-builder gate (PR #197 follow-up): the builder accepts any
   # --package name and relocate_icecast keys off libexec/icecast, so a

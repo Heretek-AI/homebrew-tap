@@ -283,6 +283,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `libosmos` | `osmos-api`, `osmos-serve` | `--with-npu` |
 | `lightrag` | `lightrag-server` | None |
 | `mantisbt` | `mantisbt` | None |
+| `m3u-editor` | `m3u-editor` (service launcher; `up`, `down`, `pull`, `init-env`, `print-compose`) | None |
 | `mermaid-live-editor` | `mermaid-live-editor` | None |
 | `mcaptcha` | `mcaptcha` | None |
 | `mythtv` | `mythbackend`, `mythtv-setup`, `mythfilldatabase`, `mythmetadatalookup`, `mythexternrecorder`, `mythfilerecorder`, `mythffmpeg`, `mythffprobe` | None |
@@ -1320,6 +1321,22 @@ linuxgsm instances
 ```
 
 LinuxGSM is a command-line tool, not a daemon: it opens no listening socket and has no brew service block. Tap port `18124` is reserved only in `scripts/port_registry.json`; each game server chooses its own game/query/RCON ports in its per-instance config. The wrapper stores instances under `$(brew --prefix)/var/linuxgsm/servers/<gameservername>` (override with `LINUXGSM_VAR`); each created instance gets its own pinned copy of the upstream scripts, config templates, serverlist and `lgsm/config-lgsm/<gameservername>` config directory, and existing instance directories are never overwritten. Listing servers and creating an instance are local operations; installing or updating a game server executes upstream SteamCMD/HTTP downloads and apt dependencies on request and requires network access. Per-instance secrets live in the seeded `lgsm/config-lgsm/<gameservername>/secrets-common.cfg` and `secrets-<gameservername>.cfg` files (mode 0600, placeholders only — the formula never generates, prints or embeds credentials, and there are no default credentials); edit them plus `common.cfg`/`<gameservername>.cfg` to supply RCON/admin passwords, Steam credentials and game settings. LinuxGSM refuses to run as root except for `install`/`auto-install`, so run it as a non-root user. Upstream's MIT license ships in the keg (`LICENSE.md`; the bundled game icon asset is CC BY-SA 3.0 per that file); game server binaries and their licenses are not bundled. The standalone package (`linuxgsm-26.6.0-linux-x86_64.tar.zst`) ships the same text keg with relocation rewriting the baked source/state paths to `<package>/libexec/linuxgsm-src` and `<package>/var/linuxgsm`; the host provides `bash`, `curl`, `ca-certificates` and standard Linux tools.
+### m3u-editor
+
+**Upstream:** [m3ue/m3u-editor](https://github.com/m3ue/m3u-editor)
+**Purpose:** Self-hosted IPTV playlist and EPG editor (M3U Editor): import M3U/M3U8/M3U+ and Xtream Codes playlists, edit channels, groups, VOD and series, manage XMLTV/Schedules Direct EPG, publish M3U/Xtream/HDHomeRun/XMLTV outputs, and proxy/failover/transcode streams through the separate M3U Proxy service.
+**Platforms/backends:** Linux only, CPU (Docker host). Upstream v0.14.9 publishes zero release assets and supports only Docker Compose (a four-stage image build with embedded PHP 8.4/nginx, PostgreSQL 17/18, Redis, Horizon, Reverb, cron, the separate Python `m3ue/m3u-proxy` v0.5.3 image, and Comskip). This tap package is a text-keg Docker wrapper: the keg ships no application binaries or rewritten entrypoint, just a self-locating launcher, adapted compose files and an env sample, and drives upstream's pinned images `sparkison/m3u-editor:0.14.9`, `sparkison/m3u-proxy:0.5.3` and `redis:alpine3.22`.
+**Options:** None. Mode is selected by `M3U_EDITOR_MODE=proxy` (default, upstream-recommended modular deployment: editor with embedded PostgreSQL 17 + external m3u-proxy + Redis) or `aio` (single editor container with embedded PostgreSQL/Redis/proxy; upstream documents no hardware acceleration in this shape).
+**Commands:** `m3u-editor` (foreground `docker compose up`, the brew service default), `up`, `down`/`stop`, `pull`, `init-env`, `print-compose [proxy|aio]`, `--version`, `--help`.
+
+```bash
+brew install heretek-ai/tap/m3u-editor
+m3u-editor pull
+brew services start heretek-ai/tap/m3u-editor
+m3u-editor print-compose proxy
+```
+
+The host must provide Docker Engine with the Compose v2 plugin (`docker compose`) on `PATH` and network access to Docker Hub; the keg installs no PHP, Node, Python or PostgreSQL packages. The brew service publishes the editor on `127.0.0.1:18154` (`M3U_EDITOR_BIND_HOST`/`APP_PORT`; upstream defaults to all interfaces on `36400` for LAN players) and streams logs to `var/log/m3u-editor.log`. First use seeds the editable mode-0600 env file at `$(brew --prefix)/var/m3u-editor/m3u-editor.env` from the packaged sample with generated `M3U_PROXY_TOKEN`, `PG_PASSWORD` and `REDIS_PASSWORD` values (never printed and never regenerated over an existing file); in `aio` mode the embedded Redis password is `M3U_PROXY_TOKEN` per upstream. Persistent data lives in `var/m3u-editor/{data,storage}` plus the Docker named volume `pgdata` (and `redis-data` in proxy mode); back them up with the env file. Change the upstream default `admin`/`admin` login immediately, set `APP_URL` to your public HTTPS origin, and front the loopback port with your own TLS reverse proxy before exposing it beyond loopback — the packaged service has no TLS listener. The upstream license fields conflict in-tree (`LICENSE`/README CC BY-NC-SA 4.0 vs Dockerfile/composer.json MIT); review the non-commercial terms before use. The standalone package (`m3u-editor-0.14.9-linux-x86_64.tar.zst`, built by the standalone workflow and required by the ProxmoxVE installer) carries the same text keg with its baked var default relocated to `<package>/var/m3u-editor`.
 ### mermaid-live-editor
 
 **Upstream:** [mermaid-js/mermaid-live-editor](https://github.com/mermaid-js/mermaid-live-editor)

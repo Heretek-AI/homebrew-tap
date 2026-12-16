@@ -227,7 +227,8 @@ runs:
         # libexec/**/*.node, cal-com's libexec/app Prisma
         # engines/deasync addon, openregex's/nutify's/psono's
         # site-packages extension wheels and claper's bundled
-        # ERTS) and the validator scans every extracted ELF, so
+        # ERTS; m3u-editor is a text-only Docker Compose wrapper) and the
+        # validator scans every extracted ELF, so
         # no ELF ships unchecked (ETCv5).
         # mermaid-live-editor, inbox-zero, claper and
         # thirteen-footladder listed binaries are shell wrappers, so

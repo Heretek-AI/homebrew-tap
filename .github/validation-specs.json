@@ -995,6 +995,23 @@
         ]
       }
     },
+    "owntone": {
+      "binaries": [
+        "bin/owntone",
+        "libexec/owntone.real"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/owntone",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/owntone",
+          "--help"
+        ]
+      }
+    },
     "cloudflare-mesh": {
       "binaries": [
         "bin/cloudflare-mesh"
@@ -1652,19 +1669,18 @@
         ]
       }
     },
-    "owntone": {
+    "m3u-editor": {
       "binaries": [
-        "bin/owntone",
-        "libexec/owntone.real"
+        "bin/m3u-editor"
       ],
       "cpu": {
         "required_libs": [],
         "version_cmd": [
-          "bin/owntone",
+          "bin/m3u-editor",
           "--version"
         ],
         "help_cmd": [
-          "bin/owntone",
+          "bin/m3u-editor",
           "--help"
         ]
       }

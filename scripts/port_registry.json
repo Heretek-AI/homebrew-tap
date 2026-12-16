@@ -344,11 +344,11 @@
       "configurable": true,
       "notes": "Set with WYGIWYH_HOST=127.0.0.1 WYGIWYH_PORT=18116 in the service environment (launcher defaults; gunicorn binds that address, and the procrastinate worker shares the database rather than a socket). Upstream Docker default is 0.0.0.0:8000. Requires an external PostgreSQL and operator-supplied SECRET_KEY/SQL_DATABASE/SQL_USER/SQL_PASSWORD via the service env file; the launcher runs migrate/setup_users/setup_oauth at start. Port 18116 is the wave54c tap assignment (reserved range extended to 18199 for the wave54c batch)."
     },
-    "janitorr": {
-      "port": 18139,
-      "executable": "janitorr",
-      "configurable": false,
-      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
+    "owntone": {
+      "port": 18104,
+      "executable": "owntone",
+      "configurable": true,
+      "notes": "Set in the editable var/owntone/owntone.conf seeded on first run from the pristine pkgshare sample (`general { bind_address = \"127.0.0.1\" }` and `library { port = 18104 }`); the service block passes OWNTONE_VAR=var/owntone and OWNTONE_CONFIG=var/owntone/owntone.conf and runs owntone -f. Upstream defaults to all interfaces on port 3689. The sample also enables the upstream-default loopback websocket (3688) and MPD (6600) listeners; neither is tap-facing and both can be disabled by setting their port to 0 in the config. 18104 is assigned to this wave54c leaf (issue #573) and is unique in this registry."
     },
     "cloudflare-mesh": {
       "port": 18106,
@@ -367,6 +367,12 @@
       "executable": "brave-sync-server",
       "configurable": true,
       "notes": "Set with BRAVE_SYNC_SERVER_HOST=127.0.0.1 BRAVE_SYNC_SERVER_PORT=18110 in the editable var/brave-sync-server/brave-sync-server.env (launcher defaults; GOSYNC_LISTEN_ADDR overrides both). Upstream server/server.go hardcodes port ':8295' on all interfaces with no env knob, so the formula patches that single line to read GOSYNC_LISTEN_ADDR (falling back to upstream's ':8295'); the launcher composes GOSYNC_LISTEN_ADDR from HOST:PORT and defaults loopback 127.0.0.1:18110. Requires external DynamoDB (AWS_ENDPOINT/AWS_* + TABLE_NAME, upstream schema schema/dynamodb/table.json incl. ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL parsed as an address list with no AUTH; ENV=local selects the standalone client); neither datastore is bundled by the formula, while the LXC installer provisions DynamoDB Local and loopback Redis in-container. Upstream default is all interfaces on 8295."
+    },
+    "janitorr": {
+      "port": 18139,
+      "executable": "janitorr",
+      "configurable": false,
+      "notes": "Reserved only: Janitorr binds no socket. The Spring Boot app uses spring-boot-webmvc without an embedded servlet container (upstream README: no ports need to be published; verified live: the process opens no listening port), so nothing listens on 18139. The daemon runs `janitorr`, a scheduled cleanup toward external Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services configured in var/janitorr/application.yml; all clients are disabled in the seeded sample. Tap port 18139 assigned to issue #411."
     },
     "gerbera": {
       "port": 18107,
@@ -584,11 +590,11 @@
       "configurable": true,
       "notes": "Set with KOITO_BIND_ADDR=127.0.0.1 KOITO_LISTEN_PORT=18117 in the service environment (launcher defaults; upstream defaults to 0.0.0.0:4110). Upstream has no host knob name but honors KOITO_BIND_ADDR/KOITO_LISTEN_PORT; the launcher validates both and exports them. Assigned tap port 18117 for this wave; no external database is needed (SQLite under KOITO_CONFIG_DIR, default var/koito/config) and the host must provide libvips.so.42 for the Go server. The service env file must supply KOITO_DEFAULT_PASSWORD (>=8 chars); plain HTTP only, front with a TLS reverse proxy."
     },
-    "owntone": {
-      "port": 18104,
-      "executable": "owntone",
+    "m3u-editor": {
+      "port": 18154,
+      "executable": "m3u-editor",
       "configurable": true,
-      "notes": "Set in the editable var/owntone/owntone.conf seeded on first run from the pristine pkgshare sample (`general { bind_address = \"127.0.0.1\" }` and `library { port = 18104 }`); the service block passes OWNTONE_VAR=var/owntone and OWNTONE_CONFIG=var/owntone/owntone.conf and runs owntone -f. Upstream defaults to all interfaces on port 3689. The sample also enables the upstream-default loopback websocket (3688) and MPD (6600) listeners; neither is tap-facing and both can be disabled by setting their port to 0 in the config. 18104 is assigned to this wave54c leaf (issue #573) and is unique in this registry."
+      "notes": "Text-keg Docker Compose wrapper: the launcher publishes the editor container on M3U_EDITOR_BIND_HOST:APP_PORT (default 127.0.0.1:18154; upstream default publishes 0.0.0.0:36400 for LAN players). proxy mode (default) runs the pinned sparkison/m3u-editor:0.14.9 + sparkison/m3u-proxy:0.5.3 + redis:alpine3.22 Compose stack; aio mode runs the single editor container. Requires Docker Engine with the Compose v2 plugin on the host. Assigned wave54c port 18154 (the earlier assessment recorded 18055 as unreserved when no formula was proposed)."
     }
   }
 }
