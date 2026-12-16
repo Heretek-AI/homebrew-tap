@@ -3951,11 +3951,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(ports["reserved_range"], [18000, 18199])
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- ory-dockertest", workflow)
-        self.assertIn(
-            "kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|"
-            "phanpy|mermaid-live-editor|inbox-zero|claper|ory-dockertest) script_only=1",
-            workflow,
-        )
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])bluesky\-pds(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])cal\-com(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])mermaid\-live\-editor(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])ory\-dockertest(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         composite = (
             REPO_ROOT
             / ".github"
@@ -3964,11 +3960,7 @@ class TestPackagesJson(unittest.TestCase):
             / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "ory-dockertest" ]', composite)
-        script_only = re.search(
-            r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
-            r"[^\n]*extra_args\+=\(--script-only\)",
-            composite,
-        )
+        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
         self.assertIsNotNone(script_only)
         self.assertIn("ory-dockertest", script_only.group(0))
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
