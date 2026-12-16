@@ -2568,6 +2568,23 @@ class TestPackagesJson(unittest.TestCase):
             versioned_bin = stage / "versioned-bin"
             versioned_bin.mkdir()
             marker = stage / "versioned-fpm.marker"
+            # The fixture nginx stub exits immediately; make it wait (bounded)
+            # for the versioned PHP-FPM stub's marker before exiting so the
+            # launcher cannot race ahead and terminate FPM before it records
+            # the resolved executable.
+            (stage / "stub-nginx").write_text(
+                "#!/usr/bin/env bash\n"
+                "while (($#)); do\n"
+                '  case "$1" in -c) cat "$2"; shift 2 ;; *) shift ;; esac\n'
+                "done\n"
+                f"for _ in {{1..200}}; do\n"
+                f"  [ -f {shlex.quote(str(marker))} ] && break\n"
+                "  sleep 0.05\n"
+                "done\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            (stage / "stub-nginx").chmod(0o755)
             versioned = versioned_bin / "php-fpm8.3"
             versioned.write_text(
                 "#!/usr/bin/env bash\n"
@@ -2592,6 +2609,11 @@ class TestPackagesJson(unittest.TestCase):
         # widening operator-owned permissions.
         with tempfile.TemporaryDirectory(dir="/tmp") as td:
             tmp = Path(td).resolve()
+            # TemporaryDirectory defaults to 0700; the launcher checks the
+            # package path before the state path, so keep the shared outer
+            # tmp traversable while the per-case locked/outer ancestors stay
+            # 0700 to exercise each traversal diagnostic.
+            tmp.chmod(0o755)
             # State path under an operator-owned 0700 ancestor.
             stage = tmp / "state-case"
             launcher, _var, env, _chown = self._prepare_mantisbt_root_stage(stage)
@@ -2637,8 +2659,8 @@ class TestPackagesJson(unittest.TestCase):
                     "#!/usr/bin/env bash\n"
                     "exec >/dev/null 2>&1\n"
                     f"printf '%s\\n' \"$$\" > {shlex.quote(str(pid_file))}\n"
-                    f"touch {shlex.quote(str(ready))}\n"
                     f"trap 'sleep 0.4; touch {shlex.quote(str(stopped))}; exit 0' TERM\n"
+                    f"touch {shlex.quote(str(ready))}\n"
                     "while :; do sleep 0.1; done\n",
                     encoding="utf-8",
                 )
