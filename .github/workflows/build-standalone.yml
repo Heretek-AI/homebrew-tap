@@ -5,6 +5,17 @@ name: Build Standalone Packages
 # publishes them to GitHub Releases alongside SHA256SUMS + manifest.json.
 # Bottle builds are untouched (build-*.yml); this workflow only adds the
 # root-friendly standalone artifacts for ProxmoxVE consumption.
+#
+# The publish job and the pull_request shadow job share their ingestion
+# + build half via .github/actions/standalone-publish-shape (D5 /
+# e2e-improvement-proposal Phase 1.1): same GITHUB_ENV gitconfig
+# isolation, HOME redirect, and pre-tap of homebrew/core outside the
+# Landlock sandbox, then the same real (non-dry-run) build-standalone.sh
+# pass — patchelf RPATH rewrites and the in-builder validator included.
+# The shadow job never publishes (contents: none, no token at all,
+# no release step); it is the pre-merge proof that the publish shape
+# still runs sandboxed. Linux-only by design (publish runs
+# ubuntu-latest; D1 = macos-26 only for bottles).
 
 on:
   workflow_dispatch:
@@ -49,9 +60,10 @@ on:
   pull_request:
     paths:
       - "pkg/**"
-      - "pkg/packages.json"
+      - "Formula/**"
       - "tests/test_standalone_pkg.py"
       - ".github/workflows/build-standalone.yml"
+      - ".github/actions/standalone-publish-shape/**"
   release:
     types: [published]
 
@@ -85,7 +97,7 @@ jobs:
 
       - name: Validate workflow YAML
         run: |
-          ruby -ryaml -e 'Dir[".github/workflows/*.yml"].each { |f| YAML.safe_load_file(f) }'
+          ruby -ryaml -e 'Dir[".github/workflows/*.yml"].each { |f| YAML.safe_load_file(f) }; Dir[".github/actions/**/*.yml"].each { |f| YAML.safe_load_file(f) }'
 
       - name: Install packaging tools
         run: |
@@ -146,7 +158,8 @@ jobs:
       # (HOME, HOMEBREW_*, non-token GITHUB_* in CI) that strips
       # GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME before brew starts, so
       # brew-spawned git never sees these two variables; the ingestion
-      # step therefore also repoints HOME (which does pass the filter)
+      # step in .github/actions/standalone-publish-shape therefore also
+      # repoints HOME (which does pass the filter)
       # at a runner-owned temp home. See that step for details.
       - name: Isolate git global config (job-wide)
         run: |
@@ -266,196 +279,12 @@ jobs:
             echo "tag=${package}-${version}"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+      - name: Ingest and build standalone tarball (shared publish shape)
+        uses: ./.github/actions/standalone-publish-shape
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Thread 5: populate the Homebrew prefix before packaging. This job
-      # runs on a fresh runner with no prebuilt prefix, so brew-install the
-      # selected package (published bottle when available, else a source
-      # build pinned by this checkout), verify the keg matches
-      # PACKAGE/VERSION, then stage it into
-      # RUNNER_TEMP/brew-prefix-<package>. The missing-prefix guard in the
-      # next step stays so publication still fails safely on bad ingestion.
-      # ROCm-consuming packages also stage the rocm-runtime keg for the
-      # Thread 9 co-install layout ($ORIGIN/../lib resolution).
-      - name: Build Homebrew prefix (bottle ingestion)
-        id: brew-build
-        env:
-          PACKAGE: ${{ steps.resolve.outputs.package }}
-          VERSION: ${{ steps.resolve.outputs.version }}
-        run: |
-          # Isolate git from the runner's global config. setup-homebrew
-          # writes its auth header with `git config --global` into
-          # ~/.gitconfig, and brew install steps run inside Homebrew's
-          # Landlock sandbox (default on Linux), whose deny_read_home
-          # forbids reading $HOME: sandboxed git therefore died with
-          # "warning: unable to access '/home/runner/.gitconfig':
-          # Permission denied" + "fatal: unknown error occurred while
-          # reading the configuration files" (exit 128) — deterministically
-          # failing the homebrew/core tap clone during install (runs
-          # 49690168638 and 49691135109). GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME
-          # now come from the job-wide bootstrap step (above), which also
-          # keeps setup-homebrew's global-config writes out of ~/.gitconfig.
-          # Create the isolated files if missing, but PRESERVE their
-          # contents: setup-homebrew/checkout already wrote the token
-          # extraheader and safe.directory entries there, and truncating
-          # them made setup-homebrew's post-step token removal fail with
-          # exit 5 (key not found, run 49700834625). Git tolerates a
-          # nonexistent GIT_CONFIG_GLOBAL on read, and the tap install
-          # is a public clone/extraction needing no global config;
-          # GIT_CONFIG_NOSYSTEM alone does not help: the global config
-          # is still read.
-          : >> "${GIT_CONFIG_GLOBAL}"
-          mkdir -p "${XDG_CONFIG_HOME}"
-          # bin/brew re-execs through `env -i` with an allowlist that
-          # strips GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME (HOME passes), so
-          # brew-spawned git never sees the isolation above and would
-          # still read the runner's ~/.gitconfig — run 49697039660
-          # failed identically at this clone despite the step-level env
-          # from PR #195. Point HOME at a runner-owned temp home under
-          # RUNNER_TEMP for every brew call in this step: RUNNER_TEMP
-          # is in the sandbox readable-paths list, so sandboxed git
-          # can read this .gitconfig. Recreate the safe.directory
-          # entries setup-homebrew/checkout put in the real global
-          # config (--file bypasses GIT_CONFIG_GLOBAL) so git
-          # operations on the brew-owned prefix and this checkout
-          # keep working.
-          orig_home="${HOME}"
-          export HOME="${RUNNER_TEMP}/brew-home"
-          mkdir -p "${HOME}"
-          git config --file "${HOME}/.gitconfig" --add safe.directory "$(brew --repository)"
-          git config --file "${HOME}/.gitconfig" --add safe.directory "${GITHUB_WORKSPACE}"
-          # Mirror the token extraheader into the real ~/.gitconfig
-          # (--file against the saved HOME) so setup-homebrew's
-          # post-step `git config --global --unset-all` finds the key
-          # whether or not the post step inherits GIT_CONFIG_GLOBAL:
-          # the job-wide isolation above diverted setup-homebrew's
-          # write to the RUNNER_TEMP file, and its post step failed
-          # with exit 5 in run 49700834625.
-          # git config keys are section.subsection.key with a literal
-          # dot before the key: setup-homebrew stores the token under
-          # "http.<server-url>/.extraheader" ([http "https://github.com/"]),
-          # so the read key must carry that trailing slash (a bare
-          # "http.<url>extraheader" would not match).
-          token_key="http.${GITHUB_SERVER_URL}/.extraheader"
-          if token_header="$(git config --file "${GIT_CONFIG_GLOBAL}" --get "${token_key}")"; then
-            git config --file "${orig_home}/.gitconfig" "${token_key}" "${token_header}"
-          fi
-          # Point the tap at this checkout so the formula (and its pinned
-          # version) are exactly what this workflow run reviewed.
-          tap_link="$(brew --repository)/Library/Taps/heretek-ai/homebrew-tap"
-          if [ -e "${tap_link}" ] && [ ! -L "${tap_link}" ]; then
-            rm -rf "${tap_link}"
-          fi
-          mkdir -p "$(dirname "${tap_link}")"
-          ln -sfn "${GITHUB_WORKSPACE}" "${tap_link}"
-          export HOMEBREW_NO_INSTALL_FROM_API=1
-          # Pre-tap homebrew/core in this (unsandboxed) shell. With
-          # HOMEBREW_NO_INSTALL_FROM_API=1, brew install taps core
-          # mid-install, but that clone runs inside the Landlock
-          # sandbox, whose deny_write_homebrew_repository forbids
-          # writes under $HOMEBREW_LIBRARY — run 49700834625 died
-          # with "fatal: could not create leading directories of
-          # '/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps/
-          # homebrew/homebrew-core': Permission denied" (directory
-          # ownership/mode are irrelevant; the denial is
-          # policy-based). Tapping here first makes the sandboxed
-          # install find core already installed and skip the clone.
-          core_tap_path="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
-          if [ ! -d "${core_tap_path}" ]; then
-            brew tap homebrew/core
-          fi
-          brew install "heretek-ai/tap/${PACKAGE}" || \
-            brew install --build-from-source "heretek-ai/tap/${PACKAGE}"
-          prefix="$(brew --prefix "heretek-ai/tap/${PACKAGE}")"
-          if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
-            echo "::error::Built prefix for ${PACKAGE} ${VERSION} has no bin/ or lib/: ${prefix}"
-            exit 1
-          fi
-          built_version="$(brew list --versions "${PACKAGE}" | awk '{print $2}')"
-          if [ -n "${built_version}" ] && [ "${built_version}" != "${VERSION}" ]; then
-            echo "::error::Built prefix version ${built_version} does not match requested ${VERSION} for ${PACKAGE}."
-            exit 1
-          fi
-          dest="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
-          mkdir -p "${dest}"
-          cp -a "${prefix}/." "${dest}/"
-          echo "Ingested Homebrew prefix for ${PACKAGE} ${VERSION} into ${dest}:"
-          find "${dest}" -maxdepth 2 | sort | head -n 100
-          if [ "${PACKAGE}" != "rocm-runtime" ]; then
-            rocm_keg="$(brew --prefix heretek-ai/tap/rocm-runtime 2>/dev/null || true)"
-            if [ -n "${rocm_keg}" ] && [ -d "${rocm_keg}/lib" ]; then
-              rocm_dest="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
-              mkdir -p "${rocm_dest}"
-              cp -a "${rocm_keg}/." "${rocm_dest}/"
-              echo "Staged rocm-runtime co-install prefix into ${rocm_dest}."
-            fi
-          fi
-          echo "prefix=${dest}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build standalone tarball from Homebrew prefix
-        env:
-          PACKAGE: ${{ steps.resolve.outputs.package }}
-          VERSION: ${{ steps.resolve.outputs.version }}
-        run: |
-          prefix="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
-          if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
-            echo "::error::No built prefix found at ${prefix}; bottle artifact ingestion failed."
-            exit 1
-          fi
-          extra_args=()
-          # Thread 9 co-install layout: ROCm-consuming packages resolve
-          # libamdhip64.so via $ORIGIN/../lib from the rocm-runtime prefix
-          # staged by the ingestion step above.
-          if [ "${PACKAGE}" = "libosmos" ] || [ "${PACKAGE}" = "gufo" ]; then
-            rocm_prefix="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
-            if [ -d "${rocm_prefix}/lib" ]; then
-              extra_args+=(--with-rocm-runtime "${rocm_prefix}")
-            else
-              echo "::error::rocm-runtime prefix missing at ${rocm_prefix}; cannot co-install ROCm libraries for ${PACKAGE}."
-              exit 1
-            fi
-          fi
-          # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
-          # openregex, peergos, gamevault, nutify, phanpy and
-          # mermaid-live-editor listed binaries are shell wrappers, so
-          # --script-only forwards
-          # --allow-no-elf for the wrappers; the builder still
-          # inventories and rewrites every ELF in the package (incl.
-          # libexec/**/*.node, cal-com's libexec/app Prisma
-          # engines/deasync addon and openregex's/nutify's
-          # site-packages extension wheels) and the validator scans
-          # every extracted ELF, so no ELF ships unchecked (ETCv5).
-          if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ]; then
-            extra_args+=(--script-only)
-          fi
-          # yac-reader-library bundles no Qt6/poppler/libarchive/mesa
-          # libraries (pkg/packages.json "libraries": []; the standalone
-          # host provides them) and the RUNPATH rewrite drops the
-          # Homebrew entries that located them. The validator resolves
-          # each DT_NEEDED soname only from the package lib/, from
-          # LD_LIBRARY_PATH, or from fixed system directories, and this
-          # job provisions none of those for Qt6 -- so publish validation
-          # would depend on the runner image coincidentally shipping
-          # Qt6 in a system directory. Export the brew-installed dep
-          # keg lib dirs (populated by the ingestion step above) on
-          # LD_LIBRARY_PATH for this builder invocation only: a soname
-          # missing from every searched directory still fails
-          # validation, and other packages' checks are unchanged.
-          if [ "${PACKAGE}" = "yac-reader-library" ]; then
-            yac_lib_dirs=""
-            for dep in qtbase qt5compat poppler-qt6 mesa libarchive; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              yac_lib_dirs="${yac_lib_dirs:+${yac_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
-          fi
-          bash pkg/build-standalone.sh \
-            --package "${PACKAGE}" --version "${VERSION}" \
-            --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out" \
-            "${extra_args[@]}"
+          package: ${{ steps.resolve.outputs.package }}
+          version: ${{ steps.resolve.outputs.version }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload standalone artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -488,3 +317,197 @@ jobs:
             --notes "Rolling latest standalone ${PACKAGE} release (currently ${VERSION})." \
             --latest=false || \
           gh release upload "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
+
+  # D5 Phase 1.1 — PR shadow publish. Runs the ingestion + build half of
+  # the publish job (shared composite action) on pull-request heads so
+  # Landlock denials (gitconfig read under deny_read_home, homebrew/core
+  # tap write under deny_write_homebrew_repository) and patchelf rpath
+  # failures surface pre-merge instead of 3 post-merge publish
+  # iterations. Hard guards against publishing: this job only runs on
+  # pull_request, holds NO permissions (contents: none), receives only a
+  # no token at all, and contains no release/upload step — the
+  # publish step below (publish job only) is unreachable from here.
+  # One package per run bounds wall time; see the detect step.
+  shadow-publish:
+    name: Shadow publish (dry-run)
+    needs: validate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: {}
+    steps:
+      # Same job-wide gitconfig isolation as the publish job (see the
+      # comment there); must run before checkout so checkout's and
+      # setup-homebrew's global-config writes land in the isolated
+      # files inside RUNNER_TEMP instead of ~/.gitconfig.
+      - name: Isolate git global config (job-wide)
+        run: |
+          : > "${RUNNER_TEMP}/gitconfig"
+          mkdir -p "${RUNNER_TEMP}/xdg-config"
+          {
+            echo "GIT_CONFIG_GLOBAL=${RUNNER_TEMP}/gitconfig"
+            echo "XDG_CONFIG_HOME=${RUNNER_TEMP}/xdg-config"
+          } >> "${GITHUB_ENV}"
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            patchelf shellcheck binutils zstd jq
+
+      # One representative package per run bounds wall time. Detection:
+      # packages whose Formula/<formula>.rb changed vs the PR base
+      # (formula key wins over the packages.json registry key when they
+      # differ); when none of the changed formulae map to a registered
+      # package, fall back to stump — the smallest pinned-binary
+      # package (no source build; upstream prebuilt binary + client
+      # bundle) whose ELF exercises the real patchelf/interp pass and
+      # whose CLAP --version probe boots without a database or server
+      # state. bluesky-pds was rejected as the fallback: its pnpm
+      # source build is far slower and needs Node 24 plus operator
+      # secrets before its launcher answers.
+      - name: Resolve shadow package
+        id: resolve
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed="$(git diff --name-only "${BASE_SHA}..${HEAD_SHA}" -- Formula/)"
+          detected=""
+          while IFS= read -r candidate; do
+            [ -n "${candidate}" ] || continue
+            pkg="$(jq -r --arg f "${candidate}" \
+              '[.packages | to_entries[] | select(.value.formula == $f) | .key] | .[0] // empty' \
+              pkg/packages.json)"
+            if [ -n "${pkg}" ]; then detected="${pkg}"; break; fi
+            if jq -e --arg pkg "${candidate}" '.packages[$pkg]' pkg/packages.json >/dev/null; then
+              detected="${candidate}"; break
+            fi
+          done < <(printf '%s\n' "${changed}" | sed -n 's|^Formula/\(.*\)\.rb$|\1|p')
+          if [ -z "${detected}" ]; then
+            detected="stump"
+            echo "::notice::No changed Formula maps to a registered package; shadow-building representative package 'stump' (pinned upstream binary, no source build)."
+          else
+            echo "::notice::Shadow-building changed package '${detected}'."
+          fi
+          formula_name="$(jq -r --arg pkg "${detected}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
+          version="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' "Formula/${formula_name}.rb" | head -n 1)" || true
+          if [ -z "${version}" ]; then
+            url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/archive/refs/tags/\([^"/]*\)".*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
+            if [ -z "${url_tag}" ]; then
+              url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/releases/download/\([^"/]*\)/.*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
+            fi
+            url_tag="${url_tag%.tar.gz}"; url_tag="${url_tag%.tgz}"; url_tag="${url_tag%.zip}"
+            case "${url_tag}" in v[0-9]*) url_tag="${url_tag#v}" ;; esac
+            case "${url_tag}" in [0-9]*) version="${url_tag}" ;; esac
+          fi
+          if [ -z "${version}" ]; then
+            version="$(jq -r --arg pkg "${detected}" '.packages[$pkg].version' pkg/packages.json)"
+          fi
+          if [ -z "${version}" ] || [ "${version}" = "null" ] || ! printf '%s' "${version}" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
+            echo "::error::Could not resolve a valid version for shadow package '${detected}' (got '${version}')."
+            exit 1
+          fi
+          {
+            echo "package=${detected}"
+            echo "version=${version}"
+          } >> "${GITHUB_OUTPUT}"
+
+      # Non-publishing twin of the publish job's steps: identical
+      # bootstrap (gitconfig isolation above, HOME redirect and core
+      # pre-tap inside the composite) and identical real build, but the
+      # token is empty — this job holds contents: none and must never
+      # be able to authenticate (a dummy literal would be worse than
+      # none: setup-homebrew writes an auth extraheader for any
+      # non-empty token, and the resulting 401s make its public
+      # fetches retry on a username prompt, run 49715153225).
+      # All inputs here are public
+      # (this tap, homebrew/core, pinned upstream sources/bottles).
+      - name: Ingest and build standalone tarball (shadow, never publishes)
+        uses: ./.github/actions/standalone-publish-shape
+        with:
+          package: ${{ steps.resolve.outputs.package }}
+          version: ${{ steps.resolve.outputs.version }}
+          github-token: ""
+
+      - name: Re-validate extracted tarball
+        env:
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          out="${RUNNER_TEMP}/standalone-out"
+          # yac-reader-library's validator-time soname resolution needs
+          # the same dep keg lib dirs the composite build step exports
+          # for the builder's internal validation (see the composite);
+          # this re-validation is a separate step, so mirror it here.
+          if [ "${PACKAGE}" = "yac-reader-library" ]; then
+            yac_lib_dirs=""
+            for dep in qtbase qt5compat poppler-qt6 mesa libarchive; do
+              dep_lib_dir="$(brew --prefix "${dep}")/lib"
+              yac_lib_dirs="${yac_lib_dirs:+${yac_lib_dirs}:}${dep_lib_dir}"
+            done
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
+          fi
+          script_only=0
+          case "${PACKAGE}" in
+            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor) script_only=1 ;;
+          esac
+          if [ "${script_only}" -eq 1 ]; then
+            python3 pkg/validate-standalone.py --dir "${out}" \
+              --package "${PACKAGE}" --version "${VERSION}" --allow-no-elf
+          else
+            python3 pkg/validate-standalone.py --dir "${out}" \
+              --package "${PACKAGE}" --version "${VERSION}"
+          fi
+
+      # Boot smoke from a fresh extract with a scrubbed environment
+      # (sha256sum -c is the universal floor; --version probes only for
+      # packages whose CLI answers without server/DB state — stump's
+      # formula test asserts exactly this probe).
+      - name: Extract-and-boot smoke
+        env:
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          out="${RUNNER_TEMP}/standalone-out"
+          (cd "${out}" && sha256sum -c SHA256SUMS)
+          smoke_dir="$(mktemp -d "${RUNNER_TEMP}/shadow-smoke.XXXXXX")"
+          tarball="${out}/${PACKAGE}-${VERSION}-linux-x86_64.tar.zst"
+          zstd -d -c -- "${tarball}" | tar -xf - -C "${smoke_dir}"
+          case "${PACKAGE}" in
+            stump)
+              probe_output="$(env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                "${smoke_dir}/bin/stump_server" --version)"
+              printf '%s\n' "${probe_output}"
+              case "${probe_output}" in
+                *"stump ${VERSION}"*) ;;
+                *) echo "::error::stump_server --version output '${probe_output}' does not name version ${VERSION}."; exit 1 ;;
+              esac
+              ;;
+            *)
+              echo "::notice::No boot probe registered for ${PACKAGE}; sha256sum + validator extraction is the smoke floor."
+              ;;
+          esac
+
+      - name: Upload shadow artifacts (debugging only, never released)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shadow-standalone-${{ steps.resolve.outputs.package }}-${{ steps.resolve.outputs.version }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/standalone-out/*.tar.zst
+            ${{ runner.temp }}/standalone-out/SHA256SUMS
+            ${{ runner.temp }}/standalone-out/manifest.json

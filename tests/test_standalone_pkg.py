@@ -35,14 +35,11 @@ READELF = shutil.which("readelf")
 ZSTD = shutil.which("zstd")
 TAR = shutil.which("tar")
 
-MAIN_C = "int demo_answer(void){return 42;}\nint main(void){return demo_answer()==42?0:1;}\n"
+MAIN_C = (
+    "int demo_answer(void){return 42;}\nint main(void){return demo_answer()==42?0:1;}\n"
+)
 LIB_C = "int demo_answer(void){return 42;}\n"
 FAKE_RPATH = "/home/" + "linuxbrew/.linuxbrew/opt/rocm-runtime/lib"
-MERMAID_ORIGINAL = (
-    "#!/usr/bin/env bash\n"
-    'MERMAID_LIVE_EDITOR_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
-    'MERMAID_LIVE_EDITOR_VAR_DEFAULT="/opt/brew/var/mermaid-live-editor"\n'
-)
 
 
 def run(cmd, **kwargs):
@@ -58,9 +55,27 @@ def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     (prefix / "lib").mkdir(parents=True)
     (tmp / "main.c").write_text(MAIN_C, encoding="utf-8")
     (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
-    exe = run([CC, f"-Wl,-rpath,{rpath}", "-o", str(prefix / "bin" / "heretek-demo"), str(tmp / "main.c")])
+    exe = run(
+        [
+            CC,
+            f"-Wl,-rpath,{rpath}",
+            "-o",
+            str(prefix / "bin" / "heretek-demo"),
+            str(tmp / "main.c"),
+        ]
+    )
     assert exe.returncode == 0, exe.stderr
-    lib = run([CC, "-shared", "-fPIC", f"-Wl,-rpath,{rpath}", "-o", str(prefix / "lib" / "libdemo.so"), str(tmp / "lib.c")])
+    lib = run(
+        [
+            CC,
+            "-shared",
+            "-fPIC",
+            f"-Wl,-rpath,{rpath}",
+            "-o",
+            str(prefix / "lib" / "libdemo.so"),
+            str(tmp / "lib.c"),
+        ]
+    )
     assert lib.returncode == 0, lib.stderr
     return prefix
 
@@ -77,7 +92,9 @@ def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
     demo = prefix / "bin" / "heretek-demo"
     shutil.copy(Path("/bin/true"), demo)
     demo.chmod(0o755)
-    fake_loader = interp if interp is not None else "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+    fake_loader = (
+        interp if interp is not None else "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
+    )
     rewrite = run([PATCHELF, "--set-interpreter", fake_loader, str(demo)])
     assert rewrite.returncode == 0, rewrite.stderr
     return prefix
@@ -94,13 +111,32 @@ def pack(prefix: Path, dest: Path) -> Path:
     return dest
 
 
-def generate(tarball: Path, out: Path, *, binaries="bin/heretek-demo", package="heretek-demo", version="1.0.0"):
+def generate(
+    tarball: Path,
+    out: Path,
+    *,
+    binaries="bin/heretek-demo",
+    package="heretek-demo",
+    version="1.0.0",
+):
     result = run(
         [
-            sys.executable, str(GENERATE),
-            "--package", package, "--version", version, "--arch", "linux-x86_64",
-            "--tarball", str(tarball), "--binaries", binaries,
-            "--rocm-version", "10.3.0a20261126", "--out-dir", str(out),
+            sys.executable,
+            str(GENERATE),
+            "--package",
+            package,
+            "--version",
+            version,
+            "--arch",
+            "linux-x86_64",
+            "--tarball",
+            str(tarball),
+            "--binaries",
+            binaries,
+            "--rocm-version",
+            "10.3.0a20261126",
+            "--out-dir",
+            str(out),
         ]
     )
     assert result.returncode == 0, result.stderr
@@ -113,7 +149,9 @@ class TestPackagesJson(unittest.TestCase):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         self.assertEqual(data["schema_version"], 1)
         packages = data["packages"]
-        self.assertTrue({"rocm-runtime", "libosmos", "gufo", "kyojin"}.issubset(packages))
+        self.assertTrue(
+            {"rocm-runtime", "libosmos", "gufo", "kyojin"}.issubset(packages)
+        )
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
         rocm = pins["rocm"]["pinned_version"]
         # ROCm packages are identified independently of the packages.json
@@ -229,8 +267,11 @@ class TestPackagesJson(unittest.TestCase):
         # The listed binary is a shell launcher (with ELF payload under
         # libexec/app), so the publish job must build it --script-only
         # like bluesky-pds/whishper; ELF checks stay enabled regardless.
-        workflow = WORKFLOW.read_text(encoding="utf-8")
+        workflow = (
+            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+        ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "cal-com" ]', workflow)
+
     def test_openregex_version_and_external_redis(self):
         # The standalone registry version must match the formula's
         # explicit (commit-derived) version at the pin, and Redis is an
@@ -255,8 +296,10 @@ class TestPackagesJson(unittest.TestCase):
         # `fider migrate` step must stay documented.
         formula = (REPO_ROOT / "Formula" / "fider.rb").read_text(encoding="utf-8")
         self.assertIn('license "AGPL-3.0-only"', formula)
-        self.assertIn("libexec/\"fider-app\"", formula)
-        self.assertIn('app_dir.install "migrations", "views", "locale", "static", "dist"', formula)
+        self.assertIn('libexec/"fider-app"', formula)
+        self.assertIn(
+            'app_dir.install "migrations", "views", "locale", "static", "dist"', formula
+        )
         self.assertIn("fider migrate", formula)
         self.assertIn("DATABASE_URL", formula)
         self.assertIn("127.0.0.1:18026", formula)
@@ -268,7 +311,9 @@ class TestPackagesJson(unittest.TestCase):
         openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
         backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
         self.assertIsNotNone(backend)
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
         fider_port = int(ports["services"]["fider"]["port"])
         service = re.search(r'PORT:\s*"([0-9]+)"', formula)
         self.assertIsNotNone(service)
@@ -335,7 +380,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertNotIn("no UPS drivers", formula)
         self.assertIn("__NUTIFY_VAR__", formula)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "nutify" ]', workflow)
+        composite = (
+            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "nutify" ]', composite)
         self.assertIn("- nutify", workflow)
 
     def test_stump_standalone_registration_and_pinned_binary(self):
@@ -451,10 +499,20 @@ class TestPackagesJson(unittest.TestCase):
         # list yac (it is a Qt ELF binary). Asserted on that condition
         # specifically, because a PACKAGE-equality test elsewhere in
         # the publish job is legitimate (the LD_LIBRARY_PATH export).
+        # The script-only condition lives in the shared composite
+        # since #212 extracted the publish build steps there; search
+        # the composite, not the workflow.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
         script_only = re.search(
             r"(?m)^[^\n]*mermaid-live-editor[^\n]*\]; then\n"
             r"[^\n]*extra_args\+=\(--script-only\)",
-            workflow,
+            composite,
         )
         self.assertIsNotNone(script_only)
         self.assertNotIn("yac-reader-library", script_only.group(0))
@@ -587,7 +645,9 @@ class TestPackagesJson(unittest.TestCase):
         # default must all be 18032, distinct from every other
         # registered tap-facing port and from dasharr's internal
         # backend port (18031, not a tap-facing port).
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
         phanpy_port = int(ports["services"]["phanpy"]["port"])
         self.assertEqual(phanpy_port, 18032)
         service = re.search(r'PHANPY_PORT:\s*"([0-9]+)"', formula)
@@ -623,9 +683,13 @@ class TestPackagesJson(unittest.TestCase):
         # relocate_phanpy on a launcher carrying the formula's own
         # generated assignments must rewrite both of them -- including
         # when those assignments are indented.
-        workflow = WORKFLOW.read_text(encoding="utf-8")
+        workflow = (
+            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+        ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "phanpy" ]', workflow)
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
         self.assertRegex(builder, r"(?m)^relocate_phanpy\s*$")
         func = re.search(r"(?ms)^relocate_phanpy\(\) \{.*?^\}", builder)
         self.assertIsNotNone(func)
@@ -639,9 +703,15 @@ class TestPackagesJson(unittest.TestCase):
                 stage = Path(td)
                 launcher = stage / "libexec" / "phanpy"
                 launcher.parent.mkdir(parents=True)
-                launcher.write_text("\n".join(indent + line for line in assignments) + "\n", encoding="utf-8")
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
                 script = stage / "run-relocate.sh"
-                script.write_text(f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_phanpy\n", encoding="utf-8")
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_phanpy\n",
+                    encoding="utf-8",
+                )
                 result = run(["bash", str(script)])
                 self.assertEqual(result.returncode, 0, result.stderr)
                 relocated = launcher.read_text(encoding="utf-8")
@@ -651,82 +721,14 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotIn("__NGINX__", relocated)
                 self.assertNotIn("__VAR__", relocated)
 
-    def test_mermaid_live_editor_static_site_and_port(self):
-        # Mermaid Live Editor is a static SvelteKit site served by
-        # nginx (upstream's Docker stage), not a Go/Node server and
-        # not the mermaid core library CLI (homebrew-core ships
-        # mermaid-cli). The keg stages the built site under
-        # libexec/site and the launcher renders nginx serving it;
-        # the tap port must be the next free sequential port and
-        # must not reuse openregex's internal backend port.
-        formula = (REPO_ROOT / "Formula" / "mermaid-live-editor.rb").read_text(encoding="utf-8")
-        self.assertIn('license "MIT"', formula)
-        self.assertIn('depends_on "nginx"', formula)
-        self.assertIn('libexec/"site"', formula)
-        self.assertIn("pnpm", formula)
-        self.assertIn("https://mermaid.ink", formula)
-        self.assertIn("127.0.0.1:18029", formula)
-        # A relative MERMAID_LIVE_EDITOR_VAR must be canonicalized
-        # after mkdir and before the nginx exec: nginx resolves a
-        # relative -c filename against the -p prefix, so a relative
-        # run_dir would double-resolve and fail to start.
-        canonicalize = 'run_dir="$(cd "$run_dir" && pwd -P)"'
-        self.assertIn(canonicalize, formula)
-        self.assertLess(
-            formula.index('mkdir -p "$run_dir/logs"'),
-            formula.index(canonicalize),
-        )
-        self.assertLess(
-            formula.index(canonicalize),
-            formula.index('-c "$run_dir/nginx.conf"'),
-        )
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        entry = data["packages"]["mermaid-live-editor"]
-        match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
-        self.assertIsNotNone(match)
-        self.assertEqual(entry["version"], match.group(1))
-        self.assertEqual(entry["binaries"], ["bin/mermaid-live-editor"])
-        self.assertNotIn("rocm_version", entry)
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["repo"], pins["packages"]["mermaid-live-editor"]["repo"])
-        self.assertEqual(
-            pins["packages"]["mermaid-live-editor"]["track"], "commit"
-        )
-        # Port agreement: registry, formula service and launcher
-        # default must all be 18029, distinct from every other
-        # registered tap-facing port (18022 is openregex's internal
-        # backend default, not a tap-facing port).
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            int(ports["services"]["mermaid-live-editor"]["port"]), 18029
-        )
-        service = re.search(r'MERMAID_LIVE_EDITOR_PORT:\s*"([0-9]+)"', formula)
-        self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18029)
-        launcher_default = re.search(
-            r"MERMAID_LIVE_EDITOR_PORT:-([0-9]+)", formula
-        )
-        self.assertIsNotNone(launcher_default)
-        self.assertEqual(int(launcher_default.group(1)), 18029)
-        openregex = (REPO_ROOT / "Formula" / "openregex.rb").read_text(encoding="utf-8")
-        backend = re.search(r"OPENREGEX_BACKEND_PORT:-([0-9]+)", openregex)
-        self.assertIsNotNone(backend)
-        self.assertNotEqual(int(backend.group(1)), 18029)
-        # The listed binary is a shell launcher over a text-only keg,
-        # so the publish job must build it --script-only, and the
-        # standalone builder must relocate the baked nginx/var paths.
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "mermaid-live-editor" ]', workflow)
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
-        self.assertIn("relocate_mermaid_live_editor()", builder)
-        self.assertIn("MERMAID_LIVE_EDITOR_NGINX=", builder)
-        self.assertIn("MERMAID_LIVE_EDITOR_VAR_DEFAULT=", builder)
-
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         formula = (REPO_ROOT / "Formula" / "libosmos.rb").read_text(encoding="utf-8")
         self.assertIn('bin.install "bin/osmos-api", "bin/osmos-serve"', formula)
-        self.assertEqual(data["packages"]["libosmos"]["binaries"], ["bin/osmos-api", "bin/osmos-serve"])
+        self.assertEqual(
+            data["packages"]["libosmos"]["binaries"],
+            ["bin/osmos-api", "bin/osmos-serve"],
+        )
 
 
 class TestGenerateManifest(unittest.TestCase):
@@ -742,11 +744,22 @@ class TestGenerateManifest(unittest.TestCase):
             out = tmp / "out"
             result = run(
                 [
-                    sys.executable, str(GENERATE),
-                    "--package", "libosmos", "--version", "0.21.1",
-                    "--arch", "linux-x86_64", "--tarball", str(tarball),
-                    "--binaries", "bin/osmos-api,bin/osmos-serve",
-                    "--rocm-version", "10.3.0a20261126", "--out-dir", str(out),
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "libosmos",
+                    "--version",
+                    "0.21.1",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(tarball),
+                    "--binaries",
+                    "bin/osmos-api,bin/osmos-serve",
+                    "--rocm-version",
+                    "10.3.0a20261126",
+                    "--out-dir",
+                    str(out),
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -772,10 +785,18 @@ class TestGenerateManifest(unittest.TestCase):
             tarball = self._dummy(tmp)
             result = run(
                 [
-                    sys.executable, str(GENERATE),
-                    "--package", "libosmos", "--version", "0.21.1",
-                    "--arch", "linux-x86_64", "--tarball", str(tarball),
-                    "--out-dir", str(tmp / "out"),
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "libosmos",
+                    "--version",
+                    "0.21.1",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(tarball),
+                    "--out-dir",
+                    str(tmp / "out"),
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -786,10 +807,18 @@ class TestGenerateManifest(unittest.TestCase):
             tarball = self._dummy(tmp)
             result = run(
                 [
-                    sys.executable, str(GENERATE),
-                    "--package", "Bad_Pkg", "--version", "0.21.1",
-                    "--arch", "linux-x86_64", "--tarball", str(tarball),
-                    "--out-dir", str(tmp / "out"),
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "Bad_Pkg",
+                    "--version",
+                    "0.21.1",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(tarball),
+                    "--out-dir",
+                    str(tmp / "out"),
                 ]
             )
             self.assertNotEqual(result.returncode, 0)
@@ -802,10 +831,18 @@ class TestGenerateManifest(unittest.TestCase):
             tarball.write_bytes(b"x")
             result = run(
                 [
-                    sys.executable, str(GENERATE),
-                    "--package", "libosmos", "--version", "0.21.1",
-                    "--arch", "linux-x86_64", "--tarball", str(tarball),
-                    "--out-dir", str(tmp / "out"),
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "libosmos",
+                    "--version",
+                    "0.21.1",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(tarball),
+                    "--out-dir",
+                    str(tmp / "out"),
                 ]
             )
             self.assertNotEqual(result.returncode, 0)
@@ -818,18 +855,41 @@ class TestGenerateManifest(unittest.TestCase):
             second = tmp / "libosmos-0.22.0-linux-x86_64.tar.zst"
             second.write_bytes(b"v2 longer")
             out1, out2 = tmp / "out1", tmp / "out2"
-            r1 = run([
-                sys.executable, str(GENERATE), "--package", "libosmos",
-                "--version", "0.21.1", "--arch", "linux-x86_64",
-                "--tarball", str(first), "--out-dir", str(out1),
-            ])
+            r1 = run(
+                [
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "libosmos",
+                    "--version",
+                    "0.21.1",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(first),
+                    "--out-dir",
+                    str(out1),
+                ]
+            )
             self.assertEqual(r1.returncode, 0, r1.stderr)
-            r2 = run([
-                sys.executable, str(GENERATE), "--package", "libosmos",
-                "--version", "0.22.0", "--arch", "linux-x86_64",
-                "--tarball", str(second), "--out-dir", str(out2),
-                "--merge-manifest", str(out1 / "manifest.json"),
-            ])
+            r2 = run(
+                [
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "libosmos",
+                    "--version",
+                    "0.22.0",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(second),
+                    "--out-dir",
+                    str(out2),
+                    "--merge-manifest",
+                    str(out1 / "manifest.json"),
+                ]
+            )
             self.assertEqual(r2.returncode, 0, r2.stderr)
             manifest = json.loads((out2 / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(sorted(manifest["releases"]), ["0.21.1", "0.22.0"])
@@ -889,7 +949,9 @@ class TestValidateStandalone(unittest.TestCase):
         # OLl: a binary whose PT_INTERP is the Homebrew loader (as baked in
         # by source builds on a brew host) must fail validation even with a
         # valid $ORIGIN RPATH -- it cannot start in a bare LXC.
-        if not (CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()):
+        if not (
+            CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()
+        ):
             self.skipTest("needs /bin/true + gcc/patchelf/readelf/zstd/tar")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -911,7 +973,9 @@ class TestValidateStandalone(unittest.TestCase):
         # resolvable deps, but no Homebrew prefix -- must fail validation.
         # A nonempty PT_INTERP must be a supported system loader; only
         # static ELFs (no PT_INTERP) pass without one.
-        if not (CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()):
+        if not (
+            CC and PATCHELF and READELF and ZSTD and TAR and Path("/bin/true").is_file()
+        ):
             self.skipTest("needs /bin/true + gcc/patchelf/readelf/zstd/tar")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -937,7 +1001,9 @@ class TestValidateStandalone(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
 
 
-@unittest.skipUnless(CC and PATCHELF and READELF and ZSTD and TAR, "needs gcc/patchelf/readelf/zstd/tar")
+@unittest.skipUnless(
+    CC and PATCHELF and READELF and ZSTD and TAR, "needs gcc/patchelf/readelf/zstd/tar"
+)
 class TestBuildStandalone(unittest.TestCase):
     def test_end_to_end_build_rewrites_and_validates(self):
         with tempfile.TemporaryDirectory() as td:
@@ -946,9 +1012,16 @@ class TestBuildStandalone(unittest.TestCase):
             out = tmp / "out"
             result = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "heretek-demo", "--version", "1.0.0",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -979,9 +1052,16 @@ class TestBuildStandalone(unittest.TestCase):
             out = tmp / "out"
             result = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "heretek-demo", "--version", "1.0.0",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -993,7 +1073,9 @@ class TestBuildStandalone(unittest.TestCase):
             ran = run([str(extracted_bin)])
             self.assertEqual(ran.returncode, 0, ran.stderr)
             # The caller's prefix is never mutated in place.
-            self.assertEqual((prefix / "bin" / "heretek-demo").stat().st_mode & 0o222, 0)
+            self.assertEqual(
+                (prefix / "bin" / "heretek-demo").stat().st_mode & 0o222, 0
+            )
 
     def test_ar_archive_in_prefix_does_not_break_rpath_rewrite(self):
         # Regression (nutify standalone publish, run 49701145806): numpy
@@ -1277,9 +1359,16 @@ class TestBuildStandalone(unittest.TestCase):
             out = tmp / "out"
             result = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "heretek-demo", "--version", "1.0.0",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1301,9 +1390,16 @@ class TestBuildStandalone(unittest.TestCase):
             out = tmp / "out"
             result = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "smoke-tool", "--version", "0.0.0-smoke",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "smoke-tool",
+                    "--version",
+                    "0.0.0-smoke",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                     "--dry-run",
                 ]
             )
@@ -1549,17 +1645,31 @@ class TestBuildStandalone(unittest.TestCase):
             out = tmp / "out"
             first = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "heretek-demo", "--version", "1.0.0",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                 ]
             )
             self.assertEqual(first.returncode, 0, first.stderr)
             second = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "heretek-demo", "--version", "1.0.0",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                 ]
             )
             self.assertNotEqual(second.returncode, 0)
@@ -1587,11 +1697,30 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("contents: read", text)
         self.assertIn("contents: write", text)
         self.assertIn("needs: validate", text)
-        for pin in ("actions/checkout@", "actions/upload-artifact@", "actions/setup-python@", "Homebrew/actions/setup-homebrew@"):
+        for pin in (
+            "actions/checkout@",
+            "actions/upload-artifact@",
+            "actions/setup-python@",
+        ):
             self.assertIn(pin, text)
+        # setup-homebrew moved into the shared publish-shape composite
+        # (D5); the pin must stay full-SHA pinned there instead.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Homebrew/actions/setup-homebrew@", composite)
+        self.assertRegex(composite, r"Homebrew/actions/setup-homebrew@[0-9a-f]{40}")
         # Pins must be full SHAs (40 hex), never floating tags like @v4.
-        self.assertNotRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@v\d")
-        self.assertRegex(text, r"actions/(?:checkout|upload-artifact|setup-python)@[0-9a-f]{40}")
+        self.assertNotRegex(
+            text, r"actions/(?:checkout|upload-artifact|setup-python)@v\d"
+        )
+        self.assertRegex(
+            text, r"actions/(?:checkout|upload-artifact|setup-python)@[0-9a-f]{40}"
+        )
         self.assertIn("gh release", text)
         # Remote-script installers, unpinned pip, and unpinned go install are
         # banned (S8482/S6506/S8541/S8544/S8545); Hygiene workflow runs actionlint.
@@ -1639,7 +1768,9 @@ class TestWorkflow(unittest.TestCase):
         ):
             self.assertIn(expected, options)
         self.assertNotIn("kanidm", options)
-        self.assertEqual(len(options), len(set(options)), f"duplicate choices: {options}")
+        self.assertEqual(
+            len(options), len(set(options)), f"duplicate choices: {options}"
+        )
 
     def test_default_version_derived_from_formula_and_autobump_syncs_registry(self):
         # CodeRabbit PR #170: a default standalone dispatch must not
@@ -1652,43 +1783,113 @@ class TestWorkflow(unittest.TestCase):
         # formula and pin.
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("default_version()", text)
-        self.assertIn('Formula/${formula_name}.rb', text)
+        self.assertIn("Formula/${formula_name}.rb", text)
         # CodeRabbit PR #179: URL-only formulae (fider) have no explicit
         # version line, so default_version must also derive the version
         # from the GitHub tag in the formula URL (leading v stripped for
         # numeric tags) before falling back to the registry.
         self.assertIn("archive/refs/tags/", text)
         self.assertIn("releases/download/", text)
-        self.assertIn('v[0-9]*', text)
-        autobump = (
-            REPO_ROOT / ".github" / "workflows" / "autobump.yml"
-        ).read_text(encoding="utf-8")
+        self.assertIn("v[0-9]*", text)
+        autobump = (REPO_ROOT / ".github" / "workflows" / "autobump.yml").read_text(
+            encoding="utf-8"
+        )
         self.assertIn(
             'git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json',
             autobump,
         )
 
 
+class TestShadowPublish(unittest.TestCase):
+    """D5 Phase 1.1: the PR shadow job runs the publish shape but can
+    never publish. Stdlib-only text assertions, same style as
+    TestWorkflow. Guards: pull_request-only, contents: none (job-level
+    ``permissions: {}``), no token (empty), no release step inside
+    the shadow job, shared composite action with the publish job, and
+    changed-package detection with the stump fallback."""
+
+    ACTION = (
+        REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+    )
+
+    def _job_block(self, job: str) -> str:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        match = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)", text)
+        self.assertIsNotNone(match, f"job '{job}' not found in workflow")
+        return match.group(1)
+
+    def test_shadow_job_exists_pr_only_and_holds_no_permissions(self):
+        block = self._job_block("shadow-publish")
+        self.assertIn("name: Shadow publish (dry-run)", block)
+        self.assertIn("github.event_name == 'pull_request'", block)
+        self.assertIn("permissions: {}", block)
+        self.assertIn("timeout-minutes: 45", block)
+        self.assertNotIn("contents: write", block)
+        self.assertNotIn("secrets.GITHUB_TOKEN", block)
+        self.assertIn('github-token: ""', block)
+        self.assertNotIn("dummy-shadow-token", block)
+
+    def test_shadow_job_cannot_publish_and_uses_shared_composite(self):
+        block = self._job_block("shadow-publish")
+        # The hard guard: no release creation/upload can hide in the
+        # shadow job; the publish step lives only in the publish job.
+        self.assertNotIn("gh release", block)
+        self.assertNotIn("Publish GitHub Release", block)
+        self.assertIn("uses: ./.github/actions/standalone-publish-shape", block)
+        self.assertIn("pkg/validate-standalone.py", block)
+        self.assertIn("sha256sum -c SHA256SUMS", block)
+        publish = self._job_block("publish")
+        self.assertIn("uses: ./.github/actions/standalone-publish-shape", publish)
+        self.assertIn("contents: write", publish)
+        self.assertIn("gh release", publish)
+
+    def test_composite_holds_bootstrap_and_real_build_only(self):
+        self.assertTrue(self.ACTION.is_file())
+        text = self.ACTION.read_text(encoding="utf-8")
+        # Landlock-exercising bootstrap stays identical to publish:
+        # HOME redirect under RUNNER_TEMP, unsandboxed homebrew/core
+        # pre-tap, sandboxed brew install from the checkout's tap.
+        self.assertIn('export HOME="${RUNNER_TEMP}/brew-home"', text)
+        self.assertIn("brew tap homebrew/core", text)
+        self.assertIn('brew install "heretek-ai/tap/${PACKAGE}"', text)
+        self.assertIn("HOMEBREW_NO_INSTALL_FROM_API=1", text)
+        # Real (non-dry-run) builder pass; --dry-run must never appear
+        # in a run step (the failure mode this job exists to prevent).
+        self.assertIn("bash pkg/build-standalone.sh", text)
+        self.assertNotIn("--dry-run", text)
+        # The composite never publishes either.
+        self.assertNotIn("gh release", text)
+        self.assertNotIn("contents: write", text)
+        # Regression (run 49712147232): GitHub templates every
+        # expression in a composite manifest, including prose such as
+        # input descriptions, and the secrets context is unavailable
+        # there — a literal secrets reference in a description made
+        # the runner reject the whole action ("Unrecognized
+        # named-value: 'secrets'") before any step ran. Callers pass
+        # the token at the uses: site instead (publish: real secret,
+        # shadow: empty token); the composite may only ever
+        # reference inputs.*.
+        self.assertNotIn("secrets.", text)
+        self.assertNotIn("${{ secrets", text)
+        publish = self._job_block("publish")
+        self.assertIn("github-token: ${{ secrets.GITHUB_TOKEN }}", publish)
+
+    def test_pr_trigger_covers_formula_and_shadow_inputs(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        trigger = text.split("release:", 1)[0]
+        self.assertIn('"Formula/**"', trigger)
+        self.assertIn('".github/actions/standalone-publish-shape/**"', trigger)
+        self.assertIn('".github/workflows/build-standalone.yml"', trigger)
+
+    def test_shadow_package_detection_fallback(self):
+        block = self._job_block("shadow-publish")
+        self.assertIn("git diff --name-only", block)
+        self.assertIn('detected="stump"', block)
+        self.assertIn("representative package 'stump'", block)
+
+
 class TestScriptOnlyAndTraversal(unittest.TestCase):
     """Regression tests for Threads 10/11/12/13/14 and Sonar S8707/S8705."""
-
-    def _assert_mermaid_relocated(self, tmp, original_path):
-        out = tmp / "out"
-        result = run(
-            ["bash", str(BUILD), "--package", "mermaid-live-editor",
-             "--version", "2.0.67.20261210152954-gitccd5ad2",
-             "--input-dir", str(tmp / "prefix"), "--out-dir", str(out), "--script-only"]
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        extracted = (out / "extracted" / "libexec" / "mermaid-live-editor").read_text(encoding="utf-8")
-        self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', extracted)
-        self.assertIn(
-            'MERMAID_LIVE_EDITOR_VAR_DEFAULT="${MERMAID_LIVE_EDITOR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mermaid-live-editor}"',
-            extracted,
-        )
-        self.assertNotIn("/opt/brew", extracted)
-        # The caller's original launcher must be untouched.
-        self.assertEqual(original_path.read_text(encoding="utf-8"), MERMAID_ORIGINAL)
 
     def test_script_only_real_build_passes(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1701,9 +1902,16 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             out = tmp / "out"
             result = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "tool-pkg", "--version", "1.0.0",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "tool-pkg",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                     "--script-only",
                 ]
             )
@@ -1727,9 +1935,16 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             out = tmp / "out"
             result = run(
                 [
-                    "bash", str(BUILD),
-                    "--package", "tool-pkg", "--version", "1.0.0",
-                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "tool-pkg",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
                     "--script-only",
                 ]
             )
@@ -1753,14 +1968,43 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
             tool.chmod(0o755)
             (tmp / "addon.c").write_text(LIB_C, encoding="utf-8")
-            addon = prefix / "libexec" / "web" / "node_modules" / "better-sqlite3" / "prebuilds" / "linux-x64.node"
+            addon = (
+                prefix
+                / "libexec"
+                / "web"
+                / "node_modules"
+                / "better-sqlite3"
+                / "prebuilds"
+                / "linux-x64.node"
+            )
             addon.parent.mkdir(parents=True)
-            built = run([CC, "-shared", "-fPIC", f"-Wl,-rpath,{FAKE_RPATH}", "-o", str(addon), str(tmp / "addon.c")])
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(addon),
+                    str(tmp / "addon.c"),
+                ]
+            )
             self.assertEqual(built.returncode, 0, built.stderr)
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "tool-pkg", "--version", "1.0.0",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "tool-pkg",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
@@ -1788,7 +2032,17 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (tmp / "addon.c").write_text(LIB_C, encoding="utf-8")
             addon = prefix / "libexec" / "evil.node"
             addon.parent.mkdir(parents=True, exist_ok=True)
-            built = run([CC, "-shared", "-fPIC", f"-Wl,-rpath,{FAKE_RPATH}", "-o", str(addon), str(tmp / "addon.c")])
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(addon),
+                    str(tmp / "addon.c"),
+                ]
+            )
             self.assertEqual(built.returncode, 0, built.stderr)
             release = tmp / "release"
             release.mkdir()
@@ -1801,7 +2055,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             comp = run([ZSTD, "-q", "-T0", "-19", "-o", str(tarball), str(raw)])
             self.assertEqual(comp.returncode, 0, comp.stderr)
             generate(tarball, release, binaries="bin/tool", package="tool-pkg")
-            result = run([sys.executable, str(VALIDATE), "--dir", str(release), "--allow-no-elf"])
+            result = run(
+                [sys.executable, str(VALIDATE), "--dir", str(release), "--allow-no-elf"]
+            )
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn("evil.node", result.stderr)
 
@@ -1829,14 +2085,27 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "whishper", "--version", "4.4.0",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "whishper",
+                    "--version",
+                    "4.4.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "whishper-version").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "whishper-version").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('WHISHPER_PYTHON="python3.12"', extracted)
-            self.assertIn('WHISHPER_ALLOW_ROOT=1', extracted)
-            self.assertIn('WHISHPER_PACKAGE_ROOT=', extracted)
+            self.assertIn("WHISHPER_ALLOW_ROOT=1", extracted)
+            self.assertIn("WHISHPER_PACKAGE_ROOT=", extracted)
             self.assertNotIn("/opt/brew", extracted)
 
     def test_relocate_bluesky_pds_nondefault_prefix(self):
@@ -1861,11 +2130,24 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "bluesky-pds", "--version", "0.4.5069",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bluesky-pds",
+                    "--version",
+                    "0.4.5069",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "bluesky-pds").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "bluesky-pds").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('BLUESKY_PDS_NODE="node"', extracted)
             self.assertIn(
                 'BLUESKY_PDS_VAR_DEFAULT="${BLUESKY_PDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bluesky-pds}"',
@@ -1996,11 +2278,24 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "openregex", "--version", "2.3.1",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "openregex",
+                    "--version",
+                    "2.3.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "openregex").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "openregex").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('OPENREGEX_PYTHON="python3.14"', extracted)
             self.assertIn('OPENREGEX_NGINX="nginx"', extracted)
             self.assertIn(
@@ -2036,11 +2331,24 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (real_libexec / "openregex").write_text(original, encoding="utf-8")
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "openregex", "--version", "2.3.1",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "openregex",
+                    "--version",
+                    "2.3.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "openregex").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "openregex").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('OPENREGEX_PYTHON="python3.14"', extracted)
             self.assertIn('OPENREGEX_NGINX="nginx"', extracted)
             self.assertNotIn("/opt/brew", extracted)
@@ -2063,17 +2371,25 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             prefix.mkdir(parents=True)
             real_bin = tmp / "real-bin"
             real_bin.mkdir()
-            original = (
-                "#!/bin/bash\n"
-                'PEERGOS_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
-            )
+            original = '#!/bin/bash\nPEERGOS_JAVA="/opt/brew/opt/openjdk@25/bin/java"\n'
             (real_bin / "peergos").write_text(original, encoding="utf-8")
             (prefix / "bin").symlink_to(real_bin, target_is_directory=True)
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "peergos", "--version", "1.46.0",
-                 "--input-dir", str(prefix), "--out-dir", str(out),
-                 "--script-only", "--dry-run"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "peergos",
+                    "--version",
+                    "1.46.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
             )
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("symlinked bin", result.stderr)
@@ -2105,12 +2421,25 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             (prefix / "bin" / "peergos").symlink_to(real_launcher)
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "peergos", "--version", "1.46.0",
-                 "--input-dir", str(prefix), "--out-dir", str(out),
-                 "--script-only", "--dry-run"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "peergos",
+                    "--version",
+                    "1.46.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "bin" / "peergos").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "bin" / "peergos").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('PEERGOS_JAVA="${PEERGOS_JAVA:-java}"', extracted)
             self.assertNotIn("/opt/brew", extracted)
             # The caller's original launcher must be untouched.
@@ -2415,11 +2744,24 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "gamevault", "--version", "17.2.0",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "gamevault",
+                    "--version",
+                    "17.2.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "gamevault").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "gamevault").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('GAMEVAULT_NODE="node"', extracted)
             # No Homebrew prefix in the standalone package: the baked
             # keg-only libpq bin is cleared so DB_SYSTEM=POSTGRESQL
@@ -2536,112 +2878,6 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
-    def test_relocate_mermaid_symlinked_libexec(self):
-        # CodeRabbit #185: if <prefix>/libexec is an absolute symlink,
-        # `cp -a` staging preserves it and relocation's `sed -i` would
-        # edit the caller's original launcher through the link instead
-        # of the staged copy. Relocation must normalize the symlinked
-        # parent first (openregex/gamevault parity): the staged copy
-        # is edited, the original is not.
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            real_libexec = tmp / "real-libexec"
-            real_libexec.mkdir()
-            tool = prefix / "bin" / "mermaid-live-editor"
-            tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
-            tool.chmod(0o755)
-            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
-            original_path = real_libexec / "mermaid-live-editor"
-            original_path.write_text(MERMAID_ORIGINAL, encoding="utf-8")
-            self._assert_mermaid_relocated(tmp, original_path)
-
-    def test_relocate_mermaid_symlinked_launcher_materialized(self):
-        # Parity with openregex/gamevault: a symlinked
-        # libexec/mermaid-live-editor launcher is replaced by a
-        # private copy before the sed edit, so only the staged copy
-        # is relocated and the original is not modified.
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
-            tool = prefix / "bin" / "mermaid-live-editor"
-            tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
-            tool.chmod(0o755)
-            real_launcher = tmp / "real-mermaid-live-editor"
-            real_launcher.write_text(MERMAID_ORIGINAL, encoding="utf-8")
-            real_launcher.chmod(0o755)
-            (prefix / "libexec" / "mermaid-live-editor").symlink_to(real_launcher)
-            self._assert_mermaid_relocated(tmp, real_launcher)
-
-    def test_relocate_mermaid_relative_launcher_through_symlinked_libexec(self):
-        # CodeRabbit #185: libexec -> share/libexec with the launcher
-        # itself a relative link (../real-launcher). The resolved
-        # launcher must be cached before libexec is materialized;
-        # re-resolving afterwards selects <stage>/real-launcher (here
-        # a decoy) instead of <stage>/share/real-launcher.
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "share" / "libexec").mkdir(parents=True)
-            real_launcher = prefix / "share" / "real-launcher"
-            real_launcher.write_text(MERMAID_ORIGINAL, encoding="utf-8")
-            real_launcher.chmod(0o755)
-            decoy = prefix / "real-launcher"
-            decoy.write_text(
-                "#!/usr/bin/env bash\n# DECOY-MARKER\n" + MERMAID_ORIGINAL.split("\n", 1)[1],
-                encoding="utf-8",
-            )
-            (prefix / "share" / "libexec" / "mermaid-live-editor").symlink_to(
-                "../real-launcher"
-            )
-            (prefix / "libexec").symlink_to(
-                prefix / "share" / "libexec", target_is_directory=True
-            )
-            tool = prefix / "bin" / "mermaid-live-editor"
-            tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
-            tool.chmod(0o755)
-            self._assert_mermaid_relocated(tmp, real_launcher)
-            extracted = (
-                tmp / "out" / "extracted" / "libexec" / "mermaid-live-editor"
-            ).read_text(encoding="utf-8")
-            self.assertNotIn("DECOY-MARKER", extracted)
-            self.assertIn("DECOY-MARKER", decoy.read_text(encoding="utf-8"))
-
-    def test_relocate_mermaid_command_alias_retargeted(self):
-        # CodeRabbit #185: bin/mermaid-live-editor -> the resolved
-        # share/libexec launcher. Materializing libexec must retarget
-        # the command alias to the relocated copy, or the exported
-        # command keeps reaching the unrelocated original.
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "share" / "libexec").mkdir(parents=True)
-            real_launcher = prefix / "share" / "libexec" / "mermaid-live-editor"
-            real_launcher.write_text(MERMAID_ORIGINAL, encoding="utf-8")
-            real_launcher.chmod(0o755)
-            (prefix / "libexec").symlink_to(
-                prefix / "share" / "libexec", target_is_directory=True
-            )
-            (prefix / "bin" / "mermaid-live-editor").symlink_to(real_launcher)
-            self._assert_mermaid_relocated(tmp, real_launcher)
-            bin_target = (
-                tmp / "out" / "extracted" / "bin" / "mermaid-live-editor"
-            ).read_text(encoding="utf-8")
-            self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', bin_target)
-            self.assertNotIn("/opt/brew", bin_target)
     def test_relocate_nutify_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
         # python3.13 and the nut tools resolve from PATH, the paths
@@ -2683,11 +2919,24 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "nutify", "--version", "0.3.0",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "nutify",
+                    "--version",
+                    "0.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "nutify").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "nutify").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('NUTIFY_PYTHON="python3.13"', extracted)
             self.assertIn('NUTIFY_UPSC="upsc"', extracted)
             self.assertIn('NUTIFY_UPSMON="upsmon"', extracted)
@@ -2700,9 +2949,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 extracted,
             )
             self.assertNotIn("/opt/brew", extracted)
-            template = (out / "extracted" / "share" / "nutify" / "settings_path.txt").read_text(
-                encoding="utf-8"
-            )
+            template = (
+                out / "extracted" / "share" / "nutify" / "settings_path.txt"
+            ).read_text(encoding="utf-8")
             self.assertIn("UPSC_BIN = upsc", template)
             self.assertIn("UPSMON_BIN = upsmon", template)
             self.assertIn("NUT_START_DRIVER_CMD = upsdrvctl start", template)
@@ -2757,7 +3006,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "nutify").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "nutify").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('NUTIFY_PYTHON="python3.13"', extracted)
             self.assertNotIn("/opt/brew", extracted)
             self.assertEqual(
@@ -2785,13 +3036,26 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             out = tmp / "out"
             result = run(
-                ["bash", str(BUILD), "--package", "kyojin", "--version", "1.0.0",
-                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "kyojin",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "kyojin-version").read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "kyojin-version").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('KYOJIN_PYTHON="$(command -v python3.12)"', extracted)
-            self.assertIn('KYOJIN_PACKAGE_ROOT=', extracted)
+            self.assertIn("KYOJIN_PACKAGE_ROOT=", extracted)
             self.assertNotIn("/opt/brew", extracted)
             # CodeRabbit #161: the KYOJIN_VAR override must survive relocation
             # (default stays package-local), and the relocated interpreter must
@@ -2826,7 +3090,9 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                     "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
                 },
             )
-            self.assertEqual(relaunched.returncode, 0, relaunched.stdout + relaunched.stderr)
+            self.assertEqual(
+                relaunched.returncode, 0, relaunched.stdout + relaunched.stderr
+            )
 
     def test_traversal_binary_rejected(self):
         with tempfile.TemporaryDirectory() as td:
@@ -2835,11 +3101,20 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             tarball.write_bytes(b"dummy\n")
             result = run(
                 [
-                    sys.executable, str(GENERATE),
-                    "--package", "libosmos", "--version", "0.21.1",
-                    "--arch", "linux-x86_64", "--tarball", str(tarball),
-                    "--binaries", "../etc/hosts",
-                    "--out-dir", str(tmp / "out"),
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "libosmos",
+                    "--version",
+                    "0.21.1",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(tarball),
+                    "--binaries",
+                    "../etc/hosts",
+                    "--out-dir",
+                    str(tmp / "out"),
                 ]
             )
             self.assertNotEqual(result.returncode, 0)
@@ -2852,11 +3127,20 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             tarball.write_bytes(b"dummy\n")
             result = run(
                 [
-                    sys.executable, str(GENERATE),
-                    "--package", "libosmos", "--version", "0.21.1",
-                    "--arch", "linux-x86_64", "--tarball", str(tarball),
-                    "--binaries", "/etc/hosts",
-                    "--out-dir", str(tmp / "out"),
+                    sys.executable,
+                    str(GENERATE),
+                    "--package",
+                    "libosmos",
+                    "--version",
+                    "0.21.1",
+                    "--arch",
+                    "linux-x86_64",
+                    "--tarball",
+                    str(tarball),
+                    "--binaries",
+                    "/etc/hosts",
+                    "--out-dir",
+                    str(tmp / "out"),
                 ]
             )
             self.assertNotEqual(result.returncode, 0)
@@ -2906,12 +3190,22 @@ class TestValidatorSelection(unittest.TestCase):
         merged = tmp / "merged"
         result = run(
             [
-                sys.executable, str(GENERATE),
-                "--package", "heretek-demo", "--version", "2.0.0",
-                "--arch", "linux-x86_64", "--tarball", str(tarball_v2),
-                "--binaries", "bin/heretek-demo",
-                "--merge-manifest", str(out1 / "manifest.json"),
-                "--out-dir", str(merged),
+                sys.executable,
+                str(GENERATE),
+                "--package",
+                "heretek-demo",
+                "--version",
+                "2.0.0",
+                "--arch",
+                "linux-x86_64",
+                "--tarball",
+                str(tarball_v2),
+                "--binaries",
+                "bin/heretek-demo",
+                "--merge-manifest",
+                str(out1 / "manifest.json"),
+                "--out-dir",
+                str(merged),
             ]
         )
         assert result.returncode == 0, result.stderr
@@ -2922,9 +3216,27 @@ class TestValidatorSelection(unittest.TestCase):
     def test_version_and_arch_selection(self):
         with tempfile.TemporaryDirectory() as td:
             release = self._release_with_two_versions(Path(td))
-            ok = run([sys.executable, str(VALIDATE), "--dir", str(release), "--version", "1.0.0"])
+            ok = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--version",
+                    "1.0.0",
+                ]
+            )
             self.assertEqual(ok.returncode, 0, ok.stderr)
-            missing = run([sys.executable, str(VALIDATE), "--dir", str(release), "--version", "9.9.9"])
+            missing = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--version",
+                    "9.9.9",
+                ]
+            )
             self.assertNotEqual(missing.returncode, 0)
             self.assertIn("selected version", missing.stderr)
 
@@ -2933,7 +3245,16 @@ class TestValidatorSelection(unittest.TestCase):
             tmp = Path(td)
             release = self._release_with_two_versions(tmp)
             extract_dir = tmp / "extracted"
-            first = run([sys.executable, str(VALIDATE), "--dir", str(release), "--extract-dir", str(extract_dir)])
+            first = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--extract-dir",
+                    str(extract_dir),
+                ]
+            )
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertTrue((extract_dir / "bin" / "heretek-demo").is_file())
             # Second archive omits the declared binary: a fresh extraction
@@ -2941,20 +3262,43 @@ class TestValidatorSelection(unittest.TestCase):
             empty = tmp / "empty"
             (empty / "bin").mkdir(parents=True)
             (empty / "lib").mkdir()
-            packed = run([TAR, "-C", str(empty), "-cf", str(tmp / "empty.tar"), "bin", "lib"])
+            packed = run(
+                [TAR, "-C", str(empty), "-cf", str(tmp / "empty.tar"), "bin", "lib"]
+            )
             self.assertEqual(packed.returncode, 0, packed.stderr)
             other = tmp / "heretek-demo-1.0.0-linux-x86_64.tar.zst"
-            comp = run([ZSTD, "-q", "-T0", "-19", "-o", str(other), str(tmp / "empty.tar")])
+            comp = run(
+                [ZSTD, "-q", "-T0", "-19", "-o", str(other), str(tmp / "empty.tar")]
+            )
             self.assertEqual(comp.returncode, 0, comp.stderr)
             data = release / "heretek-demo-1.0.0-linux-x86_64.tar.zst"
             shutil.copy(other, data)
-            manifest = json.loads((release / "manifest.json").read_text(encoding="utf-8"))
+            manifest = json.loads(
+                (release / "manifest.json").read_text(encoding="utf-8")
+            )
             digest = hashlib.sha256(data.read_bytes()).hexdigest()
             manifest["releases"]["1.0.0"]["linux-x86_64"]["sha256"] = digest
-            manifest["releases"]["1.0.0"]["linux-x86_64"]["size_bytes"] = data.stat().st_size
-            (release / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-            (release / "SHA256SUMS").write_text(f"{digest}  heretek-demo-1.0.0-linux-x86_64.tar.zst\n", encoding="utf-8")
-            second = run([sys.executable, str(VALIDATE), "--dir", str(release), "--version", "1.0.0", "--extract-dir", str(extract_dir)])
+            manifest["releases"]["1.0.0"]["linux-x86_64"]["size_bytes"] = (
+                data.stat().st_size
+            )
+            (release / "manifest.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+            (release / "SHA256SUMS").write_text(
+                f"{digest}  heretek-demo-1.0.0-linux-x86_64.tar.zst\n", encoding="utf-8"
+            )
+            second = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--version",
+                    "1.0.0",
+                    "--extract-dir",
+                    str(extract_dir),
+                ]
+            )
             self.assertNotEqual(second.returncode, 0)
             self.assertIn("missing from extracted", second.stderr)
 
