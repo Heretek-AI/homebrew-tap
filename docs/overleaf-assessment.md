@@ -196,9 +196,13 @@ shape and bundling:
 So the honest keg alternatives are (a) bundle MongoDB + Redis
 lifecycle (provisioning, replica-set init, health ordering, upgrades,
 volume backup) into the formula — three stateful systems this tap
-has never owned — or (b) silently narrow upstream's supported
-topology to two external services it only documents as containers.
-Either way this compounds §§1–3 rather than rescuing the formula.
+has never owned — or (b) narrow upstream's supported topology to
+external MongoDB and Redis services. Upstream documents that
+configuration (`MONGO_ENABLED=false` + `MONGO_URL`,
+`REDIS_ENABLED=false` + `REDIS_HOST`/`REDIS_PORT`), but this option
+drops the bundled containers that the default Compose topology
+runs. Either way this compounds §§1–3 rather than rescuing the
+formula.
 
 ### 5. License: AGPL-3.0, representable — not a blocker
 
@@ -296,10 +300,15 @@ follows:
    TeX Live base image's size) a VM with generous disk; install
    Docker Engine + Compose plugin. Upstream tests the toolkit on
    modern Ubuntu-class Linux; treat other bases as unsupported.
-2. **Pin the toolkit.** Clone `overleaf/toolkit` at the release
-   matching `lib/config-seed/version` `6.3.4` (do not float on
-   `master`); run `bin/init` to seed `config/{overleaf.rc,
-   variables.env,version}`.
+2. **Pin the toolkit.** Clone `overleaf/toolkit` and check out a
+   tested commit whose `lib/config-seed/version` reads `6.3.4` (e.g.
+   `ee6c6e5`, "Updated config-seed version to 6.3.4 (#448)",
+   verified 2026-12-16 — do not float on `master`); run `bin/init`
+   to seed `config/{overleaf.rc,variables.env,version}`. The
+   `6.3.4` value names the sharelatex *image* version `bin/init`
+   copies into `config/version`, not a toolkit revision —
+   `bin/upgrade` updates toolkit code via git and the image via
+   `config/version` against the seed independently.
 3. **Configure before first start:** in `config/overleaf.rc` set
    `OVERLEAF_PORT` (and listen IP) deliberately — loopback or the
    proxy host only, never a bare LAN/WAN bind; in
@@ -309,8 +318,14 @@ follows:
    file), `OVERLEAF_SITE_URL`, and SMTP settings if mail is wanted.
    Leave the commented Server Pro sandbox variables commented for CE.
 4. **Start via the toolkit:** `bin/up` (starts sharelatex, mongo
-   with replica-set init, redis; nginx TLS proxy only if
-   `bin/init --tls` was chosen). Create the first admin via the
+   with replica-set init, redis; nginx TLS proxy only after
+   `bin/init --tls` has generated its nginx config and sample
+   certificate *and* `NGINX_ENABLED` is set to `true` in
+   `config/overleaf.rc`, followed by a re-run of `bin/up`).
+   Replace the sample key/certificate
+   (`config/nginx/certs/overleaf_key.pem`,
+   `config/nginx/certs/overleaf_certificate.pem`) with a trusted
+   certificate before exposing the instance. Create the first admin via the
    `/launchpad` form, then disable/ignore the launchpad per upstream
    guidance once the admin exists.
 5. **Expose safely:** front with the existing TLS reverse proxy on
@@ -321,9 +336,12 @@ follows:
    Do not offer it as a multi-tenant public service; that is
    Server Pro's sandboxed-compiles territory.
 6. **Operate:** upgrades with `bin/upgrade` (same toolkit pin
-   discipline); back up `data/sharelatex`, `data/mongo`,
-   `data/redis` *and* `config/` (toolkit warns backups contain
-   secrets) as one consistent set; check logs with `bin/logs`.
+   discipline); back up the configured application and database
+   paths — `OVERLEAF_DATA_PATH` (`data/overleaf` in the current
+   seed, `data/sharelatex` in older checkouts), `MONGO_DATA_PATH`
+   (`data/mongo`), `REDIS_DATA_PATH` (`data/redis`) *and* `config/`
+   (toolkit warns backups contain secrets) as one consistent set;
+   check logs with `bin/logs`.
 
 The monorepo root `docker-compose.yml` (mongo:8.0 replica set,
 redis:6.2, `sharelatex/sharelatex`) is an equally supported
