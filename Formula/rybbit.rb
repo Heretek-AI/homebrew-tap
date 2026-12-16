@@ -74,12 +74,13 @@ class Rybbit < Formula
     # proxies to; 18037 is not a tap-facing port (see
     # scripts/port_registry.json).
     backend_src = buildpath/"server/src/index.ts"
+    backend_port = 18037
     inreplace backend_src,
               'await server.listen({ port: 3001, host: "0.0.0.0" });',
-              'await server.listen({ port: 18037, host: "127.0.0.1" });'
+              "await server.listen({ port: #{backend_port}, host: \"127.0.0.1\" });"
     inreplace backend_src,
               "http://0.0.0.0:3001",
-              "http://127.0.0.1:18037"
+              "http://127.0.0.1:#{backend_port}"
 
     # --- Backend (upstream server/Dockerfile builder) ---
     system "pnpm", "--filter", "rybbit-backend...", "install",
@@ -724,9 +725,9 @@ class Rybbit < Formula
       a Fastify backend (tracking ingestion + API) and a Next.js
       dashboard client, fronted here by an embedded nginx on the
       tap-facing loopback port 127.0.0.1:18035. The nginx routes
-      /api/* and /.well-known/* to the internal backend
-      (127.0.0.1:18037) and everything else to the internal client
-      (127.0.0.1:18038), mirroring upstream's Caddyfile. Override the
+      /api/* and /.well-known/* to the internal backend (127.0.0.1:18037)
+      and everything else to the internal client (127.0.0.1:18038),
+      mirroring upstream's Caddyfile. Override the
       frontend bind with RYBBIT_HOST/RYBBIT_PORT and the internal
       client port with RYBBIT_CLIENT_PORT in the service env file;
       the internal backend port is patched at build time and not
