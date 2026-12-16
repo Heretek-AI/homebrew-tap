@@ -19,7 +19,12 @@ window), on every shutdown path:
 * a systemd ``KillMode=control-group`` stop, which signals the
   launcher and every child together -- the children are already
   draining on that first signal, so the launcher must not forward a
-  second SIGTERM before they finish.
+  second SIGTERM before they finish,
+* a SIGTERM landing while the child-exit path is signalling the
+  survivors (between a PID being recorded in ``seen_pids`` and its
+  kill being sent) -- the signal must be deferred until every
+  survivor has been both recorded and signalled, so cleanup cannot
+  wait on a child that was never signalled.
 
 The fake children model upstream's drain: the first SIGTERM starts
 a 1s drain (recorded in a ``*.drained`` marker), a second SIGTERM
@@ -166,14 +171,20 @@ class TestRybbitCleanupSignalsOnce(unittest.TestCase):
         cls.fake_nginx = cls.root / "fake-nginx"
         cls.fake_nginx.write_text(FAKE_NGINX, encoding="utf-8")
         cls.fake_nginx.chmod(0o755)
+        cls.launcher = cls._build_launcher(cls.libexec / "rybbit")
+
+    @classmethod
+    def _build_launcher(cls, path: Path, transform=None) -> Path:
         body = launcher_body()
+        if transform is not None:
+            body = transform(body)
         body = body.replace("__VERSION__", "2.10.0")
         body = body.replace("__NODE__", str(cls.fake_node))
         body = body.replace("__NGINX__", str(cls.fake_nginx))
         body = body.replace("__VAR__", str(cls.root / "var" / "rybbit"))
-        cls.launcher = cls.libexec / "rybbit"
-        cls.launcher.write_text(body + "\n", encoding="utf-8")
-        cls.launcher.chmod(0o755)
+        path.write_text(body + "\n", encoding="utf-8")
+        path.chmod(0o755)
+        return path
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -216,9 +227,11 @@ class TestRybbitCleanupSignalsOnce(unittest.TestCase):
         env.update(overrides)
         return env
 
-    def _start(self, env: dict[str, str]) -> subprocess.Popen:
+    def _start(
+        self, env: dict[str, str], launcher: Path | None = None
+    ) -> subprocess.Popen:
         return subprocess.Popen(
-            [str(self.launcher)],
+            [str(launcher or self.launcher)],
             cwd=self.root,
             env=env,
             stdout=subprocess.PIPE,
@@ -430,6 +443,70 @@ class TestRybbitCleanupSignalsOnce(unittest.TestCase):
         finally:
             self._stop_launcher_group(proc)
             self._close_streams(proc)
+
+    def test_term_during_child_signalling_is_deferred_until_signalled(self) -> None:
+        # Widen the record-then-kill window deterministically: sleep
+        # right after the (single) seen_pids append in
+        # rybbit_signal_children. The client then exits on its own,
+        # the launcher enters the signalling loop (backend first),
+        # and SIGTERM lands while the backend is recorded in
+        # seen_pids but its kill has not been sent yet. Pre-fix, the
+        # TERM trap exits into cleanup, which skips the backend as
+        # already-signalled and waits for it forever; with deferred
+        # signalling the loop first sends every survivor SIGTERM,
+        # then cleanup only waits for the drains.
+        def widen(body: str) -> str:
+            needle = 'seen_pids="$seen_pids$pid "'
+            assert body.count(needle) == 1, body.count(needle)
+            return body.replace(needle, needle + "\n        sleep 2")
+
+        # The launcher self-locates its app tree next to its own
+        # real directory, so the variant must live in libexec too.
+        variant = self._build_launcher(self.libexec / "rybbit-deferred-variant", widen)
+        proc = self._start(
+            self._env(
+                RYBBIT_SHUTDOWN_GRACE_SECONDS="5",
+                FAKE_EXIT_ROLE="client",
+                FAKE_EXIT_DELAY="1.0",
+            ),
+            launcher=variant,
+        )
+        try:
+            child_pids = self._wait_for_pids(proc)
+            client_pid = child_pids[ROLES.index("client")]
+            deadline = time.monotonic() + 10
+            while self._pid_alive(client_pid):
+                if proc.poll() is not None:
+                    self.fail(f"launcher exited early rc={proc.returncode}")
+                if time.monotonic() >= deadline:
+                    self.fail("client did not exit on its own")
+                time.sleep(0.05)
+            # The launcher is now inside the widened signalling
+            # loop with the backend recorded but not yet killed.
+            time.sleep(0.3)
+            os.kill(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=20)
+            self._assert_children_gone(child_pids)
+            self.assertEqual(
+                self._term_count("client"),
+                [],
+                "client exited on its own and must never be signalled",
+            )
+            for role in ("backend", "frontend"):
+                self._assert_signalled_once_and_drained(role)
+        finally:
+            self._stop_launcher_group(proc)
+            self._close_streams(proc)
+
+    def test_nginx_strips_client_supplied_cf_connecting_ip(self) -> None:
+        body = launcher_body()
+        # One strip directive per location block (/api/,
+        # /.well-known/, /): a location's proxy_set_header
+        # directives replace server-level ones, so each block must
+        # carry its own. CF-Connecting-IP must never become a
+        # real-IP source that trusts forged values.
+        self.assertEqual(body.count('proxy_set_header CF-Connecting-IP "";'), 3)
+        self.assertNotIn("real_ip_header CF-Connecting-IP", body)
 
     def test_startup_timeout_cleans_up_process_group(self) -> None:
         proc = self._start(

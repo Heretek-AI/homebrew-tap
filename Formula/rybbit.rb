@@ -386,6 +386,14 @@ class Rybbit < Formula
           # \$remote_addr is its own address and its spoofed
           # forwarding headers are dropped below, where both
           # outgoing headers are rebuilt from \$remote_addr alone.
+          # CF-Connecting-IP is never a real-IP source here and is
+          # stripped in every location below: the backend resolver
+          # trusts it when its value is outside the proxy-edge ASN
+          # list, so a forged client-supplied value must not be
+          # forwarded to set the visitor IP. An edge proxy that
+          # terminates in front of this loopback frontend must
+          # convey the visitor address via X-Forwarded-For (from
+          # the trusted loopback hop) instead.
           set_real_ip_from 127.0.0.1;
           set_real_ip_from ::1;
           real_ip_header X-Forwarded-For;
@@ -409,6 +417,7 @@ class Rybbit < Formula
                   proxy_set_header X-Real-IP \$remote_addr;
                   proxy_set_header X-Forwarded-For \$remote_addr;
                   proxy_set_header X-Forwarded-Proto \$scheme;
+                  proxy_set_header CF-Connecting-IP "";
                   proxy_read_timeout 600s;
                   proxy_connect_timeout 600s;
                   proxy_send_timeout 600s;
@@ -419,6 +428,7 @@ class Rybbit < Formula
                   proxy_set_header X-Real-IP \$remote_addr;
                   proxy_set_header X-Forwarded-For \$remote_addr;
                   proxy_set_header X-Forwarded-Proto \$scheme;
+                  proxy_set_header CF-Connecting-IP "";
                   proxy_read_timeout 600s;
                   proxy_connect_timeout 600s;
                   proxy_send_timeout 600s;
@@ -429,6 +439,7 @@ class Rybbit < Formula
                   proxy_set_header X-Real-IP \$remote_addr;
                   proxy_set_header X-Forwarded-For \$remote_addr;
                   proxy_set_header X-Forwarded-Proto \$scheme;
+                  proxy_set_header CF-Connecting-IP "";
                   proxy_http_version 1.1;
                   proxy_set_header Upgrade \$http_upgrade;
                   proxy_set_header Connection \$connection_upgrade;
@@ -492,6 +503,34 @@ class Rybbit < Formula
           client_pid=""
           frontend_pid=""
           seen_pids=" "
+          # Set while rybbit_signal_children is delivering SIGTERM
+          # and updating seen_pids (see rybbit_on_signal): a TERM or
+          # INT landing inside that loop is deferred until the loop
+          # has both recorded and signalled every child, so the
+          # EXIT-trap cleanup can never observe a child as already
+          # signalled before its kill was actually sent (and then
+          # wait forever on a child that is still running).
+          rybbit_in_signal_children=""
+          rybbit_deferred_signal=""
+          # TERM/INT handler for the launcher. Outside the
+          # child-signalling critical section it exits as before
+          # (143/130, via the EXIT trap). Inside it, the signal is
+          # recorded and deferred instead: exiting there would let
+          # cleanup skip a child that is recorded in seen_pids but
+          # not yet sent SIGTERM, and cleanup would then wait for
+          # that child without ever signalling it (direct launch)
+          # or only after its grace wait (service stop).
+          # shellcheck disable=SC2329 # invoked via traps
+          rybbit_on_signal() {
+            if [[ -n "$rybbit_in_signal_children" ]]; then
+              rybbit_deferred_signal="$1"
+              return 0
+            fi
+            if [[ "$1" == "TERM" ]]; then
+              exit 143
+            fi
+            exit 130
+          }
           # Signal each child once through the shared seen_pids record:
           # the PID variables duplicate the `jobs -p` entries, and a
           # second SIGTERM would make the backend force-exit
@@ -502,6 +541,14 @@ class Rybbit < Formula
           # is a newline-separated list of bare PIDs.
           # shellcheck disable=SC2329 # invoked via traps and the child-exit path
           rybbit_signal_children() {
+            # First statement: from here until the loop finishes, a
+            # TERM/INT trap only records rybbit_deferred_signal
+            # (see rybbit_on_signal) instead of exiting into
+            # cleanup mid-loop. The flag is cleared and the
+            # deferred signal acted on after the loop, when every
+            # surviving child is both in seen_pids and has been
+            # sent SIGTERM, so cleanup correctly only waits.
+            rybbit_in_signal_children=1
             local pid
             local job_pids
             job_pids="$(jobs -p)"
@@ -514,6 +561,15 @@ class Rybbit < Formula
               seen_pids="$seen_pids$pid "
               kill "$pid" 2>/dev/null || true
             done
+            rybbit_in_signal_children=""
+            if [[ -n "$rybbit_deferred_signal" ]]; then
+              local deferred_signal="$rybbit_deferred_signal"
+              rybbit_deferred_signal=""
+              if [[ "$deferred_signal" == "TERM" ]]; then
+                exit 143
+              fi
+              exit 130
+            fi
             return 0
           }
           # True while $1 is a live (non-zombie) process. This formula
@@ -605,8 +661,8 @@ class Rybbit < Formula
             return 0
           }
           trap rybbit_cleanup EXIT
-          trap 'exit 143' TERM
-          trap 'exit 130' INT
+          trap 'rybbit_on_signal TERM' TERM
+          trap 'rybbit_on_signal INT' INT
           rybbit_start_backend &
           backend_pid=$!
           rybbit_start_client &
@@ -793,7 +849,11 @@ class Rybbit < Formula
       loopback proxies and rebuilds the outgoing X-Real-IP and
       X-Forwarded-For headers from the validated client address,
       so client-supplied forwarding headers are stripped on a
-      direct bind, while a remote (non-loopback) proxy's forwarded
+      direct bind and CF-Connecting-IP is stripped in every
+      location (a forged value must never reach the backend's
+      visitor-IP resolver; an edge proxy must convey the visitor
+      address via the trusted loopback hop's X-Forwarded-For),
+      while a remote (non-loopback) proxy's forwarded
       address is ignored and all its visitors would share the
       proxy's own address.
       Stopping the brew service: systemd's default KillMode for the
@@ -915,12 +975,21 @@ class Rybbit < Formula
     assert_match "real_ip_recursive on", launcher
     assert_match 'X-Forwarded-For \\$remote_addr', launcher
     refute_match "proxy_add_x_forwarded_for", launcher
+    # A forged CF-Connecting-IP must not reach the backend's
+    # visitor-IP resolver: stripped in every location block.
+    assert_match 'proxy_set_header CF-Connecting-IP ""', launcher
+    refute_match "real_ip_header CF-Connecting-IP", launcher
     # Shutdown coordination: one shared seen_pids record serves the
     # child-exit path and the EXIT trap, and the cleanup waits out a
     # grace for children systemd already signalled directly.
     assert_match 'RYBBIT_SHUTDOWN_GRACE_SECONDS="${RYBBIT_SHUTDOWN_GRACE_SECONDS:-15}"', launcher
     assert_match "rybbit_signal_children", launcher
     assert_match "rybbit_wait_for_direct_signal", launcher
+    # TERM/INT landing inside the signalling loop is deferred
+    # until every child is recorded and signalled (see
+    # rybbit_on_signal), not exited into cleanup mid-loop.
+    assert_match "rybbit_on_signal TERM", launcher
+    assert_match "rybbit_deferred_signal", launcher
 
     # 2d. Service credentials are supplied via the `brew services` env
     # file documented in caveats, never via environment_variables,
