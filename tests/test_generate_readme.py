@@ -214,6 +214,32 @@ class TestGenerateReadmeTapPath(unittest.TestCase):
         self.assertIn("`127.0.0.1:18099`", table)
         self.assertIn("`0.0.0.0:18098`", table)
 
+    def test_port_registry_table_uses_registry_reserved_range(self) -> None:
+        # CodeRabbit PR #260: classification must use the registry's
+        # reserved_range bounds, not a hardcoded 18000-18199 window.
+        table = generate_readme.port_registry_table(
+            {
+                "reserved_range": [18100, 18199],
+                "services": {
+                    "outside": {
+                        "port": 18001,
+                        "executable": "outside",
+                        "notes": "outside configured reserved range",
+                    },
+                    "inside": {
+                        "port": 18102,
+                        "executable": "inside",
+                        "notes": "inside configured reserved range",
+                    },
+                },
+            }
+        )
+        self.assertLess(
+            table.index("[`inside`]"),
+            table.index("[`outside`]"),
+            "registry-derived reserved_range must order reserved ports first",
+        )
+
     def test_stub_brew_json_shape(self) -> None:
         # Guard against the stub drifting from brew_info_json's contract.
         document = generate_readme.brew_info_json(

@@ -59,6 +59,27 @@ class JellyfinVue < Formula
   # in localStorage/IndexedDB on each device.
   #
   # License: GPL-3.0-only (root package.json and LICENSE).
+  #
+  # Upstream's Vite build uses base "./" and the browser fetches runtime
+  # config.json relative to the document URL. A refresh on a nested
+  # history route (for example /server/login) would otherwise resolve
+  # relative assets and config.json under that route path -- receiving
+  # index.html from the SPA fallback instead of the real response -- so
+  # anchor the root-mounted site with <base href="/"> before serving.
+  def anchor_site_index(site_dir)
+    index_file = site_dir/"index.html"
+    index_html = index_file.read
+    unless index_html.match?(/<head[^>]*>/i)
+      odie "static site index.html missing <head> element"
+    end
+    return if index_html.match?(/<base\b/i)
+
+    anchored = index_html.sub(/<head[^>]*>/i) do |head|
+      %Q(#{head}\n    <base href="/">)
+    end
+    index_file.write(anchored)
+  end
+
   def install
     # Isolate HOME inside the build directory: the build sandbox
     # denies reads of credential rc files such as ~/.npmrc, and the
@@ -75,12 +96,17 @@ class JellyfinVue < Formula
     ENV.prepend_path "PATH", (formula_opt_bin("node@24")/"node").dirname
 
     # Match the published image's build environment: CI disables
-    # interactive prompts, IS_STABLE=0 plus COMMIT_HASH=<pinned sha>
+    # interactive prompts, IS_STABLE=0 plus COMMIT_HASH=<source sha>
     # mirror the push_release workflow's Docker build args (the
     # upstream unstable image sets IS_STABLE=0 and COMMIT_HASH).
+    # Derive the commit identity from the selected commit-archive URL
+    # so the updater's URL/version bump keeps upstream's virtual:commit
+    # module (the Settings commit link) aligned with the tarball.
+    commit_hash = active_spec.url.to_s[%r{/archive/([0-9a-f]{40})\.tar\.gz\z}, 1]
+    odie "cannot derive COMMIT_HASH from source URL: #{active_spec.url}" if commit_hash.nil?
     ENV["CI"] = "true"
     ENV["IS_STABLE"] = "0"
-    ENV["COMMIT_HASH"] = "112c143f91b7c65c2d9425e4d3292cd46bb458f9"
+    ENV["COMMIT_HASH"] = commit_hash
 
     # Upstream's Dockerfile builds from packages/frontend with
     # `corepack pnpm ci && corepack pnpm build`; pnpm honors the
@@ -102,6 +128,7 @@ class JellyfinVue < Formula
     site_dir = libexec/"site"
     site_dir.mkpath
     cp_r buildpath/"packages/frontend/dist/.", site_dir
+    anchor_site_index(site_dir)
 
     # Pristine upstream sample for operators and the ProxmoxVE
     # installer to seed an editable config.json outside the versioned
@@ -217,6 +244,18 @@ class JellyfinVue < Formula
       fi
 
       run_dir="$JELLYFIN_VUE_VAR/run/nginx"
+      # nginx compiles `$` in quoted path tokens as a variable reference
+      # even inside double quotes, and `\$` does not escape it, so a
+      # package or runtime path containing `$` cannot be served. Fail
+      # before writing the config rather than producing an nginx.conf
+      # that `nginx -t` rejects at startup. Space/quote/backslash in
+      # the path stay supported via the escaping below.
+      case "$JELLYFIN_VUE_LIBEXEC:$run_dir" in
+      *\$*)
+        printf 'jellyfin-vue: error: package path must not contain a literal dollar sign ($)\n' >&2
+        exit 1
+        ;;
+      esac
       mkdir -p "$run_dir/logs" "$run_dir/tmp/client_body" \
         "$run_dir/tmp/proxy" "$run_dir/tmp/fastcgi" \
         "$run_dir/tmp/uwsgi" "$run_dir/tmp/scgi"
@@ -229,12 +268,42 @@ class JellyfinVue < Formula
         "$run_dir/logs" "$run_dir/tmp" "$run_dir/tmp/client_body" \
         "$run_dir/tmp/proxy" "$run_dir/tmp/fastcgi" \
         "$run_dir/tmp/uwsgi" "$run_dir/tmp/scgi"
+      # In the standalone layout the default state tree is the sibling
+      # <package>/var/jellyfin-vue of libexec; mkdir -p above may have
+      # created the package-owned <package>/var under a restrictive umask
+      # (the ProxmoxVE systemd unit uses UMask=0077), leaving unprivileged
+      # nginx workers unable to traverse it. Widen only that package-owned
+      # ancestor, never an operator-selected var parent outside the package.
+      var_parent="$(dirname -- "$(cd "$JELLYFIN_VUE_VAR" && pwd -P)")"
+      package_var="$(cd "$JELLYFIN_VUE_LIBEXEC/.." && pwd -P)/var"
+      if [[ "$var_parent" == "$package_var" ]]; then
+        chmod 0755 "$package_var"
+      fi
       # Canonicalize run_dir before rendering nginx.conf and passing it
       # to nginx: nginx resolves a relative -c filename against the -p
       # prefix, so a relative JELLYFIN_VUE_VAR would look for
       # <run_dir>./state/run/nginx/nginx.conf and fail to start.
       run_dir="$(cd "$run_dir" && pwd -P)"
+      # Recheck the canonical runtime path: JELLYFIN_VUE_VAR may
+      # traverse a symlink to a directory whose canonical name contains
+      # `$`, which the lexical check above cannot see. Fail before
+      # copying mime.types or rendering nginx.conf.
+      case "$run_dir" in
+      *\$*)
+        printf 'jellyfin-vue: error: runtime path must not contain a literal dollar sign ($)\n' >&2
+        exit 1
+        ;;
+      esac
       cp "$JELLYFIN_VUE_LIBEXEC/nginx-mime.types" "$run_dir/mime.types"
+      # Escape path values for the rendered nginx.conf: a quote or
+      # backslash in JELLYFIN_VUE_VAR (or in an install prefix) would
+      # otherwise terminate the quoted nginx token early and nginx
+      # would reject the remainder. Backslashes are escaped first,
+      # then quotes.
+      nginx_run_dir="${run_dir//\\/\\\\}"
+      nginx_run_dir="${nginx_run_dir//\"/\\\"}"
+      nginx_libexec="${JELLYFIN_VUE_LIBEXEC//\\/\\\\}"
+      nginx_libexec="${nginx_libexec//\"/\\\"}"
 
       config_tmp="$run_dir/config.json.tmp"
       if [[ -n "${JELLYFIN_VUE_CONFIG_FILE:-}" ]]; then
@@ -306,27 +375,27 @@ class JellyfinVue < Formula
       # assets/config.json for runtime edits); router history mode
       # needs the index.html fallback (upstream nginx.conf try_files).
       cat > "$run_dir/nginx.conf" <<EOF
-      pid "$run_dir/nginx.pid";
-      error_log "$run_dir/logs/error.log";
+      pid "$nginx_run_dir/nginx.pid";
+      error_log "$nginx_run_dir/logs/error.log";
       worker_processes 1;
       events { worker_connections 1024; }
       http {
-          access_log "$run_dir/logs/access.log";
-          client_body_temp_path "$run_dir/tmp/client_body";
-          proxy_temp_path "$run_dir/tmp/proxy";
-          fastcgi_temp_path "$run_dir/tmp/fastcgi";
-          uwsgi_temp_path "$run_dir/tmp/uwsgi";
-          scgi_temp_path "$run_dir/tmp/scgi";
-          include "$run_dir/mime.types";
+          access_log "$nginx_run_dir/logs/access.log";
+          client_body_temp_path "$nginx_run_dir/tmp/client_body";
+          proxy_temp_path "$nginx_run_dir/tmp/proxy";
+          fastcgi_temp_path "$nginx_run_dir/tmp/fastcgi";
+          uwsgi_temp_path "$nginx_run_dir/tmp/uwsgi";
+          scgi_temp_path "$nginx_run_dir/tmp/scgi";
+          include "$nginx_run_dir/mime.types";
           default_type application/octet-stream;
           sendfile on;
           server {
               listen ${JELLYFIN_VUE_HOST}:${JELLYFIN_VUE_PORT};
               server_name localhost;
-              root "$JELLYFIN_VUE_LIBEXEC/site";
+              root "$nginx_libexec/site";
               index index.html;
               location = /config.json {
-                  alias "$run_dir/config.json";
+                  alias "$nginx_run_dir/config.json";
                   add_header Cache-Control "no-store";
               }
               location / { try_files \$uri \$uri/ /index.html; }
@@ -514,6 +583,7 @@ class JellyfinVue < Formula
     refute_empty Dir[libexec/"site/assets/*.js"]
     refute_empty Dir[libexec/"site/assets/*.css"]
     assert_match "Jellyfin Vue", (libexec/"site/index.html").read
+    assert_match %r{<base href="/">}, (libexec/"site/index.html").read
     sample = JSON.parse((pkgshare/"config.json").read)
     assert_kind_of Array, sample["defaultServerURLs"]
     assert_equal true, sample["allowServerSelection"]
@@ -615,6 +685,48 @@ class JellyfinVue < Formula
     )
     assert_match "-c #{rel_run_dir}/nginx.conf -p #{rel_run_dir}", rel_output
     assert_match "listen 127.0.0.1:18114;", rel_output
+
+    # A path containing `$` cannot be represented in nginx.conf (nginx
+    # expands it as a variable), so reject it before writing the config;
+    # a symlinked state path that canonicalizes to `$` must also fail.
+    dollar_output = shell_output(
+      "JELLYFIN_VUE_VAR=#{testpath}/stub-var-dollar " \
+      "#{stub_launcher} 2>&1", 1
+    )
+    assert_match "literal dollar sign", dollar_output
+    refute_path_exists testpath/"stub-var-dollar/run/nginx/nginx.conf"
+    dollar_target = testpath/"stub-var$dollar-real"
+    dollar_target.mkpath
+    dollar_link = testpath/"stub-var-dollar-link"
+    File.symlink(dollar_target.to_s, dollar_link.to_s)
+    symlink_dollar_output = shell_output(
+      "cd #{testpath} && JELLYFIN_VUE_VAR=./stub-var-dollar-link " \
+      "#{stub_launcher} 2>&1", 1
+    )
+    assert_match "literal dollar sign", symlink_dollar_output
+    refute_path_exists dollar_target/"run/nginx/mime.types"
+    refute_path_exists dollar_target/"run/nginx/nginx.conf"
+
+    # Path values rendered into nginx.conf are quoted: a quote or
+    # backslash in JELLYFIN_VUE_VAR must be escaped, or nginx closes
+    # the quoted token at the quote and rejects the rest of the path.
+    # The real nginx binary (the runtime dependency) must accept the
+    # rendered configuration.
+    quoted_var = testpath/'stub-var"quo\\te'
+    quoted_output = shell_output(
+      "JELLYFIN_VUE_VAR='#{quoted_var}' #{stub_launcher} 2>&1",
+    )
+    quoted_run_dir = File.realpath((quoted_var/"run/nginx").to_s)
+    escaped_run_dir = quoted_run_dir.gsub("\\") { "\\\\" }.gsub("\"") { "\\\"" }
+    assert_match "pid \"#{escaped_run_dir}/nginx.pid\";", quoted_output
+    assert_match "listen 127.0.0.1:18114;", quoted_output
+    conf_path = (quoted_var/"run/nginx/nginx.conf").to_s
+    real_nginx = (formula_opt_bin("nginx")/"nginx").to_s
+    nginx_test_output = shell_output(
+      "#{real_nginx} -t -c '#{conf_path}' " \
+      "-p '#{quoted_run_dir}' -g 'daemon off;' 2>&1",
+    )
+    assert_match "syntax is ok", nginx_test_output
 
     # 4. Service wiring and caveat honesty: loopback tap port, env file
     # override, config semantics, no server-side state, and the

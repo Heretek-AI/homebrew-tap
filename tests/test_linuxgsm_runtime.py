@@ -33,6 +33,12 @@ class TestLinuxgsmRuntime(unittest.TestCase):
         match = re.search(r"<<~'LINUXGSM'\n(.*?)\n\s*LINUXGSM\n", source, re.DOTALL)
         assert match, "missing LINUXGSM wrapper heredoc in Formula/linuxgsm.rb"
         wrapper_text = textwrap.dedent(match.group(1)) + "\n"
+        version_match = re.search(
+            r'url "https://github\.com/GameServerManagers/LinuxGSM/archive/refs/tags/v([^"]+)\.tar\.gz"',
+            source,
+        )
+        assert version_match, "missing LinuxGSM source URL in Formula/linuxgsm.rb"
+        cls.version = version_match.group(1)
 
         cls.source = root / "linuxgsm-src"
         (cls.source / "lgsm" / "modules").mkdir(parents=True)
@@ -63,7 +69,7 @@ class TestLinuxgsmRuntime(unittest.TestCase):
         wrapper.write_text(wrapper_text, encoding="utf-8")
         wrapper.chmod(0o755)
         (cls.libexec / "linuxgsm-version").write_text(
-            "LINUXGSM_VERSION=26.6.0\n"
+            f"LINUXGSM_VERSION={cls.version}\n"
             f"LINUXGSM_SOURCE_DIR={cls.source}\n"
             f'LINUXGSM_VAR_ROOT="${{LINUXGSM_VAR:-{root / "state"}}}"\n',
             encoding="utf-8",
@@ -79,8 +85,10 @@ class TestLinuxgsmRuntime(unittest.TestCase):
         self.work.mkdir()
         self.state = self.work / "state"
 
-    def run_wrapper(self, *args: str) -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "LINUXGSM_VAR": str(self.state)}
+    def run_wrapper(
+        self, *args: str, extra_env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "LINUXGSM_VAR": str(self.state), **(extra_env or {})}
         return subprocess.run(
             [str(self.wrapper), *args],
             cwd=self.work,
@@ -95,7 +103,7 @@ class TestLinuxgsmRuntime(unittest.TestCase):
         self.assertEqual(version.returncode, 0, version.stderr)
         self.assertEqual(
             version.stdout.strip(),
-            "linuxgsm 26.6.0 (upstream GameServerManagers/LinuxGSM 26.6.0)",
+            f"linuxgsm {self.version} (upstream GameServerManagers/LinuxGSM {self.version})",
         )
         help_out = self.run_wrapper("--help")
         self.assertEqual(help_out.returncode, 0, help_out.stderr)
@@ -166,6 +174,93 @@ class TestLinuxgsmRuntime(unittest.TestCase):
         listed = self.run_wrapper("instances")
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertIn("cs2server", listed.stdout)
+
+    def test_concurrent_creation_does_not_nest_temp_tree_in_instance(self) -> None:
+        real_mv = shutil.which("mv")
+        self.assertIsNotNone(real_mv)
+        fake_bin = self.work / "bin"
+        fake_bin.mkdir()
+        fake_mv = fake_bin / "mv"
+        fake_mv.write_text(
+            textwrap.dedent(
+                f"""\
+                #!/usr/bin/env bash
+                set -euo pipefail
+                dest="${{@: -1}}"
+                publishing=0
+                for arg in "$@"; do
+                  case "$(basename -- "$arg")" in
+                    .cs2server.tmp.*) publishing=1 ;;
+                  esac
+                done
+                if [[ "$publishing" -eq 1 ]]; then
+                  mkdir -p -- "$dest"
+                  printf 'winner\\n' > "$dest/winner-marker"
+                fi
+                exec "{real_mv}" "$@"
+                """
+            ),
+            encoding="utf-8",
+        )
+        fake_mv.chmod(0o755)
+        path = f"{fake_bin}:{os.environ['PATH']}"
+        result = self.run_wrapper("create", "cs2", extra_env={"PATH": path})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        instance = self.state / "servers" / "cs2server"
+        self.assertEqual(result.stdout.strip(), str(instance))
+        self.assertTrue((instance / "winner-marker").is_file())
+        self.assertEqual(
+            [p for p in instance.rglob(".*.tmp.*")],
+            [],
+            "losing concurrent creator nested its temp tree inside the instance",
+        )
+
+    def test_failed_initialization_is_not_published_or_reused_on_dispatch(
+        self,
+    ) -> None:
+        real_cp = shutil.which("cp")
+        self.assertIsNotNone(real_cp)
+        fake_bin = self.work / "bin"
+        fake_bin.mkdir()
+        fake_cp = fake_bin / "cp"
+        fake_cp.write_text(
+            textwrap.dedent(
+                f"""\
+                #!/usr/bin/env bash
+                for arg in "$@"; do
+                  case "$arg" in
+                    */lgsm/modules)
+                      printf 'simulated cp failure\\n' >&2
+                      exit 1
+                      ;;
+                  esac
+                done
+                exec "{real_cp}" "$@"
+                """
+            ),
+            encoding="utf-8",
+        )
+        fake_cp.chmod(0o755)
+        path = f"{fake_bin}:{os.environ['PATH']}"
+        failed = self.run_wrapper("cs2", "details", extra_env={"PATH": path})
+        self.assertNotEqual(failed.returncode, 0, failed.stdout)
+        self.assertIn("could not initialize instance", failed.stderr)
+        instance = self.state / "servers" / "cs2server"
+        self.assertFalse(instance.exists(), "failed initialization was published")
+        root = self.state / "servers"
+        if root.exists():
+            self.assertEqual(
+                [p for p in root.iterdir() if p.name.startswith(".")],
+                [],
+                "failed initialization left its temporary tree behind",
+            )
+        retried = self.run_wrapper("cs2", "details")
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertTrue((instance / "lgsm" / "modules" / "core_modules.sh").is_file())
+        self.assertFalse(
+            any(instance.rglob(".*.tmp.*")),
+            "retry reused an incomplete or nested instance tree",
+        )
 
     def test_unknown_command_fails_closed(self) -> None:
         result = self.run_wrapper("definitely-not-a-command")
