@@ -1359,6 +1359,22 @@
           "--help"
         ]
       }
+    },
+    "jellyplex-watched": {
+      "binaries": [
+        "bin/jellyplex-watched"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/jellyplex-watched",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/jellyplex-watched",
+          "--help"
+        ]
+      }
     }
   }
 }

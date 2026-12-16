@@ -475,6 +475,12 @@
       "executable": "web-opendronemap",
       "configurable": true,
       "notes": "Set with WEBODM_HOST=127.0.0.1 WEBODM_PORT=18145 in the service environment (launcher defaults). Upstream Docker image listens on 8000 behind nginx (WO_PORT maps the host port); this launcher binds nginx to the tap port and proxies to Gunicorn over a private Unix socket under var/webopendronemap/run. External PostgreSQL 18, Redis/Valkey (WO_BROKER) and an ODX processing node (webodm/nodeodx; WO_DEFAULT_NODES defaults 0) are required and not bundled. 18145 is this wave54c leaf's assigned port; live-registry uniqueness was checked at push time."
+    },
+    "jellyplex-watched": {
+      "port": 18129,
+      "executable": "jellyplex-watched",
+      "configurable": false,
+      "notes": "Reserved only: JellyPlex-Watched binds no socket (periodic outbound watched-history sync client toward the configured Plex/Jellyfin/Emby hosts), so nothing listens on 18129. The service runs `jellyplex-watched` from etc/jellyplex-watched/config.yaml (YAML_FILE) or the legacy dotenv/JPW_ environment, defaulting to dryrun: true. Assigned tap-facing port 18129 for this package; no other live registry entry claims it."
     }
   }
 }

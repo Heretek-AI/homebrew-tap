@@ -724,6 +724,53 @@ relocate_huly() {
 }
 relocate_huly
 
+# JellyPlex-Watched standalone relocation. The Homebrew keg is the Python
+# sources under libexec/app, the uv.lock-pinned cp313 wheels under
+# libexec/site-packages, and a self-locating text launcher; only two baked
+# absolute paths need rewriting for a standalone host:
+#   * JELLYPLEX_WATCHED_PYTHON: the keg's python@3.13 opt-bin path ->
+#     "python3.13" from PATH (the host must provide CPython 3.13: the
+#     packaged pydantic-core/PyYAML/charset-normalizer extension wheels are
+#     cp313 builds; no Homebrew prefix).
+#   * JELLYPLEX_WATCHED_VAR_DEFAULT: the keg var path ->
+#     <package>/var/jellyplex-watched derived from the launcher's own real
+#     location (JELLYPLEX_WATCHED_VAR still overrides it; YAML_FILE and the
+#     legacy dotenv/JPW_ environment still select the config).
+# The launcher already derives libexec/site-packages and libexec/app from
+# readlink -f of its own path, so no libexec rewrite is needed; the builder
+# inventories and $ORIGIN-rewrites every ELF incl. the site-packages
+# extension wheels. The rewrite runs whenever the launcher exists, for kegs
+# built under any HOMEBREW_PREFIX (kyojin/openregex parity).
+relocate_jellyplex_watched() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/jellyplex-watched"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute libexec (or launcher) symlink verbatim, and `sed -i` through
+  # it would rewrite the caller's original launcher instead of the staged
+  # copy (openregex pattern).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^JELLYPLEX_WATCHED_PYTHON=.*|JELLYPLEX_WATCHED_PYTHON="python3.13"|' \
+    -e 's|^JELLYPLEX_WATCHED_VAR_DEFAULT=.*|JELLYPLEX_WATCHED_VAR_DEFAULT="${JELLYPLEX_WATCHED_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/jellyplex-watched}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python3.13/state paths)\n' "$launcher"
+}
+relocate_jellyplex_watched
+
 relocate_openregex() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/openregex"

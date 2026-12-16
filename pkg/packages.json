@@ -836,6 +836,18 @@
       ],
       "libraries": [],
       "note": "Django 5.2/Celery WebODM v4.1.1 web application built from the pinned v4.1.1 source tarball mirroring the upstream Dockerfile frontend/plugin stages (npm install + webpack --mode production, core plugin JSX bundles, pinned WebODM v4.0.1 webxr-input-profiles asset; root node_modules removed from the keg). Text launcher (bin/web-opendronemap -> libexec/web-opendronemap) has no baked Python/Node packages: first run or `web-opendronemap setup` creates a private CPython 3.14 venv under <package>/var/webopendronemap/venv (WEBODM_VAR overrides) and copies the source to <var>/app, installs pinned requirements.txt with rasterio/pyproj built against system GDAL/PROJ plus matching gdal[numpy], and runs collectstatic; persistent media lives under <var>/media. Standalone relocation (relocate_web_opendronemap in pkg/build-standalone.sh) rewrites the baked python/nginx/proj-data/var paths to python3.14/nginx on PATH, empty PROJ_DATA fallback (/usr/share/proj) and <package>/var/webopendronemap. Defaults to 127.0.0.1:18145 (WEBODM_HOST/WEBODM_PORT) with nginx proxying Gunicorn over a private Unix socket; external PostgreSQL 18, Redis/Valkey (WO_BROKER) and an ODX/NodeODX processing node are required (none bundled; WO_DEFAULT_NODES defaults 0) and required env (WO_DATABASE_HOST/NAME/USER/PASSWORD, WO_SECRET_KEY, WO_BROKER) is operator-supplied, never seeded. Entwine is not packaged (point-cloud EPT tiling unavailable; the brew pdal dependency covers export/splat conversion); ffmpeg (video), splat-tools and cnxt are host-supplied optional tools; first-run runtime needs network, a C++ compiler and GDAL/PROJ development headers (gdal-config)."
+    },
+    "jellyplex-watched": {
+      "formula": "jellyplex-watched",
+      "repo": "luigi311/JellyPlex-Watched",
+      "version": "9.1.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/jellyplex-watched"
+      ],
+      "libraries": [],
+      "note": "Python watched-history sync daemon (Plex/Jellyfin/Emby) built from the pinned v9.1.0 source tarball mirroring the upstream Docker image: the committed uv.lock runtime closure (Python 3.13, matching .python-version/Dockerfile) is exported with uv export --frozen --no-dev and installed as cp313 manylinux wheels into libexec/site-packages with uv pip install --only-binary :all:; the only ELF payloads are pydantic-core/PyYAML/charset-normalizer extension wheels linking system libc/libgcc_s/libpthread/librt/libdl. Upstream publishes no release assets for v9.1.0; the keg stages main.py, src/, sample.config.yaml and LICENSE under libexec/app plus a self-locating text launcher (bin/jellyplex-watched -> libexec/jellyplex-watched). Standalone relocation (relocate_jellyplex_watched in pkg/build-standalone.sh) rewrites the launcher's baked python path to python3.13 from PATH (host must provide CPython 3.13) and its var default to <package>/var/jellyplex-watched. The daemon binds no socket: it is an outbound-only periodic sync client toward configured media servers, so tap port 18129 is reserved-only in scripts/port_registry.json (configurable: false). Configuration is YAML (YAML_FILE, default <var>/config.yaml) or legacy dotenv; the packaged sample in share/jellyplex-watched/config.yaml carries placeholder Plex/Jellyfin/Emby credentials and dryrun: true, which the operator must edit (operator-supplied credentials are never seeded, printed or baked into the keg); keep the writable config mode 0600. Set dryrun: false (or JPW_DRYRUN=false) to apply updates. No media server, database or web interface is bundled."
     }
   }
 }

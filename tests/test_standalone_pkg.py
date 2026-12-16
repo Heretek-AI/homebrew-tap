@@ -5767,6 +5767,110 @@ class TestPackagesJson(unittest.TestCase):
             quickstart.index("web-opendronemap addnode"),
         )
 
+    def test_jellyplex_watched_registration_and_reserved_port(self):
+        # JellyPlex-Watched is a socketless Python sync daemon (outbound
+        # Plex/Jellyfin/Emby watched-history sync), so tap port 18129 is
+        # reserved-only in the registry and nothing listens locally. The
+        # standalone entry must match the pinned v9.1.0 tag, the cp313
+        # uv.lock wheel closure, the dryrun-default sample config and the
+        # no-socket caveat/process probe contract.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["jellyplex-watched"]
+        formula = (REPO_ROOT / "Formula" / "jellyplex-watched.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "jellyplex-watched")
+        self.assertEqual(entry["repo"], "luigi311/JellyPlex-Watched")
+        self.assertEqual(entry["version"], "9.1.0")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["binaries"], ["bin/jellyplex-watched"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["jellyplex-watched"]["repo"])
+        self.assertEqual(
+            pins["packages"]["jellyplex-watched"]["formula"], "jellyplex-watched"
+        )
+        self.assertEqual(pins["packages"]["jellyplex-watched"]["track"], "release")
+        self.assertEqual(pins["packages"]["jellyplex-watched"]["branch"], "main")
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn("/tags/v9.1.0.tar.gz", formula)
+        self.assertIn('license "GPL-3.0-only"', formula)
+        self.assertIn('depends_on "python@3.13"', formula)
+        self.assertIn('depends_on "uv" => :build', formula)
+        self.assertIn("uv", formula)
+        self.assertIn("export", formula)
+        self.assertIn("--only-binary", formula)
+        self.assertIn("--frozen", formula)
+        self.assertIn("dryrun: true", formula)
+        self.assertIn("PLEX_TOKEN_HERE", formula)
+        self.assertIn("JELLYFIN_API_KEY_HERE", formula)
+        self.assertIn("EMBY_API_KEY_HERE", formula)
+        self.assertIn(
+            'set_permissions "jellyplex-watched/config.yaml", "0600"', formula
+        )
+        self.assertIn("binds no network port", formula)
+        self.assertIn("18129", formula)
+        # Pristine sample at share/, editable etc config passed via YAML_FILE.
+        self.assertIn('pkgshare/"config.yaml"', formula)
+        self.assertIn('etc/"jellyplex-watched/config.yaml"', formula)
+        self.assertIn("YAML_FILE", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["jellyplex-watched"]["port"], 18129)
+        self.assertIs(ports["services"]["jellyplex-watched"]["configurable"], False)
+        self.assertIn(
+            "binds no socket", ports["services"]["jellyplex-watched"]["notes"]
+        )
+        self.assertEqual(
+            sum(1 for svc in ports["services"].values() if int(svc["port"]) == 18129),
+            1,
+            "port 18129 must be claimed by exactly one registry entry",
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["jellyplex-watched"]
+        self.assertEqual(spec["binaries"], ["bin/jellyplex-watched"])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/jellyplex-watched", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/jellyplex-watched", "--help"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- jellyplex-watched", workflow)
+        self.assertIn("jellyplex-watched|claper) script_only=1", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "jellyplex-watched" ]', composite)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_jellyplex_watched\s*$")
+        self.assertIn("JELLYPLEX_WATCHED_PYTHON=", builder)
+        self.assertIn("JELLYPLEX_WATCHED_VAR_DEFAULT=", builder)
+        self.assertIn("binds no socket", entry["note"])
+        self.assertIn("18129", entry["note"])
+        self.assertIn("dryrun", entry["note"])
+        self.assertIn("python3.13", entry["note"])
+
+
 
 
 
@@ -9300,6 +9404,106 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertEqual(
                 relaunched.returncode, 0, relaunched.stdout + relaunched.stderr
+            )
+
+    def test_relocate_jellyplex_watched_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # the baked python@3.13 path becomes python3.13 from PATH and the
+        # var default becomes <package>/var/jellyplex-watched (derived from
+        # the launcher's own real path; JELLYPLEX_WATCHED_VAR still
+        # overrides it).
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "jellyplex-watched"
+            tool.write_text("#!/bin/sh\necho j\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "jellyplex-watched").write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'JELLYPLEX_WATCHED_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'JELLYPLEX_WATCHED_VAR_DEFAULT="/opt/brew/var/jellyplex-watched"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "jellyplex-watched",
+                    "--version",
+                    "9.1.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "jellyplex-watched").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('JELLYPLEX_WATCHED_PYTHON="python3.13"', extracted)
+            self.assertIn(
+                'JELLYPLEX_WATCHED_VAR_DEFAULT="${JELLYPLEX_WATCHED_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/jellyplex-watched}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_jellyplex_watched_symlinked_libexec(self):
+        # Same containment rule as openregex/claper: an absolute libexec
+        # symlink must be materialized in the staging copy before sed so
+        # the caller's original launcher is never rewritten.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "jellyplex-watched"
+            tool.write_text("#!/bin/sh\necho j\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'JELLYPLEX_WATCHED_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'JELLYPLEX_WATCHED_VAR_DEFAULT="/opt/brew/var/jellyplex-watched"\n'
+            )
+            (real_libexec / "jellyplex-watched").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "jellyplex-watched",
+                    "--version",
+                    "9.1.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "jellyplex-watched").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('JELLYPLEX_WATCHED_PYTHON="python3.13"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(
+                (real_libexec / "jellyplex-watched").read_text(encoding="utf-8"),
+                original,
             )
 
     def test_relocate_claper_nondefault_prefix(self):
