@@ -290,7 +290,11 @@ images `sparkison/m3u-editor:0.14.9` and
 2. **All-in-one (`docker-compose.aio.yml`):** single
    `sparkison/m3u-editor:0.14.9` container (embedded PostgreSQL,
    Redis and m3u-proxy under the image's own supervisord) with
-   the same data/storage volumes and env-file secrets — the
+   the same data/storage volumes and env-file secrets — except
+   its embedded-Redis password comes from `M3U_PROXY_TOKEN`
+   (`REDIS_PASSWORD=${M3U_PROXY_TOKEN:-changeme}` in
+   `docker-compose.aio.yml`), not `REDIS_PASSWORD`, so rotating
+   only `REDIS_PASSWORD` does not rotate AIO Redis — the
    simpler LXC script, at the cost of upstream's documented
    no-hardware-acceleration caveat. Front either shape with the
    operator's TLS reverse proxy for anything beyond the LAN, per
