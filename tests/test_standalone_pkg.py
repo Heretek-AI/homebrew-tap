@@ -2947,7 +2947,7 @@ class TestPackagesJson(unittest.TestCase):
         }
         self.assertEqual(claimed, {"thirteen-footladder": 18156})
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("thirteen-footladder) script_only=1", workflow)
+        self.assertRegex(workflow, r"thirteen\-footladder(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
         self.assertIn("- thirteen-footladder", workflow)
         composite = (
             REPO_ROOT
