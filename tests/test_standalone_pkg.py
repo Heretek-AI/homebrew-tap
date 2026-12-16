@@ -4306,7 +4306,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(claimed, {"adsb-feeder-image": 18103})
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("          - adsb-feeder-image\n", workflow)
-        self.assertIn("|adsb-feeder-image) script_only=1", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])adsb\-feeder\-image(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         composite = (
             REPO_ROOT
             / ".github"
