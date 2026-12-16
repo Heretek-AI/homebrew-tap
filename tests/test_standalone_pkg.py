@@ -4427,12 +4427,7 @@ class TestPackagesJson(unittest.TestCase):
         # nginx/var paths.
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- vert", workflow)
-        self.assertRegex(
-            workflow,
-            r"kyojin\|whishper\|bluesky-pds\|cal-com\|openregex\|peergos\|"
-            r"gamevault\|nutify\|phanpy\|mermaid-live-editor\|vert\|inbox-zero\|claper\)"
-            r" script_only=1 ;;",
-        )
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])bluesky\-pds(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])cal\-com(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])mermaid\-live\-editor(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])vert(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         composite = (
             REPO_ROOT
             / ".github"
