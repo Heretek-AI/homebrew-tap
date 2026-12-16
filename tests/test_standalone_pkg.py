@@ -5444,7 +5444,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "pipped" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- pipped", workflow)
-        self.assertRegex(workflow, r"\|pipped(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])pipped(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_pipped\s*$")
         func = re.search(r"(?ms)^relocate_pipped\(\) \{.*?^\}", builder)
