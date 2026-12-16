@@ -480,6 +480,97 @@ relocate_gamevault() {
 }
 relocate_gamevault
 
+# Nutify standalone relocation. The Homebrew keg carries the staged
+# Flask sources plus the cp313 wheels under libexec/site-packages, the
+# built frontend, a self-locating launcher, and the generated NUT
+# paths template at share/nutify/settings_path.txt; the baked absolute
+# paths needing a standalone host rewrite are:
+#   * NUTIFY_PYTHON: the keg's python@3.13 opt-bin path -> "python3.13"
+#     from PATH (the host must provide CPython 3.13: the packaged
+#     numpy/pandas/cryptography wheels are cp313/abi3 builds and the
+#     launcher refuses other minors; no Homebrew prefix).
+#   * NUTIFY_UPSC / NUTIFY_UPSMON: the keg-only brew nut paths ->
+#     "upsc" / "upsmon" from PATH (the host must provide the nut
+#     client tools; the formula scope is remote/netclient against an
+#     operator-run NUT server).
+#   * NUTIFY_PATH_SETTINGS: the keg pkgshare path -> the package's
+#     own share/nutify/settings_path.txt, derived from the launcher's
+#     own real location.
+#   * NUTIFY_VAR_DEFAULT: the keg var path -> <package>/var/nutify
+#     derived from the launcher's own real location (NUTIFY_VAR
+#     still overrides it, like GAMEVAULT_VAR).
+# The paths template gets the same treatment for its tool lines:
+# every brew-nut/msmtp absolute path becomes the bare PATH tool name
+# and NUT_DRIVER_DIR becomes the host-standard /usr/lib/nut (the
+# launcher substitutes __NUTIFY_VAR__ at runtime, so the var-derived
+# lines need no rewrite). The launcher already derives libexec from
+# readlink -f of its own path, so no libexec rewrite is needed; the
+# builder inventories and $ORIGIN-rewrites every ELF incl. the
+# site-packages extension wheels. The rewrites run whenever the
+# launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_nutify() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/nutify"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves
+  # an absolute `libexec` (or launcher) symlink verbatim, and `sed -i`
+  # through it would rewrite the caller's original launcher instead of
+  # the staged copy (the relativize_links containment check below runs
+  # too late, after the edit). Replace staged links with real copies so
+  # only the staged tree is ever modified (openregex/gamevault parity).
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^NUTIFY_PYTHON=.*|NUTIFY_PYTHON="python3.13"|' \
+    -e 's|^NUTIFY_UPSC=.*|NUTIFY_UPSC="upsc"|' \
+    -e 's|^NUTIFY_UPSMON=.*|NUTIFY_UPSMON="upsmon"|' \
+    -e 's|^NUTIFY_PATH_SETTINGS=.*|NUTIFY_PATH_SETTINGS="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/nutify/settings_path.txt"|' \
+    -e 's|^NUTIFY_VAR_DEFAULT=.*|NUTIFY_VAR_DEFAULT="${NUTIFY_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/nutify}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone python/nut/state paths)\n' "$launcher"
+  local template="$keg/share/nutify/settings_path.txt"
+  if [[ -f "$template" ]]; then
+    if [[ -L "$template" ]]; then
+      local resolved_template
+      resolved_template="$(readlink -f -- "$template")"
+      rm -f -- "$template"
+      cp -a -- "$resolved_template" "$template"
+    fi
+    sed -i \
+      -e 's|^NUT_DRIVER_DIR = .*|NUT_DRIVER_DIR = /usr/lib/nut|' \
+      -e 's|^UPSC_BIN = .*|UPSC_BIN = upsc|' \
+      -e 's|^UPSCMD_BIN = .*|UPSCMD_BIN = upscmd|' \
+      -e 's|^UPSRW_BIN = .*|UPSRW_BIN = upsrw|' \
+      -e 's|^UPSD_BIN = .*|UPSD_BIN = upsd|' \
+      -e 's|^UPSMON_BIN = .*|UPSMON_BIN = upsmon|' \
+      -e 's|^UPSDRVCTL_BIN = .*|UPSDRVCTL_BIN = upsdrvctl|' \
+      -e 's|^NUT_START_DRIVER_CMD = .*|NUT_START_DRIVER_CMD = upsdrvctl start|' \
+      -e 's|^NUT_START_SERVER_CMD = .*|NUT_START_SERVER_CMD = upsd|' \
+      -e 's|^NUT_START_MONITOR_CMD = .*|NUT_START_MONITOR_CMD = upsmon|' \
+      -e 's|^NUT_STOP_DRIVER_CMD = .*|NUT_STOP_DRIVER_CMD = upsdrvctl stop|' \
+      -e 's|^NUT_STOP_SERVER_CMD = .*|NUT_STOP_SERVER_CMD = upsd -c stop|' \
+      -e 's|^NUT_STOP_MONITOR_CMD = .*|NUT_STOP_MONITOR_CMD = upsmon -c stop|' \
+      -e 's|^NUT_SCANNER_CMD = .*|NUT_SCANNER_CMD = nut-scanner|' \
+      -e 's|^MSMTP_PATH = .*|MSMTP_PATH = msmtp|' \
+      "$template"
+    printf 'relocated: %s (standalone nut tool paths)\n' "$template"
+  fi
+}
+relocate_nutify
+
 # Relativize symlinks in the staged package (Thread 8, S8707). Homebrew
 # kegs link commands with absolute targets (bin/<cmd> -> <keg>/libexec/<cmd>)
 # which the validator's data filter rightly rejects. Rewrite every absolute

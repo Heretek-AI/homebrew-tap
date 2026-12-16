@@ -289,6 +289,50 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("fider migrate", entry["note"])
         self.assertIn("PORT=18026", entry["note"])
 
+    def test_nutify_registration_port_and_netclient_scope(self):
+        # Nutify was staged on 18030, which collides with dasharr
+        # PR #191 (18030 tap-facing + 18031 internal) and icecast
+        # PR #197 (18030); the merged/live claims nearby are 18028
+        # photo-gallery #184, 18029 mermaid #185 and 18032 phanpy
+        # #198, so nutify renumbered to the next free sequential
+        # port 18039 (parent ruling: mybibliotheca holds 18033,
+        # icecast #197 pushed 18034, rybbit #199 external 18035
+        # with internal 18037/18038, lemmy 18036). Formula, port
+        # registry and the standalone
+        # entry must agree. The formula's documented NUT scope is
+        # remote/netclient only: brew nut ships USB/serial drivers
+        # but no nut-scanner/SNMP, and the caveats must not claim
+        # (falsely) that brew nut has no drivers at all.
+        formula = (REPO_ROOT / "Formula" / "nutify.rb").read_text(encoding="utf-8")
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["nutify"]
+        self.assertEqual(entry["formula"], "nutify")
+        self.assertEqual(entry["repo"], "DartSteven/Nutify")
+        self.assertEqual(entry["binaries"], ["bin/nutify"])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["nutify"]["repo"])
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/DartSteven/Nutify/archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "nutify formula URL tag not found")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["nutify"]["port"], 18039)
+        self.assertIn("SERVER_PORT = 18039", formula)
+        self.assertIn("127.0.0.1:18039", formula)
+        self.assertNotIn("18030", formula)
+        self.assertIn("netclient", formula)
+        self.assertNotIn("ships no UPS drivers", formula)
+        self.assertNotIn("no UPS drivers", formula)
+        self.assertIn("__NUTIFY_VAR__", formula)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "nutify" ]', workflow)
+        self.assertIn("- nutify", workflow)
+
     def test_stump_standalone_registration_and_pinned_binary(self):
         # Stump installs the pinned upstream v0.1.16 binary bundle
         # (stump_server + client web bundle), unlike lemmy which has
@@ -1575,6 +1619,128 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertNotIn("/opt/brew", extracted)
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
+    def test_relocate_nutify_nondefault_prefix(self):
+        # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
+        # python3.13 and the nut tools resolve from PATH, the paths
+        # template tool lines become bare host tool names, and the
+        # var/settings defaults become package-relative (NUTIFY_VAR
+        # still overrides; the launcher substitutes __NUTIFY_VAR__
+        # in the template at runtime), so no Homebrew prefix ships.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            (prefix / "share" / "nutify").mkdir(parents=True)
+            tool = prefix / "bin" / "nutify"
+            tool.write_text("#!/bin/sh\necho p\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "nutify").write_text(
+                "#!/usr/bin/env bash\n"
+                'NUTIFY_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'NUTIFY_UPSC="/opt/brew/opt/nut/bin/upsc"\n'
+                'NUTIFY_UPSMON="/opt/brew/opt/nut/sbin/upsmon"\n'
+                'NUTIFY_PATH_SETTINGS="/opt/brew/opt/nutify/share/nutify/settings_path.txt"\n'
+                'NUTIFY_VAR_DEFAULT="/opt/brew/var/nutify"\n',
+                encoding="utf-8",
+            )
+            (prefix / "share" / "nutify" / "settings_path.txt").write_text(
+                "NUT_DRIVER_DIR = /opt/brew/opt/nut/bin\n"
+                "UPSC_BIN = /opt/brew/opt/nut/bin/upsc\n"
+                "UPSMON_BIN = /opt/brew/opt/nut/sbin/upsmon\n"
+                "UPSDRVCTL_BIN = /opt/brew/opt/nut/sbin/upsdrvctl\n"
+                "NUT_START_DRIVER_CMD = /opt/brew/opt/nut/sbin/upsdrvctl start\n"
+                "NUT_STOP_MONITOR_CMD = /opt/brew/opt/nut/sbin/upsmon -c stop\n"
+                "NUT_SCANNER_CMD = /opt/brew/opt/nut/bin/nut-scanner\n"
+                "MSMTP_PATH = /opt/brew/opt/msmtp/bin/msmtp\n"
+                "NUT_CONF_DIR = __NUTIFY_VAR__/nut\n",
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "nutify", "--version", "0.3.0",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "nutify").read_text(encoding="utf-8")
+            self.assertIn('NUTIFY_PYTHON="python3.13"', extracted)
+            self.assertIn('NUTIFY_UPSC="upsc"', extracted)
+            self.assertIn('NUTIFY_UPSMON="upsmon"', extracted)
+            self.assertIn(
+                'NUTIFY_PATH_SETTINGS="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../share/nutify/settings_path.txt"',
+                extracted,
+            )
+            self.assertIn(
+                'NUTIFY_VAR_DEFAULT="${NUTIFY_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/nutify}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            template = (out / "extracted" / "share" / "nutify" / "settings_path.txt").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("UPSC_BIN = upsc", template)
+            self.assertIn("UPSMON_BIN = upsmon", template)
+            self.assertIn("NUT_START_DRIVER_CMD = upsdrvctl start", template)
+            self.assertIn("NUT_SCANNER_CMD = nut-scanner", template)
+            self.assertIn("MSMTP_PATH = msmtp", template)
+            self.assertIn("NUT_DRIVER_DIR = /usr/lib/nut", template)
+            self.assertIn("NUT_CONF_DIR = __NUTIFY_VAR__/nut", template)
+            self.assertNotIn("/opt/brew", template)
+
+    def test_relocate_nutify_symlinked_libexec(self):
+        # Parity with openregex/gamevault: if <prefix>/libexec is an
+        # absolute symlink, `cp -a` staging preserves it and
+        # relocation's `sed -i` would edit the caller's original
+        # launcher through the link instead of the staged copy.
+        # Relocation must normalize the symlinked parent first: the
+        # staged copy is edited, the original is not.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "nutify"
+            tool.write_text("#!/bin/sh\necho p\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'NUTIFY_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'NUTIFY_UPSC="/opt/brew/opt/nut/bin/upsc"\n'
+                'NUTIFY_UPSMON="/opt/brew/opt/nut/sbin/upsmon"\n'
+                'NUTIFY_PATH_SETTINGS="/opt/brew/opt/nutify/share/nutify/settings_path.txt"\n'
+                'NUTIFY_VAR_DEFAULT="/opt/brew/var/nutify"\n'
+            )
+            (real_libexec / "nutify").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "nutify",
+                    "--version",
+                    "0.3.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "nutify").read_text(encoding="utf-8")
+            self.assertIn('NUTIFY_PYTHON="python3.13"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(
+                (real_libexec / "nutify").read_text(encoding="utf-8"), original
+            )
 
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
