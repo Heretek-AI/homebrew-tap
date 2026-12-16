@@ -91,10 +91,11 @@ class ImmichPowerTools < Formula
     # reject the URL with URL_INVALID — it splits fragments/queries
     # before percent-decoding — and the server never boots. Encode
     # once at the construction site with pathToFileURL (the launcher
-    # keeps exporting the literal filesystem path, which mkdir/chmod
+    # keeps exporting the literal filesystem path, now physically
+    # canonicalized through its parent directory, which mkdir/chmod
     # above already used). Both inputs are absolute by then (the
-    # launcher anchors APP_DB_PATH pre-cd; the fallback joins an
-    # absolute cwd), so pathToFileURL never throws. The `url`
+    # launcher anchors and resolves APP_DB_PATH pre-cd; the fallback
+    # joins an absolute cwd), so pathToFileURL never throws. The `url`
     # import typechecks under the pinned @types/node the file's
     # existing `fs`/`path` imports already require.
     inreplace buildpath/"src/db/index.ts",
@@ -305,13 +306,28 @@ class ImmichPowerTools < Formula
       # instead of where mkdir/chmod just protected: anchor
       # everything relative to the launch directory first so both
       # steps use the identical absolute path.
+      #
+      # Then resolve the parent directory physically BEFORE chmod
+      # and export: a symlink followed by `..` (e.g.
+      # launch/link/../app.db where launch/link -> other/child)
+      # resolves physically to other/app.db, whereas Node's
+      # pathToFileURL normalizes the same lexical path to
+      # launch/app.db. Without canonicalizing here, the server
+      # would open a different SQLite file in a directory this
+      # launcher never chmoded to 0700. mkdir -p first materializes
+      # the parent tree, cd -P/pwd -P resolves every symlink, and
+      # the resolved parent + basename is what both chmod and the
+      # server-side URL encoding see.
       export APP_DB_PATH="${APP_DB_PATH:-$IMMICH_POWER_TOOLS_VAR/app.db}"
       case "$APP_DB_PATH" in
         /*) ;;
         *) APP_DB_PATH="$PWD/$APP_DB_PATH" ;;
       esac
+      db_dir="$(dirname -- "$APP_DB_PATH")"
+      mkdir -p -- "$db_dir"
+      APP_DB_PATH="$(cd -P -- "$db_dir" && pwd -P)/$(basename -- "$APP_DB_PATH")"
       export APP_DB_PATH
-      mkdir -p -- "$(dirname -- "$APP_DB_PATH")"
+      unset db_dir
       chmod 700 -- "$(dirname -- "$APP_DB_PATH")"
 
       # The standalone server resolves its SQLite migrations as
@@ -767,6 +783,28 @@ class ImmichPowerTools < Formula
     )
     assert_match "stub-appdb=#{rel_var_expected}", output
     assert_equal 0700, File.stat("#{testpath}/relvar-root").mode & 0777
+
+    # Regression (symlinked database parent): a symlink followed by
+    # `..` must resolve physically before chmod/export, or Node's
+    # pathToFileURL lexically normalizes the same path to a different
+    # directory the launcher never chmoded to 0700.
+    symlink_launch = testpath/"symlink-launch"
+    symlink_other = testpath/"symlink-other"
+    (symlink_other/"child").mkpath
+    symlink_launch.mkpath
+    File.symlink("../symlink-other/child", symlink_launch/"link")
+    symlink_expected = "#{symlink_other.realpath}/app.db"
+    output = shell_output(
+      "env -u HOSTNAME -u IMMICH_POWER_TOOLS_HOSTNAME " \
+      "IMMICH_URL=http://127.0.0.1:2283 JWT_SECRET=stub-secret " \
+      "DATABASE_URL=postgresql://user@127.0.0.1:5432/immich " \
+      "IMMICH_POWER_TOOLS_VAR=#{testpath}/symlink-var " \
+      "APP_DB_PATH=#{symlink_launch}/link/../app.db " \
+      "#{stub_root}/libexec/immich-power-tools 2>&1",
+    )
+    assert_match "stub-appdb=#{symlink_expected}", output
+    refute_match "stub-appdb=#{symlink_launch}/app.db", output
+    assert_equal 0700, symlink_other.stat.mode & 0777
 
     # 6. Cold start: boot the real standalone server against a
     #    throwaway var tree (real var/ is never touched) on an

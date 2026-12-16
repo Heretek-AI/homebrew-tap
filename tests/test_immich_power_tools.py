@@ -211,6 +211,59 @@ class TestImmichPowerToolsLauncher(unittest.TestCase):
         self.assertIn(f"appdb={launch / 'relvar-root' / 'app.db'}", result.stdout)
         self.assertEqual(mode_of(launch / "relvar-root"), 0o700)
 
+    def test_symlinked_app_db_parent_resolved_physically(self) -> None:
+        # A symlink followed by `..` must resolve physically before
+        # chmod/export: Node's pathToFileURL normalizes the lexical
+        # path instead, which would make the server open a different,
+        # unprotected SQLite database than the one chmoded here.
+        launch = self.root / "symlink-launch"
+        other = self.root / "symlink-other"
+        (other / "child").mkdir(parents=True)
+        launch.mkdir(parents=True)
+        (launch / "link").symlink_to("../symlink-other/child")
+        result = self.run_launcher(
+            self.root / "symlink-var",
+            {
+                "IMMICH_URL": "http://127.0.0.1:2283",
+                "JWT_SECRET": "stub-secret",
+                "DATABASE_URL": "postgresql://user@127.0.0.1:5432/immich",
+                "APP_DB_PATH": f"{launch}/link/../app.db",
+            },
+            umask_022=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = other.resolve() / "app.db"
+        self.assertIn(f"appdb={expected}", result.stdout)
+        self.assertNotIn(f"appdb={launch / 'app.db'}", result.stdout)
+        self.assertEqual(mode_of(other), 0o700)
+        self.assertFalse((launch / "app.db").exists())
+
+    def test_symlinked_var_default_resolved_physically(self) -> None:
+        # The default APP_DB_PATH derived from a symlinked/`..`
+        # IMMICH_POWER_TOOLS_VAR root gets the same physical
+        # resolution before chmod/export.
+        launch = self.root / "symlink-var-launch"
+        other = self.root / "symlink-var-other"
+        (other / "child").mkdir(parents=True)
+        launch.mkdir(parents=True)
+        (launch / "link").symlink_to("../symlink-var-other/child")
+        result = self.run_launcher(
+            self.root / "placeholder-var",
+            {
+                "IMMICH_URL": "http://127.0.0.1:2283",
+                "JWT_SECRET": "stub-secret",
+                "DATABASE_URL": "postgresql://user@127.0.0.1:5432/immich",
+                "IMMICH_POWER_TOOLS_VAR": f"{launch}/link/../symvar",
+            },
+            umask_022=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = other.resolve() / "symvar" / "app.db"
+        self.assertIn(f"appdb={expected}", result.stdout)
+        self.assertNotIn(f"appdb={launch / 'symvar' / 'app.db'}", result.stdout)
+        self.assertEqual(mode_of(other / "symvar"), 0o700)
+        self.assertFalse((launch / "symvar").exists())
+
     def test_hash_in_launch_dir_keeps_literal_db_path(self) -> None:
         # A `#` in the launch directory must survive into the
         # exported APP_DB_PATH literally: mkdir/chmod act on the
