@@ -75,7 +75,7 @@ class JellyfinVue < Formula
     return if index_html.match?(/<base\b/i)
 
     anchored = index_html.sub(/<head[^>]*>/i) do |head|
-      %(#{head}\n    <base href="/">)
+      %Q(#{head}\n    <base href="/">)
     end
     index_file.write(anchored)
   end
