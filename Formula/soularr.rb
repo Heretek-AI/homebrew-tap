@@ -230,8 +230,9 @@ class Soularr < Formula
       SOULARR_HOST/SOULARR_PORT (defaults 127.0.0.1/18047; upstream
       Docker default is 0.0.0.0:8265). Daemon knobs: SCRIPT_INTERVAL
       (default 300) and WEBUI_ENABLED (true/false, default true).
-      WARNING: the WebUI has no authentication; keep it on loopback
-      or behind an authenticated reverse proxy (see `brew info`).
+      WARNING: the WebUI has no authentication; keep the upstream
+      bind on loopback even behind an authenticated reverse proxy
+      (see `brew info`).
       USAGE
       }
 
