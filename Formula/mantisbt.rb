@@ -215,6 +215,59 @@ class Mantisbt < Formula
         printf 'mantisbt: error: invalid MANTISBT_HOST/MANTISBT_PORT\n' >&2
         exit 1
       fi
+      # Resolve bare executable names before preflight. Ubuntu 24.04 ships
+      # nginx and php-fpm under /usr/sbin (which non-login PATHs often omit)
+      # and php8.3-fpm installs /usr/sbin/php-fpm8.3 without a bare php-fpm
+      # alias, so accept versioned php-fpm8.x names when the relocated
+      # launcher asks for "php-fpm". Explicit path overrides stay verbatim.
+      resolve_executable() {
+        local tool="$1"
+        local dir
+        if [[ "$tool" == */* ]]; then
+          printf '%s\n' "$tool"
+          return 0
+        fi
+        if command -v "$tool" >/dev/null 2>&1; then
+          command -v "$tool"
+          return 0
+        fi
+        for dir in /usr/sbin /usr/local/sbin /sbin; do
+          if [[ -x "$dir/$tool" && ! -d "$dir/$tool" ]]; then
+            printf '%s\n' "$dir/$tool"
+            return 0
+          fi
+        done
+        return 1
+      }
+      resolve_php_fpm() {
+        local candidate
+        if resolve_executable "$MANTISBT_PHP_FPM" >/dev/null 2>&1; then
+          resolve_executable "$MANTISBT_PHP_FPM"
+          return 0
+        fi
+        if [[ "$MANTISBT_PHP_FPM" == "php-fpm" ]]; then
+          for candidate in php-fpm8.5 php-fpm8.4 php-fpm8.3 php-fpm8.2 php-fpm8.1; do
+            if resolve_executable "$candidate" >/dev/null 2>&1; then
+              resolve_executable "$candidate"
+              return 0
+            fi
+          done
+        fi
+        return 1
+      }
+      resolved_tool=""
+      if resolved_tool="$(resolve_executable "$MANTISBT_NGINX")"; then
+        MANTISBT_NGINX="$resolved_tool"
+      else
+        printf 'mantisbt: error: executable not found on PATH: %s\n' "$MANTISBT_NGINX" >&2
+        exit 1
+      fi
+      if resolved_tool="$(resolve_php_fpm)"; then
+        MANTISBT_PHP_FPM="$resolved_tool"
+      else
+        printf 'mantisbt: error: executable not found on PATH: %s\n' "$MANTISBT_PHP_FPM" >&2
+        exit 1
+      fi
       for tool in "$MANTISBT_NGINX" "$MANTISBT_PHP_FPM"; do
         if [[ "$tool" == */* ]]; then
           if [[ ! -x "$tool" ]]; then
@@ -298,6 +351,82 @@ class Mantisbt < Formula
           "$run_fpm/sessions"
         chmod 600 "$config_dir/config_inc.php"
       fi
+      # Verify the worker identity can traverse both the package tree and
+      # the configured state tree before spawning either daemon. A root
+      # start can create or resolve paths under root-owned 0700 ancestors
+      # that nobody cannot traverse; report the first inaccessible
+      # component instead of widening operator-owned ancestors.
+      worker_can_traverse() {
+        local check_path="$1"
+        local worker_uid="$2"
+        local worker_gids="$3"
+        local info mode owner group gid
+        if ! info="$(stat -c '%a %u %g' -- "$check_path" 2>/dev/null \
+          || stat -f '%Lp %u %g' -- "$check_path" 2>/dev/null)"; then
+          return 1
+        fi
+        read -r mode owner group <<< "$info"
+        if [[ "$owner" == "$worker_uid" ]]; then
+          (( (8#$mode & 0100) != 0 ))
+        else
+          local in_groups=0
+          # Word-splitting $worker_gids is intended: space-separated GIDs.
+          # shellcheck disable=SC2086
+          for gid in $worker_gids; do
+            if [[ "$gid" == "$group" ]]; then
+              in_groups=1
+              break
+            fi
+          done
+          if (( in_groups )); then
+            (( (8#$mode & 0010) != 0 ))
+          else
+            (( (8#$mode & 0001) != 0 ))
+          fi
+        fi
+      }
+      inaccessible_ancestor() {
+        local target="$1"
+        local worker_uid="$2"
+        local worker_gids="$3"
+        local rest="${target#/}"
+        local check="/"
+        local part
+        if ! worker_can_traverse "$check" "$worker_uid" "$worker_gids"; then
+          printf '%s\n' "$check"
+          return 1
+        fi
+        while [[ -n "$rest" ]]; do
+          if [[ "$rest" == */* ]]; then
+            part="${rest%%/*}"
+            rest="${rest#*/}"
+          else
+            part="$rest"
+            rest=""
+          fi
+          check="${check%/}/$part"
+          if ! worker_can_traverse "$check" "$worker_uid" "$worker_gids"; then
+            printf '%s\n' "$check"
+            return 1
+          fi
+        done
+        return 0
+      }
+      if ! worker_uid="$(id -u "$fpm_user")"; then
+        printf 'mantisbt: error: cannot resolve worker uid for %s\n' "$fpm_user" >&2
+        exit 1
+      fi
+      if ! worker_gids="$(id -G "$fpm_user")"; then
+        printf 'mantisbt: error: cannot resolve worker groups for %s\n' "$fpm_user" >&2
+        exit 1
+      fi
+      for worker_path in "$MANTISBT_APP_DIR" "$MANTISBT_VAR_DIR"; do
+        if ! bad_path="$(inaccessible_ancestor "$worker_path" "$worker_uid" "$worker_gids")"; then
+          printf 'mantisbt: error: worker user %s cannot traverse %s (needed for %s); extract the package under a traversable directory (for example mode 0755) and keep MANTISBT_VAR under a traversable path\n' \
+            "$fpm_user" "$bad_path" "$worker_path" >&2
+          exit 1
+        fi
+      done
 
       # Rendered on every launch from the current env/user, so
       # host/port overrides take effect on the next (re)start.
@@ -406,17 +535,38 @@ class Mantisbt < Formula
       # EXIT trap so cleanup runs on every path.
       php_fpm_pid=""
       nginx_pid=""
+      shutdown_daemons() {
+        local pids="$php_fpm_pid $nginx_pid"
+        local pid
+        local deadline
+        pids="$pids $(jobs -p 2>/dev/null || true)"
+        # Word-splitting $pids is intended: it is a list of bare PIDs.
+        # shellcheck disable=SC2086
+        for pid in $pids; do
+          kill "$pid" 2>/dev/null || true
+        done
+        # Bounded graceful shutdown: wait up to 5 seconds for the daemons,
+        # then force-kill survivors so every child is reaped before the
+        # launcher returns (including the SIGTERM EXIT-trap path).
+        deadline=$((SECONDS + 5))
+        # shellcheck disable=SC2086
+        for pid in $pids; do
+          while kill -0 "$pid" 2>/dev/null; do
+            if (( SECONDS >= deadline )); then
+              kill -KILL "$pid" 2>/dev/null || true
+              break
+            fi
+            sleep 0.1
+          done
+        done
+        # shellcheck disable=SC2086
+        for pid in $pids; do
+          wait "$pid" 2>/dev/null || true
+        done
+      }
       # shellcheck disable=SC2329 # invoked indirectly via the EXIT trap
       mantisbt_cleanup() {
-        local pid
-        local job_pids
-        job_pids="$(jobs -p)"
-        # Word-splitting $job_pids is intended: it is a
-        # newline-separated list of bare PIDs.
-        # shellcheck disable=SC2086
-        for pid in "$php_fpm_pid" "$nginx_pid" $job_pids; do
-          [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
-        done
+        shutdown_daemons
       }
       trap mantisbt_cleanup EXIT
       trap 'exit 143' TERM
@@ -449,9 +599,7 @@ class Mantisbt < Formula
         sleep 1
       done
       set -e
-      kill "$php_fpm_pid" "$nginx_pid" 2>/dev/null || true
-      wait "$php_fpm_pid" 2>/dev/null || true
-      wait "$nginx_pid" 2>/dev/null || true
+      shutdown_daemons
       trap - EXIT INT TERM
       exit "$rc"
     EOS
@@ -543,8 +691,12 @@ class Mantisbt < Formula
       MANTIS_CONFIG_FOLDER, which the launcher's php-fpm pool points
       at #{var}/mantisbt/config. Attachments default to database
       storage ($g_file_upload_method = DATABASE); for on-disk uploads
-      set DISK and $g_absolute_path_default_upload_folder =
-      '#{var}/mantisbt/uploads/' (trailing slash) in config_inc.php.
+      set DISK and $g_absolute_path_default_upload_folder to the
+      absolute persistent uploads directory with a trailing slash:
+      '#{var}/mantisbt/uploads/' (Homebrew) or
+      '<package>/var/mantisbt/uploads/' (standalone). Substitute the
+      actual path -- PHP does not expand shell expressions -- and keep
+      the trailing slash.
 
       One-time schema install: start the service
       (brew services start mantisbt), verify the environment at
@@ -615,10 +767,16 @@ class Mantisbt < Formula
       rewrites the baked nginx/php-fpm paths to `nginx`/`php-fpm`
       from PATH (the host must provide nginx and PHP 8.1-8.5
       php-fpm with the mysqli or pgsql, mbstring and fileinfo
-      extensions) and defaults its var tree to
+      extensions; versioned php-fpm8.x binaries and the usual /usr/sbin
+      locations are also found) and defaults its var tree to
       <package>/var/mantisbt (MANTISBT_VAR still overrides), so no
-      Homebrew prefix is needed at runtime; run bin/mantisbt from
-      the extracted package, edit the seeded
+      Homebrew prefix is needed at runtime. Extract the package under a
+      directory traversable by the worker user (for example mode 0755,
+      not a root-owned 0700 directory): before spawning, the launcher
+      checks that the worker identity can traverse both libexec/app and
+      the state directory and reports the inaccessible path instead of
+      widening permissions on operator-owned ancestors. Run bin/mantisbt
+      from the extracted package, edit the seeded
       var/mantisbt/config/config_inc.php, and provide the external
       database as above.
     EOS
@@ -734,34 +892,40 @@ class Mantisbt < Formula
     output = shell_output(
       "MANTISBT_VAR=#{stub_var} MANTISBT_PORT=18059 #{stub_launcher} 2>&1",
     )
-    assert_match "listen 127.0.0.1:18059;", output
-    assert_match "fastcgi_pass \"unix:#{stub_var}/run/php-fpm/php-fpm.sock\";", output
+    # The launcher writes both configs before spawning either stub, so
+    # assert against the rendered files rather than stub stdout ordering:
+    # the nginx stub exits immediately and may stop php-fpm before its
+    # stub prints config.
+    nginx_conf = (stub_var/"run/nginx/nginx.conf").read
+    fpm_conf = (stub_var/"run/php-fpm/php-fpm.conf").read
+    assert_match "listen 127.0.0.1:18059;", nginx_conf
+    assert_match "fastcgi_pass \"unix:#{stub_var}/run/php-fpm/php-fpm.sock\";", nginx_conf
     # Without QUERY_STRING/REQUEST_METHOD/CONTENT_* php-fpm returns
     # 200 with an empty body (verified live); the full standard
     # fastcgi_params set must stay rendered. Regexp literals (not
     # strings) because Minitest 6 matches String patterns literally,
     # so a string "\\$request_method" would expect a backslash.
-    assert_match(/fastcgi_param REQUEST_METHOD \$request_method;/, output)
-    assert_match(/fastcgi_param QUERY_STRING \$query_string;/, output)
-    assert_match(/fastcgi_param CONTENT_TYPE \$content_type;/, output)
-    assert_match(/fastcgi_param CONTENT_LENGTH \$content_length;/, output)
+    assert_match(/fastcgi_param REQUEST_METHOD \$request_method;/, nginx_conf)
+    assert_match(/fastcgi_param QUERY_STRING \$query_string;/, nginx_conf)
+    assert_match(/fastcgi_param CONTENT_TYPE \$content_type;/, nginx_conf)
+    assert_match(/fastcgi_param CONTENT_LENGTH \$content_length;/, nginx_conf)
     # REST base64 attachments write via realpath(sys_get_temp_dir())
     # upstream; upload_tmp_dir alone does not move that directory and
     # open_basedir then blocks the write, so both must be rendered.
     run_fpm_dir = "#{stub_var}/run/php-fpm"
-    assert_match(%r{php_admin_value\[upload_tmp_dir\] = "#{Regexp.escape(run_fpm_dir)}/upload-tmp"}, output)
-    assert_match(%r{php_admin_value\[sys_temp_dir\] = "#{Regexp.escape(run_fpm_dir)}/upload-tmp"}, output)
+    assert_match(%r{php_admin_value\[upload_tmp_dir\] = "#{Regexp.escape(run_fpm_dir)}/upload-tmp"}, fpm_conf)
+    assert_match(%r{php_admin_value\[sys_temp_dir\] = "#{Regexp.escape(run_fpm_dir)}/upload-tmp"}, fpm_conf)
     # The pool user is the invoking (non-root) test user here; the
     # root-start nobody path is covered by the Python suite's
     # fake-UID-0 launcher run.
-    assert_match(/\[www\]\nuser = \S+/, output)
-    refute_match(/^user = root$/, output)
+    assert_match(/\[www\]\nuser = \S+/, fpm_conf)
+    refute_match(/^user = root$/, fpm_conf)
     # Supervision must stay Bash 3.2-safe (macOS system bash): the
     # launcher polls with kill -0 instead of `wait -n` (Bash 4.3+).
     refute_match(/^\s*wait -n /, (libexec/"mantisbt").read)
     # Trailing slash is load-bearing: upstream concatenates the
     # configured folder directly with config_inc.php/custom_* names.
-    assert_match "env[MANTIS_CONFIG_FOLDER] = \"#{stub_var}/config/\"", output
+    assert_match "env[MANTIS_CONFIG_FOLDER] = \"#{stub_var}/config/\"", fpm_conf
     assert_match "daemon off;", output
     # First start seeds the editable config (owner-only) from the
     # packaged sample copied next to the stub launcher.
@@ -777,7 +941,8 @@ class Mantisbt < Formula
     )
     rel_var = File.join(File.realpath(testpath.to_s), "stub-rel-var")
     assert_match "-c #{rel_var}/run/nginx/nginx.conf -p #{rel_var}/run/nginx", rel_output
-    assert_match "listen 127.0.0.1:18059;", rel_output
+    rel_nginx_conf = File.read(File.join(rel_var, "run/nginx/nginx.conf"))
+    assert_match "listen 127.0.0.1:18059;", rel_nginx_conf
 
     # 5. Service wiring and the external-database honesty stay
     # documented in caveats: loopback tap port, MySQL/MariaDB or
