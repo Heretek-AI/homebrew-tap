@@ -63,7 +63,15 @@ class Photoview < Formula
     ENV["REACT_APP_BUILD_VERSION"] = "v#{version}"
     ENV["npm_config_cache"] = (buildpath/"npm-cache").to_s
     cd "ui" do
-      system "npm", "ci", "--omit=dev", "--ignore-scripts"
+      # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
+      # tarball fetches and retry with backoff. Mitigation for registry
+      # egress flakes (fider/dasharr precedent), not a cure for runner
+      # DNS/outages. Flags verified against brew-bundled npm 11.x.
+      system "npm", "ci", "--omit=dev", "--ignore-scripts",
+             "--maxsockets", "1",
+             "--fetch-retries=5",
+             "--fetch-retry-mintimeout=20000",
+             "--fetch-retry-maxtimeout=120000"
       system "npm", "run", "build", "--", "--base=/"
     end
     pkgshare.install "ui/dist"

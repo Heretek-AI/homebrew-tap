@@ -91,6 +91,8 @@ class Phanpy < Formula
     ENV["PHANPY_CLIENT_NAME"] = "Phanpy"
     ENV["PHANPY_COMMIT_HASH"] = "d173716"
     ENV["PHANPY_COMMIT_TIME"] = "2026-11-30T09:38:05Z"
+    # npm fetch hardening (tap standard, see CONTRIBUTING.md) is applied
+    # to the `npm ci` below.
     # The upstream workflows build with CI set (which also disables
     # the sonda bundle visualizer); pin it so local bottle builds
     # match the published dist tree.
@@ -100,7 +102,11 @@ class Phanpy < Formula
     # site in dist/ (vite.config.js). `npm ci` installs the pinned
     # lockfile closure including the exifreader postinstall bundle
     # step; std_npm_args keeps the install sandbox-local.
-    system "npm", "ci", *std_npm_args(prefix: false)
+    system "npm", "ci", *std_npm_args(prefix: false),
+           "--maxsockets", "1",
+           "--fetch-retries=5",
+           "--fetch-retry-mintimeout=20000",
+           "--fetch-retry-maxtimeout=120000"
     system "npm", "run", "build"
     odie "static site index.html missing from vite build output" unless (buildpath/"dist/index.html").exist?
     odie "compose entry missing from vite build output" unless (buildpath/"dist/compose/index.html").exist?

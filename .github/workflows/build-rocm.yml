@@ -59,6 +59,8 @@ jobs:
       rocm_matrix: ${{ steps.plan.outputs.rocm_matrix }}
       rocm_non_empty: ${{ steps.plan.outputs.rocm_non_empty }}
       rocm_runtime: ${{ steps.plan.outputs.rocm_runtime }}
+      added_formulae: ${{ steps.plan.outputs.added_formulae }}
+      deleted_formulae: ${{ steps.plan.outputs.deleted_formulae }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,6 +178,8 @@ jobs:
           gems-hash: ${{ steps.set-up-homebrew.outputs.gems-hash }}
           free-disk-space: "true"
           cleanup-before: "false"
+          added-formulae: ${{ needs.plan.outputs.added_formulae }}
+          deleted-formulae: ${{ needs.plan.outputs.deleted_formulae }}
 
   bottles-rocm:
     name: ROCm bottle (${{ matrix.item.formula }})
@@ -243,3 +247,5 @@ jobs:
           gems-hash: ${{ steps.set-up-homebrew.outputs.gems-hash }}
           free-disk-space: "true"
           cleanup-before: "false"
+          added-formulae: ${{ needs.plan.outputs.added_formulae }}
+          deleted-formulae: ${{ needs.plan.outputs.deleted_formulae }}

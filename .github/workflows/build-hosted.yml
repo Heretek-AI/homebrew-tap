@@ -55,6 +55,8 @@ jobs:
       macos_non_empty: ${{ steps.plan.outputs.macos_non_empty }}
       linux_matrix: ${{ steps.plan.outputs.linux_matrix }}
       linux_non_empty: ${{ steps.plan.outputs.linux_non_empty }}
+      added_formulae: ${{ steps.plan.outputs.added_formulae }}
+      deleted_formulae: ${{ steps.plan.outputs.deleted_formulae }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,6 +79,9 @@ jobs:
             args=(--all)
           fi
 
+          # classify_changed_formulae.py writes added_formulae=/deleted_formulae=
+          # to GITHUB_OUTPUT on the base..HEAD path (empty for --all/--formulae);
+          # both classify calls emit the same raw sets, the last write wins.
           macos_json="$(python3 scripts/classify_changed_formulae.py --runner hosted-macos --format matrix "${args[@]}")"
           linux_json="$(python3 scripts/classify_changed_formulae.py --runner hosted-linux --format matrix "${args[@]}")"
 
@@ -146,6 +151,8 @@ jobs:
           rubygems-cache-prefix: macos-26
           gems-path: ${{ steps.set-up-homebrew.outputs.gems-path }}
           gems-hash: ${{ steps.set-up-homebrew.outputs.gems-hash }}
+          added-formulae: ${{ needs.plan.outputs.added_formulae }}
+          deleted-formulae: ${{ needs.plan.outputs.deleted_formulae }}
 
   bottles-linux:
     name: Linux bottle (${{ matrix.item.formula }})
@@ -205,3 +212,5 @@ jobs:
           rubygems-cache-prefix: ubuntu-latest
           gems-path: ${{ steps.set-up-homebrew.outputs.gems-path }}
           gems-hash: ${{ steps.set-up-homebrew.outputs.gems-hash }}
+          added-formulae: ${{ needs.plan.outputs.added_formulae }}
+          deleted-formulae: ${{ needs.plan.outputs.deleted_formulae }}

@@ -128,7 +128,15 @@ class Openregex < Formula
     # the built index.html at container start (default noindex,nofollow).
     ENV["ROBOTS_META"] = "noindex, nofollow"
     frontend_src.cd do
-      system "npm", "install", *std_npm_args(prefix: false)
+      # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
+      # tarball fetches and retry with backoff. Mitigation for registry
+      # egress flakes (fider/dasharr precedent), not a cure for runner
+      # DNS/outages. Flags verified against brew-bundled npm 11.x.
+      system "npm", "install", *std_npm_args(prefix: false),
+             "--maxsockets", "1",
+             "--fetch-retries=5",
+             "--fetch-retry-mintimeout=20000",
+             "--fetch-retry-maxtimeout=120000"
       system "npm", "run", "build"
     end
     frontend_dir = libexec/"frontend"

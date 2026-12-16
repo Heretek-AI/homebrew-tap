@@ -43,7 +43,15 @@ class Pgbackweb < Formula
     # sqlc Go bindings and the minified CSS/JS that are embedded into the
     # binary via //go:embed. Reproduce those two steps with the pinned
     # node/sqlc build dependencies instead of the upstream `task` runner.
-    system "npm", "install", *std_npm_args(prefix: false)
+    # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
+    # tarball fetches and retry with backoff. Mitigation for registry
+    # egress flakes (fider/dasharr precedent), not a cure for runner
+    # DNS/outages. Flags verified against brew-bundled npm 11.x.
+    system "npm", "install", *std_npm_args(prefix: false),
+           "--maxsockets", "1",
+           "--fetch-retries=5",
+           "--fetch-retry-mintimeout=20000",
+           "--fetch-retry-maxtimeout=120000"
     system "node", "./scripts/sqlc-prebuild.ts"
     system "sqlc", "generate"
     system "npm", "run", "tailwindcss", "--", "--minify",

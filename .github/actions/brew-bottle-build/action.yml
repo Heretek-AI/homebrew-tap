@@ -59,6 +59,20 @@ inputs:
     description: Run Tier 1/2 validate_bottle.py headless verification when keg is present
     required: false
     default: "true"
+  added-formulae:
+    description: >-
+      Comma-separated newly added formulae for this PR/ref range. Passed to
+      brew test-bot as --added-formulae so new formulae get the `brew audit
+      --new` tier (test_bot formulae.rb new_formula). Empty = no added tier.
+    required: false
+    default: ""
+  deleted-formulae:
+    description: >-
+      Comma-separated deleted formulae for this PR/ref range. Passed to
+      brew test-bot as --deleted-formulae so test-bot runs the `brew uses`
+      broken-dependents check for removals. Empty = no deleted check.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -179,6 +193,8 @@ runs:
         HOMEBREW_SCCACHE_PATH: ${{ steps.sccache-path.outputs.path }}
         HOMEBREW_DOCKER_REGISTRY_TOKEN: ${{ steps.registry.outputs.token }}
         TESTING_FORMULAE: ${{ inputs.formula }}
+        ADDED_FORMULAE: ${{ inputs.added-formulae }}
+        DELETED_FORMULAE: ${{ inputs.deleted-formulae }}
       run: |
         set -euo pipefail
         cd "${TAP_DIR}"
@@ -188,20 +204,60 @@ runs:
         # keg has no share/hickory-dns/named.toml, so Tier 2 failed).
         tap_slug="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
         tap_slug="${tap_slug/homebrew-/}"
-        qualified=""
-        IFS=',' read -ra names <<< "${TESTING_FORMULAE}"
-        for name in "${names[@]}"; do
-          if [[ -z "${name}" ]]; then
-            continue
+        qualify() {
+          local list="$1" result="" name
+          if [[ -z "${list}" ]]; then
+            printf '%s' "${result}"
+            return 0
           fi
-          case "${name}" in
-            */*) qualified+="${qualified:+,}${name}" ;;
-            *) qualified+="${qualified:+,}${tap_slug}/${name}" ;;
-          esac
-        done
+          IFS=',' read -ra parts <<< "${list}"
+          # macOS /bin/bash is 3.2: under set -u, "${parts[@]}" on an empty
+          # array is an unbound-variable error there (fixed in bash 4.4, so
+          # Linux runners never hit it). The ${parts[@]+...} expansion is
+          # safe on empty arrays in every bash version.
+          for name in "${parts[@]+"${parts[@]}"}"; do
+            if [[ -z "${name}" ]]; then
+              continue
+            fi
+            case "${name}" in
+              */*) result+="${result:+,}${name}" ;;
+              *) result+="${result:+,}${tap_slug}/${name}" ;;
+            esac
+          done
+          printf '%s' "${result}"
+        }
+        qualified="$(qualify "${TESTING_FORMULAE}")"
+        # --added-formulae/--deleted-formulae (brew test-bot --help;
+        # Library/Homebrew/test_bot/{test_runner,formulae,test}.rb):
+        # added names select the `brew audit --new` tier in formulae.rb
+        # (`new_formula = @added_formulae.include?(formula_name)`), deleted
+        # names select the `brew uses` broken-dependents check. Passing
+        # either flag disables test-bot's own packages-detect for the other
+        # list, but --testing-formulae is explicit here so only the
+        # intersected sets for the formulae actually being built are sent.
+        test_bot_args=(--only-formulae --testing-formulae="${qualified}")
+        added_qualified="$(qualify "${ADDED_FORMULAE}")"
+        if [[ -n "${added_qualified}" ]]; then
+          # Keep only added names that are part of this testing set.
+          keep_added=""
+          IFS=',' read -ra added_names <<< "${added_qualified}"
+          for candidate in "${added_names[@]+"${added_names[@]}"}"; do
+            case ",${qualified}," in
+              *",${candidate},"*)
+                keep_added+="${keep_added:+,}${candidate}"
+                ;;
+            esac
+          done
+          if [[ -n "${keep_added}" ]]; then
+            test_bot_args+=(--added-formulae="${keep_added}")
+          fi
+        fi
+        deleted_qualified="$(qualify "${DELETED_FORMULAE}")"
+        if [[ -n "${deleted_qualified}" ]]; then
+          test_bot_args+=(--deleted-formulae="${deleted_qualified}")
+        fi
         brew test-bot \
-          --only-formulae \
-          --testing-formulae="${qualified}" \
+          "${test_bot_args[@]}" \
           --root-url=https://ghcr.io/v2/heretek-ai/tap
 
     - name: Fail on skipped or failed formula

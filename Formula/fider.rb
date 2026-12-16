@@ -45,7 +45,16 @@ class Fider < Formula
 
   def install
     # --- UI + SSR (upstream Dockerfile ui-builder, Makefile targets) ---
-    system "npm", "ci", "--maxsockets", "1"
+    # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
+    # tarball fetches and retry with backoff. Mitigation for registry
+    # egress flakes (this formula's --maxsockets 1 is the precedent),
+    # not a cure for runner DNS/outages. Flags verified against
+    # brew-bundled npm 11.x.
+    system "npm", "ci",
+           "--maxsockets", "1",
+           "--fetch-retries=5",
+           "--fetch-retry-mintimeout=20000",
+           "--fetch-retry-maxtimeout=120000"
     system "npx", "lingui", "extract", "public/"
     system "npx", "lingui", "compile"
     ENV["NODE_ENV"] = "production"

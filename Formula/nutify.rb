@@ -111,7 +111,15 @@ class Nutify < Formula
     # --- Frontend (upstream frontend-builder stage) -------------------
     frontend_src = buildpath/"nutify/frontend/app"
     frontend_src.cd do
-      system "npm", "ci", "--no-audit", "--no-fund"
+      # npm fetch hardening (tap standard, see CONTRIBUTING.md): serialize
+      # tarball fetches and retry with backoff. Mitigation for registry
+      # egress flakes (fider/dasharr precedent), not a cure for runner
+      # DNS/outages. Flags verified against brew-bundled npm 11.x.
+      system "npm", "ci", "--no-audit", "--no-fund",
+             "--maxsockets", "1",
+             "--fetch-retries=5",
+             "--fetch-retry-mintimeout=20000",
+             "--fetch-retry-maxtimeout=120000"
       system "npm", "run", "build"
     end
     frontend_dist = libexec/"frontend/app/dist"
