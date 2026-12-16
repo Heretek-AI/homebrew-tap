@@ -1716,6 +1716,22 @@
           "--help"
         ]
       }
+    },
+    "surfsense": {
+      "binaries": [
+        "bin/surfsense"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/surfsense",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/surfsense",
+          "--help"
+        ]
+      }
     }
   }
 }

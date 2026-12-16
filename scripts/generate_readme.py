@@ -513,6 +513,9 @@ def port_registry_table(registry: dict) -> str:
         )
         rows.append((port, name, service.get("executable", ""), host, notes))
 
+    reserved = registry.get("reserved_range", [18000, 18099])
+    reserved_low, reserved_high = int(reserved[0]), int(reserved[1])
+
     reserved = registry.get("reserved_range") or [18000, 18099]
     reserved_lo, reserved_hi = int(reserved[0]), int(reserved[1])
 

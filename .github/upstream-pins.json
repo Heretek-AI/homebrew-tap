@@ -4050,6 +4050,44 @@
           "reason": "PHP web application; no Vulkan backend upstream"
         }
       }
+    },
+    "surfsense": {
+      "formula": "surfsense",
+      "remote": "https://github.com/MODSetter/SurfSense.git",
+      "repo": "MODSetter/SurfSense",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 180,
+      "formula_sha256": "18404267534cdb792457e2f5f251e30f1db054b1feca5d77b1a7a8eda486474b",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v2.4.0",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "SurfSense v2.4.0 Linux release ships CPU/Vulkan model runtimes only; no CUDA backend is packaged upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Linux x86_64 release resources only; macOS Metal not packaged by this tap formula"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "SurfSense v2.4.0 ships no ROCm backend"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Default CPU variant already includes the release's optional Vulkan ggml backend; no separate variant is built"
+        }
+      }
     }
   }
 }

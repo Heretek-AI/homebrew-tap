@@ -1122,6 +1122,18 @@
       ],
       "libraries": [],
       "note": "PHP/nginx resource scheduling web application built from the pinned v8.0.0 source tarball with composer install --no-dev (vendor tree staged under libexec/app; upstream publishes no release assets). Text keg: bin/librebooking is a self-locating shell launcher that supervises nginx + php-fpm and materializes a mutable app tree (config, tpl_c, cache, uploads) under var/librebooking/app on first start. Standalone relocation (relocate_librebooking in pkg/build-standalone.sh) rewrites the baked php/php-fpm/nginx paths to php/php-fpm/nginx from PATH and the var default to <package>/var/librebooking; set LIBREBOOKING_VAR to a stable path such as /opt/librebooking/var/librebooking so tap updates do not orphan data. Host must provide PHP 8.4 or 8.5 with ctype, curl, fileinfo, intl, json, ldap, mbstring, mysqli, openssl, pdo, pdo_mysql, tokenizer and xml, nginx, and an external MySQL >= 8.0 / MariaDB >= 10.6 server (database and credentials never bundled); upstream is tested on Apache, the rendered nginx config replicates the shipped .htaccess semantics. Default bind 127.0.0.1:18157 (LIBREBOOKING_HOST/LIBREBOOKING_PORT)."
+    },
+    "surfsense": {
+      "formula": "surfsense",
+      "repo": "MODSetter/SurfSense",
+      "version": "2.4.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/surfsense"
+      ],
+      "libraries": [],
+      "note": "Local-first single-user AI document research app (MODSetter/SurfSense v2.4.0, Apache-2.0): headless Node supervisor from the pinned source tarball plus the frozen Python backend, built SPA, bundled embedding/Docling/Silero/Kokoro models and CPU/Vulkan llama.cpp/sd.cpp/audio.cpp/opencode runtimes repacked from the pinned official Linux SurfSense.deb release (~1.1 GB compressed, ~2.3 GB extracted; Electron/GTK not included). Source patch selects packaged:true for the frozen backend layout; text launcher (bin/surfsense -> libexec/surfsense) self-locates libexec resources; standalone relocation (relocate_surfsense in pkg/build-standalone.sh) rewrites SURFSENSE_NODE/SURFSENSE_CADDY to PATH node/caddy and SURFSENSE_VAR_DEFAULT to <package>/var/surfsense (SURFSENSE_VAR overrides; LXCs should set a stable path outside the versioned package). Host must provide Node 24.x (launcher refuses other majors), Caddy 2.6+, libgomp1, OpenSSL 3 libssl.so.3/libcrypto.so.3 and libvulkan1; the builder inventories and $ORIGIN-rewrites every ELF (337 ELFs including the frozen backend's _internal libs and the model runtimes), and the validator scans all extracted ELFs. Defaults to loopback 127.0.0.1:18142 plain HTTP via a generated Caddyfile (upstream Docker 4929->80); private mode-0600 SURFSENSE_ENV_FILE supplies optional SURFSENSE_LOCAL_SECRET, SURFSENSE_PASSWORD and SURFSENSE_ALLOWED_HOSTS; first browser visit sets the single app password unless SURFSENSE_PASSWORD is preset. State is SQLite + files under SURFSENSE_VAR/data (no external PostgreSQL/Redis); upstream's internal-TLS/domain low-port modes are rejected, front with own TLS proxy. Optional Office/LibreOffice pack and non-default models download on first use; no ROCm/CUDA."
     }
   }
 }

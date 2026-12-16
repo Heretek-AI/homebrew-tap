@@ -4183,6 +4183,59 @@ relocate_librebooking() {
 }
 relocate_librebooking
 
+# Surfsense standalone relocation. The Homebrew keg is the repacked official
+# Linux release (frozen Python backend, bundled models, CPU/Vulkan model
+# runtimes, built SPA) plus the upstream headless Node supervisor and a
+# self-locating text launcher (bin/surfsense -> libexec/surfsense). Only three
+# baked absolute assignments need rewriting for a standalone host:
+#   * SURFSENSE_NODE: the keg's node@24 opt-bin path -> "node" from PATH
+#     (the host must provide Node 24.x; the launcher refuses other majors).
+#   * SURFSENSE_CADDY: the keg's caddy opt-bin path -> "caddy" from PATH.
+#   * SURFSENSE_VAR_DEFAULT: the keg var path -> <package>/var/surfsense
+#     derived from the launcher's own real location (SURFSENSE_VAR still
+#     overrides it; LXCs should pin a stable path outside the versioned
+#     package).
+# The launcher already derives libexec/surfsense-src and
+# libexec/surfsense-resources from readlink -f of its own path, so no
+# resource path needs rewriting; the builder inventories and $ORIGIN-rewrites
+# every ELF in the package (including the frozen backend's _internal shared
+# libraries and the model runtimes) and the validator scans every extracted
+# ELF. The rewrites run whenever the launcher exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with openregex/galaxy patterns).
+relocate_surfsense() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/surfsense"
+  [[ -f "$launcher" ]] || return 0
+  # Normalize symlinked parents before editing: `cp -a` staging preserves an
+  # absolute `libexec` (or launcher) symlink verbatim, and `sed -i` through it
+  # would rewrite the caller's original launcher instead of the staged copy.
+  if [[ -L "$keg/libexec" ]]; then
+    local resolved_libexec
+    resolved_libexec="$(readlink -f -- "$keg/libexec")"
+    rm -f -- "$keg/libexec"
+    mkdir -p -- "$keg/libexec"
+    cp -a -- "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  if [[ -L "$launcher" ]]; then
+    local resolved_launcher
+    resolved_launcher="$(readlink -f -- "$launcher")"
+    rm -f -- "$launcher"
+    cp -a -- "$resolved_launcher" "$launcher"
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  else
+    chmod u+w -- "$launcher" 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^SURFSENSE_NODE=.*|SURFSENSE_NODE="node"|' \
+    -e 's|^SURFSENSE_CADDY=.*|SURFSENSE_CADDY="caddy"|' \
+    -e 's|^SURFSENSE_VAR_DEFAULT=.*|SURFSENSE_VAR_DEFAULT="${SURFSENSE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/surfsense}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/caddy/state paths)\n' "$launcher"
+}
+relocate_surfsense
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0

@@ -607,6 +607,12 @@
       "executable": "librebooking",
       "configurable": true,
       "notes": "Set with LIBREBOOKING_HOST=127.0.0.1 LIBREBOOKING_PORT=18157 in the service environment (launcher defaults); the launcher renders an nginx config (docroot is the project root, upstream requires the public URL to include /Web/) serving the mutable app tree materialized at var/librebooking/app, with php-fpm on a unix socket under var/librebooking/run/php-fpm.sock (not a tap-facing port). Upstream is tested on Apache >= 2.4 (nginx is the documented-possible equivalent, not upstream-tested) with an external MySQL >= 8.0 / MariaDB >= 10.6 database, which is not bundled. Port 18157 is the wave54c assigned tap-facing port for this leaf (the prior draft's 18055 was claimed by open lampa/lightrag branches before this branch's push; reserved range expanded to 18199 to cover the assigned 181xx block)."
+    },
+    "surfsense": {
+      "port": 18142,
+      "executable": "surfsense",
+      "configurable": true,
+      "notes": "Set with SURFSENSE_HOST=127.0.0.1 SURFSENSE_PORT=18142 in the service environment or private mode-0600 env file (launcher defaults; the launcher renders the upstream Caddyfile plain listener as http://HOST:PORT and rejects the upstream privileged :80/:443 TLS modes). Upstream Docker publishes port 4929 -> container :80 (SURFSENSE_BIND default 0.0.0.0). Wave54 assigned port 18142 (reserved range extended to 18000-18199). Local SQLite data lives under SURFSENSE_VAR/data; no external PostgreSQL/Redis is required in v2.4.0."
     }
   }
 }

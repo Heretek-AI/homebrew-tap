@@ -8094,6 +8094,147 @@ class TestPackagesJson(unittest.TestCase):
             self.assertTrue((stage / "bin" / "m3u-editor").is_symlink())
             self.assertEqual((stage / "bin" / "m3u-editor").resolve(), launcher)
 
+    def test_surfsense_standalone_registration_and_port(self):
+        # SurfSense v2.4.0 is a local-first, single-user AI document app:
+        # upstream ships a single-container headless stack plus an official
+        # Linux desktop .deb that carries the frozen backend, built SPA,
+        # bundled models and CPU/Vulkan model runtimes. The formula repacks
+        # those resources and runs the upstream headless Node supervisor
+        # from the pinned source tarball; the standalone package rewrites the
+        # baked node/caddy/var paths. Port 18142 is the wave54 assignment.
+        formula = (REPO_ROOT / "Formula" / "surfsense.rb").read_text(encoding="utf-8")
+        self.assertIn(
+            'url "https://github.com/MODSetter/SurfSense/archive/refs/tags/v2.4.0.tar.gz"',
+            formula,
+        )
+        self.assertIn(
+            'sha256 "9c7945e8ce5d42ce8e860b0dd8d2369fb7ce4da82dc951a80935e838827ed3e3"',
+            formula,
+        )
+        self.assertIn(
+            'url "https://github.com/MODSetter/SurfSense/releases/download/v2.4.0/SurfSense.deb"',
+            formula,
+        )
+        self.assertIn(
+            'sha256 "afb148ef55d3e69ef3626841d06669bb895efdc3f573218f609baf2e4360c837"',
+            formula,
+        )
+        self.assertIn('license "Apache-2.0"', formula)
+        for dep in (
+            'depends_on "caddy"',
+            'depends_on "node@24"',
+            'depends_on "openssl@3"',
+            'depends_on "vulkan-loader"',
+            "depends_on arch: :x86_64",
+            "depends_on :linux",
+        ):
+            self.assertIn(dep, formula)
+        self.assertIn('libexec/"surfsense-src"', formula)
+        self.assertIn('libexec/"surfsense-resources"', formula)
+        self.assertIn("packaged: true", formula)
+        self.assertIn("SURFSENSE_LOCAL_CADDYFILE", formula)
+        self.assertIn("SURFSENSE_LOCAL_PUBLIC_PORT", formula)
+        # Caddy treats site-address hosts as matchers; loopback binding needs
+        # an explicit bind directive in the rendered Caddyfile.
+        self.assertIn("bind ${caddy_bind}", formula)
+        self.assertIn("127.0.0.1:18142", formula)
+        self.assertIn("SURFSENSE_LOCAL_SECRET", formula)
+        self.assertIn("SURFSENSE_PASSWORD", formula)
+        self.assertIn("SQLite", formula)
+        self.assertIn("libgomp", formula)
+        self.assertIn("libvulkan1", formula)
+        self.assertIn("desktop window are not included", formula)
+        self.assertIn("plain HTTP", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["surfsense"]
+        self.assertEqual(entry["formula"], "surfsense")
+        self.assertEqual(entry["repo"], "MODSetter/SurfSense")
+        self.assertEqual(entry["version"], "2.4.0")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/surfsense"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("relocate_surfsense", entry["note"])
+        self.assertIn("127.0.0.1:18142", entry["note"])
+        self.assertIn("SURFSENSE_LOCAL_SECRET", entry["note"])
+        self.assertIn("libgomp1", entry["note"])
+        self.assertIn("libvulkan1", entry["note"])
+        self.assertIn("SQLite", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["surfsense"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["surfsense"]["binaries"], ["bin/surfsense"])
+        self.assertEqual(
+            specs["formulas"]["surfsense"]["cpu"]["version_cmd"],
+            ["bin/surfsense", "--version"],
+        )
+        self.assertEqual(
+            specs["formulas"]["surfsense"]["cpu"]["help_cmd"],
+            ["bin/surfsense", "--help"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["surfsense"]["port"]), 18142)
+        self.assertIn(
+            18142, range(*[ports["reserved_range"][0], ports["reserved_range"][1] + 1])
+        )
+        self.assertEqual(
+            [
+                name
+                for name, svc in ports["services"].items()
+                if int(svc["port"]) == 18142
+            ],
+            ["surfsense"],
+        )
+        service = re.search(r'SURFSENSE_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18142)
+        launcher_default = re.search(r"SURFSENSE_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18142)
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("- surfsense", workflow)
+        self.assertIn("|surfsense) script_only=1", workflow)
+        self.assertIn("for dep in openssl@3 vulkan-loader; do", workflow)
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "surfsense" ]', composite)
+        self.assertIn("for dep in openssl@3 vulkan-loader; do", composite)
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_surfsense()", builder)
+        self.assertIn("SURFSENSE_NODE=", builder)
+        self.assertIn("SURFSENSE_CADDY=", builder)
+        self.assertIn("SURFSENSE_VAR_DEFAULT=", builder)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        stump = readme.index("\n### stump\n")
+        surfsense = readme.index("\n### surfsense\n")
+        taggarr = readme.index("\n### taggarr\n")
+        self.assertLess(stump, surfsense)
+        self.assertLess(surfsense, taggarr)
+        section = readme[surfsense:taggarr]
+        self.assertIn("MODSetter/SurfSense", section)
+        self.assertIn("18142", section)
+
+
 
 
 
@@ -13308,6 +13449,110 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # bin/koito relative symlink survives the build.
             link = out / "extracted" / "bin" / "koito"
             self.assertTrue(link.is_symlink())
+
+    def test_relocate_surfsense_nondefault_prefix(self):
+        # A /opt/brew-built keg still relocates: node and caddy resolve from
+        # PATH and the var default becomes <package>/var/surfsense
+        # (SURFSENSE_VAR still overrides). The launcher self-locates its
+        # source/resources trees, so the three baked assignments are the only
+        # paths relocated.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "surfsense"
+            tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "surfsense").write_text(
+                "#!/usr/bin/env bash\n"
+                'SURFSENSE_VERSION="2.4.0"\n'
+                'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
+                'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n',
+                encoding="utf-8",
+            )
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "surfsense",
+                    "--version",
+                    "2.4.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "surfsense").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('SURFSENSE_NODE="node"', extracted)
+            self.assertIn('SURFSENSE_CADDY="caddy"', extracted)
+            self.assertIn(
+                'SURFSENSE_VAR_DEFAULT="${SURFSENSE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/surfsense}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_relocate_surfsense_symlinked_libexec(self):
+        # If <prefix>/libexec is an absolute symlink, normalization must
+        # materialize the staged parent before sed edits the launcher, so the
+        # caller's original is untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "surfsense"
+            tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'SURFSENSE_VERSION="2.4.0"\n'
+                'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
+                'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n'
+            )
+            (real_libexec / "surfsense").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "surfsense",
+                    "--version",
+                    "2.4.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "surfsense").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('SURFSENSE_NODE="node"', extracted)
+            self.assertIn('SURFSENSE_CADDY="caddy"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(
+                (real_libexec / "surfsense").read_text(encoding="utf-8"), original
+            )
+
 
 
 
