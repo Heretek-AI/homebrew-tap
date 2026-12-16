@@ -189,7 +189,7 @@ class Redmine < Formula
         (no command) or `server`
             run pending migrations, then start the Puma web server
             in production on REDMINE_HOST:REDMINE_PORT
-            (default 127.0.0.1:18043)
+            (default 127.0.0.1:18052)
         migrate
             run `rails db:migrate` and exit
         <rails command>
@@ -309,7 +309,7 @@ class Redmine < Formula
           "$REDMINE_BUNDLE" exec rails db:migrate
           exec "$REDMINE_BUNDLE" exec rails server -e production \
             -b "${REDMINE_HOST:-127.0.0.1}" \
-            -p "${REDMINE_PORT:-18043}" "$@"
+            -p "${REDMINE_PORT:-18052}" "$@"
           ;;
         migrate)
           shift
@@ -430,7 +430,7 @@ class Redmine < Formula
       ERB — restart the service after editing). Rails' own log/
       and tmp/ stay in the app tree and are ephemeral.
 
-      Port/bind: the brew service binds 127.0.0.1:18043
+      Port/bind: the brew service binds 127.0.0.1:18052
       (REDMINE_HOST/REDMINE_PORT in the service environment;
       upstream's rails-server default is 0.0.0.0:3000). Front it
       with your own TLS reverse proxy for non-loopback use; TLS
@@ -456,7 +456,7 @@ class Redmine < Formula
     environment_variables PATH:         std_service_path_env,
                           REDMINE_HOME: var/"redmine",
                           REDMINE_HOST: "127.0.0.1",
-                          REDMINE_PORT: "18043"
+                          REDMINE_PORT: "18052"
     log_path var/"log/redmine.log"
     error_log_path var/"log/redmine.log"
   end
@@ -538,12 +538,12 @@ class Redmine < Formula
     assert_match "chmod 600", caveats
     assert_match "0644", caveats
     assert_match "redmine migrate", caveats
-    assert_match "127.0.0.1:18043", caveats
+    assert_match "127.0.0.1:18052", caveats
     assert_match "secret_key_base", caveats
     generated = OS.mac? ? service.to_plist : service.to_systemd_unit
     refute_match(/SECRET_KEY_BASE|DATABASE_URL/, generated)
     assert_match "REDMINE_HOME", generated
-    assert_match "18043", generated
+    assert_match "18052", generated
 
     # 3. Build Metadata
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
