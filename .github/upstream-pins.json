@@ -69,7 +69,7 @@
       "branch": "master",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "27f99e70ccbd50a368d4d6ed0c3b27e68eee4f84e698982ce473e788416fa1b7",
+      "formula_sha256": "db894d6398e5b812507e0a22cb82ad0780ac2f30263a493ce2f9ffbd58f911c6",
       "variants": {
         "cpu": {
           "status": "enabled",

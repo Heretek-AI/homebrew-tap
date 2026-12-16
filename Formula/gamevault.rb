@@ -540,11 +540,9 @@ class Gamevault < Formula
 
       Two upstream defaults phone home on first start: the Web UI
       downloads its frontend bundle from GitHub into
-      #{var}/gamevault/config/frontend. WEB_UI_ENABLED=false does not
-      stop this GitHub contact, so the server is not offline by that
-      setting alone (block outbound GitHub access instead), and
-      analytics reporting is enabled by default (set
-      ANALYTICS_ENABLED=false to opt out).
+      #{var}/gamevault/config/frontend (set WEB_UI_ENABLED=false for
+      an offline, API-only server), and analytics reporting is
+      enabled by default (set ANALYTICS_ENABLED=false to opt out).
       A pristine upstream sample environment installs at
       #{pkgshare}/.dev.env (its ./.local volume paths are dev-only;
       the launcher's var/ defaults above are the packaged ones).
