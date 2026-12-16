@@ -589,7 +589,22 @@
       "cpu": {
         "required_libs": []
       }
+    },
+    "rybbit": {
+      "binaries": [
+        "bin/rybbit"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/rybbit",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/rybbit",
+          "--help"
+        ]
+      }
     }
-
   }
 }

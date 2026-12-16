@@ -318,6 +318,18 @@
       ],
       "libraries": [],
       "note": "Tiny zero-dependency Go HTTP server serving themeable, localized HTTP error pages (templates embedded in the binary; HTML/JSON/XML/plain-text by path extension, Accept, or X-Code header) plus the upstream static-page generator, built from the pinned v4.2.8 source tarball mirroring upstream's Dockerfile (go generate -skip readme ./..., then both ./cmd/error-pages and ./cmd/builder with the version stamped via -X .../internal/appmeta.version). The builder is installed as error-pages-builder (upstream's bare `builder` name is too generic for a shared PATH); it renders every built-in template into an existing --out directory. No database, config file, or server-side state; host loader path must resolve the Go binary's system libraries. The brew service binds 127.0.0.1:18043 via HTTP_ADDR/HTTP_PORT (upstream default 0.0.0.0:8080; next free sequential tap-facing port after taggarr 18042 PR #208, before kanidm 18044 on main); upstream's default mode returns HTTP 200 with the rendered error body for proxy interception, and SEND_SAME_HTTP_CODE=true makes a direct backend return the rendered status code. For the standalone package run bin/error-pages with HTTP_ADDR/HTTP_PORT in the shell for a non-default bind; front public use with a TLS reverse proxy."
+    },
+    "rybbit": {
+      "formula": "rybbit",
+      "repo": "rybbit-io/rybbit",
+      "version": "2.10.0",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/rybbit"
+      ],
+      "libraries": [],
+      "note": "Privacy-friendly analytics platform (Node monorepo: Fastify backend + Next.js standalone client) built from the pinned 2.10.0 source tarball mirroring the upstream Dockerfiles (pnpm frozen installs, build:server tsc + analytics bundle, pnpm deploy --legacy --prod backend tree, build:client standalone staged with .next/static and public/; backend listen patched 0.0.0.0:3001 -> 127.0.0.1:18037; Puppeteer Chromium download skipped). Text launcher (bin/rybbit -> libexec/rybbit) supervises backend + client + embedded nginx frontend on 127.0.0.1:18035 (openregex pattern; /api/* and /.well-known/* proxy to the internal backend, the rest to the internal client, mirroring upstream Caddy routing), rewrites the built-in NEXT_PUBLIC_BACKEND_URL placeholder to BASE_URL on first start (cal-com pattern, one-shot), and provides a migrate subcommand (drizzle-kit). Standalone relocation (relocate_rybbit in pkg/build-standalone.sh) rewrites the baked keg node/nginx paths to PATH node/nginx and the var default to <package>/var/rybbit; the host must provide Node 24 (launcher refuses other majors) and nginx, plus the three external datastores upstream requires: ClickHouse 26.3.x over HTTP with access management enabled for the connecting user (no Linux Homebrew formula exists), PostgreSQL 17, and Redis 8 with requirepass/appendonly/noeviction. Required env (BETTER_AUTH_SECRET, BASE_URL, CLICKHOUSE_HOST/PASSWORD, POSTGRES_USER/PASSWORD, REDIS_PASSWORD) is supplied via the shell, never bundled; run ./bin/rybbit migrate once before first start and after upgrades, then RYBBIT_HOST=127.0.0.1 RYBBIT_PORT=18035 ./bin/rybbit; put a TLS reverse proxy in front for public use."
     }
   }
 }

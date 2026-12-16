@@ -170,6 +170,7 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | [`project-maya`](#project-maya) | [mw00/project-maya](https://github.com/mw00/project-maya) | Tiered MoE engine for GLM-5.3-Flash, Qwen-3.8, DeepSeek-V4.1 & MiniMax | Linux + macOS, ROCm/CUDA/Metal |
 | [`rocm-runtime`](#rocm-runtime) | [ROCm/TheRock](https://github.com/ROCm/TheRock) | Shared AMD ROCm runtime libraries for GPU inference engines | Linux x86_64, ROCm runtime |
 | [`rtorrent`](#rtorrent) | [rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | Ncurses BitTorrent client based on libtorrent-rakshasa | Linux + macOS, CPU |
+| [`rybbit`](#rybbit) | [rybbit.com](https://rybbit.com) | Open-source, privacy-friendly alternative to Google Analytics | Linux, CPU |
 | [`stump`](#stump) | [stumpapp/stump](https://github.com/stumpapp/stump) | Comics, manga and digital book server with OPDS support | Linux + macOS, CPU |
 | [`taggarr`](#taggarr) | [BassHous3/taggarr](https://github.com/BassHous3/taggarr) | Scan media libraries and tag shows by dub language in Sonarr | Linux + macOS, CPU |
 | [`whishper`](#whishper) | [pluja/anysub](https://github.com/pluja/anysub) | Turn audio and video into subtitles with an easy web UI | Linux x86_64, CPU |
