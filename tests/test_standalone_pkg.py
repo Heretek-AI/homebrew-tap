@@ -6290,7 +6290,7 @@ class TestPackagesJson(unittest.TestCase):
         # Non-script-only: gerbera must not be added to the script-only
         # lists (its libexec/gerbera.real is a real ELF that the
         # validator must inspect with full RPATH/DT_NEEDED checks).
-        self.assertNotRegex(workflow, r"\|gerbera(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertNotRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])gerbera(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
         self.assertNotIn('PACKAGE}" = "gerbera"', workflow)
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("| [`gerbera`](#gerbera) |", readme)
