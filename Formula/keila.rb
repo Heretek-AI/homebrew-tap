@@ -159,7 +159,20 @@ class Keila < Formula
 
       KEILA_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
       KEILA_APP="$KEILA_LIBEXEC/keila-app"
-      KEILA_VAR="$(cd "$KEILA_LIBEXEC/.." && pwd -P)/var/keila"
+      # Package root for var/: a Homebrew keg is
+      # <prefix>/Cellar/keila/<version>/libexec, so the prefix (home of
+      # var/) is three levels above the keg root; in the flat
+      # standalone layout libexec sits directly under the package
+      # root. Ascend three levels only when the keg's grandparent is
+      # really a Cellar directory, so uploads and the cookie never
+      # land (or vanish) inside the versioned keg.
+      KEILA_KEG_ROOT="$(cd "$KEILA_LIBEXEC/.." && pwd -P)"
+      if [ "$(basename -- "$(dirname -- "$(dirname -- "$KEILA_KEG_ROOT")")")" = "Cellar" ]; then
+        KEILA_PACKAGE_ROOT="$(cd "$KEILA_KEG_ROOT/../../.." && pwd -P)"
+      else
+        KEILA_PACKAGE_ROOT="$KEILA_KEG_ROOT"
+      fi
+      KEILA_VAR="$KEILA_PACKAGE_ROOT/var/keila"
       mkdir -p "$KEILA_VAR/uploads" || true
       # Direct starts must not fall back to upstream's ./uploads
       # default: the cd below would resolve it inside the versioned

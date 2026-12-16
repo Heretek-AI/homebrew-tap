@@ -191,7 +191,9 @@ class TestKeilaRuntime(unittest.TestCase):
             )
             launcher.chmod(0o755)
             self.assertEqual(
-                subprocess.run([str(launcher), "--help"], capture_output=True).returncode,
+                subprocess.run(
+                    [str(launcher), "--help"], capture_output=True
+                ).returncode,
                 0,
             )
             self.assertEqual(
@@ -201,6 +203,62 @@ class TestKeilaRuntime(unittest.TestCase):
                 0,
             )
             self.assertFalse((root / "var").exists())
+
+    def test_keg_layout_var_is_prefix_var_not_keg_var(self) -> None:
+        # Regression (macOS+Linux bottle failure, run 49714468147):
+        # in a real Homebrew keg the launcher lives at
+        # Cellar/keila/<ver>/libexec/keila, so libexec/../var is the
+        # versioned keg (Cellar/keila/<ver>/var) -- read-only in bottle
+        # installs ("mkdir: .../Cellar/keila/0.40.2/var: Operation not
+        # permitted" / "Permission denied") and wiped on upgrade. The
+        # var root must be <prefix>/var/keila (three levels above the
+        # keg), while the flat standalone layout (libexec directly
+        # under the package root, covered by the other tests) keeps
+        # <package>/var/keila.
+        with tempfile.TemporaryDirectory() as td:
+            prefix = Path(td)
+            keg = prefix / "Cellar" / "keila" / FORMULA_VERSION
+            libexec = keg / "libexec"
+            app = libexec / "keila-app"
+            (app / "bin").mkdir(parents=True)
+            stub = app / "bin" / "keila"
+            stub.write_text(
+                '#!/usr/bin/env bash\nprintf "args=%s cwd=%s ucd=%s cookie=%s\\n" "$*" "$PWD" "${USER_CONTENT_DIR:-}" "${ERLANG_COOKIE:-}"\n',
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            launcher = libexec / "keila"
+            launcher.write_text(
+                heredoc("EOS").replace("__VERSION__", FORMULA_VERSION),
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            keg_bin = keg / "bin"
+            keg_bin.mkdir()
+            (keg_bin / "keila").symlink_to(launcher)
+            res = subprocess.run(
+                [str(keg_bin / "keila"), "start"],
+                capture_output=True,
+                text=True,
+                cwd=td,
+                env={
+                    k: v
+                    for k, v in __import__("os").environ.items()
+                    if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE")
+                },
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(
+                self._field(res.stdout, "ucd"),
+                str(prefix / "var" / "keila" / "uploads"),
+            )
+            cookie_file = prefix / "var" / "keila" / ".erlang.cookie"
+            self.assertEqual(
+                cookie_file.read_text(encoding="utf-8").strip(),
+                self._field(res.stdout, "cookie"),
+            )
+            self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
+            self.assertFalse((keg / "var").exists())
 
     def test_formula_documents_required_env_and_migrate_step(self) -> None:
         formula = FORMULA.read_text(encoding="utf-8")
