@@ -102,7 +102,7 @@ class Pgbackweb < Formula
     <<~EOS
       PG Back Web stores its own data in PostgreSQL and shells out to
       versioned psql/pg_dump clients at the hardcoded Debian paths
-      /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-18,
+      /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-19,
       upstream internal/integration/postgres/postgres.go). There is no
       PATH or environment lookup: installing Homebrew's postgresql or
       postgresql@<major> formulae does NOT satisfy this, because their
@@ -172,6 +172,9 @@ class Pgbackweb < Formula
       safe to source.
         export PBW_POSTGRES_CONN_STRING='postgresql://user:pass@host:5432/pgbackweb?sslmode=disable'
         goose -dir #{pkgshare}/migrations postgres "$PBW_POSTGRES_CONN_STRING" up
+      Re-run this command after every upgrade: new releases may ship
+      additional migrations (v0.6.2 adds PostgreSQL 19 support), and
+      the service never migrates on its own.
 
       Remote restores shell out to wget and unzip, which are declared
       runtime dependencies of this formula. Reset a forgotten password
@@ -221,6 +224,11 @@ class Pgbackweb < Formula
     # (single-quoted) instead of assuming the service env file is sourced.
     assert_match "export PBW_POSTGRES_CONN_STRING='", caveats
     assert_match "export PBW_ENCRYPTION_KEY='", caveats
+    # v0.6.2 supports PostgreSQL 19: caveats must name the expanded
+    # 13-19 client range and tell existing installs to rerun migrations
+    # after upgrading (the service never migrates on its own).
+    assert_match "13-19", caveats
+    assert_match "Re-run this command after every upgrade", caveats
     output = shell_output("#{bin}/pgbackweb 2>&1", 1)
     assert_match "PBW_ENCRYPTION_KEY", output
     assert_match "PBW_POSTGRES_CONN_STRING", output
