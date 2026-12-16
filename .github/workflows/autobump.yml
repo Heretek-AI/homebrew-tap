@@ -91,8 +91,10 @@ jobs:
           # rocm-runtime and cuda-runtime pin several tarballs and SHA256s in
           # one formula. Multi-asset formulae with paired binary assets are
           # handled by the per-formula updater job below. Bundle formulae
-          # (stremio-service, track bundle_release) also run through that
-          # updater: brew bump rewrites Formula/*.rb without refreshing
+          # (stremio-service, track bundle_release), gufo (release tag with
+          # upstream-pins/pkg sync) and gufo-ds41 (extension release tag plus
+          # the flake.lock-pinned Gufo commit) also run through that updater:
+          # brew bump rewrites Formula/*.rb without refreshing
           # formula_sha256 in .github/upstream-pins.json, which fails the
           # pin_sync check in Lint and Test.
           # Portable: macOS /bin/bash is 3.2 (no mapfile), so build arrays
@@ -103,7 +105,7 @@ jobs:
           done < <(
             find "${tap_dir}/Formula" -maxdepth 1 -name '*.rb' -printf '%f\n' \
               | sed 's/\.rb$//' \
-              | grep -vxE 'rocm-runtime|cuda-runtime|basalt|colibri|hipfire|infr|magnitude|stable-diffusion-cpp|stremio-service|uzu|zinc' \
+              | grep -vxE 'rocm-runtime|cuda-runtime|basalt|colibri|gufo|gufo-ds41|hipfire|infr|magnitude|stable-diffusion-cpp|stremio-service|uzu|zinc' \
               | sort \
               | sed "s#^#${TAP_NAME}/#"
           )

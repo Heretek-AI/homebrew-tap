@@ -143,8 +143,8 @@
       "remote": "https://github.com/gufo-org/gufo.git",
       "repo": "gufo-org/gufo",
       "branch": "main",
-      "track": "commit",
-      "formula_sha256": "8386bee3f995d6f51d7f4616be3694db70b22bf41041ec490df1d8f188211ada",
+      "track": "release",
+      "formula_sha256": "132557641331b829c46f9aa4b99a3934973d36e785998a9405333143577201b1",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -177,7 +177,8 @@
           "reason": "Gufo CMake rejects non-gfx1151 target; host CPU build is test harness only"
         }
       },
-      "timeout_minutes": 120
+      "timeout_minutes": 120,
+      "autobump": "release"
     },
     "gufo-ds41": {
       "formula": "gufo-ds41",
@@ -185,7 +186,7 @@
       "repo": "franzmoca/ds41-gufo-extension",
       "branch": "main",
       "track": "release",
-      "formula_sha256": "ef383cf9ef30499873ee3a528e4085eaae7ab1b063b020c88ad842b8bad881d5",
+      "formula_sha256": "5852d96314e4fa7faa9934af47c068da5f68ba14d12d2973e3776e9c703824bb",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -218,7 +219,8 @@
           "reason": "Requires AMD gfx1151 APU architecture"
         }
       },
-      "timeout_minutes": 120
+      "timeout_minutes": 120,
+      "autobump": "release_lock"
     },
     "hickory-dns": {
       "formula": "hickory-dns",

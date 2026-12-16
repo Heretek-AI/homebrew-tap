@@ -199,8 +199,8 @@ The catalog is alphabetical. Each subsection lists the upstream project, purpose
 | `crawlab` | `crawlab` (`crawlab server`) | None |
 | `fider` | `fider` (server; `fider migrate`, `fider ping`) | None |
 | `gamevault` | `gamevault` | None |
-| `gufo` | `gufo`, `gufo-server`; `gufo-kernel-bench` when built; with `--with-tools`: `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, `gufo-simple-chat` | `--with-tools`, `--with-znver4` |
-| `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; `gufo-ds41-kernel-bench` when built; with `--with-tools`: `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, `gufo-ds41-simple-chat` | `--with-tools`, `--with-znver4` |
+| `gufo` | `gufo`, `gufo-server`; with `--with-tools`: `gufo-kernel-bench`, `gufo-tune-hipblaslt` | `--with-tools`, `--with-znver4`, `--with-npu` |
+| `gufo-ds41` | `gufo-ds41`, `gufo-ds41-server`; with `--with-tools`: `gufo-ds41-kernel-bench`, `gufo-ds41-tune-hipblaslt` | `--with-tools`, `--with-znver4`, `--with-npu` |
 | `hipfire` | `hipfire`; the daemon stays at `libexec/bin/daemon` | `--with-gfx1100`, `--with-gfx1201`, `--with-gfx906` |
 | `hickory-dns` | `hickory-dns` | None |
 | `kanidm` | `kanidmd`, `kanidm`, `kanidm_ssh_authorizedkeys_direct` | None |
@@ -380,17 +380,19 @@ Volumes (`config`, `files`, `media`, `logs`, `db`, `plugins`, `savefiles`) live 
 **Purpose:** Pure C11/C++20/HIP multimodal inference engine for AMD Strix Halo, with an OpenAI/Anthropic/Ollama-compatible server mode.
 **Platforms/backends:** Linux only; ROCm `gfx1151`.
 **Options:**
-- `--with-tools` installs `gufo-bench-q8-1`, `gufo-tune-hipblaslt`, `gufo-verify-gemma4`, `gufo-verify-vae`, and `gufo-simple-chat`.
-- `--with-znver4` compiles host code for `-march=znver4` plus AVX-512 instead of the default `-march=znver5`.
+- `--with-tools` installs `gufo-kernel-bench` and `gufo-tune-hipblaslt`.
+- `--with-znver4` is accepted for CI/ledger compatibility; Gufo v0.40.0 no longer pins a `znver5` host ISA, so the formula applies the znver4 override only on older upstream trees that still set `GUFO_MARCH_FLAG`.
+- `--with-npu` requires Xilinx XRT at build time and fails if no XRT installation is found.
 
 ```bash
+gufo --version
 gufo --help
-gufo version
-gufo info
-gufo serve --host 127.0.0.1 --port 18001
+gufo probe
+gufo serve llm --model /path/to/model.gguf --host 127.0.0.1 --port 18001
 ```
 
 Models are stored under `~/.cache/gufo/models` by default; override with `GUFO_MODELS_DIR` or `--model-dir`.
+The brew service runs `gufo serve llm` on `127.0.0.1:18001` and requires a GGUF at `$(brew --prefix)/var/gufo/model.gguf` (place or symlink one before `brew services start gufo`).
 
 ### gufo-ds41
 
@@ -398,16 +400,17 @@ Models are stored under `~/.cache/gufo/models` by default; override with `GUFO_M
 **Purpose:** Upstream Gufo compiled with the DeepSeek-V4.1-Flash (763B) Strix Halo source extension, supporting resident and SSD-streamed expert execution, DSpark speculative decoding, and Engram tables. Replaces the deprecated `gufo-franzmoca` fork.
 **Platforms/backends:** Linux only; ROCm `gfx1151`. The upstream binary is installed as `gufo-ds41`, not `gufo`.
 **Options:**
-- `--with-tools` installs `gufo-ds41-bench-q8-1`, `gufo-ds41-tune-hipblaslt`, and `gufo-ds41-simple-chat`.
-- `--with-znver4` compiles host code for `-march=znver4` plus AVX-512 instead of the default `-march=znver5`.
+- `--with-tools` installs `gufo-ds41-kernel-bench` and `gufo-ds41-tune-hipblaslt`.
+- `--with-znver4` is accepted for CI/ledger compatibility; the flake-pinned Gufo revision no longer pins a `znver5` host ISA, so the formula applies the znver4 override only on older upstream trees that still set `GUFO_MARCH_FLAG`.
+- `--with-npu` requires Xilinx XRT at build time and fails if no XRT installation is found.
 
 ```bash
 gufo-ds41 --help
 gufo-ds41 --version
-gufo-ds41 serve --host 127.0.0.1 --port 18003
+gufo-ds41 serve llm --model /path/to/model.gguf --stream-experts --host 127.0.0.1 --port 18003
 ```
 
-`gufo-ds41` and `gufo` can be installed side-by-side without binary collisions.
+`gufo-ds41` has no brew service block; start it manually with the command above. It installs alongside `gufo` without binary collisions.
 
 ### hipfire
 
@@ -1041,12 +1044,12 @@ brew heretek recommend   # exact install commands for the detected GPU
 ```bash
 # Gufo family
 gufo --help
-gufo info
-gufo serve --host 127.0.0.1 --port 18001
+gufo --version
+gufo serve llm --model /path/to/model.gguf --host 127.0.0.1 --port 18001
 
 gufo-ds41 --help
 gufo-ds41 --version
-gufo-ds41 serve --host 127.0.0.1 --port 18003
+gufo-ds41 serve llm --model /path/to/model.gguf --stream-experts --host 127.0.0.1 --port 18003
 
 # Kyojin multi-engine server
 kyojin-serve --help
@@ -1093,15 +1096,14 @@ Only the formulae below declare a `service` block. Start a service with `brew se
 
 | Formula | Service executable | Default endpoint | Notes |
 | :--- | :--- | :--- | :--- |
-| `gufo` | `gufo serve` | `127.0.0.1:18001` | Logs to `$(brew --prefix)/var/log/gufo.log` |
-| `gufo-ds41` | `gufo-ds41 serve` | `127.0.0.1:18003` | Logs to `$(brew --prefix)/var/log/gufo-ds41.log` |
+| `gufo` | `gufo serve llm` | `127.0.0.1:18001` | Requires a GGUF at `$(brew --prefix)/var/gufo/model.gguf`; logs to `$(brew --prefix)/var/log/gufo.log` |
 | `hipfire` | `hipfire serve 127.0.0.1:18011 --no-prewarm` | `127.0.0.1:18011` | Loads the configured default model on demand; port uses the positional bind |
 | `kyojin` | `kyojin-serve qwen` | `127.0.0.1:18010` | Starts the Qwen engine by default |
 | `project-maya` | `maya-cli --host 127.0.0.1 --port 18005` | `127.0.0.1:18005` | Host and port set in the service block |
 | `hickory-dns` | `hickory-dns -c <etc>/hickory-dns/named.toml -z var/hickory-dns` | `127.0.0.1:18053` | Loopback forwarder from the editable `etc/hickory-dns/named.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/hickory-dns.log` |
 | `kanidm` | `kanidmd server -c <etc>/kanidm/server.toml` | `127.0.0.1:18044` | Identity server from the editable `etc/kanidm/server.toml` (pristine sample in `pkgshare`); logs to `$(brew --prefix)/var/log/kanidm.log` |
 
-`libosmos` and `nib` have no service block and must be launched manually.
+`gufo-ds41`, `libosmos` and `nib` have no service block and must be launched manually.
 
 ```bash
 brew services list
@@ -1123,8 +1125,7 @@ The table between the generated markers is maintained from the registry.
 <!-- BEGIN GENERATED: port-registry -->
 | Formula | Service executable | Default endpoint | Notes |
 | :--- | :--- | :--- | :--- |
-| [`gufo`](#gufo) | `gufo serve` | `127.0.0.1:18001` | Set with --host 127.0.0.1 --port 18001 in the service block. Upstream default is 8080. |
-| [`gufo-ds41`](#gufo-ds41) | `gufo-ds41 serve` | `127.0.0.1:18003` | Set with --host 127.0.0.1 --port 18003 in the service block. Replaces gufo-franzmoca. Upstream default is 8080. |
+| [`gufo`](#gufo) | `gufo serve llm` | `127.0.0.1:18001` | Set with --host 127.0.0.1 --port 18001 in the service block; the service requires a model at var/gufo/model.gguf (place or symlink a GGUF there first). Upstream default is 8080. |
 | [`project-maya`](#project-maya) | `maya-cli` | `127.0.0.1:18005` | Set with --host 127.0.0.1 --port 18005 in the service block. maya-server upstream default is 8080. |
 | [`kyojin`](#kyojin) | `kyojin-serve qwen` | `127.0.0.1:18010` | Set with --host 127.0.0.1 --port 18010 in the service block; the service starts the qwen engine. Upstream default is 8000. |
 | [`hipfire`](#hipfire) | `hipfire serve` | `127.0.0.1:18011` | Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435. |
