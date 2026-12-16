@@ -2087,6 +2087,91 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
+    def test_relocate_mermaid_symlinked_libexec(self):
+        # CodeRabbit #185: if <prefix>/libexec is an absolute symlink,
+        # `cp -a` staging preserves it and relocation's `sed -i` would
+        # edit the caller's original launcher through the link instead
+        # of the staged copy. Relocation must normalize the symlinked
+        # parent first (openregex/gamevault parity): the staged copy
+        # is edited, the original is not.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            real_libexec = tmp / "real-libexec"
+            real_libexec.mkdir()
+            tool = prefix / "bin" / "mermaid-live-editor"
+            tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec").symlink_to(real_libexec, target_is_directory=True)
+            original = (
+                "#!/usr/bin/env bash\n"
+                'MERMAID_LIVE_EDITOR_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="/opt/brew/var/mermaid-live-editor"\n'
+            )
+            (real_libexec / "mermaid-live-editor").write_text(original, encoding="utf-8")
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "mermaid-live-editor",
+                 "--version", "2.0.67.20261210152954-gitccd5ad2",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "mermaid-live-editor").read_text(encoding="utf-8")
+            self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', extracted)
+            self.assertIn(
+                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="${MERMAID_LIVE_EDITOR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mermaid-live-editor}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(
+                (real_libexec / "mermaid-live-editor").read_text(encoding="utf-8"), original
+            )
+
+    def test_relocate_mermaid_symlinked_launcher_materialized(self):
+        # Parity with openregex/gamevault: a symlinked
+        # libexec/mermaid-live-editor launcher is replaced by a
+        # private copy before the sed edit, so only the staged copy
+        # is relocated and the original is not modified.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "mermaid-live-editor"
+            tool.write_text("#!/bin/sh\necho m\n", encoding="utf-8")
+            tool.chmod(0o755)
+            real_launcher = tmp / "real-mermaid-live-editor"
+            original = (
+                "#!/usr/bin/env bash\n"
+                'MERMAID_LIVE_EDITOR_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="/opt/brew/var/mermaid-live-editor"\n'
+            )
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "libexec" / "mermaid-live-editor").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                ["bash", str(BUILD), "--package", "mermaid-live-editor",
+                 "--version", "2.0.67.20261210152954-gitccd5ad2",
+                 "--input-dir", str(prefix), "--out-dir", str(out), "--script-only"]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "mermaid-live-editor").read_text(encoding="utf-8")
+            self.assertIn('MERMAID_LIVE_EDITOR_NGINX="nginx"', extracted)
+            self.assertIn(
+                'MERMAID_LIVE_EDITOR_VAR_DEFAULT="${MERMAID_LIVE_EDITOR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mermaid-live-editor}"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            # The caller's original launcher must be untouched.
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
+
     def test_relocate_nutify_nondefault_prefix(self):
         # ETCwV/ETCv9 parity: a /opt/brew-built keg still relocates --
         # python3.13 and the nut tools resolve from PATH, the paths
@@ -2208,7 +2293,6 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "nutify").read_text(encoding="utf-8"), original
             )
-
     def test_relocate_kyojin_nondefault_prefix(self):
         # ETCwV: relocate_kyojin must not gate on the literal default
         # prefix either; a /opt/brew-built keg still relocates.
