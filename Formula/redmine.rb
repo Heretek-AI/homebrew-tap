@@ -15,12 +15,33 @@ class Redmine < Formula
     root_url "https://ghcr.io/v2/heretek-ai/tap"
   end
 
+  # Build-only toolchain for the native gems in the production bundle
+  # (none of it is needed at runtime):
+  #   * commonmarker 2.x compiles a Rust extension whose rb-sys build
+  #     script runs bindgen, which needs libclang from the keg-only
+  #     llvm formula. cargo/rustc come from the keg-only rust formula:
+  #     without it on PATH rb-sys rustup-installs a toolchain during
+  #     `bundle install`, a network fetch bottles must not depend on.
+  #   * nokogiri builds its packaged libxml2/libxslt from .tar.xz
+  #     archives and mini_portile2 shells out to xzcat from the
+  #     keg-only xz formula.
+  # Declaring them (instead of relying on whatever the builder image
+  # happens to carry) puts their bin dirs on the build PATH, so the
+  # bundle install is hermetic and identical on Linux and macOS. Both
+  # hosted bottle failures of PR #230 traced here: macOS died with
+  # "MiniPortile#xzcat_exe': xzcat not found" and Linux with "Unable
+  # to find libclang" from bindgen in commonmarker's rb-sys.
+  depends_on "llvm" => :build
+  depends_on "rust" => :build
+  depends_on "xz" => :build
+
   # The pg gem links libpq when it builds from source (the precompiled
   # linux gem bundles its own libpq copy); declare it runtime-side so
   # the bottle builders install it and its pg_config is on hand during
   # `bundle install` instead of only on developer machines that happen
   # to have libpq linked already.
   depends_on "libpq"
+
   # The packaged gems are built for ruby@3.4 (the keg-only 3.4 line;
   # Redmine 7.0.4 accepts Ruby >= 3.2, < 4.1, and 3.4 keeps the native
   # gem ABI off the moving default `ruby`). The launcher refuses any
@@ -74,6 +95,10 @@ class Redmine < Formula
     # pg_config lives in the keg-only libpq bin; prepend it so a
     # from-source pg build finds the packaged libpq (see above).
     ENV.prepend_path "PATH", (formula_opt_bin("libpq")/"pg_config").dirname.to_s
+    # bindgen (commonmarker's rb-sys build script) locates libclang
+    # only through LIBCLANG_PATH; llvm is keg-only, so its lib dir is
+    # not on the default library search path.
+    ENV["LIBCLANG_PATH"] = formula_opt_lib("llvm").to_s
 
     # Gemfile adapter scan (see class comment): production PostgreSQL
     # must be in place before bundler evaluates the Gemfile. These
