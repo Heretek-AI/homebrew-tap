@@ -1391,6 +1391,22 @@
           "--help"
         ]
       }
+    },
+    "glass-keep": {
+      "binaries": [
+        "bin/glass-keep"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/glass-keep",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/glass-keep",
+          "--help"
+        ]
+      }
     }
   }
 }

@@ -5933,6 +5933,107 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("dryrun", entry["note"])
         self.assertIn("python3.13", entry["note"])
 
+    def test_glass_keep_standalone_registration_and_pinned_source(self):
+        # Glass Keep builds the pinned v1.0.22 source tarball mirroring
+        # the upstream Dockerfile builder stage (npm ci/build/prune) and
+        # applies two documented packaging patches to server/index.js:
+        # API_HOST loopback default and fail-closed JWT_SECRET. The
+        # standalone registry entry must match the pin, the launcher
+        # binary, loopback port 18065 and relocation, and the publish job
+        # must build it --script-only (launcher is a shell script over
+        # Node/ELF payloads under libexec).
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("glass-keep", data["packages"])
+        entry = data["packages"]["glass-keep"]
+        formula = (REPO_ROOT / "Formula" / "glass-keep.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "glass-keep")
+        self.assertEqual(entry["repo"], "nikunjsingh93/react-glass-keep")
+        self.assertEqual(entry["binaries"], ["bin/glass-keep"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["glass-keep"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["glass-keep"]["formula"])
+        self.assertEqual(pins["packages"]["glass-keep"]["track"], "release")
+        self.assertEqual(pins["packages"]["glass-keep"]["branch"], "main")
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/nikunjsingh93/react-glass-keep/'
+            r'archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "glass-keep formula URL tag not found")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        self.assertEqual(entry["version"], "1.0.22")
+        self.assertIn(
+            'sha256 "38a14b45f0f61de6c2e9de2ce01daf7918ba35023e8fa70ac4cdb9efc791d5da"',
+            formula,
+        )
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn("depends_on :linux", formula)
+        # Documented packaging patches and security caveats.
+        self.assertIn('const HOST = process.env.API_HOST || "127.0.0.1";', formula)
+        self.assertIn("app.listen(PORT, HOST, () => {", formula)
+        self.assertIn("JWT_SECRET is required", formula)
+        self.assertIn("dev-secret-please-change", formula)
+        self.assertIn("LLAMA_SERVER_BIN", formula)
+        self.assertIn("glass-keep.env", formula)
+        # Port agreement across registry, launcher default, service env
+        # and caveats, unique in the registry.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["glass-keep"]["port"]), 18065)
+        self.assertIn('GLASS_KEEP_PORT="${API_PORT:-18065}"', formula)
+        service = re.search(r'API_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18065)
+        self.assertIn('API_HOST: "127.0.0.1"', formula)
+        self.assertIn("127.0.0.1:18065", formula)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18065
+        }
+        self.assertEqual(claimed, {"glass-keep": 18065})
+        # --script-only list in the composite action + workflow case list,
+        # workflow choice option, and standalone relocation.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "glass-keep" ]', composite)
+        self.assertIn(
+            "# mermaid-live-editor, inbox-zero, claper and glass-keep", composite
+        )
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- glass-keep", workflow)
+        self.assertIn("glass-keep) script_only=1 ;;", workflow)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_glass_keep()", builder)
+        self.assertIn("GLASS_KEEP_NODE=", builder)
+        self.assertIn("GLASS_KEEP_VAR_DEFAULT=", builder)
+        # README manual section sits alphabetically after gamevault and
+        # before gufo and documents the loopback port and patches.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`glass-keep`](#glass-keep) |", readme)
+        gamevault = readme.index("\n### gamevault\n")
+        glass = readme.index("\n### glass-keep\n")
+        gufo = readme.index("\n### gufo\n")
+        self.assertLess(gamevault, glass)
+        self.assertLess(glass, gufo)
+        section = readme[glass:gufo]
+        self.assertIn(
+            "[nikunjsingh93/react-glass-keep](https://github.com/nikunjsingh93/react-glass-keep)",
+            section,
+        )
+        self.assertIn("18065", section)
+        self.assertIn("API_HOST", section)
+        self.assertIn("JWT_SECRET", section)
+
+
 
 
 

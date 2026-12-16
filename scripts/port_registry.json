@@ -487,6 +487,12 @@
       "executable": "ory-dockertest",
       "configurable": false,
       "notes": "Reserved only: upstream ory/dockertest v4.0.1 is a Go integration-test library (no daemon, upstream CLI or listening socket), so nothing listens on 18132. The tap helper `ory-dockertest` (version/path/doctor/verify; not an upstream executable) runs on demand against the pinned module source under share/ory-dockertest/module and requires an operator-supplied Go >= 1.25.5 toolchain and Docker daemon (Docker-in-LXC needs nesting; docker socket access is root-equivalent). 18132 is this wave's assigned tap port (outside the original 18000-18099 sequential range, which is extended to 18199)."
+    },
+    "glass-keep": {
+      "port": 18065,
+      "executable": "glass-keep",
+      "configurable": true,
+      "notes": "Set with API_HOST=127.0.0.1 API_PORT=18065 in the service environment (launcher defaults match). Upstream v1.0.22 hardcodes app.listen(PORT, \"0.0.0.0\") with no host knob and falls back to the shipped dev-secret JWT default, so Formula/glass-keep.rb applies two minimal documented build-time patches: API_HOST (default 127.0.0.1) selects the listen address, and JWT_SECRET fails closed unless set (never seeded by the formula; supplied via glass-keep.env). Upstream Docker default is 0.0.0.0:8080. 18065 is the next free sequential tap-facing port in the live census at push time (2026-12-16): main holds through 18057 inbox-zero (18053 hickory-dns, 18054 photoview, 18055 lightrag, 18056 overtalkerr, 18057 inbox-zero), and open PR branches claim 18058 immich-power-tools, 18059 mantisbt, 18060 timetracker, 18061 notifuse, 18062 tryton, 18063 vaultls and 18064 lampa; no live registry claims 18065."
     }
   }
 }

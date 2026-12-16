@@ -1,5 +1,22 @@
 # Glass Keep packaging assessment — BLOCKER (no formula)
 
+> **Update (2026-12-16, wave54):** The previous-wave blocker below was
+> superseded by a packaging decision that implements the two minimal
+> source patches it identified as missing, rather than leaving issue 343
+> unimplemented: `Formula/glass-keep.rb` applies a documented build-time
+> patch to `server/index.js` so `API_HOST` (default `127.0.0.1`) selects
+> the listen address instead of the hardcoded `0.0.0.0`, and removes the
+> silent `"dev-secret-please-change"` JWT fallback so startup fails
+> closed unless `JWT_SECRET` is set. The LXC installer keeps the LXC
+> secret/probe/rollback contract and consumes the published standalone
+> package. `llama-server` remains unbundled (note features work; AI
+> questions report guidance until `LLAMA_SERVER_BIN` is set), and the
+> standalone keg carries Node 24 requirements, mode-0700 SQLite state
+> under `var/glass-keep`, and port `18065` (the next free live-census
+> sequential tap port; the prior port 18055 census is historical). The
+> assessment body below is preserved as the evidence record for why
+> those patches and caveats are required.
+
 Request: Heretek-AI/ProxmoxVE issue 343, "[Upstream request] Glass Keep"
 (synced from community-scripts/ProxmoxVE discussion 8249 by @djafrika,
 2 upvotes). The synced issue names no website or source repository and

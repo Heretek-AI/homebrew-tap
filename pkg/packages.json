@@ -860,6 +860,18 @@
       ],
       "libraries": [],
       "note": "Upstream ory/dockertest v4.0.1 is a Go integration-test library (Apache-2.0), not a daemon or CLI: no listening socket (tap port 18132 is reserved-only in scripts/port_registry.json, configurable: false) and no brew service. The package ships the pinned upstream module source with its vendored dependencies under share/ory-dockertest/module plus a tap-generated POSIX-sh helper bin/ory-dockertest (version/path/doctor/verify; not an upstream CLI). The helper is self-locating with no baked Homebrew-prefix paths, so no standalone relocation helper is needed. Using the library requires an operator-supplied Go toolchain >= 1.25.5 and a reachable Docker daemon (Docker-in-LXC needs nesting; docker socket access is root-equivalent). `verify` compile-checks the vendored module offline with GOPROXY=off go test -mod=vendor -run '^$'; consuming projects still resolve their own dependencies through Go's module proxy unless they vendor/cache them."
+    },
+    "glass-keep": {
+      "formula": "glass-keep",
+      "repo": "nikunjsingh93/react-glass-keep",
+      "version": "1.0.22",
+      "arch": "linux-x86_64",
+      "rpath_mode": "origin",
+      "binaries": [
+        "bin/glass-keep"
+      ],
+      "libraries": [],
+      "note": "Self-hosted Google Keep alternative (Vite/React web UI + Express + better-sqlite3 SQLite API) built from the pinned v1.0.22 source tarball mirroring the upstream Dockerfile builder stage (npm ci with tap fetch hardening, npm run build, npm prune --omit=dev; production node_modules under libexec/node_modules, better-sqlite3 linux-x64 prebuilt addon only). Text launcher (bin/glass-keep -> libexec/glass-keep) with baked keg node path; standalone relocation (relocate_glass_keep in pkg/build-standalone.sh) rewrites GLASS_KEEP_NODE to PATH node and GLASS_KEEP_VAR_DEFAULT to <package>/var/glass-keep, and the launcher self-locates libexec/server and libexec/dist from its own real path. Two documented build-time source patches in server/index.js: API_HOST (default 127.0.0.1) selects the listen address instead of upstream's hardcoded 0.0.0.0, and JWT_SECRET fails closed when unset/empty instead of using upstream's shipped dev secret. Requires Node 24.x on PATH (better-sqlite3 prebuild ABI; launcher enforces major 24), operator-supplied JWT_SECRET (>=16 chars, never seeded) and fresh-database INITIAL_ADMIN_USERNAME/INITIAL_ADMIN_PASSWORD (12-72 bytes, never seeded); SQLite state (notes.db, WAL/SHM sidecars) defaults under <package>/var/glass-keep, mode 0700. Defaults to loopback 127.0.0.1:18065 (API_HOST/API_PORT overridable); no TLS listener, front with a reverse proxy. llama-server and the 533 MB first-use AI model are not bundled: note features work, AI questions report guidance until LLAMA_SERVER_BIN points at a compatible llama.cpp build. MIT licence."
     }
   }
 }

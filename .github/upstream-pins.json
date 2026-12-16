@@ -3290,6 +3290,44 @@
           "reason": "Go integration-test library; no Vulkan backend upstream"
         }
       }
+    },
+    "glass-keep": {
+      "formula": "glass-keep",
+      "remote": "https://github.com/nikunjsingh93/react-glass-keep.git",
+      "repo": "nikunjsingh93/react-glass-keep",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "9702bf781f434d34fb4ed57168193c2846feceb73d9f5b776a955145fcd39863",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.0.22",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

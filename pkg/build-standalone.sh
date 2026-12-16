@@ -771,6 +771,38 @@ relocate_jellyplex_watched() {
 }
 relocate_jellyplex_watched
 
+# Glass Keep standalone relocation. The Homebrew keg is the built Vite
+# dist/ + Express/better-sqlite3 server tree under libexec (with pruned
+# production node_modules) and a self-locating text launcher; two baked
+# absolute paths need rewriting for a standalone host:
+#   * GLASS_KEEP_NODE: the keg's node@24 opt-bin path -> "node" from
+#     PATH (the standalone host must provide Node 24: the packaged
+#     better-sqlite3 prebuild is built for the Node 24 major, and the
+#     launcher refuses any other major before starting; no Homebrew
+#     prefix).
+#   * GLASS_KEEP_VAR_DEFAULT: the keg var path -> <package>/var/
+#     glass-keep derived from the launcher's own real location
+#     (GLASS_KEEP_VAR still overrides it, like BLUESKY_PDS_VAR).
+# The launcher already derives libexec/server and libexec/dist from
+# readlink -f of its own path, so no libexec rewrite is needed; the
+# builder inventories and $ORIGIN-rewrites every ELF incl. the
+# better-sqlite3 prebuild and the optional production .node addons. The
+# rewrites run whenever the launcher exists, for kegs built under any
+# HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds/
+# cal-com/inbox-zero).
+relocate_glass_keep() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/glass-keep"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^GLASS_KEEP_NODE=.*|GLASS_KEEP_NODE="node"|' \
+    -e 's|^GLASS_KEEP_VAR_DEFAULT=.*|GLASS_KEEP_VAR_DEFAULT="${GLASS_KEEP_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/glass-keep}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone node/state paths)\n' "$launcher"
+}
+relocate_glass_keep
+
 relocate_openregex() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/openregex"
