@@ -897,6 +897,22 @@
         "required_libs": []
       }
     },
+    "minecraft-server": {
+      "binaries": [
+        "bin/minecraft-server"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/minecraft-server",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/minecraft-server",
+          "--help"
+        ]
+      }
+    },
     "mantisbt": {
       "binaries": [
         "bin/mantisbt"
@@ -971,22 +987,6 @@
         ]
       }
     },
-    "minecraft-server": {
-      "binaries": [
-        "bin/minecraft-server"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/minecraft-server",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/minecraft-server",
-          "--help"
-        ]
-      }
-    },
     "thirteen-footladder": {
       "binaries": [
         "bin/thirteen-footladder"
@@ -999,6 +999,24 @@
         ],
         "help_cmd": [
           "bin/thirteen-footladder",
+          "--help"
+        ]
+      }
+    },
+    "deepdetect": {
+      "binaries": [
+        "bin/deepdetect",
+        "bin/deepdetect-serve",
+        "bin/deepdetect-setup"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/deepdetect",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/deepdetect",
           "--help"
         ]
       }

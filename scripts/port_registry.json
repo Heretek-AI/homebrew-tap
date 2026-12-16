@@ -308,6 +308,12 @@
       "configurable": true,
       "notes": "Set with Readarr__Server__BindAddress=127.0.0.1 and Readarr__Server__Port=18153 in the service environment (launcher defaults match; environment values override config.xml). Upstream default binds * on port 8787. Assigned port 18153 by the wave worktree ledger (unique among registered services; main's 18055 is lightrag and 18056 is overtalkerr). Embedded SQLite databases live under var/bookshelf by default; PostgreSQL is optional and external via Readarr__Postgres__* variables (create readarr-main, readarr-log and readarr-cache beforehand; on multi-user hosts keep Readarr__Postgres__Password out of the brew-services env file, since Homebrew copies its values into the mode-0644 generated systemd user unit, and run bookshelf directly from a shell-sourced mode-600 env file instead, never storing the password in config.xml). Complete the first-run setup in the web UI immediately, enable authentication before any non-loopback use and front the loopback port with a TLS reverse proxy; a fresh install has no authentication method and accepts anonymous requests until one is set."
     },
+    "minecraft-server": {
+      "port": 18138,
+      "executable": "minecraft-server",
+      "configurable": true,
+      "notes": "Set server-ip=127.0.0.1 and server-port=18138 in the editable var/minecraft-server/server.properties (the pkgshare copy is the pristine packaged sample; the launcher seeds the editable copy on first run and the LXC installer pins it at /opt/minecraft-server/var/minecraft-server/server.properties); the launcher cds there and runs `java -jar share/minecraft-server/server.jar nogui`. Upstream's default is 0.0.0.0:25565. The Java Edition protocol has no TLS listener (plain TCP); query and RCON are disabled in the sample. Assigned port 18138 for ProxmoxVE issue #412; the tap reserved_range now covers 18000-18199 so wave54c-assigned ports validate alongside the earlier 180xx services."
+    },
     "mantisbt": {
       "port": 18059,
       "executable": "mantisbt",
@@ -338,17 +344,17 @@
       "configurable": true,
       "notes": "Set with --host 127.0.0.1 --port 18159 in the formula service block (crucible serve <checkpoint>; upstream default is 127.0.0.1:8790). The service expects the model checkpoint at var/crucible/model and sets CRUCIBLE_PLE_HOST=1; no model weights are bundled. The standalone ProxmoxVE installer uses its own crucible-serve systemd wrapper with CRUCIBLE_PORT (upstream default 8790) under /opt/crucible/current, where bin/crucible auto-discovers lib/libcrucible_*.so through the lib/crucible/ relative symlinks. Reassigned from 18065 to 18159 on 2026-12-16 to resolve the port collision with open PRs #273 artlite and #274 glass-keep, both of which claimed 18065; glass-keep keeps 18065 because its ProxmoxVE installer already targets that port, so crucible moves to 18159."
     },
-    "minecraft-server": {
-      "port": 18138,
-      "executable": "minecraft-server",
-      "configurable": true,
-      "notes": "Set server-ip=127.0.0.1 and server-port=18138 in the editable var/minecraft-server/server.properties (the pkgshare copy is the pristine packaged sample; the launcher seeds the editable copy on first run and the LXC installer pins it at /opt/minecraft-server/var/minecraft-server/server.properties); the launcher cds there and runs `java -jar share/minecraft-server/server.jar nogui`. Upstream's default is 0.0.0.0:25565. The Java Edition protocol has no TLS listener (plain TCP); query and RCON are disabled in the sample. Assigned port 18138 for ProxmoxVE issue #412; the tap reserved_range now covers 18000-18199 so wave54c-assigned ports validate alongside the earlier 180xx services."
-    },
     "thirteen-footladder": {
       "port": 18156,
       "executable": "thirteen-footladder",
       "configurable": true,
       "notes": "Set with THIRTEEN_FOOTLADDER_HOST=127.0.0.1 THIRTEEN_FOOTLADDER_PORT=18156 in the service environment (launcher defaults; gunicorn --bind 127.0.0.1:18156 portable:app, one worker). Upstream Docker default binds 0.0.0.0:5000. Python Flask app with CPython 3.13 wheels; unauthenticated arbitrary-URL fetcher and paywall-bypass proxy (Googlebot UA + Freedium/archive fallbacks), so keep loopback and front with TLS reverse proxy plus access control if exposed. Homebrew formula/package key is thirteen-footladder because formula class names cannot start with a digit; ProxmoxVE script slug remains 13-footladder. Port 18156 is the wave54c assigned reserved-range port (range extended to 18000-18199 for this wave)."
+    },
+    "deepdetect": {
+      "port": 18144,
+      "executable": "deepdetect-serve",
+      "configurable": true,
+      "notes": "Set with DEEPDETECT_HOST=127.0.0.1 DEEPDETECT_PORT=18144 in the service environment (launcher defaults). The service is a loopback HTTP facade over the official deepdetect-cpu Python wheel runtime: upstream v0.30.2 publishes no standalone Linux dede server binary (the C++ dede REST server is Docker-only, default localhost:8080) and the official wheel provides the embedded runtime plus the deepdetect CLI. First launch creates a Python 3.12 venv under var/deepdetect/cpu (pinned wheel SHA256 + PyTorch 2.12.1 CPU, network required). 18144 is the wave54c assigned port (reserved range extended to 18000-18199); front public use with a TLS reverse proxy."
     }
   }
 }

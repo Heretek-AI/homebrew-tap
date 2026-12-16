@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, thirteen-footladder)
+        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, error-pages, rybbit, inbox-zero, claper, icecast, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, thirteen-footladder)
         type: choice
         options:
           - libosmos
@@ -66,6 +66,7 @@ on:
           - linuxgsm
           - minecraft-server
           - thirteen-footladder
+          - deepdetect
         required: true
       version:
         description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
@@ -495,7 +496,7 @@ jobs:
           fi
           script_only=0
           case "${PACKAGE}" in
-            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|thirteen-footladder) script_only=1 ;;
+            kyojin|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|thirteen-footladder) script_only=1 ;;
           esac
           if [ "${script_only}" -eq 1 ]; then
             python3 pkg/validate-standalone.py --dir "${out}" \
@@ -527,6 +528,15 @@ jobs:
               case "${probe_output}" in
                 *"stump ${VERSION}"*) ;;
                 *) echo "::error::stump_server --version output '${probe_output}' does not name version ${VERSION}."; exit 1 ;;
+              esac
+              ;;
+            deepdetect)
+              probe_output="$(env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                DEEPDETECT_NO_BOOTSTRAP=1 "${smoke_dir}/bin/deepdetect" --version)"
+              printf '%s\n' "${probe_output}"
+              case "${probe_output}" in
+                *"deepdetect ${VERSION}"*) ;;
+                *) echo "::error::deepdetect --version output '${probe_output}' does not name version ${VERSION}."; exit 1 ;;
               esac
               ;;
             *)

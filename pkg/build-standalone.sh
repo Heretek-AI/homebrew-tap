@@ -416,6 +416,74 @@ relocate_inbox_zero() {
   printf 'relocated: %s (standalone PATH node)\n' "$launcher"
 }
 relocate_inbox_zero
+# DeepDetect standalone relocation. The Homebrew keg is a text-only
+# Python-wheel wrapper (libexec/{deepdetect-version,deepdetect-common.sh,
+# deepdetect-bootstrap,deepdetect-setup,deepdetect,deepdetect-serve,
+# deepdetect-httpd.py}) whose first-run venv lives under var/deepdetect.
+# On a standalone host the baked keg paths do not exist, so:
+#   * deepdetect-version's PYTHON/UV paths become bare python3.12/uv from
+#     PATH and the var root defaults to <package>/var/deepdetect derived
+#     from the version file's own real location (DEEPDETECT_VAR still
+#     overrides it via the ${DEEPDETECT_VAR:-...} expansion on the same
+#     line). DEEPDETECT_PACKAGE_ROOT is prepended for that derivation.
+#   * every absolute "<keg>/libexec/<helper>" reference in the wrappers
+#     (source/exec/argv) becomes a path derived from the invoking
+#     script's own readlink -f location, so bin/ symlinks resolve to the
+#     package's libexec directory.
+# No runtime is baked into the package: the first-run uv bootstrap under
+# var/deepdetect still downloads the pinned wheel + PyTorch CPU wheels.
+# Rewrites run whenever deepdetect-version exists, for kegs built under
+# any HOMEBREW_PREFIX (ETCwV/ETCv9 parity with kyojin/whishper).
+relocate_deepdetect() {
+  local keg="$STAGE_DIR"
+  local version_file="$keg/libexec/deepdetect-version"
+  [[ -f "$version_file" ]] || return 0
+  # Normalize a symlinked libexec parent before editing: `cp -a` staging
+  # preserves an absolute libexec symlink verbatim, so `sed -i` through it
+  # would rewrite the caller's source files instead of the staged copy.
+  # Materialize a private copy, keep it writable (0555 targets copy their
+  # read-only mode after the stage-wide writable pass), and preserve the
+  # containment check (openregex/dasharr/bookshelf parity).
+  local input_root resolved_libexec
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  if [[ -L "$keg/libexec" ]]; then
+    resolved_libexec="$(readlink -f -- "$keg/libexec" 2>/dev/null || true)"
+    [[ -n "$resolved_libexec" && -e "$resolved_libexec" ]] ||
+      die "dangling symlink: $keg/libexec -> $(readlink -- "$keg/libexec")"
+    case "$resolved_libexec" in
+    "$keg" | "$keg"/* | "$input_root" | "$input_root"/*) ;;
+    *) die "symlink escapes staged package: $keg/libexec -> $(readlink -- "$keg/libexec")" ;;
+    esac
+    rm -f -- "$keg/libexec"
+    mkdir -p "$keg/libexec"
+    cp -a "$resolved_libexec"/. "$keg/libexec"/
+    find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+  fi
+  # shellcheck disable=SC2016 # $(...)/${...} must reach the file literally
+  sed -i \
+    -e '1i DEEPDETECT_PACKAGE_ROOT="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"' \
+    -e 's|^DEEPDETECT_PYTHON=.*|DEEPDETECT_PYTHON="python3.12"|' \
+    -e 's|^DEEPDETECT_UV=.*|DEEPDETECT_UV="uv"|' \
+    -e 's|^DEEPDETECT_VAR_ROOT=.*|DEEPDETECT_VAR_ROOT="${DEEPDETECT_VAR:-$DEEPDETECT_PACKAGE_ROOT/var/deepdetect}"|' \
+    "$version_file"
+  printf 'relocated: %s (standalone Python/uv/state paths)\n' "$version_file"
+  local wrapper
+  for wrapper in \
+    deepdetect-common.sh \
+    deepdetect-bootstrap \
+    deepdetect-setup \
+    deepdetect \
+    deepdetect-serve; do
+    if [[ -f "$keg/libexec/$wrapper" ]]; then
+      # shellcheck disable=SC2016 # literal sed replacement with nested quoting
+      sed -i -E \
+        -e 's|"[^"]*/libexec/([A-Za-z0-9._-]+)"|"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/\1"|g' \
+        "$keg/libexec/$wrapper"
+    fi
+  done
+  printf 'relocated: deepdetect wrappers under %s use package-relative helper paths\n' "$keg/libexec"
+}
+relocate_deepdetect
 # OpenRegex standalone relocation. The keg carries the staged backend/
 # worker-python/libs Python sources, the uv.lock-pinned wheels under
 # libexec/site-packages, the built frontend under libexec/frontend, and a
