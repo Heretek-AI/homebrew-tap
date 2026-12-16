@@ -4034,7 +4034,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('[ "${PACKAGE}" = "diskover-ce" ]', composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("- diskover-ce", workflow)
-        self.assertIn("|diskover-ce) script_only=1 ;;", workflow)
+        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])diskover\-ce(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_diskover_ce\s*$")
         func = re.search(r"(?ms)^relocate_diskover_ce\(\) \{.*?^\}", builder)
