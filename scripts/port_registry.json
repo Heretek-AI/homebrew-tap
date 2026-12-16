@@ -535,6 +535,12 @@
       "executable": "sillytavern",
       "configurable": true,
       "notes": "Set in the seeded editable config (listen: true, listenAddress.ipv4: 127.0.0.1, port: 18134, basicAuthMode: true with generated basicAuthUser admin credentials; the pkgshare copy is the seed template and default-config.yaml is the pristine upstream sample); the launcher seeds the editable copy on first run, mode 600, and passes --configPath/--dataRoot. Upstream Docker default is all interfaces on port 8000 with basicAuthMode false. Front public/LAN use with your own TLS reverse proxy (the server has no TLS listener enabled). Port 18134 is the assigned wave54c tap-facing port for issue #417; reserved_range is widened to 18000-18199 to cover the 181xx wave allocations."
+    },
+    "hypermind": {
+      "port": 18137,
+      "executable": "hypermind",
+      "configurable": true,
+      "notes": "Set with HOST=127.0.0.1 PORT=18137 in the service environment (launcher defaults match). The formula applies a minimal packaging patch to src/web/server.js so the Express listener honours HOST and defaults to loopback; upstream's app.listen(PORT) has no host knob and otherwise binds all interfaces. Upstream Docker default is 0.0.0.0:3000. Stateless Node 24 service: no database, accounts, or operator secrets; the P2P node identity is generated in memory per start and counts reset on restart. Front with a TLS reverse proxy. 18137 is this wave's assigned tap port (the reserved range is extended to 18199 for the parallel 181xx assignments)."
     }
   }
 }

@@ -834,6 +834,33 @@ relocate_glass_keep() {
 }
 relocate_glass_keep
 
+# Hypermind standalone relocation. The Homebrew keg is the upstream
+# Node.js/Express app tree under libexec/app plus a self-locating text
+# launcher; only one baked absolute path needs rewriting for a
+# standalone host:
+#   * HYPERMIND_NODE: the keg's node opt-bin path
+#     (formula_opt_bin("node@24")/"node") -> "node" from PATH (the
+#     standalone host must provide Node 24.x: the packaged sodium-native
+#     and udx-native prebuilds are shipped for the build node, and the
+#     launcher refuses any other major before starting; no Homebrew
+#     prefix).
+# The launcher already derives libexec/app from readlink -f of its own
+# path, so no libexec rewrite is needed; the builder inventories and
+# $ORIGIN-rewrites every ELF in the package (including the prebuilt
+# node_modules/*/prebuilds/linux-x64/*.node addons). The rewrite runs
+# whenever the launcher exists, for kegs built under any HOMEBREW_PREFIX
+# (ETCwV/ETCv9 parity with kyojin/whishper/bluesky-pds/cal-com).
+relocate_hypermind() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/hypermind"
+  [[ -f "$launcher" ]] || return 0
+  sed -i \
+    -e 's|^HYPERMIND_NODE=.*|HYPERMIND_NODE="node"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH node)\n' "$launcher"
+}
+relocate_hypermind
+
 relocate_openregex() {
   local keg="$STAGE_DIR"
   local launcher="$keg/libexec/openregex"

@@ -1520,6 +1520,22 @@
           "--help"
         ]
       }
+    },
+    "hypermind": {
+      "binaries": [
+        "bin/hypermind"
+      ],
+      "cpu": {
+        "required_libs": [],
+        "version_cmd": [
+          "bin/hypermind",
+          "--version"
+        ],
+        "help_cmd": [
+          "bin/hypermind",
+          "--help"
+        ]
+      }
     }
   }
 }

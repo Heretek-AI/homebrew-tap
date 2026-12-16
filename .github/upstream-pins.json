@@ -3594,6 +3594,44 @@
           "reason": "Node.js web UI/server; no Vulkan backend upstream"
         }
       }
+    },
+    "hypermind": {
+      "formula": "hypermind",
+      "remote": "https://github.com/lklynet/hypermind.git",
+      "repo": "lklynet/hypermind",
+      "branch": "main",
+      "track": "release",
+      "timeout_minutes": 60,
+      "formula_sha256": "99ff4bdd7d62e2de086fd39aa990cb74f448a5579ce9ab4e02768b551bc2b639",
+      "variants": {
+        "cpu": {
+          "status": "enabled",
+          "backend": "cpu",
+          "default": true,
+          "runner": "hosted-linux",
+          "bottle_tag": "x86_64_linux",
+          "hw_validate": false,
+          "last_built_commit": "v1.0.1",
+          "last_rocm_stamp": null,
+          "last_success_at": null
+        },
+        "cuda": {
+          "status": "excluded",
+          "reason": "Node.js web application; no CUDA backend upstream"
+        },
+        "metal": {
+          "status": "excluded",
+          "reason": "Node.js web application; no Metal backend upstream"
+        },
+        "rocm": {
+          "status": "excluded",
+          "reason": "Node.js web application; no ROCm backend upstream"
+        },
+        "vulkan": {
+          "status": "excluded",
+          "reason": "Node.js web application; no Vulkan backend upstream"
+        }
+      }
     }
   }
 }

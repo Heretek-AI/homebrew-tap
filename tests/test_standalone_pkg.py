@@ -6777,6 +6777,167 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18134", section)
         self.assertIn("AGPL-3.0-only", section)
 
+    def test_hypermind_standalone_registration_and_port(self):
+        # Hypermind is a stateless Node.js/Express P2P counter and
+        # ephemeral chat dashboard built from the pinned source tarball
+        # (npm ci --omit=dev on Node 24, mirroring the upstream Dockerfile).
+        # The formula applies a minimal packaging patch so the Express
+        # listener honours HOST (default loopback); the tap port must be
+        # this wave's assigned 18137 and agree everywhere.
+        formula = (REPO_ROOT / "Formula" / "hypermind.rb").read_text(encoding="utf-8")
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn("npm", formula)
+        self.assertIn('"--omit=dev"', formula)
+        self.assertIn("--maxsockets", formula)
+        self.assertIn("server.js", formula)
+        self.assertIn('process.env.HOST || "127.0.0.1"', formula)
+        self.assertIn('HYPERMIND_NODE_MAJOR="24"', formula)
+        # Derive the pinned release from the formula URL tag so a routine
+        # version bump does not require editing literal versions here.
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/lklynet/hypermind/archive/'
+            r'refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "hypermind formula URL tag not found")
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["hypermind"]
+        self.assertEqual(entry["formula"], "hypermind")
+        self.assertEqual(entry["repo"], "lklynet/hypermind")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        self.assertEqual(entry["binaries"], ["bin/hypermind"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("sodium-native", entry["note"])
+        self.assertIn("udx-native", entry["note"])
+        self.assertIn("Node 24.x", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["hypermind"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["hypermind"]["formula"])
+        self.assertEqual(pins["packages"]["hypermind"]["track"], "release")
+        self.assertEqual(pins["packages"]["hypermind"]["branch"], "main")
+        # last_built_commit stores the release tag (v<version>), advanced
+        # after a successful build by finalize_run.py; sync_pin_entry only
+        # refreshes formula_sha256. A bump PR can therefore still carry the
+        # previous tag until the build finalizes, so check the tag shape
+        # and that it never runs ahead of the formula pin instead of
+        # hardcoding one version.
+        last_built = pins["packages"]["hypermind"]["variants"]["cpu"][
+            "last_built_commit"
+        ]
+        self.assertRegex(last_built, r"^v[0-9]+(?:\.[0-9]+)+$")
+        self.assertLessEqual(
+            tuple(int(part) for part in last_built[1:].split(".")),
+            tuple(int(part) for part in url_tag.group(1).split(".")),
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["hypermind"]["port"]), 18137)
+        # The registry now reserves 18000-18199 for this wave's ports.
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18137)
+        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18137)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18137
+        }
+        self.assertEqual(claimed, {"hypermind": 18137})
+        # Listed binary is a shell launcher over the staged app tree, so
+        # the publish job must build it --script-only, it must appear in
+        # the workflow choices, and the standalone builder must relocate
+        # the baked node path.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- hypermind", workflow)
+        self.assertRegex(
+            workflow,
+            r"kyojin\|whishper\|bluesky-pds\|.*\|inbox-zero\|claper\|hypermind\) script_only=1 ;;",
+        )
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[ "${PACKAGE}" = "hypermind" ]', action)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_hypermind()", builder)
+        self.assertIn("HYPERMIND_NODE=", builder)
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["hypermind"]["binaries"], ["bin/hypermind"])
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| [`hypermind`](#hypermind) |", readme)
+        hickory = readme.index("\n### hickory-dns\n")
+        hypermind = readme.index("\n### hypermind\n")
+        icecast = readme.index("\n### icecast\n")
+        self.assertLess(hickory, hypermind)
+        self.assertLess(hypermind, icecast)
+        section = readme[hypermind:icecast]
+        self.assertIn("lklynet/hypermind", section)
+        self.assertIn("18137", section)
+        self.assertIn("TLS reverse proxy", section)
+
+    def test_relocate_hypermind_nondefault_prefix(self):
+        # A keg built under a non-default HOMEBREW_PREFIX rewrites the
+        # baked node opt-bin path to PATH-resolved "node" while keeping
+        # the launcher self-locating and free of the brew prefix. The
+        # fixture is text-only, so --dry-run skips patchelf/readelf while
+        # still running relocation, packing and validation.
+        if not (ZSTD and TAR):
+            self.skipTest("needs zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "hypermind"
+            tool.write_text("#!/bin/sh\necho h\n", encoding="utf-8")
+            tool.chmod(0o755)
+            launcher = prefix / "libexec" / "hypermind"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'HYPERMIND_VERSION="1.0.1"\n'
+                'HYPERMIND_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'HYPERMIND_NODE_MAJOR="24"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "hypermind",
+                    "--version",
+                    "1.0.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "hypermind").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('HYPERMIND_NODE="node"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+
+
 
 
 
