@@ -129,10 +129,16 @@ mode, not as an edge case (all at v5.5.2):
   each VPN DNS server, rewrites `/etc/resolv.conf` with the
   VPN-provided DNS, and only then execs `/etc/transmission/start.sh`
   (and Privoxy if enabled). Transmission therefore starts *after*
-  the tunnel and dies with it; the shipped
-  `scripts/healthcheck.sh` enforces the same invariant by
-  `pgrep`-ing `openvpn`, `transmission`, and `privoxy` as
-  co-resident container processes under `dumb-init`.
+  the tunnel and dies with it. The shipped
+  `scripts/healthcheck.sh` (v5.5.2) is only a liveness probe, **not**
+  proof of that invariant: it checks DNS resolution (`nslookup` of
+  `HEALTH_CHECK_HOST`, default `google.com`), a ping to that host,
+  and that exactly one `openvpn` and one `transmission` process are
+  running (warning/restarting `privoxy` only when the web proxy is
+  enabled). It never checks the `tun0` route, the exit IP, or peer
+  egress — a ping/DNS success via a surviving untunnelled `eth0`
+  default route would pass it. VPN confinement cannot be inferred
+  from this script.
 - `start.sh` additionally patches the system UFW Python module
   (`sed -i 's/return caps/return []/g'
   /usr/lib/python3/dist-packages/ufw/util.py`) when UFW is enabled,
@@ -159,11 +165,31 @@ That would not be this product:
 - The guarantee being bought is about the **peer** plane, not the
   RPC plane: peer port (default 51413, with randomised-port
   options), DHT/uTP/PEX, tracker announces, and the provider
-  port-forward obtained via `natpmpc` all live inside the
-  container netns behind `tun0`. The shipped
+  port-forward obtained via `natpmpc` are generated inside the
+  container netns, intended to egress only via `tun0`. The shipped
   `transmission/default-settings.json` even binds
-  `bind-address-ipv4: 0.0.0.0` — safe only because the namespace
-  has nowhere else to egress.
+  `bind-address-ipv4: 0.0.0.0`. That bind is safe **only** when the
+  deployment actually confines egress to `tun0`; the namespace
+  alone does not. The container still has an `eth0` and can retain
+  (or be given, e.g. via `LOCAL_NETWORK`) a non-tunnel route to the
+  host/LAN/internet, and upstream UFW is off by default
+  (`ENABLE_UFW=false` in the v5.5.2 `Dockerfile`; `start.sh` enables
+  it only when `ENABLE_UFW=true`). A provider config that does not
+  install a tunnel default route therefore leaves an untunnelled
+  exit the `0.0.0.0` bind will happily use. Required confinement,
+  named explicitly in the installer sketch below: a provider
+  config that redirects the default route via `tun0` (e.g.
+  `redirect-gateway def1`) with no residual `0.0.0.0/0` via `eth0`
+  beyond the scoped route to the VPN server endpoint needed to
+  establish the tunnel (and any deliberate `LOCAL_NETWORK`
+  exceptions), **plus** a default-deny-outbound firewall on
+  non-tunnel interfaces (`ENABLE_UFW=true` alone is not that —
+  upstream's UFW block only allows inbound peer/RPC/proxy ports;
+  the installer must additionally deny outbound on `eth0` and
+  allow it only on `tun0`, e.g. UFW `default deny outgoing` +
+  `allow out on tun0`, or the equivalent iptables/nft `OUTPUT`
+  policy). Without that route+firewall configuration the
+  namespace is not a kill-switch.
 - An unprivileged host daemon has no kill-switch: with no
   `NET_ADMIN`, no route control, and no firewall it cannot confine
   peer connections to `tun0`, and it cannot restrict outbound
@@ -290,12 +316,23 @@ already live in the ProxmoxVE `install/` layer (cf.
   Transmission RPC credentials via installer prompts into a
   `0600` env file; never commit them, and never ship upstream's
   default RPC username/password.
-- Verify the kill-switch end to end before declaring success:
-  with the tunnel down the container must not download/upload or
-  leak the host IP (no transmission process / no peer egress),
-  and with it up the container's exit IP must be the VPN
-  provider's. The image's bundled healthcheck
-  (`scripts/healthcheck.sh`) is the post-install probe.
+- Configure the egress confinement named in §2 (tunnel default
+  route via `tun0` with no residual untunnelled default route
+  beyond the scoped VPN-endpoint/`LOCAL_NETWORK` exceptions, plus
+  default-deny outbound on `eth0`/allow-out-on-`tun0` only —
+  upstream-default `ENABLE_UFW=false`, and even
+  `ENABLE_UFW=true`, does not by itself provide the outbound
+  deny), then verify the kill-switch end to end before declaring
+  success: routing table shows peer traffic via `tun0`, no peer
+  egress via `eth0`; with the tunnel down the container must not
+  download/upload or leak the host IP (no transmission process /
+  no peer egress); and with it up the container's exit IP must be
+  the VPN provider's. The image's bundled healthcheck
+  (`scripts/healthcheck.sh`) may be used only as a liveness probe
+  (DNS + ping + `openvpn`/`transmission` processes, §1) — it does
+  not verify confinement, exit IP, or peer egress, and must not
+  be presented as the post-install kill-switch probe; the
+  route/exit-IP/peer-egress checks above are the probe.
 
 ## Recommendation
 
