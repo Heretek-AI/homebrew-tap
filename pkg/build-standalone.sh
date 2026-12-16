@@ -1199,18 +1199,26 @@ relocate_icecast() {
   # (the brew prefix that built this keg, derived from the baked
   # var root's prefix) into lib/, which the deep-ELF RPATH rewrite
   # below reaches as $ORIGIN/../lib. librhash rides along because
-  # libigloo itself needs it and no system librhash exists either.
+  # libigloo itself needs it and no system librhash exists either,
+  # and libspeex + libcrypt ride along because the GitHub ubuntu-24.04
+  # runner image's loader path provides no libspeex.so.1 and the
+  # libcrypt.so.2 stub resolves out of the package. icecast 2.5.0
+  # links libspeex only via configure's optional-speex probe (speex +
+  # libxcrypt stay declared build/link deps in the formula); the
+  # bundled copies are the same dep-keg sonames the bottle linked.
   # Declared in pkg/packages.json (libraries) so the manifest lists
   # them; every other DT_NEEDED resolves from the host loader path.
   if [[ -n "$baked_var_root" ]]; then
     local brew_prefix dep_lib dep_name dep_src candidate
     brew_prefix="$(dirname -- "$baked_var_root")"
     mkdir -p "$keg/lib"
-    for dep_lib in libigloo.so.0 librhash.so.1 libtheora.so.1 libssl.so.4 libcrypto.so.4; do
+    for dep_lib in libigloo.so.0 librhash.so.1 libtheora.so.1 libspeex.so.1 libcrypt.so.2 libssl.so.4 libcrypto.so.4; do
       case "$dep_lib" in
       libigloo.so.0) dep_name="libigloo" ;;
       librhash.so.1) dep_name="rhash" ;;
       libtheora.so.1) dep_name="theora" ;;
+      libspeex.so.1) dep_name="speex" ;;
+      libcrypt.so.2) dep_name="libxcrypt" ;;
       libssl.so.4 | libcrypto.so.4) dep_name="openssl@4" ;;
       esac
       # Candidates, in order: the opt keg under the baked build

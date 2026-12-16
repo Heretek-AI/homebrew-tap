@@ -984,6 +984,8 @@ class TestPackagesJson(unittest.TestCase):
                 "lib/libigloo.so.0",
                 "lib/librhash.so.1",
                 "lib/libtheora.so.1",
+                "lib/libspeex.so.1",
+                "lib/libcrypt.so.2",
                 "lib/libssl.so.4",
                 "lib/libcrypto.so.4",
             ],
@@ -3383,6 +3385,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 ("libigloo", "libigloo.so.0"),
                 ("rhash", "librhash.so.1"),
                 ("theora", "libtheora.so.1"),
+                ("speex", "libspeex.so.1"),
+                ("libxcrypt", "libcrypt.so.2"),
                 ("openssl@4", "libssl.so.4"),
                 ("openssl@4", "libcrypto.so.4"),
             ):
@@ -3452,17 +3456,17 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             # and var/log/icecast (server <logdir>) ship pre-created.
             self.assertTrue((out / "extracted" / "var" / "icecast").is_dir())
             self.assertTrue((out / "extracted" / "var" / "log" / "icecast").is_dir())
-            # Every bundled library (incl. the openssl@4 pair) ships.
+            # Every bundled library (incl. speex/crypt and the openssl@4 pair) ships.
             for lib in (
                 "libigloo.so.0",
                 "librhash.so.1",
                 "libtheora.so.1",
+                "libspeex.so.1",
+                "libcrypt.so.2",
                 "libssl.so.4",
                 "libcrypto.so.4",
             ):
-                self.assertTrue(
-                    (out / "extracted" / "lib" / lib).is_file(), lib
-                )
+                self.assertTrue((out / "extracted" / "lib" / lib).is_file(), lib)
             # The caller's original launcher must be untouched.
             self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
@@ -3496,6 +3500,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 ("libigloo", "libigloo.so.0"),
                 ("rhash", "librhash.so.1"),
                 ("theora", "libtheora.so.1"),
+                ("speex", "libspeex.so.1"),
+                ("libxcrypt", "libcrypt.so.2"),
                 ("openssl@4", "libssl.so.4"),
                 ("openssl@4", "libcrypto.so.4"),
             ):
@@ -3533,6 +3539,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 "libigloo.so.0",
                 "librhash.so.1",
                 "libtheora.so.1",
+                "libspeex.so.1",
+                "libcrypt.so.2",
                 "libssl.so.4",
                 "libcrypto.so.4",
             ):
@@ -3565,6 +3573,8 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 ("libigloo", "libigloo.so.0"),
                 ("rhash", "librhash.so.1"),
                 ("theora", "libtheora.so.1"),
+                ("speex", "libspeex.so.1"),
+                ("libxcrypt", "libcrypt.so.2"),
                 ("openssl@4", "libssl.so.4"),
                 ("openssl@4", "libcrypto.so.4"),
             ):
