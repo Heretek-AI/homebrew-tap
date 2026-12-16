@@ -426,6 +426,27 @@ _XIPH_TARBALL_PATH_RE = re.compile(r"^/[^/]+/[^/]+/icecast-\d[^/\s\"'<>]*\.tar\.
 _FORMULA_URL_RE = re.compile(r'^\s*url\s+"([^"]+)"', re.MULTILINE)
 
 
+def _is_xiph_url_host(url: str) -> bool:
+    """Return True when *url* parses as an https URL on the Xiph host.
+
+    Host-anchored pre-check for Xiph candidates. Substring
+    containment (``"downloads.xiph.org" in url``) is not validation
+    (CodeQL py/incomplete-url-substring-sanitization): the needle may
+    sit in another host's path, after a ``@`` userinfo separator, or
+    inside a lookalike hostname. Compare the parsed scheme/hostname
+    instead; callers still apply the full :func:`is_xiph_tarball_url`
+    shape check before trusting the URL.
+    """
+    if not url:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        hostname = parsed.hostname
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and hostname == _XIPH_TARBALL_HOST
+
+
 def is_xiph_tarball_url(url: str) -> bool:
     """Return True only for an exact-host Xiph icecast tarball URL.
 
@@ -1414,7 +1435,15 @@ def _url_derived_version(content: str) -> Optional[str]:
             continue
         candidate = match.group(0)
         url_match = re.search(r'"([^"]+)"', candidate)
-        if url_match and "downloads.xiph.org" in url_match.group(1):
+        if url_match is not None and _is_xiph_url_host(url_match.group(1)):
+            # Only a Xiph-pattern match can parse to the Xiph host
+            # (the GitHub patterns pin their own literal host), so
+            # this gate only ever fires for Xiph candidates (see
+            # test_update_upstream_release_formula_mixed_lookalike_and_real_url):
+            # re-validate the matched URL with the full exact-host
+            # shape check before trusting the capture. Substring
+            # containment of "downloads.xiph.org" anywhere in the URL
+            # is not a check.
             if not is_xiph_tarball_url(url_match.group(1)):
                 continue
         version = _release_version(match.group(1))

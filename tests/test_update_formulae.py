@@ -798,7 +798,7 @@ end
         assert github_sha != xiph_sha
 
         def _sha_for_url(url, token=None):
-            if "downloads.xiph.org" in url:
+            if update_formulae.is_xiph_tarball_url(url):
                 return xiph_sha
             return github_sha
 
@@ -940,7 +940,7 @@ end
         assert github_sha != xiph_sha
 
         def _sha_for_url(url, token=None):
-            if "downloads.xiph.org" in url:
+            if update_formulae.is_xiph_tarball_url(url):
                 return xiph_sha
             return github_sha
 
