@@ -6619,7 +6619,7 @@ class TestPackagesJson(unittest.TestCase):
             / "action.yml"
         ).read_text(encoding="utf-8")
         self.assertIn('[ "${PACKAGE}" = "moodle" ]', composite)
-        self.assertRegex(workflow, r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|whishper(?:\|[A-Za-z0-9_.-]+)*\|bluesky\-pds(?:\|[A-Za-z0-9_.-]+)*\|cal\-com(?:\|[A-Za-z0-9_.-]+)*\|openregex(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|gamevault(?:\|[A-Za-z0-9_.-]+)*\|nutify(?:\|[A-Za-z0-9_.-]+)*\|phanpy(?:\|[A-Za-z0-9_.-]+)*\|mermaid\-live\-editor(?:\|[A-Za-z0-9_.-]+)*\|inbox\-zero(?:\|[A-Za-z0-9_.-]+)*\|claper(?:\|[A-Za-z0-9_.-]+)*\|moodle(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])cal\\-com(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])mermaid\\-live\\-editor(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])moodle(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
         specs = json.loads(
             (REPO_ROOT / ".github" / "validation-specs.json").read_text(
                 encoding="utf-8"
