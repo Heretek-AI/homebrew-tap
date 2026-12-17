@@ -9,8 +9,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FORMULA_DIR = REPO_ROOT / "Formula"
 PINS_PATH = REPO_ROOT / ".github" / "upstream-pins.json"
@@ -28,8 +26,16 @@ WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 #   * shipped config templates:  port = 18018 (mcaptcha), port: 18036 (lemmy),
 #     listen_port = 18053 (hickory), SERVER_PORT = 18039 (nutify),
 #     bindaddress = "127.0.0.1:18044" (kanidm), SERVER_PORT:-18024 (gamevault)
+def _load_yaml(path: Path):
+    # Imported lazily so test_standalone_pkg can load the stdlib-only port
+    # scanner helpers without requiring PyYAML in build-standalone.yml.
+    import yaml
+
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
 def load_workflow(name: str) -> dict:
-    return yaml.safe_load((WORKFLOWS_DIR / name).read_text(encoding="utf-8"))
+    return _load_yaml(WORKFLOWS_DIR / name)
 
 
 # Anchored declaration shapes for a formula's own tap-facing bind port.
@@ -496,10 +502,8 @@ class TestRepoConsistency(unittest.TestCase):
                 )
 
     def test_rocm_builds_skip_prefix_pruning(self) -> None:
-        action = yaml.safe_load(
-            (
-                REPO_ROOT / ".github" / "actions" / "brew-bottle-build" / "action.yml"
-            ).read_text(encoding="utf-8")
+        action = _load_yaml(
+            REPO_ROOT / ".github" / "actions" / "brew-bottle-build" / "action.yml"
         )
         self.assertIn("cleanup-before", action["inputs"])
         self.assertEqual(action["inputs"]["cleanup-before"].get("default"), "true")
@@ -511,10 +515,8 @@ class TestRepoConsistency(unittest.TestCase):
         # on the empty ADDED_FORMULAE, killing every macOS bottle job with
         # `parts[@]: unbound variable`. The empty-list early return plus the
         # ${arr[@]+...} expansion keep the step safe on bash 3.2.
-        action = yaml.safe_load(
-            (
-                REPO_ROOT / ".github" / "actions" / "brew-bottle-build" / "action.yml"
-            ).read_text(encoding="utf-8")
+        action = _load_yaml(
+            REPO_ROOT / ".github" / "actions" / "brew-bottle-build" / "action.yml"
         )
         build_steps = [
             step
