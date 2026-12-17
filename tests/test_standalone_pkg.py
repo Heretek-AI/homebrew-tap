@@ -9291,6 +9291,46 @@ class TestPackagesJson(unittest.TestCase):
             )
             self.assertTrue((extracted / "libexec" / "site" / "marker").is_file())
 
+    def test_new_relocators_remap_absolute_in_prefix_libexec_symlink(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            prefix = root / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            launcher = prefix / "share" / "libexec" / "gamehub-backlog"
+            original = (
+                '#!/bin/bash\n'
+                'GAMEHUB_BACKLOG_ENV_FILE_DEFAULT="/opt/brew/var/x.env"\n'
+            )
+            launcher.write_text(original, encoding="utf-8")
+            launcher.chmod(0o755)
+            (prefix / "libexec").symlink_to(prefix / "share" / "libexec")
+            (prefix / "bin" / "gamehub-backlog").symlink_to(
+                "../libexec/gamehub-backlog"
+            )
+            out = root / "out"
+            out.mkdir()
+            result = run([
+                "bash", str(BUILD), "--package", "gamehub-backlog",
+                "--version", "0.0.0", "--input-dir", str(prefix),
+                "--out-dir", str(out), "--dry-run", "--script-only",
+            ])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # The caller's input launcher is never modified.
+            self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+            raw = subprocess.check_output(
+                ["zstd", "-dc", str(next(out.glob("*.tar.zst")))]
+            )
+            with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+                member = next(
+                    m for m in archive.getmembers()
+                    if m.name.endswith("share/libexec/gamehub-backlog")
+                )
+                relocated = archive.extractfile(member).read().decode("utf-8")
+            self.assertNotIn("/opt/brew", relocated)
+
     def test_new_relocators_reject_symlinked_libexec(self):
         if not ZSTD:
             self.skipTest("needs zstd")

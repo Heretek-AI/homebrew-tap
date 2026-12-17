@@ -4499,13 +4499,23 @@ relocate_proxmenux
 # host Node on PATH (GAMEHUB_BACKLOG_NODE still overrides) and the
 # package-relative var tree.
 normalize_staged_libexec() {
-  local keg="$STAGE_DIR" resolved
+  local keg="$STAGE_DIR" input_root resolved rel staged_target
   [[ -L "$keg/libexec" ]] || return 0
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
   resolved="$(readlink -f -- "$keg/libexec" 2>/dev/null || true)"
   [[ -n "$resolved" && -e "$resolved" ]] ||
     die "dangling symlink: $keg/libexec"
   case "$resolved" in
   "$keg"/*) return 0 ;;
+  "$input_root"/*)
+    rel="${resolved#"$input_root"/}"
+    staged_target="$keg/$rel"
+    [[ -e "$staged_target" ]] ||
+      die "libexec symlink target missing from staged package: $rel"
+    rm -f -- "$keg/libexec"
+    ln -s -- "$rel" "$keg/libexec"
+    return 0
+    ;;
   *) die "symlink escapes staged package: $keg/libexec -> $(readlink -- "$keg/libexec")" ;;
   esac
 }
