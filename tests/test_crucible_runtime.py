@@ -70,6 +70,53 @@ class TestCruciblePluginRpath(unittest.TestCase):
         self.assertIn('detected="stump"', script)
 
 
+class TestCrucibleManifestProvenance(unittest.TestCase):
+    def test_manifest_commit_follows_source_archive_url(self):
+        # CodeRabbit PR #268: update_upstream_commit_formula rewrites the
+        # commit-archive URL/version/sha256 but not a literal manifest
+        # commit. Derive upstream_commit from active_spec.url so a bump
+        # keeps the manifest provenance aligned with the tarball.
+        formula = FORMULA.read_text(encoding="utf-8")
+        url_match = re.search(
+            r'(?m)^\s*url\s+"(https://github\.com/jaedync/crucible-strix-halo/'
+            r'archive/([0-9a-f]{40})\.tar\.gz)"',
+            formula,
+        )
+        self.assertIsNotNone(url_match)
+        initial_url, initial_commit = url_match.group(1), url_match.group(2)
+        self.assertNotRegex(formula, r'upstream_commit:\s*"[0-9a-f]{40}"')
+        self.assertIn("upstream_commit: upstream_commit,", formula)
+        derivation = re.search(
+            r"(?ms)^    upstream_commit = active_spec\.url.*?"
+            r"^    odie .*? if upstream_commit\.nil\?$",
+            formula,
+        )
+        self.assertIsNotNone(
+            derivation, "formula must derive upstream_commit from active_spec.url"
+        )
+        bumped_commit = "0123456789abcdef0123456789abcdef01234567"
+        bumped_url = initial_url.replace(initial_commit, bumped_commit)
+        indented = "\n".join(line[4:] for line in derivation.group(0).splitlines())
+        ruby = (
+            "class StubSpec\n"
+            f'  def url; "{bumped_url}"; end\n'
+            "end\n"
+            "class StubFormula\n"
+            "  def active_spec; StubSpec.new; end\n"
+            "  def odie(message); raise message; end\n"
+            "  def install\n"
+            f"{indented}\n"
+            "    puts upstream_commit\n"
+            "  end\n"
+            "end\n"
+            "StubFormula.new.install\n"
+        )
+        result = run(["ruby", "-e", ruby])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), bumped_commit)
+        self.assertNotEqual(bumped_commit, initial_commit)
+
+
 @unittest.skipUnless(
     CC and PATCHELF and READELF and ZSTD and TAR,
     "needs gcc/patchelf/readelf/zstd/tar",
@@ -88,7 +135,9 @@ class TestCrucibleDiscoveryAliasLoad(unittest.TestCase):
             alias.mkdir(parents=True)
             dep_c = tmp / "dep.c"
             plugin_c = tmp / "plugin.c"
-            dep_c.write_text("int crucible_dep_answer(void){return 42;}\n", encoding="utf-8")
+            dep_c.write_text(
+                "int crucible_dep_answer(void){return 42;}\n", encoding="utf-8"
+            )
             plugin_c.write_text(
                 "extern int crucible_dep_answer(void);\n"
                 "int crucible_plugin_answer(void){return crucible_dep_answer();}\n",
@@ -125,7 +174,12 @@ class TestCrucibleDiscoveryAliasLoad(unittest.TestCase):
             # Simulate the formula's patchelf step before standalone
             # relocation: both relocatable entries plus Homebrew fallbacks.
             set_rpath = run(
-                [PATCHELF, "--set-rpath", f"$ORIGIN:$ORIGIN/..:{FAKE_RPATH}", str(plugin)]
+                [
+                    PATCHELF,
+                    "--set-rpath",
+                    f"$ORIGIN:$ORIGIN/..:{FAKE_RPATH}",
+                    str(plugin),
+                ]
             )
             self.assertEqual(set_rpath.returncode, 0, set_rpath.stderr)
             (alias / "libcrucible_qwen4.so").symlink_to("../libcrucible_qwen4.so")
@@ -164,7 +218,9 @@ class TestCrucibleDiscoveryAliasLoad(unittest.TestCase):
             self.assertNotIn("linuxbrew", rpath.stdout)
             # Load through the discovery alias: the loader expands $ORIGIN
             # from lib/crucible, so only $ORIGIN/.. finds lib/libcrucible_test_dep.so.
-            loaded = ctypes.CDLL(str(extract / "lib" / "crucible" / "libcrucible_qwen4.so"))
+            loaded = ctypes.CDLL(
+                str(extract / "lib" / "crucible" / "libcrucible_qwen4.so")
+            )
             loaded.crucible_plugin_answer.restype = ctypes.c_int
             self.assertEqual(loaded.crucible_plugin_answer(), 42)
 

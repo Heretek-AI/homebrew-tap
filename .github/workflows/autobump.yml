@@ -96,16 +96,17 @@ jobs:
           # the flake.lock-pinned Gufo commit) also run through that updater:
           # brew bump rewrites Formula/*.rb without refreshing
           # formula_sha256 in .github/upstream-pins.json, which fails the
-          # pin_sync check in Lint and Test.
+          # pin_sync check in Lint and Test. MISP (track release, companion-
+          # synced in update_formulae.py) also stays on that updater so a
+          # release refreshes formula_sha256 and pkg/packages.json together.
           # Portable: macOS /bin/bash is 3.2 (no mapfile), so build arrays
           # with a while-read loop instead of `mapfile -t`.
           formulae=()
           while IFS= read -r line; do
             formulae+=("$line")
           done < <(
-            find "${tap_dir}/Formula" -maxdepth 1 -name '*.rb' -printf '%f\n' \
-              | sed 's/\.rb$//' \
-              | grep -vxE 'rocm-runtime|cuda-runtime|basalt|colibri|gufo|gufo-ds41|hipfire|infr|magnitude|stable-diffusion-cpp|stremio-service|uzu|zinc' \
+            find "${tap_dir}/Formula" -maxdepth 1 -name '*.rb' -exec basename {} .rb \; \
+              | grep -vxE 'rocm-runtime|cuda-runtime|basalt|colibri|gufo|gufo-ds41|hipfire|infr|magnitude|stable-diffusion-cpp|stremio-service|uzu|zinc|misp' \
               | sort \
               | sed "s#^#${TAP_NAME}/#"
           )

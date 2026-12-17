@@ -35,20 +35,36 @@ def load_workflow(name: str) -> dict:
 # Anchored declaration shapes for a formula's own tap-facing bind port.
 # The tap reserves ports listed in scripts/port_registry.json
 # ``reserved_range``; only ports in that range count as tap-facing
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range`` extended for the wave54c allocation); only ports in
+# that range count as tap-facing
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``, widened from 18099 for wave53c overflow); only ports
+# in that range count as tap-facing
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``; wave54c assigned dedicated 181xx ports alongside
+# the 180xx sequential block); only ports in that range count as tap-facing
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``; wave54c extends beyond the original 18000-18099
+# block, which earlier waves exhausted); only ports in that range count as tap-facing
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``; extended from 18099 for wave54c's 181xx ports);
+# ``reserved_range``; 18000-18099 plus the wave54c extension 18100-18199);
+# only ports in that range count as tap-facing
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``, extended for the wave54 181xx assignments); only
+# ports in that range count as tap-facing
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``; widened for the wave54c 18101-18158 leaf ports); only ports in that range count as tap-facing
 # declarations. That keeps external-service ports (PostgreSQL 5432,
+# The tap reserves 18000-18199 (scripts/port_registry.json
+# ``reserved_range``; 18000-18099 was the original block and 18100-18199
+# is the wave54c allocation block); only ports in that range count as
+# tap-facing declarations. That keeps external-service ports (PostgreSQL 5432,
 # Redis 6379, NUT upsd 3493, IPFS 5001), internal backend ports named
 # ``*_BACKEND_PORT``, and quoted upstream defaults out of the check,
 # while any formula accidentally binding another reserved-range port is
 # still caught. Covers every shape present in this tap:
-# The tap reserves 18000-18199 (scripts/port_registry.json
-# ``reserved_range``; extended from 18000-18099 for the wave54c 181xx
-# assignments such as minecraft-server 18138); only ports in that range
-# count as tap-facing declarations. That keeps external-service ports
-# (PostgreSQL 5432, Redis 6379, NUT upsd 3493, IPFS 5001), internal
-# backend ports named ``*_BACKEND_PORT``, and quoted upstream defaults
-# out of the check, while any formula accidentally binding another
-# reserved-range port is still caught. Covers every shape present in
-# this tap:
 #   * service flags:  --port 18001, -port 18023, positional 127.0.0.1:18011
 #   * service env:    PORT: "18026", PBW_LISTEN_PORT=..., STUMP_PORT=...
 #   * config files:   port = 18018 (mcaptcha), port = 18036 (lemmy),
@@ -261,6 +277,32 @@ class TestRepoConsistency(unittest.TestCase):
                     "the binding declaration must be visible for the registry check",
                 )
 
+    def test_reserved_range_docs_match_registry(self) -> None:
+        # The registry widens the tap reservation with the 181xx assignments;
+        # README and CONTRIBUTING must not keep the old 18000-18099 range.
+        low, high = self.ports["reserved_range"]
+        expected = f"{low}-{high}"
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        self.assertIn(f"reserves ports `{expected}`", readme)
+        self.assertIn(f"reserves `{expected}`", contributing)
+        # Service notes legitimately mention the historical 18000-18099 block
+        # as context for the extended range; reject stale range *claims* in the
+        # manual docs/header instead of explanatory notes.
+        self.assertNotIn("reserves ports `18000-18099`", readme)
+        self.assertNotIn("reserves `18000-18099`", contributing)
+
+    def test_documented_reserved_port_range_matches_registry(self) -> None:
+        # README and CONTRIBUTING must document the same reserved range as
+        # scripts/port_registry.json so contributors get one allocation rule.
+        reserved = self.ports.get("reserved_range")
+        self.assertEqual(reserved, [18000, 18199])
+        low, high = reserved
+        for rel_path in ("README.md", "CONTRIBUTING.md"):
+            with self.subTest(path=rel_path):
+                text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+                self.assertIn(f"{low}-{high}", text)
+
     def test_reserved_range_comes_from_port_registry(self) -> None:
         # CodeRabbit PR #260: RESERVED_RANGE must be loaded from
         # scripts/port_registry.json instead of hardcoded to today's
@@ -294,6 +336,11 @@ class TestRepoConsistency(unittest.TestCase):
             "# caveats mention 127.0.0.1:18099 and upstream default 3000\n"
         )
         self.assertEqual(port_mismatches(mismatched_source, 18026), [18099])
+        wave_mismatch = (
+            'service do\n  run [opt_bin/"demo", "--bind", "127.0.0.1:18109"]\nend\n'
+        )
+        self.assertEqual(port_mismatches(wave_mismatch, 18026), [18109])
+        self.assertIn(18109, formula_declared_ports(wave_mismatch))
         agreeing_source = (
             "service do\n"
             '  run [opt_bin/"demo"]\n'

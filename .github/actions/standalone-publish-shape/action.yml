@@ -218,19 +218,134 @@ runs:
             exit 1
           fi
         fi
-        # Thread 10: kyojin, whishper, bluesky-pds, cal-com,
+        # Thread 10: kyojin, artlite, whishper, bluesky-pds, cal-com,
         # openregex, peergos, gamevault, nutify, phanpy,
         # mermaid-live-editor, inbox-zero, claper and keila listed
         # binaries are shell wrappers, so --script-only forwards
         # --allow-no-elf for the wrappers; the builder still
         # inventories and rewrites every ELF in the package (incl.
         # libexec/**/*.node, cal-com's libexec/app Prisma
-        # engines/deasync addon, openregex's/nutify's
+        # engines/deasync addon, openregex's/nutify's/psono's
         # site-packages extension wheels and claper's bundled
-        # ERTS) and the validator scans every extracted ELF, so
+        # ERTS; m3u-editor is a text-only Docker Compose wrapper) and the
+        # validator scans every extracted ELF, so
         # no ELF ships unchecked (ETCv5).
-        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ] || [ "${PACKAGE}" = "keila" ] || [ "${PACKAGE}" = "lampa" ] || [ "${PACKAGE}" = "get-iplayer" ] || [ "${PACKAGE}" = "whisper-asr-webservice" ] || [ "${PACKAGE}" = "mantisbt" ] || [ "${PACKAGE}" = "grimmory" ] || [ "${PACKAGE}" = "jellyfin-vue" ] || [ "${PACKAGE}" = "linuxgsm" ] || [ "${PACKAGE}" = "minecraft-server" ]; then
+        # mermaid-live-editor, inbox-zero, claper and
+        # thirteen-footladder listed binaries are shell wrappers, so
+        # --script-only forwards --allow-no-elf for the wrappers; the
+        # builder still inventories and rewrites every ELF in the
+        # package (incl. libexec/**/*.node, cal-com's libexec/app Prisma
+        # engines/deasync addon, openregex's/nutify's/
+        # thirteen-footladder's site-packages extension wheels and
+        # claper's bundled ERTS) and the validator scans every extracted
+        # ELF, so no ELF ships unchecked (ETCv5).
+        # site-packages extension wheels, claper's bundled
+        # ERTS and pipped's Rust proxy) and the validator scans
+        # every extracted ELF, so no ELF ships unchecked (ETCv5).
+        # site-packages extension wheels and claper's/plausible's
+        # bundled ERTS) and the validator scans every extracted ELF,
+        # so no ELF ships unchecked (ETCv5).
+        # ERTS) and the validator scans every extracted ELF, so
+        # no ELF ships unchecked (ETCv5). bigbluebutton is a text-only
+        # Docker Compose wrapper with no ELF at all.
+        # mermaid-live-editor, inbox-zero, claper and
+        # apache-superset are script packages (shell launchers), so
+        # --script-only forwards --allow-no-elf for the wrappers;
+        # the builder still inventories and rewrites every ELF in
+        # the package (incl. libexec/**/*.node, cal-com's
+        # libexec/app Prisma engines/deasync addon,
+        # openregex's/nutify's/apache-superset's site-packages
+        # extension wheels and claper's bundled ERTS) and the
+        # validator scans every extracted ELF, so no ELF ships
+        # unchecked (ETCv5).
+        # no ELF ships unchecked (ETCv5). ory-dockertest is a
+        # text-only Go module tree plus its POSIX-sh tap helper (no ELF).
+        # site-packages extension wheels, claper's bundled ERTS and
+        # glass-keep's better-sqlite3 prebuild/production .node addons)
+        # and the validator scans every extracted ELF, so no ELF ships
+        # diskover-ce's PyYAML accelerator wheel) and the validator
+        # scans every extracted ELF, so no ELF ships unchecked (ETCv5).
+        # ERTS, plus koito's libexec/koito-server Go binary) and the
+        # mermaid-live-editor, inbox-zero, claper and surfsense
+        # listed binaries are shell wrappers, so --script-only
+        # forwards --allow-no-elf for the wrappers; the builder still
+        # engines/deasync addon, openregex's/nutify's
+        # site-packages extension wheels, claper's bundled ERTS
+        # and surfsense's frozen backend/model runtimes) and the
+        # opencti's node addons/wheel extensions) and the validator
+        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "artlite" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ] || [ "${PACKAGE}" = "keila" ] || [ "${PACKAGE}" = "lampa" ] || [ "${PACKAGE}" = "get-iplayer" ] || [ "${PACKAGE}" = "whisper-asr-webservice" ] || [ "${PACKAGE}" = "mantisbt" ] || [ "${PACKAGE}" = "grimmory" ] || [ "${PACKAGE}" = "jellyfin-vue" ] || [ "${PACKAGE}" = "linuxgsm" ] || [ "${PACKAGE}" = "minecraft-server" ] || [ "${PACKAGE}" = "deepdetect" ] || [ "${PACKAGE}" = "artwork-uploader-for-plex" ] || [ "${PACKAGE}" = "openhands" ] || [ "${PACKAGE}" = "thirteen-footladder" ] || [ "${PACKAGE}" = "musicbrainz-server" ] || [ "${PACKAGE}" = "wygiwyh" ] || [ "${PACKAGE}" = "adsb-feeder-image" ] || [ "${PACKAGE}" = "cloudflare-mesh" ] || [ "${PACKAGE}" = "vert" ] || [ "${PACKAGE}" = "ente-io" ] || [ "${PACKAGE}" = "pipped" ] || [ "${PACKAGE}" = "m3u-editor" ] || [ "${PACKAGE}" = "huly" ] || [ "${PACKAGE}" = "koha" ] || [ "${PACKAGE}" = "tldraw" ] || [ "${PACKAGE}" = "plausible" ] || [ "${PACKAGE}" = "xwiki" ] || [ "${PACKAGE}" = "bigbluebutton" ] || [ "${PACKAGE}" = "moodle" ] || [ "${PACKAGE}" = "sillytavern" ] || [ "${PACKAGE}" = "apache-superset" ] || [ "${PACKAGE}" = "psono" ] || [ "${PACKAGE}" = "invokeai" ] || [ "${PACKAGE}" = "alexandrie" ] || [ "${PACKAGE}" = "janitorr" ] || [ "${PACKAGE}" = "web-opendronemap" ] || [ "${PACKAGE}" = "jellyplex-watched" ] || [ "${PACKAGE}" = "ory-dockertest" ] || [ "${PACKAGE}" = "glass-keep" ] || [ "${PACKAGE}" = "diskover-ce" ] || [ "${PACKAGE}" = "farmos" ] || [ "${PACKAGE}" = "hypermind" ] || [ "${PACKAGE}" = "koito" ] || [ "${PACKAGE}" = "ocs-inventory-ng" ] || [ "${PACKAGE}" = "librebooking" ] || [ "${PACKAGE}" = "surfsense" ] || [ "${PACKAGE}" = "opencti" ] || [ "${PACKAGE}" = "misp" ] || [ "${PACKAGE}" = "proxmenux" ]; then
           extra_args+=(--script-only)
+        fi
+        # opencti's rebuilt node-calls-python addon links brewed
+        # python@3.13's libpython3.13.so.1.0 and the builder's $ORIGIN
+        # RPATH rewrite drops that Homebrew entry; Ubuntu runners do
+        # not ship libpython3.13 system-wide, so provision the
+        # python@3.13 keg lib dir on LD_LIBRARY_PATH for this
+        # build/validation pass only (yac/claper precedent). Debian 13
+        # deployment hosts provide libpython3.13.so.1.0 via the
+        # libpython3.13 package.
+        if [ "${PACKAGE}" = "opencti" ]; then
+          opencti_lib_dirs="$(brew --prefix python@3.13)/lib"
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${opencti_lib_dirs}"
+        fi
+        # surfsense's repacked release libraries link brewed openssl@3
+        # (libssl.so.3/libcrypto.so.3) and vulkan-loader (libvulkan.so.1)
+        # and the RUNPATH rewrite drops those Homebrew entries; export the
+        # dep keg lib dirs on LD_LIBRARY_PATH for this builder invocation
+        # only so validation resolves them (host deployments provide the
+        # system sonames: Debian libssl3t64/libvulkan1).
+        if [ "${PACKAGE}" = "surfsense" ]; then
+          surfsense_lib_dirs=""
+          for dep in openssl@3 vulkan-loader; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            surfsense_lib_dirs="${surfsense_lib_dirs:+${surfsense_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${surfsense_lib_dirs}"
+        fi
+        # ocs-inventory-ng's python-ldap extension links brewed openldap
+        # (libldap.so.2/liblber.so.2) and cyrus-sasl (libsasl2.so.3); the
+        # standalone RUNPATH rewrite replaces the Homebrew RPATH entries
+        # with the package lib/ entry, so the validator (which resolves
+        # DT_NEEDED from the package layout, LD_LIBRARY_PATH, and fixed
+        # system dirs) needs those dep keg lib dirs exported for this
+        # build step only. The target host supplies distro libldap2 +
+        # libsasl2-2 (documented in Formula/ocs-inventory-ng.rb caveats).
+        if [ "${PACKAGE}" = "ocs-inventory-ng" ]; then
+          ocs_lib_dirs=""
+          for dep in openldap cyrus-sasl; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            ocs_lib_dirs="${ocs_lib_dirs:+${ocs_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${ocs_lib_dirs}"
+        fi
+        # owntone links the brewed dependency closure (ffmpeg@7, Avahi,
+        # confuse, curl, json-c, libevent, libgcrypt, libplist, libsodium,
+        # libunistring, libwebsockets, libxml2, protobuf-c, sqlite, zlib).
+        # The builder's internal validator resolves DT_NEEDED only from the
+        # package lib/, LD_LIBRARY_PATH, or fixed system dirs, so export the
+        # brew dependency keg lib dirs for this builder invocation only
+        # (yac/claper precedent). The published standalone host must
+        # provide matching runtime libraries on its loader path.
+        if [ "${PACKAGE}" = "owntone" ]; then
+          owntone_lib_dirs=""
+          for dep in avahi confuse curl ffmpeg@7 json-c libevent libgcrypt libgpg-error libplist libsodium libunistring libwebsockets libxml2 protobuf-c sqlite zlib; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            owntone_lib_dirs="${owntone_lib_dirs:+${owntone_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${owntone_lib_dirs}"
+        fi
+        # koito's Go server links brewed libvips.so.42 plus glib/gio/gobject
+        # from the vips Requires closure (CGO/bimg), and the Ubuntu runner
+        # ships neither, so the builder's validator needs those keg lib dirs
+        # on LD_LIBRARY_PATH for this invocation only (claper precedent);
+        # deployed LXC hosts provide libvips42 and its Debian dependencies.
+        if [ "${PACKAGE}" = "koito" ]; then
+          koito_lib_dirs=""
+          for dep in vips glib; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            koito_lib_dirs="${koito_lib_dirs:+${koito_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${koito_lib_dirs}"
         fi
         # Real (non-dry-run) pass: patchelf RPATH/interp rewrites run and
         # pkg/build-standalone.sh validates the result itself. The shadow
@@ -259,6 +374,22 @@ runs:
           done
           export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
         fi
+        # mythtv bundles no Qt/MariaDB/codec libraries (pkg/packages.json
+        # "libraries": []): its headless ELFs link the Homebrew dep kegs
+        # (Qt6, Qt SQL driver's libmariadb, libzip, taglib, exiv2,
+        # samplerate, SoundTouch, libudfread, libbluray, gnutls, FFmpeg
+        # codec deps) and the RUNPATH rewrite drops the brew opt paths.
+        # Export the dep keg lib dirs on LD_LIBRARY_PATH for this builder
+        # invocation only, as for yac-reader-library/claper.
+        if [ "${PACKAGE}" = "mythtv" ]; then
+          mythtv_lib_dirs=""
+          for dep in qtbase qt-mariadb mariadb-connector-c exiv2 fontconfig freetype gnutls lame libass libbluray libsamplerate libxml2 libudfread libzip mesa openssl@4 sound-touch taglib vulkan-loader xz zlib-ng-compat aom bzip2 dav1d x264 x265; do
+            dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
+            [ -d "${dep_lib_dir}" ] || continue
+            mythtv_lib_dirs="${mythtv_lib_dirs:+${mythtv_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${mythtv_lib_dirs}"
+        fi
         # claper's bundled ERTS links brewed openssl@4/ncurses/
         # zlib-ng-compat (the crypto NIF needs libcrypto.so.4, beam
         # needs libncursesw/libz) and the RUNPATH rewrite drops those
@@ -267,13 +398,27 @@ runs:
         # builder's internal validation fails on crypto.so (yac
         # precedent: provision the dep keg lib dirs on
         # LD_LIBRARY_PATH for this builder invocation only).
-        if [ "${PACKAGE}" = "claper" ]; then
+        if [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "plausible" ]; then
           claper_lib_dirs=""
           for dep in openssl@4 ncurses zlib-ng-compat; do
             dep_lib_dir="$(brew --prefix "${dep}")/lib"
             claper_lib_dirs="${claper_lib_dirs:+${claper_lib_dirs}:}${dep_lib_dir}"
           done
           export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
+        fi
+        # readur links brewed openssl@3/tesseract/leptonica (libssl.so.3,
+        # libcrypto.so.3, libtesseract.so.5, libleptonica.so.6) and the
+        # RUNPATH rewrite drops those Homebrew entries. The validator resolves
+        # DT_NEEDED sonames only from the package lib/, LD_LIBRARY_PATH or
+        # fixed system dirs, so export the installed dep keg libs for this
+        # builder invocation only (a missing soname still fails validation).
+        if [ "${PACKAGE}" = "readur" ]; then
+          readur_lib_dirs=""
+          for dep in openssl@3 tesseract leptonica; do
+            dep_lib_dir="$(brew --prefix "${dep}")/lib"
+            readur_lib_dirs="${readur_lib_dirs:+${readur_lib_dirs}:}${dep_lib_dir}"
+          done
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${readur_lib_dirs}"
         fi
         bash pkg/build-standalone.sh \
           --package "${PACKAGE}" --version "${VERSION}" \
