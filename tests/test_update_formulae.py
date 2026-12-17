@@ -10,8 +10,10 @@ import hashlib
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 import urllib.error
 from pathlib import Path
@@ -987,6 +989,48 @@ end
         match = re.search(r"grep -vxE '([^']+)'", workflow)
         self.assertIsNotNone(match, "missing release-bump exclusion list")
         self.assertIn("misp", set(match.group(1).split("|")))
+
+    def test_autobump_formula_filter_pipeline_preserves_nonexcluded_formula(self):
+        # CodeRabbit PR #320: a trailing-space continuation before `| sort`
+        # collapses the grep pipeline into a single-space filename argument
+        # and produces an empty formula list even though the exclusion
+        # membership assertion still passes.
+        workflow = (
+            Path(__file__).resolve().parent.parent
+            / ".github"
+            / "workflows"
+            / "autobump.yml"
+        ).read_text(encoding="utf-8")
+        match = re.search(r"(?ms)done < <\(\n(.*?)\n\s*\)\n", workflow)
+        self.assertIsNotNone(match, "missing autobump formula selection pipeline")
+        pipeline = textwrap.dedent(match.group(1))
+        for line in pipeline.splitlines():
+            stripped = line.rstrip()
+            if stripped.endswith("\\"):
+                self.assertFalse(
+                    line.endswith(("\\ ", "\\\t")),
+                    f"trailing whitespace after continuation backslash: {line!r}",
+                )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_dir = Path(tmpdir) / "Formula"
+            formula_dir.mkdir()
+            for name in ("hickory-dns", "tldraw", "gufo", "misp"):
+                (formula_dir / f"{name}.rb").write_text("", encoding="utf-8")
+            script = (
+                "set -euo pipefail\n"
+                f"tap_dir={tmpdir}\n"
+                "TAP_NAME=heretek-ai/tap\n"
+                + pipeline
+            )
+            result = subprocess.run(
+                ["bash", "-c", script], capture_output=True, text=True, check=False
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        selected = result.stdout.splitlines()
+        self.assertIn("heretek-ai/tap/hickory-dns", selected)
+        self.assertIn("heretek-ai/tap/tldraw", selected)
+        self.assertNotIn("heretek-ai/tap/gufo", selected)
+        self.assertNotIn("heretek-ai/tap/misp", selected)
 
     def test_misp_release_update_syncs_formula_pin_and_registry(self):
         # Self-contained fixture pinned below the mocked v3.1.0 release, so

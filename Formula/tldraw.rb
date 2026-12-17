@@ -110,14 +110,17 @@ class Tldraw < Formula
 
       pkg["devDependencies"][name] = pkg["dependencies"].delete(name)
     end
-    pkg_json.write JSON.pretty_generate(pkg)
+    # Homebrew's WriteMkpathExtension makes Pathname#write refuse to
+    # overwrite existing files; the staged template already ships
+    # package.json and tsconfig.json, so replace both with atomic_write.
+    pkg_json.atomic_write JSON.pretty_generate(pkg)
 
     # Standalone tsconfig: the template's tsconfig extends the monorepo's
     # ../../internal/config/tsconfig.base.json and references workspace
     # packages that do not exist outside the monorepo. Vite and esbuild
     # load their own settings, so keep only valid standalone compiler
     # options here to avoid missing-tsconfig warnings.
-    (template/"tsconfig.json").write JSON.pretty_generate(
+    (template/"tsconfig.json").atomic_write JSON.pretty_generate(
       compilerOptions: {
         target:           "ES2022",
         module:           "ESNext",

@@ -211,6 +211,13 @@ class TldrawLauncherTests(unittest.TestCase):
         self.assertIn("test-room", formula)
         self.assertIn("tldraw license", formula)
 
+    def test_formula_uses_atomic_write_for_existing_template_files(self) -> None:
+        text = FORMULA.read_text(encoding="utf-8")
+        self.assertIn("pkg_json.atomic_write JSON.pretty_generate(pkg)", text)
+        self.assertIn('(template/"tsconfig.json").atomic_write', text)
+        self.assertNotIn("pkg_json.write ", text)
+        self.assertNotIn('(template/"tsconfig.json").write ', text)
+
     def test_client_worker_url_is_absolute_same_origin(self) -> None:
         formula = FORMULA.read_text(encoding="utf-8")
         # @tldraw/sync calls new URL(uri) without a base, so a relative

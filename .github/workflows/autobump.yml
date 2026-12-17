@@ -107,7 +107,8 @@ jobs:
           done < <(
             find "${tap_dir}/Formula" -maxdepth 1 -name '*.rb' -printf '%f\n' \
               | sed 's/\.rb$//' \
-              | grep -vxE 'rocm-runtime|cuda-runtime|basalt|colibri|gufo|gufo-ds41|hipfire|infr|magnitude|stable-diffusion-cpp|stremio-service|uzu|zinc|misp' \              | sort \
+              | grep -vxE 'rocm-runtime|cuda-runtime|basalt|colibri|gufo|gufo-ds41|hipfire|infr|magnitude|stable-diffusion-cpp|stremio-service|uzu|zinc|misp' \
+              | sort \
               | sed "s#^#${TAP_NAME}/#"
           )
 
