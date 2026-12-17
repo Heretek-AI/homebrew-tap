@@ -22,9 +22,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 SCRIPT_ONLY_PACKAGES = {
     "adsb-feeder-image", "alexandrie", "apache-superset", "artlite",
@@ -44,17 +43,19 @@ SCRIPT_ONLY_PACKAGES = {
 
 ROCM_COINSTALL_PACKAGES = {"libosmos", "gufo", "crucible"}
 
+OPENSSL4 = "openssl@4"
+
 STAGE_BREW_LIBS = {
-    "keila": ["openssl@4", "ncurses", "zlib-ng-compat"],
+    "keila": [OPENSSL4, "ncurses", "zlib-ng-compat"],
 }
 
 VALIDATOR_BREW_DEPS = {
-    "claper": ["openssl@4", "ncurses", "zlib-ng-compat"],
+    "claper": [OPENSSL4, "ncurses", "zlib-ng-compat"],
     "koito": ["vips", "glib"],
     "mythtv": [
         "qtbase", "qt-mariadb", "mariadb-connector-c", "exiv2", "fontconfig",
         "freetype", "gnutls", "lame", "libass", "libbluray", "libsamplerate",
-        "libxml2", "libudfread", "libzip", "mesa", "openssl@4", "sound-touch",
+        "libxml2", "libudfread", "libzip", "mesa", OPENSSL4, "sound-touch",
         "taglib", "vulkan-loader", "xz", "zlib-ng-compat", "aom", "bzip2",
         "dav1d", "x264", "x265",
     ],
@@ -65,7 +66,7 @@ VALIDATOR_BREW_DEPS = {
         "libgcrypt", "libgpg-error", "libplist", "libsodium", "libunistring",
         "libwebsockets", "libxml2", "protobuf-c", "sqlite", "zlib",
     ],
-    "plausible": ["openssl@4", "ncurses", "zlib-ng-compat"],
+    "plausible": [OPENSSL4, "ncurses", "zlib-ng-compat"],
     "readur": ["openssl@3", "tesseract", "leptonica"],
     "surfsense": ["openssl@3", "vulkan-loader"],
     "yac-reader-library": ["qtbase", "qt5compat", "poppler-qt6", "mesa", "libarchive"],
@@ -86,24 +87,44 @@ BOOT_PROBES = {
 }
 
 
-def migrate(packages_path: Path, write: bool) -> int:
+def resolve_under(base: Path, rel: str) -> Path:
+    """Resolve a repo-relative CLI path under ``base`` (S8707)."""
+    if not rel or "\x00" in rel or "\\" in rel:
+        raise ValueError(f"unsafe path: {rel!r}")
+    pure = PurePosixPath(rel)
+    if pure.is_absolute() or ".." in pure.parts or "." in pure.parts:
+        raise ValueError(f"unsafe path: {rel!r}")
+    base_resolved = base.resolve()
+    target = (base_resolved / Path(*pure.parts)).resolve()
+    if target == base_resolved or base_resolved not in target.parents:
+        raise ValueError(f"path escapes repository: {rel!r}")
+    return target
+
+
+def with_defaults(name: str, meta: dict) -> dict:
+    updated = dict(meta)
+    if name in SCRIPT_ONLY_PACKAGES:
+        updated["script_only"] = True
+    if name in ROCM_COINSTALL_PACKAGES:
+        updated["rocm_coinstall"] = True
+    for field, mapping in (
+        ("stage_brew_libs", STAGE_BREW_LIBS),
+        ("validator_brew_deps", VALIDATOR_BREW_DEPS),
+        ("skip_shadow_reason", SKIP_SHADOW_REASON),
+        ("boot_probe", BOOT_PROBES),
+    ):
+        if name in mapping:
+            updated[field] = mapping[name]
+    return updated
+
+
+def migrate(base: Path, rel: str, write: bool) -> int:
+    packages_path = resolve_under(base, rel)
     data = json.loads(packages_path.read_text(encoding="utf-8"))
     packages = data.get("packages", {})
     changed = 0
     for name, meta in packages.items():
-        updated = dict(meta)
-        if name in SCRIPT_ONLY_PACKAGES:
-            updated["script_only"] = True
-        if name in ROCM_COINSTALL_PACKAGES:
-            updated["rocm_coinstall"] = True
-        if name in STAGE_BREW_LIBS:
-            updated["stage_brew_libs"] = STAGE_BREW_LIBS[name]
-        if name in VALIDATOR_BREW_DEPS:
-            updated["validator_brew_deps"] = VALIDATOR_BREW_DEPS[name]
-        if name in SKIP_SHADOW_REASON:
-            updated["skip_shadow_reason"] = SKIP_SHADOW_REASON[name]
-        if name in BOOT_PROBES:
-            updated["boot_probe"] = BOOT_PROBES[name]
+        updated = with_defaults(name, meta)
         if updated != meta:
             packages[name] = updated
             changed += 1
@@ -116,7 +137,8 @@ def migrate(packages_path: Path, write: bool) -> int:
     return changed
 
 
-def check_duplicate_relocators(builder_path: Path) -> list[str]:
+def check_duplicate_relocators(base: Path, rel: str) -> list[str]:
+    builder_path = resolve_under(base, rel)
     if not builder_path.is_file():
         return []
     funcs = re.findall(r"^([a-z_][a-z0-9_]*)\(\)\s*\{", builder_path.read_text(encoding="utf-8"), re.M)
@@ -128,15 +150,18 @@ def check_duplicate_relocators(builder_path: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--packages", type=Path, default=Path("pkg/packages.json"))
-    parser.add_argument("--builder", type=Path, default=Path("pkg/build-standalone.sh"))
+    parser.add_argument("--packages", default="pkg/packages.json")
+    parser.add_argument("--builder", default="pkg/build-standalone.sh")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")
     args = parser.parse_args()
-
-    changed = migrate(args.packages, write=args.write)
-    dups = check_duplicate_relocators(args.builder)
+    base = Path.cwd()
+    try:
+        changed = migrate(base, args.packages, write=args.write)
+        dups = check_duplicate_relocators(base, args.builder)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.check and (changed > 0 or dups):
         return 1
     return 0
