@@ -581,7 +581,7 @@ class Tldraw < Formula
     assert_match "tldraw license", caveats
     assert_match "no account system", caveats
     assert_match "test-room", caveats
-    assert_match "do not delete it", caveats
+    assert_match "does not delete it", caveats
     generated = service.to_systemd_unit
     assert_match "TLDRAW_HOST=127.0.0.1", generated
     assert_match "TLDRAW_PORT=18113", generated

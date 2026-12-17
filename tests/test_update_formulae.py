@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1018,7 +1019,7 @@ end
                 (formula_dir / f"{name}.rb").write_text("", encoding="utf-8")
             script = (
                 "set -euo pipefail\n"
-                f"tap_dir={tmpdir}\n"
+                f"tap_dir={shlex.quote(str(tmpdir))}\n"
                 "TAP_NAME=heretek-ai/tap\n"
                 + pipeline
             )
