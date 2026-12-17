@@ -10,6 +10,7 @@ when available; ELF-dependent tests skip cleanly without a compiler.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -20,6 +21,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import time
@@ -9168,6 +9170,72 @@ class TestPackagesJson(unittest.TestCase):
         self.assertFalse(standalone_packages()["owntone"].get("script_only", False))
         # Manual README section must sit between overtalkerr and peergos.
 
+
+    def test_new_six_relocations_remove_homebrew_paths(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        cases = {
+            "gamehub-backlog": (
+                "gamehub-backlog",
+                'GAMEHUB_BACKLOG_ENV_FILE_DEFAULT="/opt/brew/var/x.env"\n'
+                ': "${GAMEHUB_BACKLOG_NODE:=/opt/brew/opt/node/bin/node}"\n',
+            ),
+            "immich-power-tools": (
+                "immich-power-tools",
+                'IMMICH_POWER_TOOLS_NODE="/opt/brew/opt/node/bin/node"\n'
+                'IMMICH_POWER_TOOLS_VAR="${IMMICH_POWER_TOOLS_VAR:-$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "$IMMICH_POWER_TOOLS_LIBEXEC")")")")/var/immich-power-tools}"\n',
+            ),
+            "itop": (
+                "itop",
+                'ITOP_PHP="/opt/brew/opt/php@8.4/bin/php"\n'
+                'ITOP_PHP_FPM="/opt/brew/opt/php@8.4/sbin/php-fpm"\n'
+                'ITOP_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'ITOP_VAR_DEFAULT="/opt/brew/var/itop"\n',
+            ),
+            "soularr": (
+                "soularr",
+                'SOULARR_PYTHON="/opt/brew/opt/python@3.12/bin/python3.12"\n'
+                'SOULARR_VAR_DEFAULT="/opt/brew/var/soularr"\n',
+            ),
+            "tryton": (
+                "trytond",
+                'TRYTOND_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
+                'TRYTOND_LIBPQ_LIB="/opt/brew/opt/libpq/lib"\n'
+                'TRYTOND_XMLSEC1_BIN="/opt/brew/opt/libxmlsec1/bin/xmlsec1"\n'
+                'export PATH="$(dirname -- "$TRYTOND_XMLSEC1_BIN")${PATH:+:$PATH}"\n',
+            ),
+            "vaultls": (
+                "vaultls",
+                'VAULTLS_NGINX="/opt/brew/opt/nginx/bin/nginx"\n'
+                'VAULTLS_VAR_DEFAULT="/opt/brew/var/vaultls"\n',
+            ),
+        }
+        for pkg, (launcher, body) in cases.items():
+            with self.subTest(package=pkg), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                prefix = root / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                (prefix / "libexec").mkdir()
+                script = prefix / "libexec" / launcher
+                script.write_text("#!/bin/bash\n" + body, encoding="utf-8")
+                script.chmod(0o755)
+                (prefix / "bin" / pkg).symlink_to(f"../libexec/{launcher}")
+                out = root / "out"
+                out.mkdir()
+                result = run([
+                    "bash", str(BUILD), "--package", pkg, "--version", "0.0.0",
+                    "--input-dir", str(prefix), "--out-dir", str(out),
+                    "--dry-run", "--script-only",
+                ])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                raw = subprocess.check_output(["zstd", "-dc", str(next(out.glob("*.tar.zst")))])
+                with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+                    member = next(
+                        m for m in archive.getmembers()
+                        if m.name.endswith(f"libexec/{launcher}")
+                    )
+                    relocated = archive.extractfile(member).read().decode("utf-8")
+                self.assertNotIn("/opt/brew", relocated)
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:

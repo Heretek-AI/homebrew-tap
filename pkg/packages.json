@@ -1411,19 +1411,6 @@
       "note": "Python Soularr WebUI with its pinned site-packages staged under libexec; requires host Python 3.12, external Lidarr and Slskd.",
       "script_only": true
     },
-    "timetracker": {
-      "formula": "timetracker",
-      "repo": "DRYTRIX/TimeTracker",
-      "version": "5.24.0",
-      "arch": "linux-x86_64",
-      "rpath_mode": "origin",
-      "binaries": [
-        "bin/timetracker"
-      ],
-      "libraries": [],
-      "note": "Python/Node TimeTracker web application with a self-locating launcher; SQLite by default or external PostgreSQL.",
-      "script_only": true
-    },
     "tryton": {
       "formula": "tryton",
       "repo": "tryton/trytond",

@@ -4494,6 +4494,109 @@ relocate_proxmenux() {
 }
 relocate_proxmenux
 
+# GameHub Backlog standalone relocation. The launcher bakes the Homebrew
+# node opt-bin path and var/gamehub-backlog env-file path; rewrite them to
+# host Node on PATH (GAMEHUB_BACKLOG_NODE still overrides) and the
+# package-relative var tree.
+relocate_gamehub_backlog() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/gamehub-backlog"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^GAMEHUB_BACKLOG_ENV_FILE_DEFAULT=.*|GAMEHUB_BACKLOG_ENV_FILE_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/gamehub-backlog/gamehub-backlog.env"|' \
+    -e 's|^\([[:space:]]*\): "${GAMEHUB_BACKLOG_NODE:=.*|\1: "${GAMEHUB_BACKLOG_NODE:=node}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH node/state paths)\n' "$launcher"
+}
+relocate_gamehub_backlog
+
+# Immich Power Tools standalone relocation. Replace the baked Homebrew
+# node path with host Node (IMMICH_POWER_TOOLS_NODE override preserved) and
+# the Cellar-relative four-level var default with the package-relative
+# <package>/var/immich-power-tools (IMMICH_POWER_TOOLS_VAR still overrides).
+relocate_immich_power_tools() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/immich-power-tools"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^IMMICH_POWER_TOOLS_NODE=.*|IMMICH_POWER_TOOLS_NODE="${IMMICH_POWER_TOOLS_NODE:-node}"|' \
+    -e 's|^IMMICH_POWER_TOOLS_VAR=.*|IMMICH_POWER_TOOLS_VAR="${IMMICH_POWER_TOOLS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/immich-power-tools}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH node/state paths)\n' "$launcher"
+}
+relocate_immich_power_tools
+
+# iTop standalone relocation. Replace the baked PHP/PHP-FPM/nginx opt
+# paths with host commands from PATH (versioned php-fpm8.x fallback) and
+# the Homebrew var default with the package-relative var/itop tree.
+relocate_itop() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/itop"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^ITOP_PHP=.*|ITOP_PHP="${ITOP_PHP:-php}"|' \
+    -e 's#^ITOP_PHP_FPM=.*#ITOP_PHP_FPM="${ITOP_PHP_FPM:-$(command -v php-fpm || command -v php-fpm8.4 || command -v php-fpm8.3 || command -v php-fpm8.2 || printf php-fpm)}"#' \
+    -e 's|^ITOP_NGINX=.*|ITOP_NGINX="${ITOP_NGINX:-nginx}"|' \
+    -e 's|^ITOP_VAR_DEFAULT=.*|ITOP_VAR_DEFAULT="${ITOP_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/itop}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH php/php-fpm/nginx/state paths)\n' "$launcher"
+}
+relocate_itop
+
+# Soularr standalone relocation. Replace the baked Homebrew Python 3.12
+# path with host python3.12 on PATH (the launcher keeps its 3.12 minor
+# check) and the Homebrew var default with package-relative var/soularr.
+relocate_soularr() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/soularr"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^SOULARR_PYTHON=.*|SOULARR_PYTHON="${SOULARR_PYTHON:-python3.12}"|' \
+    -e 's|^SOULARR_VAR_DEFAULT=.*|SOULARR_VAR_DEFAULT="${SOULARR_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/soularr}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH python/state paths)\n' "$launcher"
+}
+relocate_soularr
+
+# Tryton standalone relocation. Replace the baked Homebrew Python/libpq/
+# xmlsec1 paths with host python3.13 + host loader libpq + xmlsec1 on PATH;
+# state paths are supplied by the operator/Proxmox installer config, and
+# the launcher remains self-locating for libexec and command dispatch.
+relocate_tryton() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/trytond"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^TRYTOND_PYTHON=.*|TRYTOND_PYTHON="${TRYTOND_PYTHON:-python3.13}"|' \
+    -e 's|^TRYTOND_LIBPQ_LIB=.*|TRYTOND_LIBPQ_LIB=""|' \
+    -e 's#^TRYTOND_XMLSEC1_BIN=.*#TRYTOND_XMLSEC1_BIN="${TRYTOND_XMLSEC1_BIN:-$(command -v xmlsec1 || printf xmlsec1)}"#' \
+    -e 's#^export PATH="$(dirname -- "$TRYTOND_XMLSEC1_BIN")${PATH:+:$PATH}"$#if [[ "$TRYTOND_XMLSEC1_BIN" == */* ]]; then export PATH="$(dirname -- "$TRYTOND_XMLSEC1_BIN")${PATH:+:$PATH}"; fi#' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH python/xmlsec1 and host libpq)\n' "$launcher"
+}
+relocate_tryton
+
+# VaulTLS standalone relocation. Replace the baked Homebrew nginx path with
+# host nginx on PATH and the Homebrew var default with package-relative
+# var/vaultls (VAULTLS_NGINX/VAULTLS_VAR overrides preserved).
+relocate_vaultls() {
+  local keg="$STAGE_DIR"
+  local launcher="$keg/libexec/vaultls"
+  [[ -f "$launcher" ]] || return 0
+  # shellcheck disable=SC2016 # $()/${...} must reach the file literally
+  sed -i \
+    -e 's|^VAULTLS_NGINX=.*|VAULTLS_NGINX="${VAULTLS_NGINX:-nginx}"|' \
+    -e 's|^VAULTLS_VAR_DEFAULT=.*|VAULTLS_VAR_DEFAULT="${VAULTLS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/vaultls}"|' \
+    "$launcher"
+  printf 'relocated: %s (standalone PATH nginx/state paths)\n' "$launcher"
+}
+relocate_vaultls
+
 relativize_links() {
   local root="$1" source_root="$2" f target rel_target deeper
   [[ -d "$root" ]] || return 0
