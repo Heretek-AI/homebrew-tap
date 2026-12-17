@@ -9202,6 +9202,7 @@ class TestPackagesJson(unittest.TestCase):
                 'TRYTOND_PYTHON="/opt/brew/opt/python@3.13/bin/python3.13"\n'
                 'TRYTOND_LIBPQ_LIB="/opt/brew/opt/libpq/lib"\n'
                 'TRYTOND_XMLSEC1_BIN="/opt/brew/opt/libxmlsec1/bin/xmlsec1"\n'
+                'export LD_LIBRARY_PATH="$TRYTOND_LIBPQ_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n'
                 'export PATH="$(dirname -- "$TRYTOND_XMLSEC1_BIN")${PATH:+:$PATH}"\n',
             ),
             "vaultls": (
@@ -9236,6 +9237,33 @@ class TestPackagesJson(unittest.TestCase):
                     )
                     relocated = archive.extractfile(member).read().decode("utf-8")
                 self.assertNotIn("/opt/brew", relocated)
+                if pkg == "tryton":
+                    self.assertIn('if [[ -n "$TRYTOND_LIBPQ_LIB" ]]', relocated)
+
+    def test_new_relocators_reject_symlinked_libexec(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            external = root / "external"
+            external.mkdir()
+            launcher = external / "gamehub-backlog"
+            original = 'GAMEHUB_BACKLOG_ENV_FILE_DEFAULT="/opt/brew/var/x.env"\n'
+            launcher.write_text(original, encoding="utf-8")
+            prefix = root / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").symlink_to(external)
+            (prefix / "bin" / "gamehub-backlog").symlink_to(
+                "../libexec/gamehub-backlog"
+            )
+            out = root / "out"
+            out.mkdir()
+            result = run([
+                "bash", str(BUILD), "--package", "gamehub-backlog",
+                "--version", "0.0.0", "--input-dir", str(prefix),
+                "--out-dir", str(out), "--dry-run", "--script-only",
+            ])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("symlink escapes staged package", result.stderr)
+            self.assertEqual(launcher.read_text(encoding="utf-8"), original)
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:

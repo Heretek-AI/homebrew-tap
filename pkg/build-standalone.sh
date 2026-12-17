@@ -4498,8 +4498,26 @@ relocate_proxmenux
 # node opt-bin path and var/gamehub-backlog env-file path; rewrite them to
 # host Node on PATH (GAMEHUB_BACKLOG_NODE still overrides) and the
 # package-relative var tree.
+normalize_staged_libexec() {
+  local keg="$STAGE_DIR" input_root resolved
+  [[ -L "$keg/libexec" ]] || return 0
+  input_root="$(cd "$INPUT_DIR" && pwd -P)"
+  resolved="$(readlink -f -- "$keg/libexec" 2>/dev/null || true)"
+  [[ -n "$resolved" && -e "$resolved" ]] ||
+    die "dangling symlink: $keg/libexec"
+  case "$resolved" in
+  "$keg" | "$keg"/* | "$input_root" | "$input_root"/*) ;;
+  *) die "symlink escapes staged package: $keg/libexec -> $(readlink -- "$keg/libexec")" ;;
+  esac
+  rm -f -- "$keg/libexec"
+  mkdir -p -- "$keg/libexec"
+  cp -a "$resolved"/. "$keg/libexec"/
+  find -P "$keg/libexec" \( -type d -o -type f \) -exec chmod u+w {} + 2>/dev/null || true
+}
+
 relocate_gamehub_backlog() {
   local keg="$STAGE_DIR"
+  normalize_staged_libexec
   local launcher="$keg/libexec/gamehub-backlog"
   [[ -f "$launcher" ]] || return 0
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
@@ -4517,6 +4535,7 @@ relocate_gamehub_backlog
 # <package>/var/immich-power-tools (IMMICH_POWER_TOOLS_VAR still overrides).
 relocate_immich_power_tools() {
   local keg="$STAGE_DIR"
+  normalize_staged_libexec
   local launcher="$keg/libexec/immich-power-tools"
   [[ -f "$launcher" ]] || return 0
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
@@ -4533,6 +4552,7 @@ relocate_immich_power_tools
 # the Homebrew var default with the package-relative var/itop tree.
 relocate_itop() {
   local keg="$STAGE_DIR"
+  normalize_staged_libexec
   local launcher="$keg/libexec/itop"
   [[ -f "$launcher" ]] || return 0
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
@@ -4551,6 +4571,7 @@ relocate_itop
 # check) and the Homebrew var default with package-relative var/soularr.
 relocate_soularr() {
   local keg="$STAGE_DIR"
+  normalize_staged_libexec
   local launcher="$keg/libexec/soularr"
   [[ -f "$launcher" ]] || return 0
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
@@ -4568,6 +4589,7 @@ relocate_soularr
 # the launcher remains self-locating for libexec and command dispatch.
 relocate_tryton() {
   local keg="$STAGE_DIR"
+  normalize_staged_libexec
   local launcher="$keg/libexec/trytond"
   [[ -f "$launcher" ]] || return 0
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally
@@ -4575,6 +4597,7 @@ relocate_tryton() {
     -e 's|^TRYTOND_PYTHON=.*|TRYTOND_PYTHON="${TRYTOND_PYTHON:-python3.13}"|' \
     -e 's|^TRYTOND_LIBPQ_LIB=.*|TRYTOND_LIBPQ_LIB=""|' \
     -e 's#^TRYTOND_XMLSEC1_BIN=.*#TRYTOND_XMLSEC1_BIN="${TRYTOND_XMLSEC1_BIN:-$(command -v xmlsec1 || printf xmlsec1)}"#' \
+    -e 's#^export LD_LIBRARY_PATH="\$TRYTOND_LIBPQ_LIB\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"$#if [[ -n "$TRYTOND_LIBPQ_LIB" ]]; then export LD_LIBRARY_PATH="$TRYTOND_LIBPQ_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi#' \
     -e 's#^export PATH="$(dirname -- "$TRYTOND_XMLSEC1_BIN")${PATH:+:$PATH}"$#if [[ "$TRYTOND_XMLSEC1_BIN" == */* ]]; then export PATH="$(dirname -- "$TRYTOND_XMLSEC1_BIN")${PATH:+:$PATH}"; fi#' \
     "$launcher"
   printf 'relocated: %s (standalone PATH python/xmlsec1 and host libpq)\n' "$launcher"
@@ -4586,6 +4609,7 @@ relocate_tryton
 # var/vaultls (VAULTLS_NGINX/VAULTLS_VAR overrides preserved).
 relocate_vaultls() {
   local keg="$STAGE_DIR"
+  normalize_staged_libexec
   local launcher="$keg/libexec/vaultls"
   [[ -f "$launcher" ]] || return 0
   # shellcheck disable=SC2016 # $()/${...} must reach the file literally

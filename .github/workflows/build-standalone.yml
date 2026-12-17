@@ -303,7 +303,25 @@ jobs:
             ${{ runner.temp }}/standalone-out/SHA256SUMS
             ${{ runner.temp }}/standalone-out/manifest.json
 
+      - name: Check main head before publishing
+        id: freshness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "stale=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          head="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "${head}" != "${GITHUB_SHA}" ]; then
+            echo "::notice::Skipping stale publish from ${GITHUB_SHA}; main is now ${head}"
+            echo "stale=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "stale=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Publish GitHub Release assets
+        if: steps.freshness.outputs.stale != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGE: ${{ matrix.item.package }}
