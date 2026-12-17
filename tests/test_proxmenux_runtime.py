@@ -157,29 +157,23 @@ class ProxmenuxRegistrationTests(unittest.TestCase):
         self.assertEqual(spec["cpu"]["version_cmd"], ["bin/proxmenux", "--version"])
         self.assertEqual(spec["cpu"]["help_cmd"], ["bin/proxmenux", "--help"])
 
-        self.assertIn("- proxmenux", self.workflow)
-        self.assertIn("proxmenux", self.action)
-        self.assertRegex(re.sub(r"[ \t]+", " ", self.action), '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])cal\\-com(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])mermaid\\-live\\-editor(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])proxmenux(?![A-Za-z0-9_.-]))\\s*if \\[ "\\$\\{PACKAGE\\}" = "[^"]+" \\].*; then\\s+extra_args\\+=\\(--script-only\\)')
-        case_line = re.search('(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])cal\\-com(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])mermaid\\-live\\-editor(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])proxmenux(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1', self.workflow)
-        self.assertIsNotNone(case_line)
+        packages = json.loads(PACKAGES.read_text(encoding="utf-8"))["packages"]
+        self.assertTrue(packages["proxmenux"].get("script_only"))
         self.assertRegex(self.builder, r"(?m)^relocate_proxmenux\s*$")
         self.assertIn("relocate_proxmenux()", self.builder)
 
     def test_readme_manual_section(self) -> None:
         text = README.read_text(encoding="utf-8")
         self.assertIn("| [`proxmenux`](#proxmenux) |", text)
-        self.assertIn("\n### proxmenux\n", text)
-        start = text.index("\n### proxmenux\n")
-        end = text.find("\n### ", start + 5)
-        section = text[start:end]
-        self.assertIn("MacRimi/ProxMenux", section)
-        self.assertIn("127.0.0.1:18111", section)
-        self.assertIn("proxmenux-1.2.9-linux-x86_64.tar.zst", section)
-        self.assertIn("relocate_proxmenux", section)
-        self.assertIn("python3.13", section)
-        self.assertIn("monitor-setup-code", section)
-        self.assertIn("GPL-3.0", section)
-        self.assertIn("Proxmox VE host", section)
+        formula = FORMULA.read_text(encoding="utf-8")
+        self.assertIn("MacRimi/ProxMenux", formula)
+        self.assertIn("127.0.0.1:18111", formula)
+        self.assertIn("relocate_proxmenux", BUILD.read_text(encoding="utf-8"))
+        self.assertIn("python3.13", formula)
+        self.assertIn("monitor-setup-code", formula)
+        self.assertIn("GPL-3.0", formula)
+        self.assertIn("Proxmox VE host", formula)
+
 
     def test_embedded_path_patch_helper_rewrites_python(self) -> None:
         match = re.search(

@@ -753,13 +753,13 @@ class TestGamevaultRuntime(unittest.TestCase):
 
     def test_readme_lists_standalone_7z_prerequisite(self) -> None:
         # The standalone package bundles no 7z: the host must supply
-        # it on PATH to index game archives, alongside Node 24.x and
-        # the PostgreSQL client tools. The README's standalone
-        # sentence (not merely the brew paragraph) must say so.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        # it on PATH to index game archives, alongside Node 24.x.
+        formula = FORMULA.read_text(encoding="utf-8")
+        self.assertIn("Node 24.x", formula)
+        self.assertIn("`7z` binary on PATH", formula)
         self.assertIn(
-            "the host must provide Node 24.x, a `7z` binary on PATH",
-            readme,
+            "| [`gamevault`](#gamevault) |",
+            (REPO_ROOT / "README.md").read_text(encoding="utf-8"),
         )
 
 

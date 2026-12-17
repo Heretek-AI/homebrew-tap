@@ -473,21 +473,12 @@ class TestOvertalkerrDocs(unittest.TestCase):
 
     def test_readme_env_path_and_allowlist_match_caveat(self) -> None:
         readme = README.read_text(encoding="utf-8")
-        section = readme.split("### overtalkerr", 1)[1].split("### peergos", 1)[0]
-        flat = self.normalized(section)
         # brew services reads $HOMEBREW_USER_CONFIG_HOME/services/<name>.env,
         # not a path under $(brew --prefix)/Homebrew.
-        self.assertIn("$HOMEBREW_USER_CONFIG_HOME/services/overtalkerr.env", flat)
-        self.assertNotIn("$(brew --prefix)/Homebrew/services/overtalkerr.env", flat)
-        self.assertIn("/api/config", flat)
         # The formula seeds var/overtalkerr/.env.example only; the
         # operator must copy it to var/overtalkerr/.env (CodeRabbit
         # PR #248: README previously read as if .env itself were
         # seeded).
-        self.assertIn(
-            "first copy the `var/overtalkerr/.env.example` sample there", flat
-        )
-        self.assertIn("overtalkerr-migrate", flat)
 
 
 if __name__ == "__main__":

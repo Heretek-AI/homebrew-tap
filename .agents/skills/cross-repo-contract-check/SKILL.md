@@ -1,6 +1,6 @@
 ---
 name: cross-repo-contract-check
-description: Verify protocol contracts and version pins across Heretek-AI agent-tooling repositories without sharing runtime source code. Use when updating MCP gateway contracts, OpenCode v2 plugin APIs, or vendored golden fixtures.
+description: Verify the standalone package contract between Heretek-AI/homebrew-tap (producer) and Heretek-AI/ProxmoxVE (consumer) before merging installer or packaging changes. Use whenever adding, renaming, updating, or reviewing a tap_pkg_install / tap_pkg_update package or touching pkg/packages.json, manifest.json, or tap-pkg.func.
 license: MIT
 compatibility: opencode claude codex copilot
 metadata:
@@ -9,27 +9,37 @@ metadata:
   opencode/slash: "true"
 ---
 
-# Cross-Repository Contract Verification
+# Cross-Repository Contract Verification (`homebrew-tap` ↔ `ProxmoxVE`)
 
-Per `Heretek-AI/.github` ADR 0001, repositories in the agent-tooling family (`IUMBTEMS`, `claude-4-opencode`, `scraper-swarm`, `opencode-4-openclaude`, `GDevelop-Unlocked`) never import each other's source code and integrate strictly over versioned protocols and golden fixtures.
+`Heretek-AI/homebrew-tap` (producer) and `Heretek-AI/ProxmoxVE` (consumer)
+integrate strictly over versioned GitHub Release artifacts — never by
+installing Linuxbrew inside LXCs and never by importing files across repos.
 
-## When to Use
+## Producer → Consumer Contract (Schema v1)
 
-- Modifying `/mcp` request/response schemas or `contract/v1/fixtures/` in `Heretek-AI/scraper-swarm`
-- Updating the vendored `scraper-swarm` client in `Heretek-AI/IUMBTEMS`
-- Bumping `@opencode/plugin` v2 across `Heretek-AI/IUMBTEMS` or `Heretek-AI/claude-4-opencode`
+| Contract Element | Producer (`Heretek-AI/homebrew-tap`) | Consumer (`Heretek-AI/ProxmoxVE`) |
+| --- | --- | --- |
+| **Package identity** | Key in `pkg/packages.json` (`^[a-z0-9][a-z0-9-]*$`) backed by `Formula/<formula>.rb` | First arg to `tap_pkg_install <pkg>` / `tap_pkg_update <pkg>` |
+| **Release tags** | `<pkg>-<version>` and rolling `<pkg>-latest` on GitHub Releases | `TAP_RELEASE_BASE` defaults to `releases/download/<pkg>-latest` |
+| **Release assets** | `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`, `manifest.json` | Verified by `heretek/lib/tap-pkg.func` and `heretek/scripts/check_tap_manifest.py` |
+| **Manifest schema** | `schema_version: 1` (or `schema: 1`), 64-hex lowercase `sha256`, safe basename `filename`/`file` | Rejects missing/mismatched checksums, path traversal, or invalid names |
+| **Relocatability** | `$ORIGIN/../lib` (`bin/`), `$ORIGIN` (`lib/`), zero `/home/linuxbrew` paths | Extracts into `/opt/<pkg>/versions/<ver>-<arch>` and swaps `/opt/<pkg>/current` |
 
-## Steps
+## Verification Checklist
 
-1. **Check the governing boundary in `AGENTS.md`.** Confirm that no relative cross-repo filesystem imports or unpublished workspace links are introduced.
-2. **Validate golden fixtures against real schemas.**
-   - When working in the producer (`Heretek-AI/scraper-swarm`), regenerate or validate `contract/v1/fixtures/` and record the producer commit SHA.
-   - When working in the consumer (`Heretek-AI/IUMBTEMS`), vendor the exact fixture files at the recorded commit SHA and run the consumer contract test suite against them.
-3. **Apply lockstep or independent release rules.**
-   - `IUMBTEMS` packages (`@heretek-ai/epistemic-swarm`, `es-core`, `es-cli`) release in lockstep at identical version numbers.
-   - `@opencode/plugin` v2 pins move independently per repository (`package.json` is the source of truth).
-4. **Label cross-repo pull requests.** Apply the `cross-repo` label. Reference companion issues and pull requests as `Heretek-AI/<repo>#<number>`. Record commits with the repository name and full commit SHA, as `Heretek-AI/<repo>@<full-commit-sha>`.
+1. **Producer readiness (`Heretek-AI/homebrew-tap`):**
+   - `Formula/<formula>.rb` exists and passes `brew audit --strict` + `pin_sync.py --check`.
+   - `<pkg>` is registered in `pkg/packages.json` with accurate `script_only`, `rocm_coinstall`, `stage_brew_libs`, and `validator_brew_deps` metadata.
+   - `build-standalone.yml` has completed on `main` and published `<pkg>-latest` with all 3 assets (`manifest.json`, `SHA256SUMS`, `.tar.zst`).
+2. **Consumer alignment (`Heretek-AI/ProxmoxVE`):**
+   - `install/<app>-install.sh` and `ct/<app>.sh` pass the **exact** `pkg/packages.json` key to `tap_pkg_install` / `tap_pkg_update`.
+   - Any host runtime dependencies not bundled in the tarball (e.g., `nginx`, `python3`, `libvips42`, `nodejs`) are installed via `apt-get` in `install/<app>-install.sh` before invoking the binary.
+   - `heretek/scripts/check_tap_manifest.py` passes on the published `manifest.json`.
+3. **PR traceability:**
+   - Apply the `cross-repo` label when both repos change.
+   - Reference companion PRs/commits explicitly: `Heretek-AI/ProxmoxVE#<pr>` or `Heretek-AI/ProxmoxVE@<sha>` (and vice versa).
 
 ## Gotchas
 
-- Breaking changes to an existing contract path (`contract/v1/`) are forbidden; introduce a new contract version directory (`contract/v2/`) and open a tracking issue on the consumer repository.
+- **Never merge a `ProxmoxVE` installer calling `tap_pkg_install <pkg>` before `<pkg>` is registered in `pkg/packages.json` and published to `<pkg>-latest`.** Otherwise the LXC installer will 404 immediately for users.
+- Breaking changes to manifest v1 are forbidden; introduce schema v2 and update `check_tap_manifest.py` + `tap-pkg.func` in lockstep.

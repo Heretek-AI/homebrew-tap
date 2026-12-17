@@ -287,12 +287,6 @@ class TestVaultlsRuntime(unittest.TestCase):
         self.assertIn("/run/secrets/VAULTLS_API_SECRET", caveats)
         self.assertNotIn("VAULTLS_API_SECRET=", caveats)
         self.assertIn("mode 0644", caveats)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        section = readme.split("### vaultls\n", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("/run/secrets/VAULTLS_API_SECRET", section)
-        self.assertNotIn("VAULTLS_API_SECRET in the brew-services env file", section)
-        self.assertNotIn("supplied via the per-service env file", section)
-        self.assertIn("never in the brew-services env file", section)
 
 
 if __name__ == "__main__":

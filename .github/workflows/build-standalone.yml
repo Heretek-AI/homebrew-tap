@@ -1,130 +1,50 @@
 name: Build Standalone Packages
 
 # Dual-output standalone pipeline (docs/ARCHITECTURE_SPEC.md contract v1):
-# builds relocatable .tar.zst packages with $ORIGIN/../lib RPATHs and
-# publishes them to GitHub Releases alongside SHA256SUMS + manifest.json.
-# Bottle builds are untouched (build-*.yml); this workflow only adds the
-# root-friendly standalone artifacts for ProxmoxVE consumption.
+# builds relocatable Linux x86_64 .tar.zst packages with $ORIGIN/../lib RPATHs
+# and publishes them to GitHub Releases (<pkg>-<version> and <pkg>-latest)
+# alongside SHA256SUMS + manifest.json for Heretek-AI/ProxmoxVE consumption.
 #
-# The publish job and the pull_request shadow job share their ingestion
-# + build half via .github/actions/standalone-publish-shape (D5 /
-# e2e-improvement-proposal Phase 1.1): same GITHUB_ENV gitconfig
-# isolation, HOME redirect, and pre-tap of homebrew/core outside the
-# Landlock sandbox, then the same real (non-dry-run) build-standalone.sh
-# pass — patchelf RPATH rewrites and the in-builder validator included.
-# The shadow job never publishes (contents: none, no token at all,
-# no release step); it is the pre-merge proof that the publish shape
-# still runs sandboxed. Linux-only by design (publish runs
-# ubuntu-latest; D1 = macos-26 only for bottles).
+# Key design properties:
+# 1. Data-driven: all per-package flags (script_only, rocm_coinstall,
+#    stage_brew_libs, validator_brew_deps, skip_shadow_reason, boot_probe)
+#    live in pkg/packages.json — never hardcoded in workflow YAML.
+# 2. Automatic publish on merge to main: push to main diffs changed Formula/
+#    files and newly registered pkg/packages.json packages, then publishes
+#    them in a bounded matrix (max-parallel: 4, fail-fast: false). No manual
+#    pub-* branches needed. Existing registry flag edits are rebuilt via
+#    workflow_dispatch, not by rewriting every migrated entry.
+# 3. Clean triggers: push is restricted to `branches: [main]` so feature/bot
+#    branches never double-trigger push + pull_request/workflow_dispatch.
+# 4. Scalable dispatch: `packages` is a string (single name, comma-separated
+#    list, or `missing` to backfill packages without a `-latest` release)
+#    instead of a 90-item choice dropdown approaching GitHub's 100-item cap.
 
 on:
   workflow_dispatch:
     inputs:
-      package:
-        description: Package to build (rocm-runtime, libosmos, gufo, kyojin, artlite, hickory-dns, whishper, bluesky-pds, lemmy, mcaptcha, crawlab, cal-com, pgbackweb, openregex, peergos, fider, stump, gamevault, nutify, phanpy, mermaid-live-editor, yac-reader-library, prefetcharr, lightrag, error-pages, rybbit, inbox-zero, claper, icecast, airconnect, dasharr, keila, lampa, notifuse, get-iplayer, whisper-asr-webservice, bookshelf, mantisbt, grimmory, jellyfin-vue, linuxgsm, crucible, minecraft-server, deepdetect, artwork-uploader-for-plex, openhands, thirteen-footladder, distributed-llama, musicbrainz-server, wygiwyh, adsb-feeder-image, owntone, cloudflare-mesh, vert, readur, pydio-cells-home, ente-io, chandra-ocr, pipped, brave-sync-server, m3u-editor, gerbera, huly, koha, tldraw, mythtv, plausible, xwiki, bigbluebutton, moodle, sillytavern, apache-superset, psono, invokeai, alexandrie, janitorr, web-opendronemap, jellyplex-watched, ory-dockertest, glass-keep, diskover-ce, farmos, hypermind, koito, ocs-inventory-ng, librebooking, surfsense, opencti, misp, proxmenux)
-        type: choice
-        options:
-          - libosmos
-          - gufo
-          - kyojin
-          - crucible
-          - artlite
-          - rocm-runtime
-          - hickory-dns
-          - whishper
-          - bluesky-pds
-          - lemmy
-          - mcaptcha
-          - crawlab
-          - cal-com
-          - pgbackweb
-          - openregex
-          - peergos
-          - grimmory
-          - fider
-          - stump
-          - gamevault
-          - nutify
-          - phanpy
-          - mermaid-live-editor
-          - vert
-          - yac-reader-library
-          - prefetcharr
-          - notifuse
-          - lightrag
-          - error-pages
-          - get-iplayer
-          - mantisbt
-          - rybbit
-          - inbox-zero
-          - jellyplex-watched
-          - claper
-          - openhands
-          - plausible
-          - icecast
-          - dasharr
-          - keila
-          - lampa
-          - whisper-asr-webservice
-          - bookshelf
-          - jellyfin-vue
-          - linuxgsm
-          - minecraft-server
-          - thirteen-footladder
-          - deepdetect
-          - artwork-uploader-for-plex
-          - airconnect
-          - distributed-llama
-          - musicbrainz-server
-          - wygiwyh
-          - adsb-feeder-image
-          - owntone
-          - cloudflare-mesh
-          - readur
-          - pydio-cells-home
-          - ente-io
-          - chandra-ocr
-          - pipped
-          - brave-sync-server
-          - m3u-editor
-          - gerbera
-          - huly
-          - koha
-          - tldraw
-          - mythtv
-          - xwiki
-          - bigbluebutton
-          - moodle
-          - sillytavern
-          - apache-superset
-          - psono
-          - invokeai
-          - alexandrie
-          - janitorr
-          - web-opendronemap
-          - ory-dockertest
-          - glass-keep
-          - diskover-ce
-          - farmos
-          - hypermind
-          - koito
-          - ocs-inventory-ng
-          - librebooking
-          - surfsense
-          - opencti
-          - misp
-          - proxmenux
+      packages:
+        description: "Package(s) to build: single name, comma-separated list, or 'missing' (all registered packages without a -latest release)"
+        type: string
         required: true
       version:
-        description: Release version (defaults to the formula version, falling back to pkg/packages.json, when empty)
+        description: "Optional version override (single package only; empty resolves from Formula/packages.json)"
         type: string
         required: false
         default: ""
+      max_packages:
+        description: "Max packages to publish in one dispatch when using 'missing' (default 10)"
+        type: string
+        required: false
+        default: "10"
   push:
+    branches:
+      - main
     paths:
       - "pkg/**"
       - "Formula/**"
       - ".github/workflows/build-standalone.yml"
+      - ".github/actions/standalone-publish-shape/**"
   pull_request:
     paths:
       - "pkg/**"
@@ -132,13 +52,13 @@ on:
       - "tests/test_standalone_pkg.py"
       - ".github/workflows/build-standalone.yml"
       - ".github/actions/standalone-publish-shape/**"
-  release:
-    types: [published]
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # PRs cancel superseded runs; main pushes/dispatches each get their own
+  # group so a pending run is never replaced and its package updates lost.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -178,7 +98,7 @@ jobs:
           jq empty pkg/packages.json
           python3 -c 'import json; d=json.load(open("pkg/packages.json")); assert set(["rocm-runtime","libosmos","gufo","kyojin","crucible"]).issubset(d["packages"])'
 
-      - name: Run standalone package tests
+      - name: Run standalone package tests (stdlib-only)
         env:
           PYTHONIOENCODING: utf-8
         run: |
@@ -200,39 +120,151 @@ jobs:
             --dry-run --script-only
           (cd "${smoke}/out" && sha256sum -c SHA256SUMS)
 
-  publish:
-    name: Publish standalone release
+  plan-publish:
+    name: Plan standalone publish matrix
     needs: validate
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'release'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # 60 min covers the fast packages; the mix-release (keila) and
-    # Next.js (cal-com) source builds need the longer budget, so the
-    # publish job allows 180 min (matching the longest bottle
-    # timeout_minutes in upstream-pins.json).
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_packages: ${{ steps.plan.outputs.has_packages }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute publish matrix
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+          INPUT_VERSION: ${{ inputs.version }}
+          MAX_PACKAGES: ${{ inputs.max_packages || '10' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+          from pathlib import Path
+
+          reg = json.loads(Path("pkg/packages.json").read_text(encoding="utf-8"))["packages"]
+          formula_to_pkgs = {}
+          for pkg, meta in reg.items():
+              fname = meta.get("formula") or pkg
+              formula_to_pkgs.setdefault(fname, []).append(pkg)
+
+          def resolve_version(pkg: str, override: str = "") -> str:
+              if override:
+                  return override
+              fname = reg[pkg].get("formula") or pkg
+              fpath = Path("Formula") / f"{fname}.rb"
+              if fpath.is_file():
+                  txt = fpath.read_text(encoding="utf-8", errors="ignore")
+                  m = re.search(r'^\s*version\s+"([^"]+)"', txt, re.M)
+                  if m:
+                      return m.group(1)
+                  m = re.search(
+                      r'^\s*url\s+"https://github\.com/[^/"]+/[^/"]+/(?:archive/refs/tags|releases/download)/([^"/]+)',
+                      txt,
+                      re.M,
+                  )
+                  if m:
+                      tag = re.sub(r'\.(?:tar\.gz|tgz|zip)$', '', m.group(1))
+                      if re.match(r'^v\d', tag):
+                          tag = tag[1:]
+                      if re.match(r'^\d', tag):
+                          return tag
+              return str(reg[pkg].get("version") or "")
+
+          selected = []
+          event = os.environ["EVENT_NAME"]
+          override_ver = os.environ.get("INPUT_VERSION", "").strip()
+
+          if event == "workflow_dispatch":
+              raw = os.environ["INPUT_PACKAGES"].strip()
+              if raw == "missing":
+                  cap = max(1, int(os.environ.get("MAX_PACKAGES", "10") or "10"))
+                  tags = set(
+                      subprocess.check_output(
+                          ["gh", "api", "--paginate", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases", "--jq", ".[].tag_name"],
+                          text=True,
+                      ).splitlines()
+                  )
+                  for pkg in sorted(reg):
+                      if f"{pkg}-latest" not in tags:
+                          selected.append(pkg)
+                  selected = selected[:cap]
+              else:
+                  for item in [x.strip() for x in raw.split(",") if x.strip()]:
+                      if item not in reg:
+                          print(f"::error::Package '{item}' is not registered in pkg/packages.json", file=sys.stderr)
+                          sys.exit(1)
+                      selected.append(item)
+                  if override_ver and len(selected) > 1:
+                      print("::error::version override is only valid when dispatching a single package.", file=sys.stderr)
+                      sys.exit(1)
+          else:
+              before = os.environ.get("BEFORE_SHA", "")
+              if before and not re.fullmatch(r"0+", before):
+                  changed = subprocess.check_output(
+                      ["git", "diff", "--name-only", "--diff-filter=AM", f"{before}..HEAD"],
+                      text=True,
+                  ).splitlines()
+                  pkgs_set = set()
+                  for path in changed:
+                      m = re.fullmatch(r"Formula/(.+)\.rb", path)
+                      if m:
+                          for p in formula_to_pkgs.get(m.group(1), []):
+                              pkgs_set.add(p)
+                  if "pkg/packages.json" in changed:
+                      try:
+                          old_raw = subprocess.check_output(
+                              ["git", "show", f"{before}:pkg/packages.json"], text=True
+                          )
+                          old_reg = json.loads(old_raw).get("packages", {})
+                      except Exception:
+                          old_reg = {}
+                      for p in set(reg) - set(old_reg):
+                          pkgs_set.add(p)
+                  selected = sorted(pkgs_set)
+
+          items = []
+          for pkg in selected:
+              ver = resolve_version(pkg, override_ver if len(selected) == 1 else "")
+              if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ver):
+                  print(f"::error::Invalid resolved version '{ver}' for package '{pkg}'", file=sys.stderr)
+                  sys.exit(1)
+              items.append({"package": pkg, "version": ver, "tag": f"{pkg}-{ver}"})
+
+          out_path = Path(os.environ["GITHUB_OUTPUT"])
+          with out_path.open("a", encoding="utf-8") as fh:
+              fh.write(f"matrix={json.dumps(items)}\n")
+              fh.write(f"has_packages={'true' if items else 'false'}\n")
+          print(f"Planned {len(items)} standalone package(s): {[i['package'] for i in items]}")
+          PY
+
+  publish:
+    name: Publish (${{ matrix.item.package }} ${{ matrix.item.version }})
+    needs: [validate, plan-publish]
+    if: needs.plan-publish.outputs.has_packages == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        item: ${{ fromJSON(needs.plan-publish.outputs.matrix) }}
     permissions:
       contents: write
+    concurrency:
+      group: standalone-publish-${{ matrix.item.package }}
+      cancel-in-progress: false
     steps:
-      # Isolate git from the runner's ~/.gitconfig for the whole job.
-      # actions/checkout and setup-homebrew write global config with
-      # plain `git config --global` (safe.directory, the token
-      # extraheader); the Landlock sandbox brew install runs its
-      # steps in denies reads of $HOME (deny_read_home), so the
-      # homebrew/core tap clone died with "warning: unable to access
-      # '/home/runner/.gitconfig': Permission denied" + fatal exit 128
-      # (runs 49690168638, 49691135109 and, after the step-level
-      # attempt, 49697039660). Publishing via GITHUB_ENV here makes
-      # those writes land in a runner-owned file under RUNNER_TEMP
-      # instead (job-level `env:` cannot use the runner context).
-      # Note bin/brew re-execs through `env -i` with an allowlist
-      # (HOME, HOMEBREW_*, non-token GITHUB_* in CI) that strips
-      # GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME before brew starts, so
-      # brew-spawned git never sees these two variables; the ingestion
-      # step in .github/actions/standalone-publish-shape therefore also
-      # repoints HOME (which does pass the filter)
-      # at a runner-owned temp home. See that step for details.
       - name: Isolate git global config (job-wide)
         run: |
           : > "${RUNNER_TEMP}/gitconfig"
@@ -245,6 +277,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Python
@@ -258,130 +291,69 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             patchelf shellcheck binutils zstd jq
 
-      - name: Resolve package and version
-        id: resolve
-        env:
-          INPUT_PACKAGE: ${{ inputs.package }}
-          INPUT_VERSION: ${{ inputs.version }}
-          EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: |
-          # Default version (no explicit input/tag version): prefer the
-          # formula's explicit version so a bump that advances only the
-          # formula cannot desync this default from the keg installed
-          # and checked below. URL-only formulae (no explicit version
-          # line, e.g. fider) derive the version from the GitHub tag in
-          # the formula URL (archive/refs/tags or releases/download) for
-          # the same reason; the pkg/packages.json registry version is
-          # only the last-resort fallback. Autobump also syncs the
-          # registry on bumps (scripts/update_formulae.py).
-          default_version() {
-            local pkg="$1" formula_name formula_version="" url_tag=""
-            formula_name="$(jq -r --arg pkg "${pkg}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
-            if [ -n "${formula_name}" ] && [ "${formula_name}" != "null" ] && [ -f "Formula/${formula_name}.rb" ]; then
-              formula_version="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' "Formula/${formula_name}.rb" | head -n 1)" || true
-              if [ -z "${formula_version}" ]; then
-                url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/archive/refs/tags/\([^"/]*\)".*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
-                if [ -z "${url_tag}" ]; then
-                  url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/releases/download/\([^"/]*\)/.*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
-                fi
-                url_tag="${url_tag%.tar.gz}"
-                url_tag="${url_tag%.tgz}"
-                url_tag="${url_tag%.zip}"
-                case "${url_tag}" in
-                  v[0-9]*) url_tag="${url_tag#v}" ;;
-                esac
-                case "${url_tag}" in
-                  [0-9]*) formula_version="${url_tag}" ;;
-                esac
-              fi
-            fi
-            if [ -n "${formula_version}" ]; then
-              printf '%s\n' "${formula_version}"
-            else
-              jq -r --arg pkg "${pkg}" '.packages[$pkg].version' pkg/packages.json
-            fi
-          }
-          if [ "${EVENT_NAME}" = "release" ]; then
-            # Release tags look like "<pkg>-<version>" or "<pkg>-latest".
-            # Thread 3: match a registered package prefix instead of
-            # splitting at hyphens (rocm-runtime must not become "rocm";
-            # gufo/kyojin versions also contain hyphens). The longest
-            # matching registered name wins; iterate every registry key.
-            tag="${RELEASE_TAG}"
-            package=""
-            version=""
-            while IFS= read -r candidate; do
-              if [ "${tag}" = "${candidate}-latest" ]; then
-                package="${candidate}"
-                version=""
-              elif [ "${tag#"${candidate}-"}" != "${tag}" ]; then
-                package="${candidate}"
-                version="${tag#"${candidate}-"}"
-              fi
-            done < <(jq -r '.packages | keys[]' pkg/packages.json)
-            if [ -z "${package}" ]; then
-              echo "::error::Release tag '${tag}' does not start with a registered package name."
-              exit 1
-            fi
-            # Thread 4: use the version from the versioned release tag.
-            # The default applies only to dispatches without a version
-            # and to the explicitly supported -latest case.
-            if [ -z "${version}" ]; then
-              version="$(default_version "${package}")"
-            fi
-          else
-            package="${INPUT_PACKAGE}"
-            version="${INPUT_VERSION}"
-            if [ -z "${version}" ]; then
-              version="$(default_version "${package}")"
-            fi
-          fi
-          if [ -z "${package}" ] || [ "${package}" = "null" ]; then
-            echo "::error::Could not resolve a package from the release tag or dispatch input."
-            exit 1
-          fi
-          if [ -z "${version}" ] || [ "${version}" = "null" ] || ! printf '%s' "${version}" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
-            echo "::error::Could not resolve a valid version for package '${package}' (got '${version}')."
-            exit 1
-          fi
-          {
-            echo "package=${package}"
-            echo "version=${version}"
-            echo "tag=${package}-${version}"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Ingest and build standalone tarball (shared publish shape)
+      - name: Ingest and build standalone tarball
         uses: ./.github/actions/standalone-publish-shape
         with:
-          package: ${{ steps.resolve.outputs.package }}
-          version: ${{ steps.resolve.outputs.version }}
+          package: ${{ matrix.item.package }}
+          version: ${{ matrix.item.version }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Upload standalone artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: standalone-${{ steps.resolve.outputs.package }}-${{ steps.resolve.outputs.version }}
+          name: standalone-${{ matrix.item.package }}-${{ matrix.item.version }}
           path: |
             ${{ runner.temp }}/standalone-out/*.tar.zst
             ${{ runner.temp }}/standalone-out/SHA256SUMS
             ${{ runner.temp }}/standalone-out/manifest.json
 
+      - name: Check package freshness before publishing
+        id: freshness
+        env:
+          PACKAGE: ${{ matrix.item.package }}
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "stale=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          git fetch --no-tags origin main
+          head="$(git rev-parse origin/main)"
+          if [ "${head}" = "${GITHUB_SHA}" ]; then
+            echo "stale=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          formula_name="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
+          stale=false
+          if ! git diff --quiet "${GITHUB_SHA}" "${head}" -- "Formula/${formula_name}.rb"; then
+            stale=true
+          else
+            built_entry="$(git show "${GITHUB_SHA}:pkg/packages.json" | jq -c --arg pkg "${PACKAGE}" '.packages[$pkg] // empty')"
+            head_entry="$(git show "${head}:pkg/packages.json" | jq -c --arg pkg "${PACKAGE}" '.packages[$pkg] // empty')"
+            if [ -z "${built_entry}" ] || [ "${built_entry}" != "${head_entry}" ]; then
+              stale=true
+            fi
+          fi
+          if [ "${stale}" = "true" ]; then
+            echo "::notice::Skipping stale publish of ${PACKAGE} from ${GITHUB_SHA}; package inputs changed on main (${head})"
+          fi
+          echo "stale=${stale}" >> "${GITHUB_OUTPUT}"
+
       - name: Publish GitHub Release assets
+        if: steps.freshness.outputs.stale != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PACKAGE: ${{ steps.resolve.outputs.package }}
-          VERSION: ${{ steps.resolve.outputs.version }}
-          TAG: ${{ steps.resolve.outputs.tag }}
+          PACKAGE: ${{ matrix.item.package }}
+          VERSION: ${{ matrix.item.version }}
+          TAG: ${{ matrix.item.tag }}
         run: |
           out="${RUNNER_TEMP}/standalone-out"
           tarball="${out}/${PACKAGE}-${VERSION}-linux-x86_64.tar.zst"
-          # Versioned release (contract: releases/download/<pkg>-<version>/)
           gh release create "${TAG}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" \
             --title "${PACKAGE} ${VERSION}" \
             --notes "Standalone ${PACKAGE} ${VERSION} (linux-x86_64): ${PACKAGE}-${VERSION}-linux-x86_64.tar.zst with \$ORIGIN/../lib RPATHs. Verified by pkg/validate-standalone.py." \
             --latest=false || \
           gh release upload "${TAG}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
-          # Rolling latest release (contract: releases/download/<pkg>-latest/)
+
           latest_tag="${PACKAGE}-latest"
           gh release create "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" \
             --title "${PACKAGE} latest (${VERSION})" \
@@ -389,16 +361,6 @@ jobs:
             --latest=false || \
           gh release upload "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
 
-  # D5 Phase 1.1 — PR shadow publish. Runs the ingestion + build half of
-  # the publish job (shared composite action) on pull-request heads so
-  # Landlock denials (gitconfig read under deny_read_home, homebrew/core
-  # tap write under deny_write_homebrew_repository) and patchelf rpath
-  # failures surface pre-merge instead of 3 post-merge publish
-  # iterations. Hard guards against publishing: this job only runs on
-  # pull_request, holds NO permissions (contents: none), receives only a
-  # no token at all, and contains no release/upload step — the
-  # publish step below (publish job only) is unreachable from here.
-  # One package per run bounds wall time; see the detect step.
   shadow-publish:
     name: Shadow publish (dry-run)
     needs: validate
@@ -407,10 +369,6 @@ jobs:
     timeout-minutes: 45
     permissions: {}
     steps:
-      # Same job-wide gitconfig isolation as the publish job (see the
-      # comment there); must run before checkout so checkout's and
-      # setup-homebrew's global-config writes land in the isolated
-      # files inside RUNNER_TEMP instead of ~/.gitconfig.
       - name: Isolate git global config (job-wide)
         run: |
           : > "${RUNNER_TEMP}/gitconfig"
@@ -437,17 +395,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             patchelf shellcheck binutils zstd jq
 
-      # One representative package per run bounds wall time. Detection:
-      # packages whose Formula/<formula>.rb changed vs the PR base
-      # (formula key wins over the packages.json registry key when they
-      # differ); when none of the changed formulae map to a registered
-      # package, fall back to stump — the smallest pinned-binary
-      # package (no source build; upstream prebuilt binary + client
-      # bundle) whose ELF exercises the real patchelf/interp pass and
-      # whose CLAP --version probe boots without a database or server
-      # state. bluesky-pds was rejected as the fallback: its pnpm
-      # source build is far slower and needs Node 24 plus operator
-      # secrets before its launcher answers.
       - name: Resolve shadow package
         id: resolve
         env:
@@ -459,42 +406,29 @@ jobs:
           while IFS= read -r candidate; do
             [ -n "${candidate}" ] || continue
             pkg="$(jq -r --arg f "${candidate}" \
-              '[.packages | to_entries[] | select(.value.formula == $f) | .key] | .[0] // empty' \
+              '[.packages | to_entries[] | select((.value.formula // .key) == $f) | .key] | .[0] // empty' \
               pkg/packages.json)"
             if [ -n "${pkg}" ]; then detected="${pkg}"; break; fi
-            if jq -e --arg pkg "${candidate}" '.packages[$pkg]' pkg/packages.json >/dev/null; then
-              detected="${candidate}"; break
-            fi
           done < <(printf '%s\n' "${changed}" | sed -n 's|^Formula/\(.*\)\.rb$|\1|p')
-          skip_reason=""
-          if [ "${detected}" = "crucible" ]; then
-            # Crucible builds C++/HIP plugins against a host ROCm 10.2+ SDK
-            # (rocm_root checks include/hip/hip_runtime.h and hipcc).
-            # ubuntu-latest ships no ROCm SDK and the rocm-runtime keg is
-            # runtime-only, so brew install --build-from-source dies in
-            # rocm_root before packaging. Fall back to the representative
-            # stump package until a ROCm-SDK runner is provided for shadow
-            # builds (CodeRabbit PR #264).
-            skip_reason="Changed package 'crucible' needs a host ROCm SDK not available on ubuntu-latest"
-            detected=""
+
+          if [ -n "${detected}" ]; then
+            skip_reason="$(jq -r --arg pkg "${detected}" '.packages[$pkg].skip_shadow_reason // empty' pkg/packages.json)"
+            if [ -n "${skip_reason}" ]; then
+              echo "::notice::Skipping shadow build for '${detected}' (${skip_reason}); falling back to 'stump'."
+              detected=""
+            fi
           fi
           if [ -z "${detected}" ]; then
             detected="stump"
-            if [ -n "${skip_reason}" ]; then
-              echo "::notice::${skip_reason}; shadow-building representative package 'stump' instead."
-            else
-              echo "::notice::No changed Formula maps to a registered package; shadow-building representative package 'stump' (pinned upstream binary, no source build)."
-            fi
+            echo "::notice::Shadow-building representative package 'stump'."
           else
             echo "::notice::Shadow-building changed package '${detected}'."
           fi
+
           formula_name="$(jq -r --arg pkg "${detected}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
           version="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' "Formula/${formula_name}.rb" | head -n 1)" || true
           if [ -z "${version}" ]; then
-            url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/archive/refs/tags/\([^"/]*\)".*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
-            if [ -z "${url_tag}" ]; then
-              url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/releases/download/\([^"/]*\)/.*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
-            fi
+            url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/\(?:archive/refs/tags\|releases/download\)/\([^"/]*\)".*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
             url_tag="${url_tag%.tar.gz}"; url_tag="${url_tag%.tgz}"; url_tag="${url_tag%.zip}"
             case "${url_tag}" in v[0-9]*) url_tag="${url_tag#v}" ;; esac
             case "${url_tag}" in [0-9]*) version="${url_tag}" ;; esac
@@ -502,25 +436,11 @@ jobs:
           if [ -z "${version}" ]; then
             version="$(jq -r --arg pkg "${detected}" '.packages[$pkg].version' pkg/packages.json)"
           fi
-          if [ -z "${version}" ] || [ "${version}" = "null" ] || ! printf '%s' "${version}" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
-            echo "::error::Could not resolve a valid version for shadow package '${detected}' (got '${version}')."
-            exit 1
-          fi
           {
             echo "package=${detected}"
             echo "version=${version}"
           } >> "${GITHUB_OUTPUT}"
 
-      # Non-publishing twin of the publish job's steps: identical
-      # bootstrap (gitconfig isolation above, HOME redirect and core
-      # pre-tap inside the composite) and identical real build, but the
-      # token is empty — this job holds contents: none and must never
-      # be able to authenticate (a dummy literal would be worse than
-      # none: setup-homebrew writes an auth extraheader for any
-      # non-empty token, and the resulting 401s make its public
-      # fetches retry on a username prompt, run 49715153225).
-      # All inputs here are public
-      # (this tap, homebrew/core, pinned upstream sources/bottles).
       - name: Ingest and build standalone tarball (shadow, never publishes)
         uses: ./.github/actions/standalone-publish-shape
         with:
@@ -534,121 +454,23 @@ jobs:
           VERSION: ${{ steps.resolve.outputs.version }}
         run: |
           out="${RUNNER_TEMP}/standalone-out"
-          # yac-reader-library's validator-time soname resolution needs
-          # the same dep keg lib dirs the composite build step exports
-          # for the builder's internal validation (see the composite);
-          # this re-validation is a separate step, so mirror it here.
-          if [ "${PACKAGE}" = "yac-reader-library" ]; then
-            yac_lib_dirs=""
-            for dep in qtbase qt5compat poppler-qt6 mesa libarchive; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              yac_lib_dirs="${yac_lib_dirs:+${yac_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
+          dep_lib_dirs=""
+          while IFS= read -r dep; do
+            [ -n "${dep}" ] || continue
+            dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
+            [ -d "${dep_lib_dir}" ] || continue
+            dep_lib_dirs="${dep_lib_dirs:+${dep_lib_dirs}:}${dep_lib_dir}"
+          done < <(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].validator_brew_deps // [] | .[]' pkg/packages.json)
+          if [ -n "${dep_lib_dirs}" ]; then
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${dep_lib_dirs}"
           fi
-          # mythtv mirrors the composite build step: its ELFs link the
-          # Homebrew dep kegs (Qt6, libmariadb, codecs) with no bundled
-          # libraries, and this re-validation step has no dep LD path.
-          if [ "${PACKAGE}" = "mythtv" ]; then
-            mythtv_lib_dirs=""
-            for dep in qtbase qt-mariadb mariadb-connector-c exiv2 fontconfig freetype gnutls lame libass libbluray libsamplerate libxml2 libudfread libzip mesa openssl@4 sound-touch taglib vulkan-loader xz zlib-ng-compat aom bzip2 dav1d x264 x265; do
-              dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
-              [ -d "${dep_lib_dir}" ] || continue
-              mythtv_lib_dirs="${mythtv_lib_dirs:+${mythtv_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${mythtv_lib_dirs}"
+          val_args=(--dir "${out}" --package "${PACKAGE}" --version "${VERSION}")
+          script_only="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].script_only // false' pkg/packages.json)"
+          if [ "${script_only}" = "true" ]; then
+            val_args+=(--allow-no-elf)
           fi
-          # claper mirrors the composite build step: the bundled ERTS
-          # links brewed openssl@4/ncurses/zlib-ng-compat and this
-          # re-validation is a separate step without that export.
-          if [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "plausible" ]; then
-            claper_lib_dirs=""
-            for dep in openssl@4 ncurses zlib-ng-compat; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              claper_lib_dirs="${claper_lib_dirs:+${claper_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
-          fi
-          # opencti mirrors the composite build step: the rebuilt
-          # node-calls-python addon links brewed python@3.13's
-          # libpython3.13.so.1.0 and this re-validation is a separate
-          # step without that export.
-          if [ "${PACKAGE}" = "opencti" ]; then
-            opencti_lib_dirs="$(brew --prefix python@3.13)/lib"
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${opencti_lib_dirs}"
-          fi
-          # surfsense mirrors the composite build step: its repacked release
-          # libraries link brewed openssl@3 and vulkan-loader and this
-          # re-validation is a separate step without that export.
-          if [ "${PACKAGE}" = "surfsense" ]; then
-            surfsense_lib_dirs=""
-            for dep in openssl@3 vulkan-loader; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              surfsense_lib_dirs="${surfsense_lib_dirs:+${surfsense_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${surfsense_lib_dirs}"
-          fi
-          # ocs-inventory-ng mirrors the composite build step: python-ldap
-          # links brewed openldap/cyrus-sasl and this re-validation is a
-          # separate step without that export.
-          if [ "${PACKAGE}" = "ocs-inventory-ng" ]; then
-            ocs_lib_dirs=""
-            for dep in openldap cyrus-sasl; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              ocs_lib_dirs="${ocs_lib_dirs:+${ocs_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${ocs_lib_dirs}"
-          fi
-          # owntone mirrors the composite build step: the validator needs
-          # the brew dependency keg lib dirs for DT_NEEDED resolution and
-          # this re-validation is a separate step without that export.
-          if [ "${PACKAGE}" = "owntone" ]; then
-            owntone_lib_dirs=""
-            for dep in avahi confuse curl ffmpeg@7 json-c libevent libgcrypt libgpg-error libplist libsodium libunistring libwebsockets libxml2 protobuf-c sqlite zlib; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              owntone_lib_dirs="${owntone_lib_dirs:+${owntone_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${owntone_lib_dirs}"
-          fi
-          # koito mirrors the composite build step: the Go server links
-          # brewed libvips.so.42 plus glib/gio/gobject and this re-validation
-          # runs without that export (the deployed LXC host provides
-          # libvips42 and its Debian dependencies).
-          if [ "${PACKAGE}" = "koito" ]; then
-            koito_lib_dirs=""
-            for dep in vips glib; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              koito_lib_dirs="${koito_lib_dirs:+${koito_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${koito_lib_dirs}"
-          fi
-          # readur mirrors the composite build step: the server binary links
-          # brewed openssl@3/tesseract/leptonica and this re-validation is a
-          # separate step without that export.
-          if [ "${PACKAGE}" = "readur" ]; then
-            readur_lib_dirs=""
-            for dep in openssl@3 tesseract leptonica; do
-              dep_lib_dir="$(brew --prefix "${dep}")/lib"
-              readur_lib_dirs="${readur_lib_dirs:+${readur_lib_dirs}:}${dep_lib_dir}"
-            done
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${readur_lib_dirs}"
-          fi
-          script_only=0
-          case "${PACKAGE}" in
-            kyojin|artlite|whishper|bluesky-pds|cal-com|openregex|peergos|gamevault|nutify|phanpy|mermaid-live-editor|inbox-zero|claper|dasharr|keila|lampa|get-iplayer|whisper-asr-webservice|mantisbt|grimmory|jellyfin-vue|linuxgsm|minecraft-server|deepdetect|artwork-uploader-for-plex|openhands|thirteen-footladder|musicbrainz-server|wygiwyh|adsb-feeder-image|cloudflare-mesh|vert|ente-io|pipped|m3u-editor|huly|koha|tldraw|plausible|xwiki|bigbluebutton|moodle|sillytavern|apache-superset|psono|invokeai|alexandrie|janitorr|web-opendronemap|jellyplex-watched|ory-dockertest|glass-keep|diskover-ce|farmos|hypermind|koito|ocs-inventory-ng|librebooking|surfsense|opencti|misp|proxmenux) script_only=1 ;;
-          esac
-          if [ "${script_only}" -eq 1 ]; then
-            python3 pkg/validate-standalone.py --dir "${out}" \
-              --package "${PACKAGE}" --version "${VERSION}" --allow-no-elf
-          else
-            python3 pkg/validate-standalone.py --dir "${out}" \
-              --package "${PACKAGE}" --version "${VERSION}"
-          fi
+          python3 pkg/validate-standalone.py "${val_args[@]}"
 
-      # Boot smoke from a fresh extract with a scrubbed environment
-      # (sha256sum -c is the universal floor; --version probes only for
-      # packages whose CLI answers without server/DB state — stump's
-      # formula test asserts exactly this probe).
       - name: Extract-and-boot smoke
         env:
           PACKAGE: ${{ steps.resolve.outputs.package }}
@@ -659,29 +481,26 @@ jobs:
           smoke_dir="$(mktemp -d "${RUNNER_TEMP}/shadow-smoke.XXXXXX")"
           tarball="${out}/${PACKAGE}-${VERSION}-linux-x86_64.tar.zst"
           zstd -d -c -- "${tarball}" | tar -xf - -C "${smoke_dir}"
-          case "${PACKAGE}" in
-            stump)
-              probe_output="$(env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-                "${smoke_dir}/bin/stump_server" --version)"
-              printf '%s\n' "${probe_output}"
-              case "${probe_output}" in
-                *"stump ${VERSION}"*) ;;
-                *) echo "::error::stump_server --version output '${probe_output}' does not name version ${VERSION}."; exit 1 ;;
-              esac
-              ;;
-            deepdetect)
-              probe_output="$(env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-                DEEPDETECT_NO_BOOTSTRAP=1 "${smoke_dir}/bin/deepdetect" --version)"
-              printf '%s\n' "${probe_output}"
-              case "${probe_output}" in
-                *"deepdetect ${VERSION}"*) ;;
-                *) echo "::error::deepdetect --version output '${probe_output}' does not name version ${VERSION}."; exit 1 ;;
-              esac
-              ;;
-            *)
-              echo "::notice::No boot probe registered for ${PACKAGE}; sha256sum + validator extraction is the smoke floor."
-              ;;
-          esac
+          probe_bin="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.bin // empty' pkg/packages.json)"
+          if [ -z "${probe_bin}" ]; then
+            echo "::notice::No boot_probe registered for ${PACKAGE}; sha256sum + validator extraction is the smoke floor."
+            exit 0
+          fi
+          env_args=(-i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+          while IFS= read -r kv; do
+            [ -n "${kv}" ] && env_args+=("${kv}")
+          done < <(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.env // {} | to_entries[] | "\(.key)=\(.value)"' pkg/packages.json)
+          probe_args=()
+          while IFS= read -r arg; do
+            [ -n "${arg}" ] && probe_args+=("${arg}")
+          done < <(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.args // [] | .[]' pkg/packages.json)
+          probe_output="$(env "${env_args[@]}" "${smoke_dir}/${probe_bin}" "${probe_args[@]}")"
+          printf '%s\n' "${probe_output}"
+          expect_ver="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.expect_version // false' pkg/packages.json)"
+          if [ "${expect_ver}" = "true" ] && [[ "${probe_output}" != *"${VERSION}"* ]]; then
+            echo "::error::boot_probe output did not contain version ${VERSION}."
+            exit 1
+          fi
 
       - name: Upload shadow artifacts (debugging only, never released)
         if: always()

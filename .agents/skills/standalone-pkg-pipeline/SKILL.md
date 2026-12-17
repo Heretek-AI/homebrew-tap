@@ -1,6 +1,6 @@
 ---
 name: standalone-pkg-pipeline
-description: Build, validate, or review the dual-output standalone packaging pipeline (pkg/, build-standalone workflow, manifest.json contract v1). Use when touching standalone tarballs, RPATH rewrites, manifest generation/validation, registry-only auto-merge, or Sonar path-traversal/complexity findings in pkg/.
+description: Build, validate, or review the dual-output standalone packaging pipeline (pkg/, build-standalone workflow, standalone-publish-shape action, manifest.json contract v1) for Heretek-AI/ProxmoxVE consumption. Use when adding/updating packages in pkg/packages.json or touching standalone build/release workflows.
 license: MIT
 compatibility: opencode claude codex copilot
 metadata:
@@ -11,93 +11,53 @@ metadata:
 
 # Standalone Packaging Pipeline
 
-Dual-output packaging: Homebrew bottles remain the `brew tap` path; the
-standalone pipeline additionally publishes relocatable `.tar.zst` packages
-for root consumption inside LXCs. Contract: `docs/ARCHITECTURE_SPEC.md`.
+`Heretek-AI/homebrew-tap` builds Formulae into dual outputs: Homebrew
+bottles (GHCR) and relocatable Linux `x86_64` `.tar.zst` packages consumed
+by [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE) via
+`heretek/lib/tap-pkg.func`. Contract: `docs/ARCHITECTURE_SPEC.md`.
 
-## When to Use
+## Adding a new standalone package
 
-- Changing `pkg/build-standalone.sh`, `pkg/generate-manifest.py`,
-  `pkg/validate-standalone.py`, `pkg/packages.json`, or
-  `.github/workflows/build-standalone.yml`
-- Debugging RPATH, DT_NEEDED, symlink, or Kyojin wrapper relocatability
-- Reasoning about registry-only bot PRs, `agent:ready`, or Sonar findings
-  in the pipeline files
+1. Add `Formula/<pkg>.rb` and refresh `.github/upstream-pins.json`
+   (`python3 scripts/pin_sync.py --write`).
+2. Register `<pkg>` in `pkg/packages.json` with all declarative flags:
+   - `formula`, `repo`, `version`, `arch: "linux-x86_64"`, `rpath_mode: "origin"`, `binaries`, `libraries`
+   - `script_only: true` if `bin/*` are shell wrappers / text kegs
+   - `rocm_coinstall: true` if binaries link `rocm-runtime`
+   - `stage_brew_libs: [...]` if specific brew keg `.so*` files must be copied into `lib/`
+   - `validator_brew_deps: [...]` if host distro libs are supplied on target LXCs and CI needs keg lib dirs on `LD_LIBRARY_PATH` during validation
+   - `skip_shadow_reason: "..."` only if `ubuntu-latest` lacks required build SDK (e.g. ROCm SDK)
+   - `boot_probe: { "bin": "bin/...", "args": ["--version"], "env": {...}, "expect_version": true }` if a stateless `--version` smoke exists
+   - **Never edit `build-standalone.yml` or `standalone-publish-shape/action.yml` to hardcode package names.**
+3. If the package needs path relocation in `pkg/build-standalone.sh`, add
+   `relocate_<pkg>()` (check for duplicate function names first!).
+4. Open a PR. `build-standalone.yml` automatically runs `validate` +
+   `shadow-publish` (real non-publishing build).
+5. Merge to `main`. `build-standalone.yml` automatically detects the
+   changed package and publishes `<pkg>-<version>` and `<pkg>-latest`
+   GitHub Releases (`manifest.json`, `SHA256SUMS`, `.tar.zst`).
+6. Only **after** `<pkg>-latest` is live with all 3 assets, open/merge the
+   companion `Heretek-AI/ProxmoxVE` PR calling `tap_pkg_install <pkg>`.
 
 ## Pipeline invariants
 
-1. **Artifacts.** Each publish produces
-   `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`, and
-   `manifest.json` (schema v1) on both `<pkg>-<version>` and rolling
-   `<pkg>-latest` GitHub Releases.
-2. **RPATH.** ELF under `bin/` -> `$ORIGIN/../lib`; ELF under `lib/` ->
-   `$ORIGIN` (the literal dollar-origin string; never let the shell expand
-   it). No standalone ELF may reference the Homebrew prefix.
-3. **DT_NEEDED resolution.** ROCm consumers (libosmos, gufo) link
-   `libamdhip64.so`; the supported layout co-installs `rocm-runtime` into
-   the same prefix (`--with-rocm-runtime`). The validator fails when a
-   needed soname resolves from neither the package layout nor the host
-   loader path.
-4. **Script-only packages.** Text-only packages (kyojin) build with
-   `--script-only` (forwards `--allow-no-elf`); ELF checks stay enabled
-   for any ELF present. Kyojin's keg stays text-only: wrappers and
-   `kyojin-version` are relativized to package-relative paths, and the
-   Python/ROCm runtime stays under `var/kyojin/<variant>`, never baked in.
-5. **Symlinks.** Inventory includes symlinked commands
-   (`bin/<cmd>` -> `libexec/<cmd>`). The builder relativizes absolute
-   in-package links and dies on dangling or escaping links; the validator
-   resolves in-package links to their ELF targets and rejects escapes.
-6. **Manifest v1.** `schema_version` 1; package allowlist
-   `^[a-z0-9][a-z0-9-]*$`; safe-basename filename; 64-hex lowercase
-   sha256; every listed ELF has `$ORIGIN` in RUNPATH/RPATH.
-   `--version`/`--arch` select the validated release; defaults apply only
-   when omitted. Extraction always uses a fresh directory.
-
-## Security shaping (Sonar)
-
-- **S8707 path traversal:** every path joining a base goes through
-  `resolve_under()` (reject absolute, `..`/`.` parts, backslashes, NULs;
-  resolved target must stay inside the base). Extraction uses the
-  `tarfile` data filter. Direct-to-validator manifests get the same
-  checks as generated ones.
-- **S8705 argument injection:** `readelf`/`zstd` get `--` before paths.
-- **S3776 complexity <= 15:** small linear helpers; never raise the
-  ceiling or suppress.
-- **S8482/S6506/S8541/S8544 workflows:** no executing remotely fetched
-  installers (pinned `go install` for actionlint); `pip install` pinned
-  with `--only-binary :all:`.
-
-## Merge & label policy context
-
-- Ruleset 26652457 on `main` requires zero approvals; bot auto-merge
-  safety lives entirely in `auto-merge-bottles.yml` gates. Registry-only
-  PRs (`pkg/packages.json`, label `pkg-bump`) require the bottle builders
-  to trigger on that path so required checks can complete.
-- `agent:ready` is BillyOutlast-only (immutable id 172061051);
-  `label-guard.yml` re-reads the latest application before removal so a
-  delayed unauthorized event never strips a newer authorized one.
+- **Artifacts:** `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`,
+  `manifest.json` (schema v1) on both `<pkg>-<version>` and `<pkg>-latest`.
+- **RPATH:** `bin/*` → `'$ORIGIN/../lib'`, `lib/*` → `'$ORIGIN'`. Zero
+  `/home/linuxbrew` references at runtime.
+- **Symlinks:** Relativized inside the package; dangling/escaping links fail.
+- **Security (Sonar):** `resolve_under()` for S8707, `--` before paths for
+  S8705, complexity ≤ 15 for S3776, pinned `go install` / `--only-binary :all:`
+  for workflows.
+- **Stdlib-only tests:** `tests/test_standalone_pkg.py` MUST NOT import
+  `yaml` or any non-stdlib package at module import time.
 
 ## Verification
 
 ```bash
 python3 -B -m unittest discover -s tests -p 'test_standalone_pkg.py' -v
-shellcheck pkg/build-standalone.sh
+shellcheck pkg/build-standalone.sh scripts/test_local_tap.sh
 jq empty pkg/packages.json
 actionlint .github/workflows/build-standalone.yml   # when installed
 git diff --check
 ```
-
-The standalone suite is stdlib-only: it must pass without extra pip
-installs (no PyYAML import). Never commit machine-local paths; use
-repo-relative paths or `owner/name`.
-
-## Gotchas
-
-- Python `tarfile` has no zstd backend on every supported version:
-  stream `zstd -d` output into `tarfile` instead of assuming `r:*` works.
-- `SHA256SUMS` must accumulate every merged release entry, or
-  `--version`-selected validation of older releases fails.
-- Homebrew keg command links are absolute; copying the keg verbatim
-  preserves host paths the data filter will (correctly) reject.
-- A reused extraction directory can mask a missing declared binary with
-  a stale file from a prior validation — always extract fresh.

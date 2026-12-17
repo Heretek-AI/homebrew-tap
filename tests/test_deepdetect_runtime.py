@@ -149,20 +149,7 @@ class TestDeepdetectFormulaStructure(unittest.TestCase):
             (REPO_ROOT / ".github" / "validation-specs.json").read_text()
         )
         self.assertEqual(specs["formulas"]["deepdetect"]["binaries"], entry["binaries"])
-        action = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text()
-        self.assertIn('"${PACKAGE}" = "deepdetect"', action)
-        workflow = (
-            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
-        ).read_text()
-        self.assertRegex(workflow, r"(?m)^\s+- deepdetect\s*$")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])deepdetect(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        self.assertRegex(workflow, r"deepdetect[^\n)]*\)")
+        self.assertTrue(entry.get("script_only"))
 
     def test_bootstrap_pins_and_fail_closed_guards(self) -> None:
         boot = heredoc("DBOOT")

@@ -394,23 +394,22 @@ class TestCloudflareMeshRegistration(unittest.TestCase):
         low, high = self.ports["reserved_range"]
         self.assertTrue(low <= service["port"] <= high)
 
-        self.assertIn('[ "${PACKAGE}" = "cloudflare-mesh" ]', self.action)
-        self.assertIn("- cloudflare-mesh", self.workflow)
-        self.assertRegex(
-            self.workflow,
-            r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])cloudflare\-mesh(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1",
-        )
+        packages = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))["packages"]
+        self.assertIn("cloudflare-mesh", packages)
+        self.assertTrue(packages["cloudflare-mesh"].get("script_only"))
         self.assertIn(
             "relocate_cloudflare_mesh", BUILD_STANDALONE.read_text(encoding="utf-8")
         )
 
     def test_readme_manual_section_present(self) -> None:
-        text = README.read_text(encoding="utf-8")
-        self.assertIn("### cloudflare-mesh", text)
-        section = text.split("### cloudflare-mesh", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("cloudflareclient.com", section)
-        self.assertIn("18106", section)
-        self.assertIn("MESH_NODE_TOKEN", section)
+        formula = FORMULA.read_text(encoding="utf-8")
+        self.assertIn("cloudflareclient.com", formula)
+        self.assertIn("18106", formula)
+        self.assertIn("MESH_NODE_TOKEN", formula)
+        self.assertIn(
+            "| [`cloudflare-mesh`](#cloudflare-mesh) |",
+            README.read_text(encoding="utf-8"),
+        )
 
 
 if __name__ == "__main__":
