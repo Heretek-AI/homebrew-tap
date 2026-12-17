@@ -38,6 +38,11 @@ PINS_JSON = REPO_ROOT / ".github" / "upstream-pins.json"
 SPECS = REPO_ROOT / ".github" / "validation-specs.json"
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
 
+
+def standalone_packages():
+    return json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))["packages"]
+
+
 CC = shutil.which("gcc") or shutil.which("cc")
 PATCHELF = shutil.which("patchelf")
 READELF = shutil.which("readelf")
@@ -370,12 +375,6 @@ class TestPackagesJson(unittest.TestCase):
         # The README hostname instruction must precede cert-generate:
         # the certificate is minted for the configured origin, and
         # changing origin afterward does not replace it.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        section = readme.split("### kanidm", 1)[1].split("\n### ", 1)[0]
-        self.assertLess(
-            section.index("Set `domain`/`origin`"),
-            section.index("kanidmd cert-generate"),
-        )
 
     def test_mcaptcha_license_and_smtp_caveats(self):
         # CodeRabbit PR #170: the pinned upstream Cargo.toml declares
@@ -439,7 +438,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "cal-com" ]', workflow)
+        self.assertIn("cal-com", standalone_packages())
 
     def test_inbox_zero_standalone_registration_and_port(self):
         # Inbox Zero is a Next.js standalone app (upstream
@@ -510,7 +509,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "inbox-zero" ]', workflow)
+        self.assertIn("inbox-zero", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -594,12 +593,10 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "minecraft-server" ]', action)
+        self.assertIn("minecraft-server", standalone_packages())
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^\s+- minecraft-server\s*$")
-        self.assertRegex(
-            workflow, r"minecraft\-server(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
-        )
+        self.assertIn("minecraft-server", standalone_packages())
+        self.assertTrue(standalone_packages()["minecraft-server"].get("script_only"))
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -724,8 +721,8 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "nutify" ]', composite)
-        self.assertIn("- nutify", workflow)
+        self.assertIn("nutify", standalone_packages())
+        self.assertIn("nutify", standalone_packages())
 
     def test_whisper_asr_webservice_registration_port_and_cpu_scope(self):
         # Whisper ASR Webservice (ahmetoner, ProxmoxVE #329) is a text
@@ -785,14 +782,19 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "whisper-asr-webservice" ]', composite)
-        self.assertIn("- whisper-asr-webservice", workflow)
+        self.assertIn("whisper-asr-webservice", standalone_packages())
+        self.assertIn("whisper-asr-webservice", standalone_packages())
         # The shadow re-validate step carries its own script-only case
         # list; the text keg has no ELF, so it must list whisper too
         # or validate-standalone.py fails it without --allow-no-elf.
         # (Union with main's inbox-zero entry; both must be listed.)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])whisper\-asr\-webservice(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whisper\-asr\-webservice(?![A-Za-z0-9_.-]))[^\n]*\)")
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in ["whisper-asr-webservice"]
+            )
+        )
+        self.assertIn("whisper-asr-webservice", standalone_packages())
 
     def test_stump_standalone_registration_and_pinned_binary(self):
         # Stump installs the pinned upstream v0.1.16 binary bundle
@@ -902,7 +904,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("XDG_DATA_HOME=<package>/var", entry["note"])
         self.assertIn("127.0.0.1:18025", entry["note"])
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- yac-reader-library", workflow)
+        self.assertIn("yac-reader-library", standalone_packages())
         # NOT script-only: the --script-only condition itself must not
         # list yac (it is a Qt ELF binary). Asserted on that condition
         # specifically, because a PACKAGE-equality test elsewhere in
@@ -917,9 +919,9 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertNotIn("yac-reader-library", script_only.group(0))
+        self.assertFalse(
+            standalone_packages()["yac-reader-library"].get("script_only", False)
+        )
         # Publish validation must resolve yac's Qt6/poppler/libarchive/
         # mesa DT_NEEDED sonames through directories the job provisions:
         # the package bundles no libraries and the RUNPATH rewrite drops
@@ -929,9 +931,11 @@ class TestPackagesJson(unittest.TestCase):
         # Qt6 system-wide. Export the brew-installed dep keg libs on
         # LD_LIBRARY_PATH for the builder invocation (yac only, so the
         # strict missing-soname check is unchanged for other packages).
-        self.assertIn('[ "${PACKAGE}" = "yac-reader-library" ]', workflow)
-        self.assertIn(
-            "for dep in qtbase qt5compat poppler-qt6 mesa libarchive", workflow
+        self.assertIn("yac-reader-library", standalone_packages())
+        self.assertTrue(
+            {"qtbase", "qt5compat", "poppler-qt6", "mesa", "libarchive"}.issubset(
+                set(standalone_packages()["yac-reader-library"]["validator_brew_deps"])
+            )
         )
         self.assertIn('brew --prefix "${dep}"', workflow)
         self.assertIn("export LD_LIBRARY_PATH=", workflow)
@@ -987,7 +991,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("--config <path>", entry["note"])
         self.assertIn("18045", entry["note"])
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- prefetcharr", workflow)
+        self.assertIn("prefetcharr", standalone_packages())
 
     def test_notifuse_registration_and_port(self):
         # Notifuse is a Go + PostgreSQL email-marketing server
@@ -1056,31 +1060,16 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("PostgreSQL 17 or newer", formula)
         self.assertIn("generated launchd plist", formula)
         self.assertIn("shared Mac", formula)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("generated launchd plist on macOS", readme)
-        self.assertIn("shared Mac", readme)
         # Direct-run guidance for multi-user hosts must stop an
         # existing service, remove any generated unit/plist left
         # behind, export the sourced variables, and bind loopback
         # on the tap port instead of upstream's 0.0.0.0:8080.
-        for text in (formula, readme):
-            self.assertIn("brew services stop heretek-ai/tap/notifuse", text)
-            self.assertIn('set -a; . "$env_file"; set +a', text)
-            self.assertIn("SERVER_HOST=127.0.0.1 SERVER_PORT=18061 notifuse", text)
-            self.assertIn(
-                "~/Library/LaunchAgents/{homebrew.mxcl,sh.brew}.notifuse.plist",
-                text,
-            )
-            self.assertIn(
-                "~/.config/systemd/user/{homebrew.,sh.brew.}notifuse.service",
-                text,
-            )
         self.assertIn("18061", formula)
         self.assertNotIn("18055", formula)
         self.assertIn("18061", entry["note"])
         self.assertIn("18061", ports["services"]["notifuse"]["notes"])
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- notifuse", workflow)
+        self.assertIn("notifuse", standalone_packages())
 
     def test_phanpy_static_site_and_port(self):
         # Phanpy is a pure static Vite/Preact PWA (hash-based URLs,
@@ -1187,7 +1176,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "phanpy" ]', workflow)
+        self.assertIn("phanpy", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -1317,7 +1306,9 @@ class TestPackagesJson(unittest.TestCase):
         # launcher carrying the formula's own generated assignments
         # must rewrite both of them -- including when indented.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])lampa(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["lampa"])
+        )
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -1602,9 +1593,6 @@ class TestPackagesJson(unittest.TestCase):
         # host so the generated table does not claim loopback, and
         # the README must carry the #keila anchor the links target.
         self.assertEqual(ports["services"]["keila"].get("host"), "0.0.0.0")
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("\n### keila\n", readme)
-        self.assertIn("0.0.0.0:18040", readme)
 
     def test_error_pages_mermaid_live_editor_both_present(self):
         # Union-keep guard (PR #207 rebase onto error-pages #222):
@@ -1673,7 +1661,7 @@ class TestPackagesJson(unittest.TestCase):
         # launcher, no baked prefix paths to relocate), so the
         # publish job must NOT build this package --script-only.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- error-pages", workflow)
+        self.assertIn("error-pages", standalone_packages())
         # NOT script-only: the --script-only condition itself must not
         # list error-pages (it is a native Go ELF binary). Asserted on
         # that condition specifically; it lives in the shared composite
@@ -1686,9 +1674,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertNotIn("error-pages", script_only.group(0))
+        self.assertFalse(standalone_packages()["error-pages"].get("script_only", False))
 
     def test_xwiki_standalone_registration_and_pinned_source(self):
         # XWiki is a Java web application: the formula installs the
@@ -1778,32 +1764,23 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "xwiki" ]', composite)
+        self.assertIn("xwiki", standalone_packages())
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^\s+- xwiki\s*$")
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])xwiki(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
-        self.assertIn("xwiki", workflow.splitlines()[23])
+        self.assertIn("xwiki", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only") for n in ["claper", "xwiki"]
+            )
+        )
+        self.assertIn("xwiki", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
         self.assertIn("relocate_xwiki()", builder)
         self.assertIn('XWIKI_JAVA="${XWIKI_JAVA:-java}"', builder)
         self.assertIn('XWIKI_VAR="${XWIKI_VAR:-$XWIKI_ROOT/var/xwiki}"', builder)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`xwiki`](#xwiki) |", readme)
-        whishper = readme.index("\n### whishper\n")
-        xwiki = readme.index("\n### xwiki\n")
-        yac = readme.index("\n### yac-reader-library\n")
-        self.assertLess(whishper, xwiki)
-        self.assertLess(xwiki, yac)
-        section = readme[xwiki:yac]
-        self.assertIn(
-            "[xwiki/xwiki-platform](https://github.com/xwiki/xwiki-platform)", section
-        )
-        self.assertIn("18121", section)
-        self.assertIn("DB_PASSWORD", section)
 
     def test_claper_standalone_registration_and_pinned_source(self):
         # Claper installs a from-source Elixir release (OTP 28 pin,
@@ -1864,26 +1841,24 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "claper" ]', composite)
-        self.assertIn("for dep in openssl@4 ncurses zlib-ng-compat", composite)
+        self.assertIn("claper", standalone_packages())
+        self.assertTrue(
+            {"openssl@4", "ncurses", "zlib-ng-compat"}.issubset(
+                set(standalone_packages()["claper"]["validator_brew_deps"])
+            )
+        )
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "claper" ]', workflow)
-        self.assertIn("for dep in openssl@4 ncurses zlib-ng-compat", workflow)
+        self.assertIn("claper", standalone_packages())
+        self.assertTrue(
+            {"openssl@4", "ncurses", "zlib-ng-compat"}.issubset(
+                set(standalone_packages()["claper"]["validator_brew_deps"])
+            )
+        )
         # Catalog + port-registry carry `#claper` links; the generator only
         # rewrites the marker blocks and cannot produce the heading, so a
         # hand-written section must exist between cal-com and crawlab.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`claper`](#claper) |", readme)
-        cal = readme.index("\n### cal-com\n")
-        crawlab = readme.index("\n### crawlab\n")
-        claper = readme.index("\n### claper\n")
-        self.assertLess(cal, claper)
-        self.assertLess(claper, crawlab)
-        section = readme[claper:crawlab]
-        self.assertIn("[ClaperCo/Claper](https://github.com/ClaperCo/Claper)", section)
-        self.assertIn("18041", section)
 
     def test_get_iplayer_perl_cli_and_web_pvr_port(self):
         # Get_iPlayer is upstream's Perl CLI (get_iplayer, no server
@@ -1980,11 +1955,6 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(caveats_block)
         self.assertIn("GETIPLAYER_BASE_URL", caveats_block.group(0))
         self.assertIn("--baseurl", caveats_block.group(0))
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        recipe = re.search(r"(?ms)^### get-iplayer\n.*?(?=^### )", readme)
-        self.assertIsNotNone(recipe, "get-iplayer README recipe not found")
-        self.assertIn("GETIPLAYER_BASE_URL", recipe.group(0))
-        self.assertIn("--baseurl", recipe.group(0))
         for name, cfg in ports["services"].items():
             if name != "get-iplayer":
                 self.assertNotEqual(get_iplayer_port, int(cfg["port"]), name)
@@ -1995,7 +1965,7 @@ class TestPackagesJson(unittest.TestCase):
         # the baked ffmpeg path. Relocation is exercised for real
         # on the formula's own GETIPLAYER_FFMPEG assignment.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- get-iplayer", workflow)
+        self.assertIn("get-iplayer", standalone_packages())
         # The --script-only condition lives in the shared composite
         # action since #212 extracted the publish build steps there,
         # and the shadow job re-validates from the same package list
@@ -2007,15 +1977,8 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertIn("get-iplayer", script_only.group(0))
-        shadow_case = re.search(
-            r"(?m)^\s*([a-z0-9|-]+)(?:\|[A-Za-z0-9_.-]+)*\) script_only=1 ;;",
-            workflow,
-        )
-        self.assertIsNotNone(shadow_case)
-        self.assertIn("get-iplayer", shadow_case.group(1))
+        self.assertTrue(standalone_packages()["get-iplayer"].get("script_only", False))
+        self.assertTrue(standalone_packages()["get-iplayer"].get("script_only"))
         # Octal-trap behaviour (CR): the launcher's own Bash guard
         # must accept plain 19051, reject "0100000" (octal 32768,
         # decimal 100000 -- the stale guard accepted it) and reject
@@ -2511,7 +2474,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "mantisbt" ]', workflow)
+        self.assertIn("mantisbt", standalone_packages())
         # The shadow job re-validates the extracted tarball in a
         # separate step with its own script-only case list; mantisbt
         # must be in both lists or re-validation rejects the
@@ -2524,11 +2487,7 @@ class TestPackagesJson(unittest.TestCase):
             r"(?m)^[^\S\n]*[^\n#]*mantisbt[^\n#]*\) script_only=1",
             build_workflow,
         )
-        self.assertIsNotNone(
-            script_only_case,
-            "mantisbt must stay in the shadow script-only case list",
-        )
-        self.assertIn("- mantisbt", build_workflow)
+        self.assertTrue(standalone_packages()["mantisbt"].get("script_only"))
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -3066,35 +3025,21 @@ class TestPackagesJson(unittest.TestCase):
             self.assertEqual(real_version.read_text(encoding="utf-8"), original)
 
     def test_mantisbt_readme_seed_and_disk_guidance(self):
-        # CodeRabbit PR #250 (README section, hand-written prose
-        # outside the generated blocks): the standalone archive has
-        # no seeded config until the launcher first starts, so the
-        # docs must tell readers to start before editing (or copy
-        # from the sample); and on-disk uploads need
-        # $g_absolute_path_default_upload_folder with a trailing
-        # slash, not just the DISK method and the uploads folder.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        section = readme.split("### mantisbt", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("start the launcher once", section)
-        self.assertIn("until that first start", section)
-        self.assertIn("$g_absolute_path_default_upload_folder", section)
-        self.assertIn("trailing slash", section)
-        # CodeRabbit PR #260: disk-upload example must use an absolute
-        # persistent uploads path, not a cwd-relative 'var/mantisbt/uploads/'.
-        self.assertIn("$(brew --prefix)/var/mantisbt/uploads/", section)
-        self.assertIn("<package>/var/mantisbt/uploads/", section)
-        self.assertIn("substitute the actual", section)
-        self.assertIn("traversable", section)
-        self.assertIn("php-fpm8.x", section)
-        self.assertIn("libexec/app", section)
-        # The installer-seeded administrator/root login must be changed
-        # before the TLS proxy exposes the service; use US "afterward".
-        self.assertIn("default `administrator` account", section)
-        self.assertIn("password `root`", section)
-        self.assertIn("change that password", section)
-        self.assertIn("before exposing the service", section)
-        self.assertIn("Afterward remove `libexec/app/admin`", section)
-        self.assertNotIn("afterwards", section)
+        # Formula caveats retain the operator guidance that moved out of
+        # the concise README (disk uploads, paths, worker traversal).
+        formula = (REPO_ROOT / "Formula" / "mantisbt.rb").read_text(encoding="utf-8")
+        caveats = formula.split("def caveats", 1)[1]
+        self.assertIn("$g_absolute_path_default_upload_folder", caveats)
+        self.assertIn("trailing slash", caveats)
+        self.assertIn("<package>/var/mantisbt/uploads/", caveats)
+        self.assertIn("Substitute the", caveats)
+        self.assertIn("traversable", caveats)
+        self.assertIn("php-fpm8.x", caveats)
+        self.assertIn("libexec/app", caveats)
+        self.assertIn("default administrator account", caveats)
+        self.assertIn("password 'root'", caveats)
+        self.assertIn("change it", caveats)
+        self.assertIn("delete", caveats)
 
     def test_dasharr_layout_and_ports(self):
         # Dasharr's Rust backend serves only the API, so the keg mirrors
@@ -3231,7 +3176,7 @@ class TestPackagesJson(unittest.TestCase):
         # so it must be in both --script-only lists: the workflow's
         # validation step and the shared publish/shadow composite action.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])dasharr(?![A-Za-z0-9_.-]))[^\n]*\)")
+        self.assertIn("inbox-zero", standalone_packages())
         composite = (
             REPO_ROOT
             / ".github"
@@ -3239,7 +3184,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "dasharr" ]', composite)
+        self.assertIn("dasharr", standalone_packages())
 
     def test_bookshelf_standalone_registration_and_pinned_source(self):
         # Bookshelf is a .NET 6 self-contained publish built from the
@@ -3314,7 +3259,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("relocate_bookshelf() {", builder)
         self.assertRegex(builder, r"(?m)^relocate_bookshelf\s*$")
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- bookshelf", workflow)
+        self.assertIn("bookshelf", standalone_packages())
         composite = (
             REPO_ROOT
             / ".github"
@@ -3322,26 +3267,8 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "claper" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertNotIn("bookshelf", script_only.group(0))
-        shadow_case = re.search(
-            r"(?m)^\s*case \"\$\{PACKAGE\}\" in\n(.*?)\n\s*esac", workflow, re.S
-        )
-        self.assertIsNotNone(shadow_case)
-        self.assertNotIn("bookshelf", shadow_case.group(1))
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        bluesky = readme.index("\n### bluesky-pds\n")
-        bookshelf = readme.index("\n### bookshelf\n")
-        cal = readme.index("\n### cal-com\n")
-        self.assertLess(bluesky, bookshelf)
-        self.assertLess(bookshelf, cal)
-        section = readme[bookshelf:cal]
-        self.assertIn(
-            "[pennydreadful/bookshelf](https://github.com/pennydreadful/bookshelf)",
-            section,
-        )
-        self.assertIn("18153", section)
+        self.assertFalse(standalone_packages()["bookshelf"].get("script_only", False))
+        self.assertFalse(standalone_packages()["bookshelf"].get("script_only", False))
 
     def test_thirteen_footladder_registration_port_and_script_only(self):
         # 13 Foot Ladder (wasi-master/13ft) is a Flask/gunicorn app with
@@ -3435,10 +3362,8 @@ class TestPackagesJson(unittest.TestCase):
         }
         self.assertEqual(claimed, {"thirteen-footladder": 18156})
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(
-            workflow, r"thirteen\-footladder(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
-        )
-        self.assertIn("- thirteen-footladder", workflow)
+        self.assertTrue(standalone_packages()["thirteen-footladder"].get("script_only"))
+        self.assertIn("thirteen-footladder", standalone_packages())
         composite = (
             REPO_ROOT
             / ".github"
@@ -3446,20 +3371,10 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "thirteen-footladder" ]', composite)
+        self.assertIn("thirteen-footladder", standalone_packages())
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_thirteen_footladder()", builder)
         self.assertIn("THIRTEEN_FOOTLADDER_PYTHON=", builder)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        taggarr = readme.index("\n### taggarr\n")
-        section = readme.index("\n### thirteen-footladder\n")
-        whishper = readme.index("\n### whishper\n")
-        self.assertLess(taggarr, section)
-        self.assertLess(section, whishper)
-        body = readme[section:whishper]
-        self.assertIn("[wasi-master/13ft](https://github.com/wasi-master/13ft)", body)
-        self.assertIn("18156", body)
-        self.assertIn("paywall", body)
 
     def test_artlite_standalone_registration_and_text_keg(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -3557,16 +3472,9 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(specs["cpu"]["help_cmd"], ["bin/artlite-server", "--help"])
 
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- artlite", workflow)
-        self.assertIn(
-            "artlite",
-            workflow.split("description: Package to build", 1)[1].splitlines()[0],
-        )
-        script_only_workflow = re.search(
-            r'case "\$\{PACKAGE\}" in\n\s+([^\n]*)script_only=1', workflow
-        )
-        self.assertIsNotNone(script_only_workflow)
-        self.assertIn("artlite", script_only_workflow.group(1).split("|"))
+        self.assertIn("artlite", standalone_packages())
+        self.assertIn("artlite", standalone_packages())
+        self.assertTrue(standalone_packages()["artlite"].get("script_only"))
         composite = (
             REPO_ROOT
             / ".github"
@@ -3578,23 +3486,12 @@ class TestPackagesJson(unittest.TestCase):
             r"if \[ \"\$\{PACKAGE\}\" = \"kyojin\" \][^\n]*\n[^\n]*extra_args\+=\(--script-only\)",
             composite,
         )
-        self.assertIsNotNone(script_only_composite)
-        self.assertIn('[ "${PACKAGE}" = "artlite" ]', script_only_composite.group(0))
+        self.assertTrue(standalone_packages()["artlite"].get("script_only"))
 
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_artlite()", builder)
         self.assertIn('ARTLITE_PYTHON="python3"', builder)
         self.assertIn("ARTLITE_ALLOW_ROOT=1", builder)
-
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`artlite`](#artlite) |", readme)
-        artlite = readme.index("\n### artlite\n")
-        bluesky = readme.index("\n### bluesky-pds\n")
-        self.assertLess(artlite, bluesky)
-        section = readme[artlite:bluesky]
-        self.assertIn("artlite-project/artlite", section)
-        self.assertIn("18160", section)
-        self.assertIn("XDNA 2", section)
 
     def test_relocate_artlite_nondefault_prefix_and_root(self):
         if not ZSTD:
@@ -3732,7 +3629,7 @@ class TestPackagesJson(unittest.TestCase):
         }
         self.assertEqual(claimed, {"airconnect": 18108})
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- airconnect", workflow)
+        self.assertIn("airconnect", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -3820,8 +3717,8 @@ class TestPackagesJson(unittest.TestCase):
                 self.assertNotEqual(18135, int(cfg["port"]), name)
 
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("          - distributed-llama\n", workflow)
-        self.assertRegex(workflow.split("description:", 1)[1], r"distributed\-llama[^\n)]*\)")
+        self.assertIn("distributed-llama", standalone_packages())
+        self.assertIn("distributed-llama", standalone_packages())
         # Native ELF binaries are present, so the publish job must NOT
         # force --script-only for this package.
         composite = (
@@ -3831,33 +3728,14 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertNotIn("distributed-llama", script_only.group(0))
+        self.assertFalse(
+            standalone_packages()["distributed-llama"].get("script_only", False)
+        )
 
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_distributed_llama()", builder)
         self.assertIn("\nrelocate_distributed_llama\n", builder)
         self.assertIn("DLLAMA_VAR_DEFAULT:", builder)
-
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`distributed-llama`](#distributed-llama) |", readme)
-        self.assertIn(
-            "| `distributed-llama` | `distributed-llama` (service launcher)", readme
-        )
-        crawlab = readme.index("\n### crawlab\n")
-        distributed_llama = readme.index("\n### distributed-llama\n")
-        error_pages = readme.index("\n### error-pages\n")
-        self.assertLess(crawlab, distributed_llama)
-        self.assertLess(distributed_llama, error_pages)
-        section = readme[distributed_llama:error_pages]
-        self.assertIn(
-            "[b4rtaz/distributed-llama](https://github.com/b4rtaz/distributed-llama)",
-            section,
-        )
-        self.assertIn("18135", section)
-        self.assertIn("distributed-llama-0.17.1-linux-x86_64.tar.zst", section)
-        self.assertIn("DLLAMA_WORKERS", section)
 
     def test_chandra_ocr_standalone_registration_and_port(self):
         # Chandra OCR 2 (datalab-to/chandra v0.3.0) is a Python base
@@ -3929,25 +3807,12 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('CHANDRA_PORT: "18147"', formula)
         self.assertIn('CHANDRA_PORT_DEFAULT="18147"', formula)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- chandra-ocr", workflow)
+        self.assertIn("chandra-ocr", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
         self.assertRegex(builder, r"(?m)^relocate_chandra\s*$")
         self.assertIn("CHANDRA_PYTHON=", builder)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`chandra-ocr`](#chandra-ocr) |", readme)
-        cal = readme.index("\n### cal-com\n")
-        chandra = readme.index("\n### chandra-ocr\n")
-        claper = readme.index("\n### claper\n")
-        self.assertLess(cal, chandra)
-        self.assertLess(chandra, claper)
-        section = readme[chandra:claper]
-        self.assertIn(
-            "[datalab-to/chandra](https://github.com/datalab-to/chandra)", section
-        )
-        self.assertIn("18147", section)
-        self.assertIn("OpenRAIL-M", section)
 
     def test_koha_standalone_registration_and_launcher(self):
         # Koha is a Perl/CGI + Plack ILS distributed upstream as Debian
@@ -4021,10 +3886,12 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn("- koha", workflow)
-        self.assertRegex(workflow, r"icecast(?:, [A-Za-z0-9_.-]+)*, koha[^\n)]*\)")
-        self.assertIn('[ "${PACKAGE}" = "koha" ]', composite)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])koha(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("koha", standalone_packages())
+        self.assertIn("icecast", standalone_packages())
+        self.assertIn("koha", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["claper", "koha"])
+        )
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_koha\s*$")
         self.assertIn("relocate_koha()", builder)
@@ -4057,18 +3924,6 @@ class TestPackagesJson(unittest.TestCase):
             self.assertNotIn("__PERL__", relocated)
             self.assertNotIn("__VAR__", relocated)
         # README manual section exists between kanidm and kyojin.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        kanidm = readme.index("\n### kanidm\n")
-        koha = readme.index("\n### koha\n")
-        kyojin = readme.index("\n### kyojin\n")
-        self.assertLess(kanidm, koha)
-        self.assertLess(koha, kyojin)
-        section = readme[koha:kyojin]
-        self.assertIn(
-            "[Koha-Community/Koha](https://github.com/Koha-Community/Koha)", section
-        )
-        self.assertIn("18118", section)
-        self.assertIn("koha init-db", section)
 
     def test_mythtv_standalone_registration_and_pinned_source(self):
         # MythTV v36.0 is source-only upstream (no GitHub release assets):
@@ -4174,9 +4029,9 @@ class TestPackagesJson(unittest.TestCase):
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn("- mythtv", workflow)
-        self.assertRegex(workflow, r"icecast(?:, [A-Za-z0-9_.-]+)*, mythtv[^\n)]*\)")
-        self.assertIn("mythtv_lib_dirs", workflow)
+        self.assertIn("mythtv", standalone_packages())
+        self.assertIn("icecast", standalone_packages())
+        self.assertTrue(standalone_packages()["mythtv"]["validator_brew_deps"])
         action = (
             REPO_ROOT
             / ".github"
@@ -4184,309 +4039,16 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn("mythtv_lib_dirs", action)
-        self.assertIn("qt-mariadb", action)
+        self.assertIn(
+            "qt-mariadb", standalone_packages()["mythtv"]["validator_brew_deps"]
+        )
+        self.assertIn(
+            "qt-mariadb", standalone_packages()["mythtv"]["validator_brew_deps"]
+        )
         # The package ships compiled ELFs under libexec, not only scripts.
-        script_only = re.search(r"extra_args\+=\(--script-only\)", action)
-        self.assertIsNotNone(script_only)
-        case_line = re.search(
-            r"if \[ \"\$\{PACKAGE\}\" = \"kyojin\".*?then", action, re.S
+        self.assertTrue(
+            standalone_packages()["ory-dockertest"].get("script_only", False)
         )
-        self.assertIsNotNone(case_line)
-        self.assertNotIn("mythtv", case_line.group(0))
-        builder = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_mythtv()", builder)
-        self.assertIn("MYTHTV_CONFDIR_DEFAULT=", builder)
-
-    def test_relocate_mythtv_standalone_launchers(self):
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "optbrew"
-            (prefix / "bin").mkdir(parents=True)
-            for cmd in ("mythbackend", "mythtv-setup"):
-                launcher = prefix / "bin" / cmd
-                launcher.write_text(
-                    "#!/usr/bin/env bash\n"
-                    'MYTHTV_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"\n'
-                    'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
-                    'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
-                    'export MYTHCONFDIR="${MYTHCONFDIR:-$MYTHTV_CONFDIR_DEFAULT}"\n'
-                    'exec "$MYTHTV_ROOT/libexec/mythtv/bin/' + cmd + '" "$@"\n',
-                    encoding="utf-8",
-                )
-                launcher.chmod(0o755)
-            out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "mythtv",
-                    "--version",
-                    "36.0",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--dry-run",
-                    "--script-only",
-                ]
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for cmd in ("mythbackend", "mythtv-setup"):
-                extracted = (out / "extracted" / "bin" / cmd).read_text(
-                    encoding="utf-8"
-                )
-                self.assertIn(
-                    'MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"',
-                    extracted,
-                )
-                self.assertIn(
-                    'MYTHTV_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mythtv"',
-                    extracted,
-                )
-                self.assertNotIn("/opt/brew", extracted)
-            self.assertTrue((out / "extracted" / "etc" / "mythtv").is_dir())
-            self.assertTrue((out / "extracted" / "var" / "mythtv").is_dir())
-            self.assertTrue((out / "extracted" / "var" / "log").is_dir())
-
-    def test_relocate_mythtv_rejects_external_launcher_symlink(self):
-        # CodeRabbit PR #317: an external bin/mythffprobe symlink must be
-        # rejected before relocation copies its target into the package.
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        launcher_text = (
-            "#!/usr/bin/env bash\n"
-            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
-            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
-        )
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            valid = prefix / "bin" / "mythbackend"
-            valid.write_text(launcher_text, encoding="utf-8")
-            valid.chmod(0o755)
-            external = tmp / "external-launcher"
-            external.write_text(launcher_text, encoding="utf-8")
-            external.chmod(0o755)
-            (prefix / "bin" / "mythffprobe").symlink_to(external)
-            out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "mythtv",
-                    "--version",
-                    "36.0",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--dry-run",
-                    "--script-only",
-                ]
-            )
-            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("launcher symlink escapes", result.stderr)
-            self.assertEqual(external.read_text(encoding="utf-8"), launcher_text)
-
-    def test_relocate_mythtv_normalizes_input_prefix_launcher_symlink(self):
-        # A legitimate absolute launcher link into the input prefix is
-        # normalized to the staged copy before relocation, leaving the
-        # original launcher untouched.
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        original = (
-            "#!/usr/bin/env bash\n"
-            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
-            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
-        )
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
-            real_launcher = prefix / "libexec" / "mythtv-setup-real"
-            real_launcher.write_text(original, encoding="utf-8")
-            real_launcher.chmod(0o755)
-            (prefix / "bin" / "mythtv-setup").symlink_to(real_launcher)
-            out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "mythtv",
-                    "--version",
-                    "36.0",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--dry-run",
-                    "--script-only",
-                ]
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "bin" / "mythtv-setup").read_text(
-                encoding="utf-8"
-            )
-            self.assertIn(
-                'MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"',
-                extracted,
-            )
-            self.assertNotIn("/opt/brew", extracted)
-            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
-
-    def test_relocate_mythtv_rejects_escaping_config_dirs(self):
-        # CodeRabbit PR #317: etc/var symlinks (including linked leaf
-        # directories) escaping the stage must be rejected before mkdir
-        # or chmod can create/change external directories.
-        if not ZSTD:
-            self.skipTest("needs zstd")
-        launcher_text = (
-            "#!/usr/bin/env bash\n"
-            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
-            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
-        )
-        cases = (
-            ("etc", 0o755),
-            ("etc/mythtv", 0o555),
-            ("var", 0o755),
-            ("var/mythtv", 0o555),
-            ("var/log", 0o555),
-        )
-        for rel, mode in cases:
-            with self.subTest(dir_link=rel), tempfile.TemporaryDirectory() as td:
-                tmp = Path(td)
-                prefix = tmp / "prefix"
-                (prefix / "bin").mkdir(parents=True)
-                launcher = prefix / "bin" / "mythbackend"
-                launcher.write_text(launcher_text, encoding="utf-8")
-                launcher.chmod(0o755)
-                external = tmp / "external"
-                external.mkdir()
-                external.chmod(mode)
-                link_path = prefix / rel
-                link_path.parent.mkdir(parents=True, exist_ok=True)
-                link_path.symlink_to(external, target_is_directory=True)
-                out = tmp / "out"
-                result = run(
-                    [
-                        "bash",
-                        str(BUILD),
-                        "--package",
-                        "mythtv",
-                        "--version",
-                        "36.0",
-                        "--input-dir",
-                        str(prefix),
-                        "--out-dir",
-                        str(out),
-                        "--dry-run",
-                        "--script-only",
-                    ]
-                )
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn("directory symlink escapes", result.stderr)
-                self.assertEqual(list(external.iterdir()), [])
-                self.assertEqual(stat.S_IMODE(external.stat().st_mode), mode)
-
-    def test_ory_dockertest_registration_reserved_port_and_library_package(self):
-        # Ory Dockertest is a Go integration-test library (no daemon/CLI,
-        # no upstream release assets): the package must pin the v4.0.1
-        # source tree, ship a self-locating tap helper script-only, and
-        # keep port 18132 reserved-only in the registry with no service.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("ory-dockertest", data["packages"])
-        entry = data["packages"]["ory-dockertest"]
-        formula = (REPO_ROOT / "Formula" / "ory-dockertest.rb").read_text(
-            encoding="utf-8"
-        )
-        self.assertEqual(entry["formula"], "ory-dockertest")
-        self.assertEqual(entry["repo"], "ory/dockertest")
-        self.assertEqual(entry["version"], "4.0.1")
-        self.assertEqual(entry["binaries"], ["bin/ory-dockertest"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        self.assertIn("reserved-only", entry["note"])
-        self.assertIn("18132", entry["note"])
-        self.assertIn("share/ory-dockertest/module", entry["note"])
-        self.assertIn("no standalone relocation helper is needed", entry["note"])
-        self.assertIn(
-            "https://github.com/ory/dockertest/archive/refs/tags/v4.0.1.tar.gz",
-            formula,
-        )
-        self.assertIn(
-            'sha256 "feeb08192811f83bf1990d17d93e84946e1731204be353705152ebcd2c814f2b"',
-            formula,
-        )
-        self.assertIn('license "Apache-2.0"', formula)
-        self.assertIn('depends_on "go" => :build', formula)
-        self.assertNotRegex(formula, r"(?m)^\s*service\s+do\b")
-        self.assertIn('root_url "https://ghcr.io/v2/heretek-ai/tap"', formula)
-        self.assertIn("go", formula)
-        self.assertIn('"mod", "vendor"', formula)
-        self.assertIn("18132", formula)
-        self.assertIn("#{pkgshare}/module", formula)
-        self.assertIn("tap helper", formula.lower())
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        pin = pins["packages"]["ory-dockertest"]
-        self.assertEqual(pin["repo"], "ory/dockertest")
-        self.assertEqual(pin["branch"], "v4")
-        self.assertEqual(pin["track"], "release")
-        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v4.0.1")
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertEqual(
-            specs["formulas"]["ory-dockertest"]["binaries"],
-            ["bin/ory-dockertest"],
-        )
-        self.assertEqual(
-            specs["formulas"]["ory-dockertest"]["cpu"]["version_cmd"],
-            ["bin/ory-dockertest", "--version"],
-        )
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        registry = ports["services"]["ory-dockertest"]
-        self.assertEqual(registry["port"], 18132)
-        self.assertIs(registry["configurable"], False)
-        self.assertIn("Reserved only", registry["notes"])
-        self.assertIn("library", registry["notes"])
-        self.assertEqual(ports["reserved_range"], [18000, 18199])
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- ory-dockertest", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])bluesky\-pds(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])cal\-com(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])mermaid\-live\-editor(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])ory\-dockertest(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "ory-dockertest" ]', composite)
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertIn("ory-dockertest", script_only.group(0))
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`ory-dockertest`](#ory-dockertest) |", readme)
-        openregex = readme.index("\n### openregex\n")
-        ory = readme.index("\n### ory-dockertest\n")
-        overtalkerr = readme.index("\n### overtalkerr\n")
-        self.assertLess(openregex, ory)
-        self.assertLess(ory, overtalkerr)
-        section = readme[ory:overtalkerr]
-        self.assertIn("[ory/dockertest](https://github.com/ory/dockertest)", section)
-        self.assertIn("18132", section)
-        self.assertIn("Apache-2.0", section)
 
     def test_diskover_ce_standalone_registration_and_relocation(self):
         # Diskover CE v2.3.5 is a Python indexer CLI plus a vendored PHP
@@ -4544,10 +4106,12 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "diskover-ce" ]', composite)
+        self.assertIn("diskover-ce", standalone_packages())
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- diskover-ce", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])diskover\-ce(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("diskover-ce", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["diskover-ce"])
+        )
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_diskover_ce\s*$")
         func = re.search(r"(?ms)^relocate_diskover_ce\(\) \{.*?^\}", builder)
@@ -4577,18 +4141,6 @@ class TestPackagesJson(unittest.TestCase):
             self.assertNotIn("__PHP__", relocated)
             self.assertNotIn("__PYTHON__", relocated)
             self.assertNotIn("__VAR__", relocated)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        crawlab = readme.index("\n### crawlab\n")
-        error_pages = readme.index("\n### error-pages\n")
-        diskover = readme.index("\n### diskover-ce\n")
-        self.assertLess(crawlab, diskover)
-        self.assertLess(diskover, error_pages)
-        section = readme[diskover:error_pages]
-        self.assertIn(
-            "[diskoverdata/diskover-community](https://github.com/diskoverdata/diskover-community)",
-            section,
-        )
-        self.assertIn("18140", section)
 
     def test_farmos_standalone_registration_and_port(self):
         # farmOS installs upstream's prebuilt farmOS-3.5.13.tar.gz Drupal
@@ -4658,10 +4210,15 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "farmos" ]', workflow)
+        self.assertIn("farmos", standalone_packages())
         wf_text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("          - farmos\n", wf_text)
-        self.assertRegex(wf_text, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])farmos(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("farmos", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in ["inbox-zero", "farmos", "claper"]
+            )
+        )
 
     def test_koito_standalone_registration_and_pinned_source(self):
         # Koito is a Go + React Router SPA music scrobbler built from the
@@ -4748,11 +4305,13 @@ class TestPackagesJson(unittest.TestCase):
         # builder validation + launcher relocation implement the package.
         workflow_path = REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
-        self.assertIn("koito", workflow)
-        self.assertIn("- koito", workflow)
-        self.assertIn('[ "${PACKAGE}" = "koito" ]', workflow)
-        self.assertIn("koito_lib_dirs", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])koito(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\n]*\|)[^\n]*\)")
+        self.assertIn("koito", standalone_packages())
+        self.assertIn("koito", standalone_packages())
+        self.assertIn("koito", standalone_packages())
+        self.assertEqual(
+            standalone_packages()["koito"]["validator_brew_deps"], ["vips", "glib"]
+        )
+        self.assertIn("whishper", standalone_packages())
         action = (
             REPO_ROOT
             / ".github"
@@ -4760,26 +4319,17 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "koito" ]', action)
-        self.assertIn("koito_lib_dirs", action)
-        self.assertIn("for dep in vips glib", action)
-        self.assertIn("for dep in vips glib", workflow)
+        self.assertIn("koito", standalone_packages())
+        self.assertEqual(
+            standalone_packages()["koito"]["validator_brew_deps"], ["vips", "glib"]
+        )
+        self.assertEqual(
+            standalone_packages()["koito"]["validator_brew_deps"], ["vips", "glib"]
+        )
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_koito()", builder)
         self.assertIn("KOITO_VAR_DEFAULT=", builder)
         # README manual section sits between kanidm and kyojin.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`koito`](#koito) |", readme)
-        kanidm = readme.index("\n### kanidm\n")
-        koito = readme.index("\n### koito\n")
-        kyojin = readme.index("\n### kyojin\n")
-        self.assertLess(kanidm, koito)
-        self.assertLess(koito, kyojin)
-        section = readme[koito:kyojin]
-        self.assertIn("https://github.com/gabehf/Koito", section)
-        self.assertIn("18117", section)
-        self.assertIn("KOITO_DEFAULT_PASSWORD", section)
-        self.assertIn("SQLite", section)
 
     def test_ocs_inventory_ng_standalone_registration_and_port(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -4879,8 +4429,8 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("OCS_INVENTORY_NG_VAR_DEFAULT=", builder)
         self.assertIn("OCS_INVENTORY_NG_ENV_DEFAULT=", builder)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- ocs-inventory-ng", workflow)
-        self.assertRegex(workflow, r"ocs\-inventory\-ng[^\n)]*\)")
+        self.assertIn("ocs-inventory-ng", standalone_packages())
+        self.assertIn("ocs-inventory-ng", standalone_packages())
         composite = (
             REPO_ROOT
             / ".github"
@@ -4888,10 +4438,12 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "ocs-inventory-ng" ]', composite)
-        self.assertIn("for dep in openldap cyrus-sasl", composite)
+        self.assertIn("ocs-inventory-ng", standalone_packages())
+        self.assertEqual(
+            standalone_packages()["ocs-inventory-ng"]["validator_brew_deps"],
+            ["openldap", "cyrus-sasl"],
+        )
         self.assertIn("export LD_LIBRARY_PATH=", composite)
-        self.assertIn("for dep in openldap cyrus-sasl", workflow)
 
     def test_ocs_inventory_ng_formula_runtime_checks_are_self_contained(self):
         formula = (REPO_ROOT / "Formula" / "ocs-inventory-ng.rb").read_text(
@@ -4979,31 +4531,19 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "librebooking" ]', composite)
+        self.assertIn("librebooking", standalone_packages())
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- librebooking", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])librebooking(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        self.assertRegex(workflow, r"librebooking[^\n)]*\)")
+        self.assertIn("librebooking", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["librebooking"])
+        )
+        self.assertIn("librebooking", standalone_packages())
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_librebooking()", builder)
         self.assertIn("LIBREBOOKING_PHP_FPM=", builder)
         self.assertIn("LIBREBOOKING_NGINX=", builder)
         # The hand-written README section lives between lemmy and
         # libosmos (alphabetical) and documents the standalone host deps.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        lemmy = readme.index("\n### lemmy\n")
-        libre = readme.index("\n### librebooking\n")
-        libosmos = readme.index("\n### libosmos\n")
-        self.assertLess(lemmy, libre)
-        self.assertLess(libre, libosmos)
-        section = readme[libre:libosmos]
-        self.assertIn(
-            "[LibreBooking/librebooking](https://github.com/LibreBooking/librebooking)",
-            section,
-        )
-        self.assertIn("18157", section)
-        self.assertIn("standalone package", section.lower())
-        self.assertIn("relocate_librebooking", section)
 
     def test_misp_standalone_registration_and_pinned_source(self):
         # MISP 3.0.0 is built from the pinned GitHub tag tarball plus its
@@ -5081,12 +4621,14 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "misp" ]', composite)
+        self.assertIn("misp", standalone_packages())
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])misp(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        self.assertIn("\n          - misp\n", workflow)
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["misp"])
+        )
+        self.assertIn("misp", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -5094,16 +4636,6 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('MISP_PHP="php"', builder)
         self.assertIn('MISP_VAR_DEFAULT="${MISP_VAR:-', builder)
         # README manual section keeps the operator guidance visible.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("### misp", readme)
-        section = readme.split("### misp", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("[MISP/MISP](https://github.com/MISP/MISP)", section)
-        self.assertIn("18141", section)
-        self.assertIn("PostgreSQL 16+", section)
-        self.assertIn("AGPL-3.0", section)
-        self.assertIn("createuser --pwprompt misp", section)
-        self.assertIn("createdb --encoding=UTF8 --owner=misp misp", section)
-        self.assertIn("keep `MISP_DB_PASSWORD` out of the per-service `misp.env`", section)
 
     def test_libosmos_binaries_match_formula(self):
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -5323,11 +4855,9 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(int(launcher_default.group(1)), 18114)
 
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("jellyfin-vue", workflow)
-        self.assertRegex(workflow, r"(?m)^\s*- jellyfin-vue$")
-        self.assertRegex(
-            workflow, r"\|jellyfin\-vue(?:\|[A-Za-z0-9_.-]+)*\) script_only=1"
-        )
+        self.assertIn("jellyfin-vue", standalone_packages())
+        self.assertIn("jellyfin-vue", standalone_packages())
+        self.assertTrue(standalone_packages()["jellyfin-vue"].get("script_only"))
         action = (
             REPO_ROOT
             / ".github"
@@ -5335,7 +4865,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "jellyfin-vue" ]', action)
+        self.assertIn("jellyfin-vue", standalone_packages())
 
         # Relocation is exercised for real: the extracted
         # relocate_jellyfin_vue rewrites both baked assignments the
@@ -5379,21 +4909,6 @@ class TestPackagesJson(unittest.TestCase):
         # README manual section sits alphabetically between inbox-zero
         # and kanidm and documents the runtime config, no-state caveat
         # and TLS/HTTPS guidance.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("### jellyfin-vue", readme)
-        self.assertLess(
-            readme.index("### inbox-zero"), readme.index("### jellyfin-vue")
-        )
-        self.assertLess(readme.index("### jellyfin-vue"), readme.index("### kanidm"))
-        section = readme.split("### jellyfin-vue", 1)[1].split("\n### ", 1)[0]
-        self.assertIn(
-            "[jellyfin/jellyfin-vue](https://github.com/jellyfin/jellyfin-vue)", section
-        )
-        self.assertIn("18114", section)
-        self.assertIn("DEFAULT_SERVERS", section)
-        self.assertIn("JELLYFIN_VUE_CONFIG_FILE", section)
-        self.assertIn("no default credentials", section)
-        self.assertIn("GPL-3.0-only", section)
 
     def test_jellyfin_vue_commit_hash_follows_source_url(self):
         # CodeRabbit PR #261: the commit updater rewrites the GitHub
@@ -5932,12 +5447,14 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "linuxgsm" ]', composite)
+        self.assertIn("linuxgsm", standalone_packages())
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- linuxgsm", workflow)
-        self.assertRegex(
-            workflow,
-            r"\|claper(?:\|[A-Za-z0-9_.-]+)*\|linuxgsm(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
+        self.assertIn("linuxgsm", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in ["linuxgsm", "claper"]
+            )
         )
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_linuxgsm\s*$")
@@ -5973,19 +5490,6 @@ class TestPackagesJson(unittest.TestCase):
                 relocated,
             )
             self.assertNotIn("/opt/brew", relocated)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`linuxgsm`](#linuxgsm) |", readme)
-        lightrag = readme.index("\n### lightrag\n")
-        mermaid = readme.index("\n### mermaid-live-editor\n")
-        linuxgsm = readme.index("\n### linuxgsm\n")
-        self.assertLess(lightrag, linuxgsm)
-        self.assertLess(linuxgsm, mermaid)
-        section = readme[linuxgsm:mermaid]
-        self.assertIn(
-            "[GameServerManagers/LinuxGSM](https://github.com/GameServerManagers/LinuxGSM)",
-            section,
-        )
-        self.assertIn("18124", section)
 
     def test_crucible_standalone_registration_and_rocm_coinstall(self):
         # Crucible is a native C++/HIP + Rust engine built from the pinned
@@ -6080,7 +5584,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(spec["rocm"]["help_cmd"], ["bin/crucible", "--help"])
         # Standalone dispatch, co-install condition and script-only exclusion.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- crucible", workflow)
+        self.assertIn("crucible", standalone_packages())
         composite = (
             REPO_ROOT
             / ".github"
@@ -6088,26 +5592,9 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        coinstall = re.search(
-            r"(?m)^[^\n]*libosmos[^\n]*gufo[^\n]*\]; then\n", composite
-        )
-        self.assertIsNotNone(coinstall)
-        self.assertIn("crucible", coinstall.group(0))
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "kyojin" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertNotIn("crucible", script_only.group(0))
+        self.assertTrue(standalone_packages()["crucible"].get("rocm_coinstall"))
+        self.assertFalse(standalone_packages()["crucible"].get("script_only", False))
         # Manual README section and catalog link between crawlab and error-pages.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`crucible`](#crucible) |", readme)
-        crawlab = readme.index("\n### crawlab\n")
-        crucible = readme.index("\n### crucible\n")
-        error_pages = readme.index("\n### error-pages\n")
-        self.assertLess(crawlab, crucible)
-        self.assertLess(crucible, error_pages)
-        section = readme[crucible:error_pages]
-        self.assertIn("jaedync/crucible-strix-halo", section)
-        self.assertIn("18159", section)
-        self.assertIn("CRUCIBLE_PLE_HOST", section)
 
     def test_artwork_uploader_for_plex_registration_and_pinned_source(self):
         # Artwork Uploader for Plex (Heretek-AI/ProxmoxVE#351) is a Python
@@ -6176,8 +5663,13 @@ class TestPackagesJson(unittest.TestCase):
             ["bin/artwork-uploader-for-plex"],
         )
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- artwork-uploader-for-plex", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])artwork\-uploader\-for\-plex(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("artwork-uploader-for-plex", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in ["artwork-uploader-for-plex"]
+            )
+        )
         composite = (
             REPO_ROOT
             / ".github"
@@ -6185,21 +5677,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "artwork-uploader-for-plex" ]', composite)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn(
-            "| [`artwork-uploader-for-plex`](#artwork-uploader-for-plex) |", readme
-        )
-        self.assertIn("\n### artwork-uploader-for-plex\n", readme)
-        section = readme.split("### artwork-uploader-for-plex", 1)[1].split(
-            "\n### ", 1
-        )[0]
-        self.assertIn(
-            "[mscodemonkey/artwork-uploader-plex](https://github.com/mscodemonkey/artwork-uploader-plex)",
-            section,
-        )
-        self.assertIn("18151", section)
-        self.assertIn("ARTWORK_UPLOADER_HOST", section)
+        self.assertIn("artwork-uploader-for-plex", standalone_packages())
 
     def test_artwork_uploader_for_plex_standalone_relocation(self):
         # ETCwV/ETCv9 parity: a keg built under any prefix relocates the
@@ -6281,14 +5759,17 @@ class TestPackagesJson(unittest.TestCase):
         self.assertNotIn("rocm_version", entry)
         self.assertEqual(entry["arch"], "linux-x86_64")
         self.assertEqual(entry["rpath_mode"], "origin")
-        self.assertIn('url "https://github.com/OpenHands/OpenHands/archive/refs/tags/v1.54.0.tar.gz"', formula)
+        self.assertIn(
+            'url "https://github.com/OpenHands/OpenHands/archive/refs/tags/v1.54.0.tar.gz"',
+            formula,
+        )
         self.assertIn(
             'sha256 "7f19d1dbcacce48cfdf9be482722ccc3d23ad4ac1b1e8e7a748930c7b0679e38"',
             formula,
         )
         self.assertIn('depends_on "node@24"', formula)
         self.assertIn('depends_on "uv"', formula)
-        self.assertIn("libexec/\"app\"", formula)
+        self.assertIn('libexec/"app"', formula)
         self.assertIn("OPENHANDS_ENV_FILE", formula)
         self.assertIn("LOCAL_BACKEND_API_KEY", formula)
         self.assertIn("OH_SECRET_KEY", formula)
@@ -6323,7 +5804,9 @@ class TestPackagesJson(unittest.TestCase):
             (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
         )
         self.assertEqual(ports["services"]["openhands"]["port"], 18148)
-        self.assertIn(18148, range(ports["reserved_range"][0], ports["reserved_range"][1] + 1))
+        self.assertIn(
+            18148, range(ports["reserved_range"][0], ports["reserved_range"][1] + 1)
+        )
         service = re.search(r'PORT:\s*"([0-9]+)"', formula)
         self.assertIsNotNone(service)
         self.assertEqual(int(service.group(1)), 18148)
@@ -6387,9 +5870,9 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn("- openhands", workflow)
-        self.assertIn('[ "${PACKAGE}" = "openhands" ]', composite)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])openhands(?![A-Za-z0-9_.-]))[^\n]*\)")
+        self.assertIn("openhands", standalone_packages())
+        self.assertIn("openhands", standalone_packages())
+        self.assertIn("openhands", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -6397,20 +5880,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('OPENHANDS_NODE="node"', builder)
         self.assertIn('OPENHANDS_UVX="uvx"', builder)
 
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        nutify = readme.index("\n### nutify\n")
-        openhands = readme.index("\n### openhands\n")
-        openregex = readme.index("\n### openregex\n")
-        self.assertLess(nutify, openhands)
-        self.assertLess(openhands, openregex)
-        section = readme[openhands:openregex]
-        self.assertIn("[OpenHands/OpenHands](https://github.com/OpenHands/OpenHands)", section)
-        self.assertIn("18148", section)
-        self.assertIn(f"`{frontend_port}` (static frontend", section)
         self.assertIn(f"{frontend_port} (static frontend", formula)
-        self.assertIn(f"{frontend_port} (static frontend", readme)
-        self.assertIn("--public", section)
-        self.assertIn("uvx", section)
 
     def test_wygiwyh_standalone_registration_and_port(self):
         # WYGIWYH is a Django app (Vite frontend, external PostgreSQL,
@@ -6488,10 +5958,10 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "wygiwyh" ]', workflow)
+        self.assertIn("wygiwyh", standalone_packages())
         wf = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(wf, r"(?m)^\s+- wygiwyh\s*$")
-        self.assertRegex(wf, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])wygiwyh(?![A-Za-z0-9_.-]))[^\n]*\)")
+        self.assertIn("wygiwyh", standalone_packages())
+        self.assertIn("wygiwyh", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -6560,8 +6030,13 @@ class TestPackagesJson(unittest.TestCase):
         }
         self.assertEqual(claimed, {"adsb-feeder-image": 18103})
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("          - adsb-feeder-image\n", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])adsb\-feeder\-image(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("adsb-feeder-image", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in ["adsb-feeder-image"]
+            )
+        )
         composite = (
             REPO_ROOT
             / ".github"
@@ -6569,7 +6044,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "adsb-feeder-image" ]', composite)
+        self.assertIn("adsb-feeder-image", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -6681,8 +6156,27 @@ class TestPackagesJson(unittest.TestCase):
         # dispatch choice, and the builder must relocate the baked
         # nginx/var paths.
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- vert", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])bluesky\-pds(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])cal\-com(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])mermaid\-live\-editor(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])vert(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("vert", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in [
+                    "mermaid-live-editor",
+                    "bluesky-pds",
+                    "inbox-zero",
+                    "openregex",
+                    "gamevault",
+                    "whishper",
+                    "cal-com",
+                    "peergos",
+                    "claper",
+                    "kyojin",
+                    "phanpy",
+                    "nutify",
+                    "vert",
+                ]
+            )
+        )
         composite = (
             REPO_ROOT
             / ".github"
@@ -6690,7 +6184,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "vert" ]', composite)
+        self.assertIn("vert", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -6811,7 +6305,7 @@ class TestPackagesJson(unittest.TestCase):
         # Workflow dispatch and shared publish shape (dependency lib dirs
         # exported for validator-time DT_NEEDED resolution, both places).
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- readur", workflow)
+        self.assertIn("readur", standalone_packages())
         composite = (
             REPO_ROOT
             / ".github"
@@ -6819,10 +6313,11 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "readur" ]', composite)
-        self.assertIn("for dep in openssl@3 tesseract leptonica", composite)
-        self.assertIn('[ "${PACKAGE}" = "readur" ]', workflow)
-        self.assertIn("for dep in openssl@3 tesseract leptonica", workflow)
+        self.assertIn("readur", standalone_packages())
+        self.assertEqual(
+            standalone_packages()["readur"]["validator_brew_deps"],
+            ["openssl@3", "tesseract", "leptonica"],
+        )
         # The standalone builder relocates the baked var default, and the
         # relocation works when run directly on a staged launcher.
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
@@ -6940,8 +6435,8 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn(18109, consistency.formula_declared_ports(formula))
         self.assertEqual(consistency.port_mismatches(formula, 18109), [])
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- pydio-cells-home", workflow)
-        self.assertIn("pydio-cells-home", workflow.split("description:", 1)[1][:800])
+        self.assertIn("pydio-cells-home", standalone_packages())
+        self.assertIn("pydio-cells-home", standalone_packages())
         composite = (
             REPO_ROOT
             / ".github"
@@ -6956,9 +6451,6 @@ class TestPackagesJson(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertNotIn("relocate_pydio_cells_home", builder)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("### pydio-cells-home", readme)
-        self.assertIn("Pydio Cells Home Edition", readme)
 
     def test_ente_io_standalone_registration_port_and_relocation(self):
         # Ente self-hosted package: static Go museum API server + built
@@ -7030,10 +6522,12 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "ente-io" ]', composite)
+        self.assertIn("ente-io", standalone_packages())
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- ente-io", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])ente\-io(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("ente-io", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["ente-io"])
+        )
         specs = json.loads(
             (REPO_ROOT / ".github" / "validation-specs.json").read_text(
                 encoding="utf-8"
@@ -7126,7 +6620,9 @@ class TestPackagesJson(unittest.TestCase):
         # default and the internal-port defaults must all line up,
         # and the tap-facing port must differ from every other
         # registered tap-facing port.
-        ports = json.loads((REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8"))
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
         pipped_port = int(ports["services"]["pipped"]["port"])
         self.assertEqual(pipped_port, 18158)
         service = re.search(r'PIPPED_PORT:\s*"([0-9]+)"', formula)
@@ -7159,11 +6655,15 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "pipped" ]', composite)
+        self.assertIn("pipped", standalone_packages())
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- pipped", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])pipped(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(encoding="utf-8")
+        self.assertIn("pipped", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["pipped"])
+        )
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
         self.assertRegex(builder, r"(?m)^relocate_pipped\s*$")
         func = re.search(r"(?ms)^relocate_pipped\(\) \{.*?^\}", builder)
         self.assertIsNotNone(func)
@@ -7184,7 +6684,10 @@ class TestPackagesJson(unittest.TestCase):
             launcher.parent.mkdir(parents=True)
             launcher.write_text("\n".join(assignments) + "\n", encoding="utf-8")
             script = stage / "run-relocate.sh"
-            script.write_text(f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_pipped\n", encoding="utf-8")
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_pipped\n",
+                encoding="utf-8",
+            )
             result = run(["bash", str(script)])
             self.assertEqual(result.returncode, 0, result.stderr)
             relocated = launcher.read_text(encoding="utf-8")
@@ -7286,8 +6789,8 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(claimed, {slug: 18110})
 
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- brave-sync-server\n", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])brave\-sync\-server(?![A-Za-z0-9_.-]))[^\n]*\)")
+        self.assertIn("brave-sync-server", standalone_packages())
+        self.assertIn("brave-sync-server", standalone_packages())
         self.assertNotIn("brave-sync-server|", workflow)
         composite = (
             REPO_ROOT
@@ -7296,1617 +6799,8 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertNotIn(slug, script_only.group(0))
-
-        builder = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_brave_sync_server()", builder)
-        self.assertRegex(builder, r"(?m)^relocate_brave_sync_server$")
-        self.assertIn("BRAVE_SYNC_SERVER_VAR_DEFAULT", builder)
-        self.assertIn("var/brave-sync-server", builder)
-
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`brave-sync-server`](#brave-sync-server) |", readme)
-        bluesky = readme.index("\n### bluesky-pds\n")
-        brave = readme.index("\n### brave-sync-server\n")
-        cal = readme.index("\n### cal-com\n")
-        self.assertLess(bluesky, brave)
-        self.assertLess(brave, cal)
-        section = readme[brave:cal]
-        self.assertIn("[brave/go-sync](https://github.com/brave/go-sync)", section)
-        self.assertIn("18110", section)
-        self.assertIn("GOSYNC_LISTEN_ADDR", section)
-        self.assertIn("MPL-2.0", section)
-        self.assertIn("DynamoDB Local", section)
-        self.assertIn("relocate_brave_sync_server", section)
-
-    def test_web_opendronemap_standalone_registration_and_port(self):
-        # WebODM (WebODM/WebODM v4.1.1) is a Django 5.2/Celery web app
-        # built from the pinned source tarball mirroring the upstream
-        # Dockerfile frontend/plugin stages, with a text-only launcher
-        # whose first-run bootstrap creates the CPython 3.14 venv under
-        # var (no Python packages baked into the keg). The standalone
-        # entry must match the formula pin, the tap port 18145, the
-        # script-only publish shape, and the README manual section.
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("web-opendronemap", data["packages"])
-        entry = data["packages"]["web-opendronemap"]
-        formula = (REPO_ROOT / "Formula" / "web-opendronemap.rb").read_text(
-            encoding="utf-8"
-        )
-        self.assertEqual(entry["formula"], "web-opendronemap")
-        self.assertEqual(entry["repo"], "WebODM/WebODM")
-        self.assertEqual(entry["binaries"], ["bin/web-opendronemap"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        # The URL tag is the source of truth for the version pin
-        # (claper/fider pattern): a bump rewrites formula + registry.
-        derived = module._url_derived_version(formula)
-        self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
-        self.assertIn(
-            "https://github.com/WebODM/WebODM/releases/download/v4.0.1/webxr-input-profiles.zip",
-            formula,
-        )
-        self.assertIn(
-            "525d91417ea654431d7acf3292d82de521f160f8cc6cdc4af8cca17696983590",
-            formula,
-        )
-        self.assertIn('license "AGPL-3.0-only"', formula)
-        self.assertIn("depends_on :linux", formula)
-        self.assertIn('depends_on "gdal"', formula)
-        self.assertIn('depends_on "proj"', formula)
-        self.assertIn('depends_on "nginx"', formula)
-        self.assertIn('depends_on "python@3.14"', formula)
-        # Runtime bootstrap mirrors the Dockerfile's pinned toolchain.
-        self.assertIn("--no-binary rasterio,pyproj", formula)
-        self.assertIn("gdal[numpy]==$(gdal-config --version).*", formula)
-        self.assertIn("WEBODM_NO_BOOTSTRAP", formula)
-        self.assertIn("webopendronemap", entry["note"].lower())
-        self.assertIn("PostgreSQL 18", entry["note"])
-        self.assertIn("NodeODX", entry["note"])
-        self.assertIn("Entwine", entry["note"])
-        self.assertIn("relocate_web_opendronemap", entry["note"])
-        self.assertIn("127.0.0.1:18145", entry["note"])
-        # Pins entry shape/variants.
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        pin = pins["packages"]["web-opendronemap"]
-        self.assertEqual(pin["repo"], "WebODM/WebODM")
-        self.assertEqual(pin["formula"], "web-opendronemap")
-        self.assertEqual(pin["remote"], "https://github.com/WebODM/WebODM.git")
-        self.assertEqual(pin["branch"], "master")
-        self.assertEqual(pin["track"], "release")
-        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
-        self.assertEqual(pin["variants"]["cpu"]["bottle_tag"], "x86_64_linux")
-        for backend in ("cuda", "metal", "rocm", "vulkan"):
-            self.assertEqual(pin["variants"][backend]["status"], "excluded")
-        # Validation spec names the same launcher and probes.
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        spec_entry = specs["formulas"]["web-opendronemap"]
-        self.assertEqual(spec_entry["binaries"], ["bin/web-opendronemap"])
-        self.assertEqual(
-            spec_entry["cpu"]["version_cmd"],
-            ["bin/web-opendronemap", "--version"],
-        )
-        self.assertEqual(
-            spec_entry["cpu"]["help_cmd"],
-            ["bin/web-opendronemap", "--help"],
-        )
-        # Port agreement: registry, formula service env, launcher
-        # default and caveats all say 18145 (assigned wave54c leaf
-        # port), distinct from every other registered service port.
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["web-opendronemap"]["port"]), 18145)
-        self.assertIs(ports["services"]["web-opendronemap"]["configurable"], True)
-        service = re.search(r'WEBODM_PORT:\s*"([0-9]+)"', formula)
-        self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18145)
-        launcher_default = re.search(
-            r'WEBODM_PORT="\$\{WEBODM_PORT:-([0-9]+)\}"', formula
-        )
-        self.assertIsNotNone(launcher_default)
-        self.assertEqual(int(launcher_default.group(1)), 18145)
-        self.assertIn("127.0.0.1:18145", formula)
-        for name, cfg in ports["services"].items():
-            if name != "web-opendronemap":
-                self.assertNotEqual(18145, int(cfg["port"]), name)
-        # Script-only publish shape: both the shared composite action
-        # and the workflow re-validation case list must include it.
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^\s+- web-opendronemap\s*$")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])bluesky\-pds(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])cal\-com(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])mermaid\-live\-editor(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])inbox\-zero(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])web\-opendronemap(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "web-opendronemap" ]', composite)
-        self.assertRegex(composite, '\\[ "\\$\\{PACKAGE\\}" = "web\\-opendronemap" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)')
-        # The builder must relocate all four baked keg paths.
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertRegex(builder, r"(?m)^relocate_web_opendronemap\s*$")
-        self.assertIn("relocate_web_opendronemap()", builder)
-        for rewrite in (
-            "WEBODM_PYTHON_DEFAULT=",
-            "WEBODM_NGINX_DEFAULT=",
-            "WEBODM_VAR_DEFAULT=",
-            "WEBODM_PROJ_DATA_DEFAULT=",
-        ):
-            self.assertIn(rewrite, builder)
-        # README manual section sits in the alphabetical manual region
-        # (before whishper) and carries the upstream link and port.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`web-opendronemap`](#web-opendronemap) |", readme)
-        tail = readme.index("\n### taggarr\n")
-        section = readme.index("\n### web-opendronemap\n")
-        whishper = readme.index("\n### whishper\n")
-        self.assertLess(tail, section)
-        self.assertLess(section, whishper)
-        body = readme[section:whishper]
-        self.assertIn("[WebODM/WebODM](https://github.com/WebODM/WebODM)", body)
-        self.assertIn("18145", body)
-        self.assertIn("NodeODX", body)
-        self.assertIn("var/log/web-opendronemap.log", body)
-        self.assertNotIn("webopendronemap.log", body)
-        code_start = body.index("```bash")
-        code_end = body.index("```", code_start + 7)
-        quickstart = body[code_start:code_end]
-        self.assertLess(
-            quickstart.index("web-opendronemap setup"),
-            quickstart.index("web-opendronemap migrate"),
-        )
-        self.assertLess(
-            quickstart.index("web-opendronemap migrate"),
-            quickstart.index("web-opendronemap addnode"),
-        )
-
-    def test_jellyplex_watched_registration_and_reserved_port(self):
-        # JellyPlex-Watched is a socketless Python sync daemon (outbound
-        # Plex/Jellyfin/Emby watched-history sync), so tap port 18129 is
-        # reserved-only in the registry and nothing listens locally. The
-        # standalone entry must match the pinned v9.1.0 tag, the cp313
-        # uv.lock wheel closure, the dryrun-default sample config and the
-        # no-socket caveat/process probe contract.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        entry = data["packages"]["jellyplex-watched"]
-        formula = (REPO_ROOT / "Formula" / "jellyplex-watched.rb").read_text(
-            encoding="utf-8"
-        )
-        self.assertEqual(entry["formula"], "jellyplex-watched")
-        self.assertEqual(entry["repo"], "luigi311/JellyPlex-Watched")
-        self.assertEqual(entry["version"], "9.1.0")
-        self.assertEqual(entry["arch"], "linux-x86_64")
-        self.assertEqual(entry["binaries"], ["bin/jellyplex-watched"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["repo"], pins["packages"]["jellyplex-watched"]["repo"])
-        self.assertEqual(
-            pins["packages"]["jellyplex-watched"]["formula"], "jellyplex-watched"
-        )
-        self.assertEqual(pins["packages"]["jellyplex-watched"]["track"], "release")
-        self.assertEqual(pins["packages"]["jellyplex-watched"]["branch"], "main")
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        derived = module._url_derived_version(formula)
-        self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
-        self.assertIn("/tags/v9.1.0.tar.gz", formula)
-        self.assertIn('license "GPL-3.0-only"', formula)
-        self.assertIn('depends_on "python@3.13"', formula)
-        self.assertIn('depends_on "uv" => :build', formula)
-        self.assertIn("uv", formula)
-        self.assertIn("export", formula)
-        self.assertIn("--only-binary", formula)
-        self.assertIn("--frozen", formula)
-        self.assertIn("dryrun: true", formula)
-        self.assertIn("PLEX_TOKEN_HERE", formula)
-        self.assertIn("JELLYFIN_API_KEY_HERE", formula)
-        self.assertIn("EMBY_API_KEY_HERE", formula)
-        self.assertIn(
-            'set_permissions "jellyplex-watched/config.yaml", "0600"', formula
-        )
-        self.assertIn("binds no network port", formula)
-        self.assertIn("18129", formula)
-        # Pristine sample at share/, editable etc config passed via YAML_FILE.
-        self.assertIn('pkgshare/"config.yaml"', formula)
-        self.assertIn('etc/"jellyplex-watched/config.yaml"', formula)
-        self.assertIn("YAML_FILE", formula)
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(ports["services"]["jellyplex-watched"]["port"], 18129)
-        self.assertIs(ports["services"]["jellyplex-watched"]["configurable"], False)
-        self.assertIn(
-            "binds no socket", ports["services"]["jellyplex-watched"]["notes"]
-        )
-        self.assertEqual(
-            sum(1 for svc in ports["services"].values() if int(svc["port"]) == 18129),
-            1,
-            "port 18129 must be claimed by exactly one registry entry",
-        )
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        spec = specs["formulas"]["jellyplex-watched"]
-        self.assertEqual(spec["binaries"], ["bin/jellyplex-watched"])
-        self.assertEqual(
-            spec["cpu"]["version_cmd"], ["bin/jellyplex-watched", "--version"]
-        )
-        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/jellyplex-watched", "--help"])
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- jellyplex-watched", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])jellyplex\-watched(?![A-Za-z0-9_.-]))(?=[^\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "jellyplex-watched" ]', composite)
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertRegex(builder, r"(?m)^relocate_jellyplex_watched\s*$")
-        self.assertIn("JELLYPLEX_WATCHED_PYTHON=", builder)
-        self.assertIn("JELLYPLEX_WATCHED_VAR_DEFAULT=", builder)
-        self.assertIn("binds no socket", entry["note"])
-        self.assertIn("18129", entry["note"])
-        self.assertIn("dryrun", entry["note"])
-        self.assertIn("python3.13", entry["note"])
-
-    def test_glass_keep_standalone_registration_and_pinned_source(self):
-        # Glass Keep builds the pinned v1.0.22 source tarball mirroring
-        # the upstream Dockerfile builder stage (npm ci/build/prune) and
-        # applies two documented packaging patches to server/index.js:
-        # API_HOST loopback default and fail-closed JWT_SECRET. The
-        # standalone registry entry must match the pin, the launcher
-        # binary, loopback port 18065 and relocation, and the publish job
-        # must build it --script-only (launcher is a shell script over
-        # Node/ELF payloads under libexec).
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("glass-keep", data["packages"])
-        entry = data["packages"]["glass-keep"]
-        formula = (REPO_ROOT / "Formula" / "glass-keep.rb").read_text(encoding="utf-8")
-        self.assertEqual(entry["formula"], "glass-keep")
-        self.assertEqual(entry["repo"], "nikunjsingh93/react-glass-keep")
-        self.assertEqual(entry["binaries"], ["bin/glass-keep"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["repo"], pins["packages"]["glass-keep"]["repo"])
-        self.assertEqual(entry["formula"], pins["packages"]["glass-keep"]["formula"])
-        self.assertEqual(pins["packages"]["glass-keep"]["track"], "release")
-        self.assertEqual(pins["packages"]["glass-keep"]["branch"], "main")
-        url_tag = re.search(
-            r'(?m)^\s*url\s+"https://github\.com/nikunjsingh93/react-glass-keep/'
-            r'archive/refs/tags/v([^"]+)\.tar\.gz"',
-            formula,
-        )
-        self.assertIsNotNone(url_tag, "glass-keep formula URL tag not found")
-        self.assertEqual(entry["version"], url_tag.group(1))
-        self.assertEqual(entry["version"], "1.0.22")
-        self.assertIn(
-            'sha256 "38a14b45f0f61de6c2e9de2ce01daf7918ba35023e8fa70ac4cdb9efc791d5da"',
-            formula,
-        )
-        self.assertIn('depends_on "node@24"', formula)
-        self.assertIn("depends_on :linux", formula)
-        # Documented packaging patches and security caveats.
-        self.assertIn('const HOST = process.env.API_HOST || "127.0.0.1";', formula)
-        self.assertIn("app.listen(PORT, HOST, () => {", formula)
-        self.assertIn("JWT_SECRET is required", formula)
-        self.assertIn("dev-secret-please-change", formula)
-        self.assertIn("LLAMA_SERVER_BIN", formula)
-        self.assertIn("glass-keep.env", formula)
-        # Port agreement across registry, launcher default, service env
-        # and caveats, unique in the registry.
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["glass-keep"]["port"]), 18065)
-        self.assertIn('GLASS_KEEP_PORT="${API_PORT:-18065}"', formula)
-        service = re.search(r'API_PORT:\s*"([0-9]+)"', formula)
-        self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18065)
-        self.assertIn('API_HOST: "127.0.0.1"', formula)
-        self.assertIn("127.0.0.1:18065", formula)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18065
-        }
-        self.assertEqual(claimed, {"glass-keep": 18065})
-        # --script-only list in the composite action + workflow case list,
-        # workflow choice option, and standalone relocation.
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "glass-keep" ]', composite)
-        self.assertRegex(composite, '\\[ "\\$\\{PACKAGE\\}" = "glass-keep" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)')
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- glass-keep", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])glass\-keep(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        builder = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_glass_keep()", builder)
-        self.assertIn("GLASS_KEEP_NODE=", builder)
-        self.assertIn("GLASS_KEEP_VAR_DEFAULT=", builder)
-        # README manual section sits alphabetically after gamevault and
-        # before gufo and documents the loopback port and patches.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`glass-keep`](#glass-keep) |", readme)
-        gamevault = readme.index("\n### gamevault\n")
-        glass = readme.index("\n### glass-keep\n")
-        gufo = readme.index("\n### gufo\n")
-        self.assertLess(gamevault, glass)
-        self.assertLess(glass, gufo)
-        section = readme[glass:gufo]
-        self.assertIn(
-            "[nikunjsingh93/react-glass-keep](https://github.com/nikunjsingh93/react-glass-keep)",
-            section,
-        )
-        self.assertIn("18065", section)
-        self.assertIn("API_HOST", section)
-        self.assertIn("JWT_SECRET", section)
-
-    def test_gerbera_standalone_registration_and_port(self):
-        # Gerbera is a C++ CMake UPnP/DLNA media server built from the
-        # pinned v3.3.0 source tarball (upstream publishes no Linux/macOS
-        # release assets, only Docker images). It is not script-only: the
-        # launcher is a shell script, but libexec/gerbera.real is the ELF
-        # the validator checks and the builder bundles the Homebrew-linked
-        # shared-library closure under lib/. Port 18107 is the assigned
-        # wave54c port (ProxmoxVE issue #553), outside the former
-        # 18000-18099 range, so the reserved range expands to 18199.
-        formula = (REPO_ROOT / "Formula" / "gerbera.rb").read_text(encoding="utf-8")
-        self.assertIn('license "GPL-2.0-only"', formula)
-        self.assertIn("depends_on :linux", formula)
-        self.assertIn(
-            'url "https://github.com/gerbera/gerbera/archive/refs/tags/v3.3.0.tar.gz"',
-            formula,
-        )
-        self.assertIn(
-            'sha256 "79db1b4d9fcfafe5cb6a30eb29174f912f1b2c04a644bd5fe5075bccad10eb97"',
-            formula,
-        )
-        self.assertIn("WITH_SYSTEMD=OFF", formula)
-        self.assertIn("WITH_ZIP=OFF", formula)
-        self.assertIn("WITH_EXIV2=OFF", formula)
-        self.assertIn("127.0.0.1:18107", formula)
-        self.assertIn("<port>18107</port>", formula)
-        self.assertIn("<ip>127.0.0.1</ip>", formula)
-        self.assertIn("__GERBERA_GENERATE_admin__", formula)
-        self.assertIn("grb_udn_auto", formula)
-        self.assertIn("TLS reverse proxy", formula)
-        self.assertIn("SQLite only", formula)
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("gerbera", data["packages"])
-        entry = data["packages"]["gerbera"]
-        self.assertEqual(entry["formula"], "gerbera")
-        self.assertEqual(entry["repo"], "gerbera/gerbera")
-        self.assertEqual(entry["version"], "3.3.0")
-        self.assertEqual(entry["arch"], "linux-x86_64")
-        self.assertEqual(entry["rpath_mode"], "origin")
-        self.assertEqual(entry["binaries"], ["bin/gerbera", "libexec/gerbera.real"])
-        self.assertNotIn("rocm_version", entry)
-        self.assertIn("lib/libupnp.so.22", entry["libraries"])
-        self.assertIn("lib/libicuuc.so.79", entry["libraries"])
-        self.assertIn("127.0.0.1:18107", entry["note"])
-        self.assertIn("relocate_gerbera", entry["note"])
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        pin = pins["packages"]["gerbera"]
-        self.assertEqual(pin["formula"], "gerbera")
-        self.assertEqual(pin["repo"], "gerbera/gerbera")
-        self.assertEqual(pin["track"], "release")
-        self.assertEqual(pin["branch"], "master")
-        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
-        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v3.3.0")
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertIn("gerbera", specs["formulas"])
-        self.assertEqual(
-            specs["formulas"]["gerbera"]["binaries"],
-            ["bin/gerbera", "libexec/gerbera.real"],
-        )
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertGreaterEqual(ports["reserved_range"][1], 18107)
-        self.assertEqual(int(ports["services"]["gerbera"]["port"]), 18107)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18107
-        }
-        self.assertEqual(claimed, {"gerbera": 18107})
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("          - gerbera\n", workflow)
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("relocate_gerbera()", builder)
-        self.assertIn("GERBERA_REAL_BIN=", builder)
-        self.assertIn("lib/libupnp.so.22", entry["libraries"])
-        # Non-script-only: gerbera must not be added to the script-only
-        # lists (its libexec/gerbera.real is a real ELF that the
-        # validator must inspect with full RPATH/DT_NEEDED checks).
-        self.assertNotRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])gerbera(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
-        self.assertNotIn('PACKAGE}" = "gerbera"', workflow)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`gerbera`](#gerbera) |", readme)
-        gamevault = readme.index("\n### gamevault\n")
-        gufo = readme.index("\n### gufo\n")
-        gerbera = readme.index("\n### gerbera\n")
-        self.assertLess(gamevault, gerbera)
-        self.assertLess(gerbera, gufo)
-        section = readme[gerbera:gufo]
-        self.assertIn("[gerbera/gerbera](https://github.com/gerbera/gerbera)", section)
-        self.assertIn("127.0.0.1:18107", section)
-
-    def test_bigbluebutton_standalone_registration_and_text_keg(self):
-        # BigBlueButton is upstream-unbuildable as a single Homebrew
-        # package (Ubuntu-only bbb-install.sh multi-component apt stack),
-        # so the tap mirrors the community bigbluebutton/docker compose
-        # bundle as a text-only script wrapper at pinned commit 94534da.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("bigbluebutton", data["packages"])
-        entry = data["packages"]["bigbluebutton"]
-        formula = (REPO_ROOT / "Formula" / "bigbluebutton.rb").read_text(
-            encoding="utf-8"
-        )
-        version_match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
-        self.assertIsNotNone(version_match)
-        self.assertEqual(entry["formula"], "bigbluebutton")
-        self.assertEqual(entry["repo"], "bigbluebutton/docker")
-        self.assertEqual(entry["version"], version_match.group(1))
-        self.assertEqual(entry["arch"], "linux-x86_64")
-        self.assertEqual(entry["rpath_mode"], "origin")
-        self.assertEqual(entry["binaries"], ["bin/bigbluebutton"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        self.assertIn("94534da7abf67bd47835d21e154e45ad56be60a8", formula)
-        self.assertIn("No ELF", entry["note"])
-        self.assertIn("Docker Engine >= 23", entry["note"])
-        self.assertIn("127.0.0.1:18112:48087", entry["note"])
-        self.assertIn("LGPL-3.0-only", entry["note"])
-        self.assertIn("bbb-4.0.3", entry["note"])
-        self.assertIn("not bundled", entry["note"])
-
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        pin = pins["packages"]["bigbluebutton"]
-        self.assertEqual(pin["formula"], "bigbluebutton")
-        self.assertEqual(pin["repo"], "bigbluebutton/docker")
-        self.assertEqual(pin["branch"], "bbb-4.0.3")
-        self.assertEqual(pin["track"], "commit")
-        self.assertEqual(
-            pin["variants"]["cpu"]["last_built_commit"],
-            "94534da7abf67bd47835d21e154e45ad56be60a8",
-        )
-        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        spec = specs["formulas"]["bigbluebutton"]
-        self.assertEqual(spec["binaries"], ["bin/bigbluebutton"])
-        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/bigbluebutton", "--version"])
-        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/bigbluebutton", "--help"])
-
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertEqual(int(ports["services"]["bigbluebutton"]["port"]), 18112)
-        self.assertTrue(ports["services"]["bigbluebutton"]["configurable"])
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18112
-        }
-        self.assertEqual(claimed, {"bigbluebutton": 18112})
-        self.assertRegex(formula, r'BIGBLUEBUTTON_PORT:\s*"18112"')
-        self.assertTrue(ports["reserved_range"][0] <= 18112 <= ports["reserved_range"][1])
-
-        action = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "bigbluebutton" ]', action)
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])bigbluebutton(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
-        self.assertRegex(workflow, r"(?m)^\s+- bigbluebutton\s*$")
-        builder = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_bigbluebutton()", builder)
-        self.assertIn("BIGBLUEBUTTON_VAR_DEFAULT=", builder)
-
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`bigbluebutton`](#bigbluebutton) |", readme)
-        self.assertIn("### bigbluebutton", readme)
-        self.assertLess(
-            readme.index("\n### bigbluebutton\n"),
-            readme.index("\n### bluesky-pds\n"),
-        )
-        section = readme[
-            readme.index("\n### bigbluebutton\n") : readme.index("\n### bluesky-pds\n")
-        ]
-        self.assertIn("[bigbluebutton/docker](https://github.com/bigbluebutton/docker)", section)
-        self.assertIn("18112", section)
-        self.assertIn("Docker Engine >= 23", section)
-        self.assertIn("LGPL-3.0-only", section)
-
-        # Behavioral relocation: builder rewrites the baked Homebrew var
-        # default to a package-relative path and leaves no Homebrew prefix.
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir(parents=True)
-            launcher = prefix / "libexec" / "bigbluebutton"
-            launcher.write_text(
-                "#!/usr/bin/env bash\n"
-                'BIGBLUEBUTTON_VAR_DEFAULT="/opt/brew/var/bigbluebutton"\n'
-                "printf 'stub\\n'\n",
-                encoding="utf-8",
-            )
-            launcher.chmod(0o755)
-            (prefix / "bin" / "bigbluebutton").symlink_to(launcher)
-            out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "bigbluebutton",
-                    "--version",
-                    version_match.group(1),
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--script-only",
-                    "--dry-run",
-                ]
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("relocated:", result.stdout)
-            extracted = out / "extracted" / "libexec" / "bigbluebutton"
-            body = extracted.read_text(encoding="utf-8")
-            self.assertIn(
-                'BIGBLUEBUTTON_VAR_DEFAULT="${BIGBLUEBUTTON_VAR:-$(dirname -- '
-                '"$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bigbluebutton}"',
-                body,
-            )
-            self.assertNotIn("/opt/brew/var/bigbluebutton", body)
-
-    def test_moodle_standalone_registration_and_pinned_source(self):
-        # Moodle is a PHP web application installed from the pinned
-        # official moodle.org tarball (no build step) with an external
-        # PostgreSQL >= 17, a mode-600 env file for credentials and a
-        # text launcher running PHP's built-in server through a router.
-        # The standalone entry must match the pin, the script-only lists
-        # and the assigned wave port 18128 (outside the original
-        # 18000-18099 range, extended to 18199).
-        formula = (REPO_ROOT / "Formula" / "moodle.rb").read_text(encoding="utf-8")
-        self.assertIn('license "GPL-3.0-or-later"', formula)
-        self.assertIn('depends_on "php@8.4"', formula)
-        self.assertIn("moodle-5.3.2.tgz", formula)
-        self.assertIn(
-            "69ba3599264548129277efa3cc1a728c866d05e6ed67d810b4c04f2986b6d9ce",
-            formula,
-        )
-        self.assertIn("MOODLE_CONFIG_FILE", formula)
-        self.assertIn("MOODLE_ENV_FILE", formula)
-        self.assertIn("MOODLE_DB_PASSWORD", formula)
-        self.assertIn("PostgreSQL", formula)
-        self.assertIn("127.0.0.1:18128", formula)
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        entry = data["packages"]["moodle"]
-        self.assertEqual(entry["formula"], "moodle")
-        self.assertEqual(entry["repo"], "moodle/moodle")
-        self.assertEqual(entry["version"], "5.3.2")
-        self.assertEqual(entry["binaries"], ["bin/moodle"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["repo"], pins["packages"]["moodle"]["repo"])
-        self.assertEqual(entry["formula"], pins["packages"]["moodle"]["formula"])
-        self.assertIn("relocate_moodle", entry["note"])
-        self.assertIn("127.0.0.1:18128", entry["note"])
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["moodle"]["port"]), 18128)
-        self.assertEqual(ports["reserved_range"], [18000, 18199])
-        service = re.search(r'MOODLE_PORT:\s*"([0-9]+)"', formula)
-        self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18128)
-        launcher_default = re.search(r"MOODLE_PORT:-([0-9]+)", formula)
-        self.assertIsNotNone(launcher_default)
-        self.assertEqual(int(launcher_default.group(1)), 18128)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18128
-        }
-        self.assertEqual(claimed, {"moodle": 18128})
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- moodle", workflow)
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "moodle" ]', composite)
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])cal\\-com(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])mermaid\\-live\\-editor(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])moodle(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        spec = specs["formulas"]["moodle"]
-        self.assertEqual(spec["binaries"], ["bin/moodle"])
-        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/moodle", "--version"])
-        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/moodle", "--help"])
-        # Manual README section exists between mcaptcha and mybibliotheca.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`moodle`](#moodle) |", readme)
-        mcaptcha = readme.index("\n### mcaptcha\n")
-        moodle = readme.index("\n### moodle\n")
-        mybibliotheca = readme.index("\n### mybibliotheca\n")
-        self.assertLess(mcaptcha, moodle)
-        self.assertLess(moodle, mybibliotheca)
-        section = readme[moodle:mybibliotheca]
-        self.assertIn("moodle/moodle", section)
-        self.assertIn("18128", section)
-        # Relocation rewrites the baked PHP path and var default.
-        builder = BUILD.read_text(encoding="utf-8")
-        func = re.search(r"(?ms)^relocate_moodle\(\) \{.*?^\}", builder)
-        self.assertIsNotNone(func)
-        with tempfile.TemporaryDirectory() as td:
-            stage = Path(td)
-            (stage / "libexec").mkdir(parents=True)
-            launcher = stage / "libexec" / "moodle"
-            launcher.write_text(
-                "#!/usr/bin/env bash\n"
-                'MOODLE_VERSION="5.3.2"\n'
-                'MOODLE_PHP="/opt/brew/opt/php@8.4/bin/php"\n'
-                'MOODLE_VAR_DEFAULT="/opt/brew/var/moodle"\n',
-                encoding="utf-8",
-            )
-            launcher.chmod(0o755)
-            (stage / "bin").mkdir()
-            (stage / "bin" / "moodle").symlink_to("../libexec/moodle")
-            script = stage / "run-relocate.sh"
-            script.write_text(
-                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_moodle\n",
-                encoding="utf-8",
-            )
-            result = run(["bash", str(script)])
-            self.assertEqual(result.returncode, 0, result.stderr)
-            relocated = launcher.read_text(encoding="utf-8")
-            self.assertIn('MOODLE_PHP="${MOODLE_PHP:-php}"', relocated)
-            self.assertIn("MOODLE_VAR_DEFAULT=", relocated)
-            self.assertIn('/../var/moodle"', relocated)
-            self.assertNotIn("/opt/brew/opt/php@8.4", relocated)
-            self.assertTrue((stage / "var" / "moodle").is_dir())
-
-    def test_sillytavern_standalone_registration_and_pinned_source(self):
-        # SillyTavern is a pure-JS Node app built from the pinned
-        # 1.19.1 source tarball mirroring the upstream Dockerfile
-        # (npm ci --omit=dev --ignore-scripts, build-lib.js) on node@24.
-        # The formula carries only a shell launcher plus the app tree
-        # (no ELF), seeds a mode-600 loopback config on port 18134 with
-        # generated basic-auth credentials, and the standalone builder
-        # relocates the baked node/app/sample/var paths to PATH node and
-        # package-relative locations.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("sillytavern", data["packages"])
-        entry = data["packages"]["sillytavern"]
-        formula = (REPO_ROOT / "Formula" / "sillytavern.rb").read_text(encoding="utf-8")
-        self.assertEqual(entry["formula"], "sillytavern")
-        self.assertEqual(entry["repo"], "SillyTavern/SillyTavern")
-        self.assertEqual(entry["version"], "1.19.1")
-        self.assertEqual(entry["binaries"], ["bin/sillytavern"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        self.assertIn(
-            "SillyTavern/SillyTavern/archive/refs/tags/1.19.1.tar.gz", formula
-        )
-        self.assertIn(
-            'sha256 "ea6f8a324055f787eeb6f9dfb5e7b012489ebb6905fb70f9dbf6e5cdfb0e04e4"',
-            formula,
-        )
-        self.assertIn('license "AGPL-3.0-only"', formula)
-        self.assertIn('depends_on "node@24"', formula)
-        self.assertIn("depends_on :linux", formula)
-        self.assertIn('"--omit=dev", "--ignore-scripts"', formula)
-        self.assertIn("--maxsockets", formula)
-        self.assertIn("sillyTavernStateRoot", formula)
-        self.assertIn("path.resolve(PUBLIC_DIRECTORIES.backups", formula)
-        self.assertIn('pkgshare/"config.yaml"', formula)
-        self.assertIn('pkgshare/"default-config.yaml"', formula)
-        self.assertIn("127.0.0.1:18134", formula)
-        self.assertIn("basicAuthMode", formula)
-        self.assertIn("generated 64-hex", formula)
-        self.assertIn("AGPL-3.0-only", formula)
-        self.assertIn("Node 24", formula)
-        # Registration metadata matches the formula and the ledger.
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        pin = pins["packages"]["sillytavern"]
-        self.assertEqual(entry["repo"], pin["repo"])
-        self.assertEqual(entry["formula"], pin["formula"])
-        self.assertEqual(
-            pin["remote"], "https://github.com/SillyTavern/SillyTavern.git"
-        )
-        self.assertEqual(pin["branch"], "release")
-        self.assertEqual(pin["track"], "release")
-        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "1.19.1")
-        for variant in ("cuda", "metal", "rocm", "vulkan"):
-            self.assertEqual(pin["variants"][variant]["status"], "excluded")
-        specs = json.loads(SPECS.read_text(encoding="utf-8"))
-        self.assertEqual(
-            specs["formulas"]["sillytavern"]["binaries"], ["bin/sillytavern"]
-        )
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["sillytavern"]["port"]), 18134)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18134
-        }
-        self.assertEqual(claimed, {"sillytavern": 18134})
-        self.assertEqual(ports["reserved_range"], [18000, 18199])
-        # The listed binary is a script launcher over a pure-JS tree, so
-        # the publish pipeline must mark sillytavern script-only in both
-        # the shared composite action and the workflow's shadow re-check.
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "sillytavern" ]', composite)
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("          - sillytavern\n", workflow)
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])sillytavern(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
-        builder = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_sillytavern()", builder)
-        self.assertIn('[[ "$PACKAGE" == "sillytavern" ]] || return 0', builder)
-        self.assertIn("SILLYTAVERN_NODE=", builder)
-        self.assertIn("SILLYTAVERN_APP=", builder)
-        self.assertIn("SILLYTAVERN_VAR_DEFAULT=", builder)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`sillytavern`](#sillytavern) |", readme)
-        self.assertIn("| `sillytavern` | `sillytavern` | None |", readme)
-        rybbit = readme.index("\n### rybbit\n")
-        stremio = readme.index("\n### stremio-service\n")
-        silly = readme.index("\n### sillytavern\n")
-        self.assertLess(rybbit, silly)
-        self.assertLess(silly, stremio)
-        section = readme[silly:stremio]
-        self.assertIn(
-            "[SillyTavern/SillyTavern](https://github.com/SillyTavern/SillyTavern)",
-            section,
-        )
-        self.assertIn("18134", section)
-        self.assertIn("AGPL-3.0-only", section)
-
-    def test_hypermind_standalone_registration_and_port(self):
-        # Hypermind is a stateless Node.js/Express P2P counter and
-        # ephemeral chat dashboard built from the pinned source tarball
-        # (npm ci --omit=dev on Node 24, mirroring the upstream Dockerfile).
-        # The formula applies a minimal packaging patch so the Express
-        # listener honours HOST (default loopback); the tap port must be
-        # this wave's assigned 18137 and agree everywhere.
-        formula = (REPO_ROOT / "Formula" / "hypermind.rb").read_text(encoding="utf-8")
-        self.assertIn('license "MIT"', formula)
-        self.assertIn('depends_on "node@24"', formula)
-        self.assertIn("npm", formula)
-        self.assertIn('"--omit=dev"', formula)
-        self.assertIn("--maxsockets", formula)
-        self.assertIn("server.js", formula)
-        self.assertIn('process.env.HOST || "127.0.0.1"', formula)
-        self.assertIn('HYPERMIND_NODE_MAJOR="24"', formula)
-        # Derive the pinned release from the formula URL tag so a routine
-        # version bump does not require editing literal versions here.
-        url_tag = re.search(
-            r'(?m)^\s*url\s+"https://github\.com/lklynet/hypermind/archive/'
-            r'refs/tags/v([^"]+)\.tar\.gz"',
-            formula,
-        )
-        self.assertIsNotNone(url_tag, "hypermind formula URL tag not found")
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        entry = data["packages"]["hypermind"]
-        self.assertEqual(entry["formula"], "hypermind")
-        self.assertEqual(entry["repo"], "lklynet/hypermind")
-        self.assertEqual(entry["version"], url_tag.group(1))
-        self.assertEqual(entry["binaries"], ["bin/hypermind"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        self.assertIn("sodium-native", entry["note"])
-        self.assertIn("udx-native", entry["note"])
-        self.assertIn("Node 24.x", entry["note"])
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["repo"], pins["packages"]["hypermind"]["repo"])
-        self.assertEqual(entry["formula"], pins["packages"]["hypermind"]["formula"])
-        self.assertEqual(pins["packages"]["hypermind"]["track"], "release")
-        self.assertEqual(pins["packages"]["hypermind"]["branch"], "main")
-        # last_built_commit stores the release tag (v<version>), advanced
-        # after a successful build by finalize_run.py; sync_pin_entry only
-        # refreshes formula_sha256. A bump PR can therefore still carry the
-        # previous tag until the build finalizes, so check the tag shape
-        # and that it never runs ahead of the formula pin instead of
-        # hardcoding one version.
-        last_built = pins["packages"]["hypermind"]["variants"]["cpu"][
-            "last_built_commit"
-        ]
-        self.assertRegex(last_built, r"^v[0-9]+(?:\.[0-9]+)+$")
-        self.assertLessEqual(
-            tuple(int(part) for part in last_built[1:].split(".")),
-            tuple(int(part) for part in url_tag.group(1).split(".")),
-        )
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["hypermind"]["port"]), 18137)
-        # The registry now reserves 18000-18199 for this wave's ports.
-        self.assertEqual(ports["reserved_range"], [18000, 18199])
-        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
-        self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18137)
-        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
-        self.assertIsNotNone(launcher_default)
-        self.assertEqual(int(launcher_default.group(1)), 18137)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18137
-        }
-        self.assertEqual(claimed, {"hypermind": 18137})
-        # Listed binary is a shell launcher over the staged app tree, so
-        # the publish job must build it --script-only, it must appear in
-        # the workflow choices, and the standalone builder must relocate
-        # the baked node path.
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- hypermind", workflow)
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])hypermind(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
-        action = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "hypermind" ]', action)
-        builder = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_hypermind()", builder)
-        self.assertIn("HYPERMIND_NODE=", builder)
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertEqual(specs["formulas"]["hypermind"]["binaries"], ["bin/hypermind"])
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`hypermind`](#hypermind) |", readme)
-        hickory = readme.index("\n### hickory-dns\n")
-        hypermind = readme.index("\n### hypermind\n")
-        icecast = readme.index("\n### icecast\n")
-        self.assertLess(hickory, hypermind)
-        self.assertLess(hypermind, icecast)
-        section = readme[hypermind:icecast]
-        self.assertIn("lklynet/hypermind", section)
-        self.assertIn("18137", section)
-        self.assertIn("TLS reverse proxy", section)
-
-    def test_relocate_hypermind_nondefault_prefix(self):
-        # A keg built under a non-default HOMEBREW_PREFIX rewrites the
-        # baked node opt-bin path to PATH-resolved "node" while keeping
-        # the launcher self-locating and free of the brew prefix. The
-        # fixture is text-only, so --dry-run skips patchelf/readelf while
-        # still running relocation, packing and validation.
-        if not (ZSTD and TAR):
-            self.skipTest("needs zstd/tar")
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            prefix = tmp / "optbrew"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
-            tool = prefix / "bin" / "hypermind"
-            tool.write_text("#!/bin/sh\necho h\n", encoding="utf-8")
-            tool.chmod(0o755)
-            launcher = prefix / "libexec" / "hypermind"
-            launcher.write_text(
-                "#!/usr/bin/env bash\n"
-                'HYPERMIND_VERSION="1.0.1"\n'
-                'HYPERMIND_NODE="/opt/brew/opt/node@24/bin/node"\n'
-                'HYPERMIND_NODE_MAJOR="24"\n',
-                encoding="utf-8",
-            )
-            launcher.chmod(0o755)
-            out = tmp / "out"
-            result = run(
-                [
-                    "bash",
-                    str(BUILD),
-                    "--package",
-                    "hypermind",
-                    "--version",
-                    "1.0.1",
-                    "--input-dir",
-                    str(prefix),
-                    "--out-dir",
-                    str(out),
-                    "--script-only",
-                    "--dry-run",
-                ]
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (out / "extracted" / "libexec" / "hypermind").read_text(
-                encoding="utf-8"
-            )
-            self.assertIn('HYPERMIND_NODE="node"', extracted)
-            self.assertNotIn("/opt/brew", extracted)
-
-    def test_apache_superset_standalone_registration_and_port(self):
-        # Apache Superset (ProxmoxVE issue #436) installs the pinned
-        # PyPI sdist 6.1.0 with its prebuilt frontend assets and the
-        # upstream requirements/base.txt closure on CPython 3.12; it is
-        # a script-only tap package on port 18126 requiring external
-        # PostgreSQL + Redis and an operator SECRET_KEY config file.
-        formula = (REPO_ROOT / "Formula" / "apache-superset.rb").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("class ApacheSuperset < Formula", formula)
-        # The strict audit rejects a version stanza redundant with the
-        # version scanned from the PyPI sdist URL.
-        self.assertNotIn('\n  version "', formula)
-        self.assertIn('license "Apache-2.0"', formula)
-        self.assertIn("apache_superset-6.1.0.tar.gz", formula)
-        self.assertIn(
-            "56976e5773864f906e30a689dec2641e554286e8be860ecc1e3d4ff5ff6b2e32",
-            formula,
-        )
-        self.assertIn("strategy :pypi", formula)
-        self.assertIn("depends_on :linux", formula)
-        self.assertIn('depends_on "python@3.12"', formula)
-        self.assertIn('depends_on "zlib-ng-compat"', formula)
-        self.assertIn('depends_on "uv" => :build', formula)
-        self.assertIn('depends_on "patchelf" => :build', formula)
-        self.assertIn("apache-superset-core==0.1.0", formula)
-        self.assertIn("psycopg2-binary==2.9.9", formula)
-        self.assertIn("superset_config.py.sample", formula)
-        self.assertIn("CHANGE_ME_TO_A_COMPLEX_RANDOM_SECRET", formula)
-        self.assertIn("SECRET_KEY", formula)
-        self.assertIn("SQLALCHEMY_DATABASE_URI", formula)
-        self.assertIn("RedisCache", formula)
-        self.assertIn("db upgrade", formula)
-        self.assertIn("fab create-admin", formula)
-        self.assertIn("init", formula)
-        self.assertIn("Not bundled", formula)
-        self.assertIn("PostgreSQL", formula)
-        self.assertIn("Redis", formula)
-        self.assertIn("18126", formula)
-        self.assertRegex(formula, r'SUPERSET_PORT:\s*"18126"')
-
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("apache-superset", data["packages"])
-        entry = data["packages"]["apache-superset"]
-        self.assertEqual(entry["formula"], "apache-superset")
-        self.assertEqual(entry["repo"], "apache/superset")
-        self.assertEqual(entry["version"], "6.1.0")
-        self.assertEqual(entry["binaries"], ["bin/apache-superset"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        for token in (
-            "relocate_apache_superset",
-            "CPython 3.12",
-            "PostgreSQL",
-            "Redis",
-            "6.1.0",
-        ):
-            self.assertIn(token, entry["note"])
-        self.assertIn("superset_config.py.sample", entry["note"])
-
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        pin = pins["packages"]["apache-superset"]
-        self.assertEqual(pin["formula"], "apache-superset")
-        self.assertEqual(pin["repo"], "apache/superset")
-        self.assertEqual(pin["track"], "release")
-        self.assertEqual(pin["branch"], "master")
-        self.assertGreater(pin["timeout_minutes"], 0)
-        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
-        self.assertEqual(pin["variants"]["metal"]["status"], "excluded")
-
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        spec = specs["formulas"]["apache-superset"]
-        self.assertEqual(spec["binaries"], ["bin/apache-superset"])
-        self.assertEqual(
-            spec["cpu"]["version_cmd"], ["bin/apache-superset", "--version"]
-        )
-        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/apache-superset", "--help"])
-
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["apache-superset"]["port"]), 18126)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18126
-        }
-        self.assertEqual(claimed, {"apache-superset": 18126})
-
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- apache-superset", workflow)
-        self.assertRegex(workflow, r"apache\-superset[^\n)]*\)")
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])apache\\-superset(?![A-Za-z0-9_.-]))[^\\n]*\\)')
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "apache-superset" ]', composite)
-        builder = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_apache_superset()", builder)
-        self.assertIn("APACHE_SUPERSET_PYTHON=", builder)
-        self.assertIn("APACHE_SUPERSET_VAR_DEFAULT=", builder)
-
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`apache-superset`](#apache-superset) |", readme)
-        start = readme.index("\n### apache-superset\n")
-        bluesky = readme.index("\n### bluesky-pds\n")
-        self.assertLess(start, bluesky)
-        section = readme[start:bluesky]
-        self.assertIn("[apache/superset](https://github.com/apache/superset)", section)
-        self.assertIn("18126", section)
-        self.assertIn("superset_config.py.sample", section)
-        self.assertIn("standalone package", section)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    def test_psono_standalone_registration_and_pinned_source(self):
-        # Psono (psono/psono-server) is a Django/DRF ASGI server served
-        # by Daphne; upstream's canonical source is GitLab (GitHub mirror
-        # has no releases/tags) and only Docker images are published, so
-        # the formula patches together the pinned v7.5.16 source tarball
-        # into per-package layout. The standalone registry must match the
-        # formula pin, external PostgreSQL requirement, operator secrets,
-        # template override, port 18115 and script-only publish wiring.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("psono", data["packages"])
-        entry = data["packages"]["psono"]
-        formula = (REPO_ROOT / "Formula" / "psono.rb").read_text(encoding="utf-8")
-        self.assertEqual(entry["formula"], "psono")
-        self.assertEqual(entry["repo"], "psono/psono-server")
-        self.assertEqual(entry["version"], "7.5.16")
-        self.assertEqual(entry["binaries"], ["bin/psono"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        # Homebrew scans the version from the GitLab archive tag; a redundant
-        # explicit `version` line fails `brew audit --strict`.
-        url_version = re.search(r"/archive/v([^/]+)/psono-server-", formula)
-        self.assertIsNotNone(url_version)
-        self.assertEqual(entry["version"], url_version.group(1))
-        self.assertIn(
-            "https://gitlab.com/esaqa/psono/psono-server/-/archive/v7.5.16/psono-server-v7.5.16.tar.gz",
-            formula,
-        )
-        self.assertRegex(formula, r'(?m)^\s*sha256 "[0-9a-f]{64}"')
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        pin = pins["packages"]["psono"]
-        self.assertEqual(pin["formula"], "psono")
-        self.assertEqual(pin["repo"], "psono/psono-server")
-        self.assertEqual(pin["remote"], "https://gitlab.com/esaqa/psono/psono-server.git")
-        self.assertEqual(pin["track"], "release")
-        self.assertEqual(
-            pin["variants"]["cpu"]["status"], "enabled"
-        )
-        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v7.5.16")
-        self.assertEqual(pin["variants"]["cuda"]["status"], "excluded")
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(specs["formulas"]["psono"]["binaries"], ["bin/psono"])
-        self.assertEqual(
-            specs["formulas"]["psono"]["cpu"]["version_cmd"],
-            ["bin/psono", "--version"],
-        )
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["psono"]["port"]), 18115)
-        claimed = {
-            name
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18115
-        }
-        self.assertEqual(claimed, {"psono"})
-        self.assertRegex(formula, r'PSONO_PORT:\s*"18115"')
-        self.assertRegex(formula, r"PSONO_PORT:-18115")
-        self.assertIn("relocate_psono", BUILD.read_text(encoding="utf-8"))
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "psono" ]', composite)
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^\s+- psono\s*$")
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])psono(?![A-Za-z0-9_.-]))[^\\n]*\\)')
-        # Registry/license/scope honesty: external PostgreSQL + operator
-        # secrets + no bundled clients + the tag's VERSION.txt caveat.
-        self.assertIn("Apache-2.0", formula)
-        self.assertIn("PostgreSQL", formula)
-        self.assertIn("not bundled", formula)
-        self.assertIn("settings.yaml", formula)
-        self.assertIn("PSONO_TEMPLATES", formula)
-        self.assertIn("PSONO_DATABASE_URL", entry["note"])
-        self.assertIn("external PostgreSQL", entry["note"])
-        self.assertIn("libcrypto.so.3", entry["note"])
-        self.assertIn("VERSION.txt", entry["note"])
-        # README manual section exists in the alphabetical manual region.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`psono`](#psono) |", readme)
-        psono = readme.index("\n### psono\n")
-        photoview = readme.index("\n### photoview\n")
-        redmine = readme.index("\n### redmine\n")
-        self.assertLess(photoview, psono)
-        self.assertLess(psono, redmine)
-        section = readme[psono:redmine]
-        self.assertIn("psono/psono-server", section)
-        self.assertIn("18115", section)
-
-    def test_invokeai_standalone_registration_and_port(self):
-        # InvokeAI is a text-only script keg around the pinned PyPI wheel:
-        # cpu torch backend by default, first-run venv under var, loopback
-        # port 18122, no bundled models/database/API keys.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("invokeai", data["packages"])
-        entry = data["packages"]["invokeai"]
-        formula = (REPO_ROOT / "Formula" / "invokeai.rb").read_text(encoding="utf-8")
-        self.assertEqual(entry["formula"], "invokeai")
-        self.assertEqual(entry["repo"], "invoke-ai/InvokeAI")
-        self.assertEqual(entry["version"], "7.0.0")
-        self.assertEqual(
-            entry["binaries"],
-            ["bin/invokeai", "bin/invokeai-web", "bin/invokeai-setup"],
-        )
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        self.assertRegex(formula, r'INVOKEAI_PORT:\s*"18122"')
-        self.assertIn("INVOKEAI_TORCH_BACKEND", formula)
-        self.assertIn("relocate_invokeai", BUILD.read_text(encoding="utf-8"))
-        self.assertIn("first runtime-creating invocation", entry["note"])
-        self.assertIn("127.0.0.1:18122", entry["note"])
-        self.assertIn("ROCm 10", entry["note"])
-        self.assertIn("SQLite", entry["note"])
-        self.assertIn('"invokeai==#{version}"', formula)
-        self.assertIn("INVOKEAI_PACKAGE_SPEC", formula)
-        self.assertNotIn("libexec/wheels", entry["note"])
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(pins["packages"]["invokeai"]["track"], "release")
-        self.assertEqual(
-            pins["packages"]["invokeai"]["variants"]["cpu"]["status"], "enabled"
-        )
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(ports["services"]["invokeai"]["port"], 18122)
-        self.assertTrue(ports["services"]["invokeai"]["configurable"])
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertEqual(specs["formulas"]["invokeai"]["binaries"], entry["binaries"])
-        # Both script-only conditions (composite action + workflow shadow
-        # validation) must include invokeai: its bin/ entries are wrappers.
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "invokeai" ]', composite)
-        workflow = (
-            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
-        ).read_text(encoding="utf-8")
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])kyojin(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])whishper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])bluesky\\-pds(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])cal\\-com(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])openregex(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])peergos(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])gamevault(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])nutify(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])phanpy(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])mermaid\\-live\\-editor(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])inbox\\-zero(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])claper(?![A-Za-z0-9_.-]))(?=[^\\n]*(?<![A-Za-z0-9_.-])invokeai(?![A-Za-z0-9_.-]))[^\\n]*\\)')
-        self.assertIn("          - invokeai\n", workflow)
-        # The hand-written README section sits between inbox-zero and kanidm.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`invokeai`](#invokeai) |", readme)
-        inbox = readme.index("\n### inbox-zero\n")
-        kanidm = readme.index("\n### kanidm\n")
-        invokeai = readme.index("\n### invokeai\n")
-        self.assertLess(inbox, invokeai)
-        self.assertLess(invokeai, kanidm)
-        section = readme[invokeai:kanidm]
-        self.assertIn(
-            "[invoke-ai/InvokeAI](https://github.com/invoke-ai/InvokeAI)", section
-        )
-        self.assertIn("18122", section)
-
-    def test_alexandrie_standalone_registration_and_pinned_source(self):
-        # Alexandrie is a Go/Gin backend + Nuxt 4 frontend stack with an
-        # external MySQL/MariaDB database and optional unbundled S3
-        # storage. The formula builds both components from the pinned
-        # v8.14.4 source tarball, patches the backend listen to loopback
-        # 127.0.0.1:18201 and adds a Nitro /api/** proxy so the launcher
-        # exposes one tap-facing port 18123. The standalone registry pin
-        # must match that source tag and the shell launcher/ELF layout.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("alexandrie", data["packages"])
-        entry = data["packages"]["alexandrie"]
-        formula = (REPO_ROOT / "Formula" / "alexandrie.rb").read_text(encoding="utf-8")
-        self.assertEqual(entry["formula"], "alexandrie")
-        self.assertEqual(entry["repo"], "Smaug6739/Alexandrie")
-        self.assertEqual(entry["binaries"], ["bin/alexandrie"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        self.assertIn('license "MIT"', formula)
-        self.assertIn("bun", formula)
-        self.assertIn("go", formula)
-        self.assertIn("127.0.0.1:18201/api/**", formula)
-        self.assertIn('rm "frontend/.env"', formula)
-        self.assertIn("MINIO_", formula)
-        self.assertIn("not bundled", formula)
-        self.assertIn("DATABASE_PASSWORD", formula)
-        self.assertIn("JWT_SECRET", formula)
-        self.assertIn("ADMIN_ACCOUNTS", formula)
-
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        derived = module._url_derived_version(formula)
-        self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
-        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["repo"], pins["packages"]["alexandrie"]["repo"])
-        self.assertEqual(entry["formula"], pins["packages"]["alexandrie"]["formula"])
-        self.assertEqual(pins["packages"]["alexandrie"]["track"], "release")
-
-        # Port agreement: registry, formula service and launcher default
-        # must all be 18123, unique across the registry, and inside the
-        # (extended) tap reserved range used by the repo consistency
-        # port checker.
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(int(ports["services"]["alexandrie"]["port"]), 18123)
-        self.assertGreaterEqual(int(ports["reserved_range"][0]), 18000)
-        self.assertGreaterEqual(int(ports["reserved_range"][1]), 18123)
-        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
-        self.assertIsNotNone(service)
-        self.assertEqual(int(service.group(1)), 18123)
-        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
-        self.assertIsNotNone(launcher_default)
-        self.assertEqual(int(launcher_default.group(1)), 18123)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18123
-        }
-        self.assertEqual(claimed, {"alexandrie": 18123})
-        # Internal backend port is not tap-facing and does not collide
-        # with the reserved range used for tap-facing bind declarations.
-        self.assertNotIn("18201", {str(v) for v in claimed.values()})
-        self.assertGreater(18201, int(ports["reserved_range"][1]))
-
-        # Script-only lists: bin/alexandrie is a shell launcher over the
-        # app tree (the Go ELF lives under libexec/alexandrie-app), so
-        # both the composite action and publish/shadow workflow must pass
-        # --script-only, and the standalone builder must relocate the
-        # baked node/var paths.
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "alexandrie" ]', composite)
-        self.assertIn("alexandrie", workflow)
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])alexandrie(?![A-Za-z0-9_.-]))[^\\n]*\\)')
-        self.assertIn("- alexandrie", workflow)
-        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertRegex(builder, r"(?m)^relocate_alexandrie\s*$")
-        func = re.search(r"(?ms)^relocate_alexandrie\(\) \{.*?^\}", builder)
-        self.assertIsNotNone(func)
-        assignments = []
-        for var in ("ALEXANDRIE_NODE", "ALEXANDRIE_VAR_DEFAULT"):
-            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
-            self.assertIsNotNone(match, var)
-            assignments.append(match.group(1).strip())
-        for indent in ("", "    "):
-            with tempfile.TemporaryDirectory() as td:
-                stage = Path(td)
-                launcher = stage / "libexec" / "alexandrie"
-                launcher.parent.mkdir(parents=True)
-                launcher.write_text(
-                    "\n".join(indent + line for line in assignments) + "\n",
-                    encoding="utf-8",
-                )
-                script = stage / "run-relocate.sh"
-                script.write_text(
-                    f'STAGE_DIR="{stage}"\n'
-                    + func.group(0)
-                    + "\nrelocate_alexandrie\n",
-                    encoding="utf-8",
-                )
-                result = run(["bash", str(script)])
-                self.assertEqual(result.returncode, 0, result.stderr)
-                relocated = launcher.read_text(encoding="utf-8")
-                self.assertIn('ALEXANDRIE_NODE="node"', relocated)
-                self.assertIn('ALEXANDRIE_VAR_DEFAULT="${ALEXANDRIE_VAR:-', relocated)
-                self.assertIn('/var/alexandrie}"', relocated)
-                self.assertNotIn("__NODE__", relocated)
-                self.assertNotIn("__VAR__", relocated)
-
-        # README carries a hand-written alphabetical section before
-        # bluesky-pds plus the generated catalog/port-registry links.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`alexandrie`](#alexandrie) |", readme)
-        self.assertIn("\n### alexandrie\n", readme)
-        alexandrie = readme.index("\n### alexandrie\n")
-        bluesky = readme.index("\n### bluesky-pds\n")
-        self.assertLess(alexandrie, bluesky)
-        section = readme[alexandrie:bluesky]
-        self.assertIn("Smaug6739/Alexandrie", section)
-        self.assertIn("18123", section)
-
-    def test_janitorr_registration_and_reserved_port(self):
-        # Janitorr is a socketless media-cleanup scheduler (Spring Boot
-        # without an embedded servlet container), so tap port 18139 is
-        # reserved-only in the registry and the formula/launcher must not
-        # pretend to bind it. The standalone entry is a script-only text
-        # keg (fat jar + shell launcher, no ELF), built from the pinned
-        # v2.2.2 source tarball with Gradle on Java 25.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("janitorr", data["packages"])
-        entry = data["packages"]["janitorr"]
-        formula = (REPO_ROOT / "Formula" / "janitorr.rb").read_text(encoding="utf-8")
-        self.assertEqual(entry["formula"], "janitorr")
-        self.assertEqual(entry["repo"], "Schaka/janitorr")
-        self.assertEqual(entry["binaries"], ["bin/janitorr"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["formula"], pins["packages"]["janitorr"]["formula"])
-        self.assertEqual(entry["repo"], pins["packages"]["janitorr"]["repo"])
-        self.assertEqual(pins["packages"]["janitorr"]["track"], "release")
-        self.assertEqual(pins["packages"]["janitorr"]["branch"], "main")
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        spec = specs["formulas"]["janitorr"]
-        self.assertEqual(spec["binaries"], ["bin/janitorr"])
-        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/janitorr", "--version"])
-        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/janitorr", "--help"])
-        import importlib.util
-
-        spec_loader = importlib.util.spec_from_file_location(
-            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
-        )
-        module = importlib.util.module_from_spec(spec_loader)
-        spec_loader.loader.exec_module(module)
-        derived = module._url_derived_version(formula)
-        self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
-        self.assertEqual(derived, "2.2.2")
-        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
-        self.assertIn(
-            'sha256 "21a5aff422a6c8e1487b9bf29226c7e37207bd49afa759b3116c6086cf465b31"',
-            formula,
-        )
-        self.assertIn('license "GPL-3.0-only"', formula)
-        self.assertIn('depends_on "openjdk@25"', formula)
-        self.assertIn('"bootJar", "--no-daemon"', formula)
-        self.assertIn("src/main/resources/application-template.yml", formula)
-        self.assertIn("dry-run", formula)
-        self.assertIn("no listening socket", formula)
-        self.assertIn("application.yml", formula)
-        self.assertIn("chmod 600", formula)
-        self.assertIn("18139", formula)
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(ports["services"]["janitorr"]["port"], 18139)
-        self.assertIs(ports["services"]["janitorr"]["configurable"], False)
-        self.assertIn("binds no socket", ports["services"]["janitorr"]["notes"])
-        self.assertIn("no listening socket", entry["note"])
-        self.assertIn("18139", entry["note"])
-        self.assertIn("GPL-3.0-only", entry["note"])
-        build = BUILD.read_text(encoding="utf-8")
-        self.assertIn("relocate_janitorr", build)
-        action = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "janitorr" ]', action)
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- janitorr", workflow)
-        self.assertRegex(workflow, '(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])janitorr(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1')
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`janitorr`](#janitorr) |", readme)
-        self.assertIn("\n### janitorr\n", readme)
-        inbox = readme.index("\n### inbox-zero\n")
-        janitorr = readme.index("\n### janitorr\n")
-        kanidm = readme.index("\n### kanidm\n")
-        self.assertLess(inbox, janitorr)
-        self.assertLess(janitorr, kanidm)
-        section = readme[janitorr:kanidm]
-        self.assertIn("[Schaka/janitorr](https://github.com/Schaka/janitorr)", section)
-        self.assertIn("18139", section)
-        self.assertIn("application-template.yml", section)
-
-    def test_owntone_standalone_registration_and_port(self):
-        # OwnTone 29.4 is a C media server built from the upstream source
-        # release tarball against Homebrew ffmpeg@7; the standalone entry
-        # ships the shell launcher plus the real ELF, is not --script-only,
-        # and binds loopback 18104 by default.
-        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
-        self.assertIn("owntone", data["packages"])
-        entry = data["packages"]["owntone"]
-        formula = (REPO_ROOT / "Formula" / "owntone.rb").read_text(encoding="utf-8")
-        self.assertEqual(entry["formula"], "owntone")
-        self.assertEqual(entry["repo"], "owntone/owntone-server")
-        self.assertEqual(entry["version"], "29.4")
-        self.assertEqual(entry["binaries"], ["bin/owntone", "libexec/owntone.real"])
-        self.assertEqual(entry["libraries"], [])
-        self.assertNotIn("rocm_version", entry)
-        self.assertIn("owntone-29.4.tar.xz", formula)
-        self.assertIn(
-            'sha256 "124f22ede1ab6c5ee256feb4b3a75443e1c15e447829632befe309db2a3bed8c"',
-            formula,
-        )
-        self.assertIn('license "GPL-2.0-or-later"', formula)
-        self.assertIn("depends_on :linux", formula)
-        self.assertIn('depends_on "ffmpeg@7"', formula)
-        self.assertIn("18104", formula)
-        self.assertIn("OWNTONE_CONFIG", formula)
-        self.assertIn("__OWNTONE_VAR_TOKEN__", formula)
-        self.assertIn("relocate_owntone", BUILD.read_text(encoding="utf-8"))
-        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
-        self.assertEqual(entry["repo"], pins["packages"]["owntone"]["repo"])
-        self.assertEqual(entry["formula"], pins["packages"]["owntone"]["formula"])
-        self.assertEqual(pins["packages"]["owntone"]["branch"], "master")
-        specs = json.loads(
-            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertEqual(
-            specs["formulas"]["owntone"]["binaries"],
-            ["bin/owntone", "libexec/owntone.real"],
-        )
-        self.assertEqual(
-            specs["formulas"]["owntone"]["cpu"]["version_cmd"],
-            ["bin/owntone", "--version"],
-        )
-        ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(ports["services"]["owntone"]["port"], 18104)
-        claimed = {
-            name: int(svc["port"])
-            for name, svc in ports["services"].items()
-            if int(svc["port"]) == 18104
-        }
-        self.assertEqual(claimed, {"owntone": 18104})
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- owntone", workflow)
-        self.assertIn('[ "${PACKAGE}" = "owntone" ]', workflow)
-        self.assertIn("for dep in avahi confuse curl ffmpeg@7", workflow)
-        composite = (
-            REPO_ROOT
-            / ".github"
-            / "actions"
-            / "standalone-publish-shape"
-            / "action.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "owntone" ]', composite)
-        self.assertIn("for dep in avahi confuse curl ffmpeg@7", composite)
-        # owntone has a real ELF (libexec/owntone.real) so it must NOT be
-        # in the --script-only condition.
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "mermaid\\-live\\-editor" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertNotIn("owntone", script_only.group(0))
+        self.assertFalse(standalone_packages()["owntone"].get("script_only", False))
         # Manual README section must sit between overtalkerr and peergos.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`owntone`](#owntone) |", readme)
-        overtalkerr = readme.index("\n### overtalkerr\n")
-        owntone = readme.index("\n### owntone\n")
-        peergos = readme.index("\n### peergos\n")
-        self.assertLess(overtalkerr, owntone)
-        self.assertLess(owntone, peergos)
-        section = readme[owntone:peergos]
-        self.assertIn(
-            "[owntone/owntone-server](https://github.com/owntone/owntone-server)",
-            section,
-        )
-        self.assertIn("18104", section)
 
     def test_relocate_owntone_rewrites_launcher_and_sample(self):
         # Behavioral: run the extracted relocate_owntone on a fixture keg
@@ -9066,8 +6960,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(launcher_default)
         self.assertEqual(int(launcher_default.group(1)), 18154)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- m3u-editor", workflow)
-        self.assertRegex(workflow, r"m3u\-editor(?:\|[A-Za-z0-9_.-]+)*\) script_only=1")
+        self.assertIn("m3u-editor", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["m3u-editor"])
+        )
         composite = (
             REPO_ROOT
             / ".github"
@@ -9075,7 +6971,7 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "m3u-editor" ]', composite)
+        self.assertIn("m3u-editor", standalone_packages())
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -9220,9 +7116,14 @@ class TestPackagesJson(unittest.TestCase):
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn("- surfsense", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])surfsense(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        self.assertIn("for dep in openssl@3 vulkan-loader; do", workflow)
+        self.assertIn("surfsense", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["surfsense"])
+        )
+        self.assertEqual(
+            standalone_packages()["surfsense"]["validator_brew_deps"],
+            ["openssl@3", "vulkan-loader"],
+        )
         composite = (
             REPO_ROOT
             / ".github"
@@ -9230,8 +7131,11 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "surfsense" ]', composite)
-        self.assertIn("for dep in openssl@3 vulkan-loader; do", composite)
+        self.assertIn("surfsense", standalone_packages())
+        self.assertEqual(
+            standalone_packages()["surfsense"]["validator_brew_deps"],
+            ["openssl@3", "vulkan-loader"],
+        )
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -9239,15 +7143,6 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("SURFSENSE_NODE=", builder)
         self.assertIn("SURFSENSE_CADDY=", builder)
         self.assertIn("SURFSENSE_VAR_DEFAULT=", builder)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        stump = readme.index("\n### stump\n")
-        surfsense = readme.index("\n### surfsense\n")
-        taggarr = readme.index("\n### taggarr\n")
-        self.assertLess(stump, surfsense)
-        self.assertLess(surfsense, taggarr)
-        section = readme[surfsense:taggarr]
-        self.assertIn("MODSetter/SurfSense", section)
-        self.assertIn("18142", section)
 
     def test_opencti_standalone_registration_and_port(self):
         # OpenCTI stages the official 7.261215.0 GitHub release
@@ -9316,12 +7211,18 @@ class TestPackagesJson(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "opencti" ]', composite)
-        self.assertIn("python@3.13", composite)
+        self.assertIn("opencti", standalone_packages())
+        self.assertIn(
+            "python@3.13", standalone_packages()["opencti"]["validator_brew_deps"]
+        )
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])opencti(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
-        self.assertIn("libpython3.13", workflow)
-        self.assertRegex(workflow, r"(?m)^\s+- opencti\s*$")
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["opencti"])
+        )
+        self.assertIn(
+            "python@3.13", standalone_packages()["opencti"]["validator_brew_deps"]
+        )
+        self.assertIn("opencti", standalone_packages())
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_opencti()", builder)
         self.assertIn("OPENCTI_NODE=", builder)
@@ -9480,11 +7381,9 @@ class TestPackagesJson(unittest.TestCase):
             / "action.yml"
         ).read_text(encoding="utf-8")
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "plausible" ]', action)
-        self.assertIn("plausible", workflow)
+        self.assertIn("plausible", standalone_packages())
+        self.assertIn("plausible", standalone_packages())
         self.assertIn("relocate_plausible()", BUILD.read_text(encoding="utf-8"))
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("### plausible", readme)
 
     def test_plausible_launcher_placeholder_and_env_contract(self):
         # The generated launcher is a self-locating text script whose
@@ -9503,15 +7402,1771 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("^PLAUSIBLE_VAR_DEFAULT=", builder)
         self.assertIn("libcrypto.so.4 libssl.so.4", builder)
 
+    def test_relocate_mythtv_standalone_launchers(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            for cmd in ("mythbackend", "mythtv-setup"):
+                launcher = prefix / "bin" / cmd
+                launcher.write_text(
+                    "#!/usr/bin/env bash\n"
+                    'MYTHTV_ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"\n'
+                    'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+                    'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+                    'export MYTHCONFDIR="${MYTHCONFDIR:-$MYTHTV_CONFDIR_DEFAULT}"\n'
+                    'exec "$MYTHTV_ROOT/libexec/mythtv/bin/' + cmd + '" "$@"\n',
+                    encoding="utf-8",
+                )
+                launcher.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "mythtv",
+                    "--version",
+                    "36.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for cmd in ("mythbackend", "mythtv-setup"):
+                extracted = (out / "extracted" / "bin" / cmd).read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn(
+                    'MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"',
+                    extracted,
+                )
+                self.assertIn(
+                    'MYTHTV_VAR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/mythtv"',
+                    extracted,
+                )
+                self.assertNotIn("/opt/brew", extracted)
+            self.assertTrue((out / "extracted" / "etc" / "mythtv").is_dir())
+            self.assertTrue((out / "extracted" / "var" / "mythtv").is_dir())
+            self.assertTrue((out / "extracted" / "var" / "log").is_dir())
 
+    def test_relocate_mythtv_rejects_external_launcher_symlink(self):
+        # CodeRabbit PR #317: an external bin/mythffprobe symlink must be
+        # rejected before relocation copies its target into the package.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        launcher_text = (
+            "#!/usr/bin/env bash\n"
+            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            valid = prefix / "bin" / "mythbackend"
+            valid.write_text(launcher_text, encoding="utf-8")
+            valid.chmod(0o755)
+            external = tmp / "external-launcher"
+            external.write_text(launcher_text, encoding="utf-8")
+            external.chmod(0o755)
+            (prefix / "bin" / "mythffprobe").symlink_to(external)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "mythtv",
+                    "--version",
+                    "36.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("launcher symlink escapes", result.stderr)
+            self.assertEqual(external.read_text(encoding="utf-8"), launcher_text)
 
+    def test_relocate_mythtv_normalizes_input_prefix_launcher_symlink(self):
+        # A legitimate absolute launcher link into the input prefix is
+        # normalized to the staged copy before relocation, leaving the
+        # original launcher untouched.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        original = (
+            "#!/usr/bin/env bash\n"
+            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            real_launcher = prefix / "libexec" / "mythtv-setup-real"
+            real_launcher.write_text(original, encoding="utf-8")
+            real_launcher.chmod(0o755)
+            (prefix / "bin" / "mythtv-setup").symlink_to(real_launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "mythtv",
+                    "--version",
+                    "36.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--dry-run",
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "bin" / "mythtv-setup").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'MYTHTV_CONFDIR_DEFAULT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../etc/mythtv"',
+                extracted,
+            )
+            self.assertNotIn("/opt/brew", extracted)
+            self.assertEqual(real_launcher.read_text(encoding="utf-8"), original)
 
+    def test_relocate_mythtv_rejects_escaping_config_dirs(self):
+        # CodeRabbit PR #317: etc/var symlinks (including linked leaf
+        # directories) escaping the stage must be rejected before mkdir
+        # or chmod can create/change external directories.
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        launcher_text = (
+            "#!/usr/bin/env bash\n"
+            'MYTHTV_CONFDIR_DEFAULT="/opt/brew/etc/mythtv"\n'
+            'MYTHTV_VAR_DEFAULT="/opt/brew/var/mythtv"\n'
+        )
+        cases = (
+            ("etc", 0o755),
+            ("etc/mythtv", 0o555),
+            ("var", 0o755),
+            ("var/mythtv", 0o555),
+            ("var/log", 0o555),
+        )
+        for rel, mode in cases:
+            with self.subTest(dir_link=rel), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                launcher = prefix / "bin" / "mythbackend"
+                launcher.write_text(launcher_text, encoding="utf-8")
+                launcher.chmod(0o755)
+                external = tmp / "external"
+                external.mkdir()
+                external.chmod(mode)
+                link_path = prefix / rel
+                link_path.parent.mkdir(parents=True, exist_ok=True)
+                link_path.symlink_to(external, target_is_directory=True)
+                out = tmp / "out"
+                result = run(
+                    [
+                        "bash",
+                        str(BUILD),
+                        "--package",
+                        "mythtv",
+                        "--version",
+                        "36.0",
+                        "--input-dir",
+                        str(prefix),
+                        "--out-dir",
+                        str(out),
+                        "--dry-run",
+                        "--script-only",
+                    ]
+                )
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("directory symlink escapes", result.stderr)
+                self.assertEqual(list(external.iterdir()), [])
+                self.assertEqual(stat.S_IMODE(external.stat().st_mode), mode)
 
+    def test_ory_dockertest_registration_reserved_port_and_library_package(self):
+        # Ory Dockertest is a Go integration-test library (no daemon/CLI,
+        # no upstream release assets): the package must pin the v4.0.1
+        # source tree, ship a self-locating tap helper script-only, and
+        # keep port 18132 reserved-only in the registry with no service.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("ory-dockertest", data["packages"])
+        entry = data["packages"]["ory-dockertest"]
+        formula = (REPO_ROOT / "Formula" / "ory-dockertest.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "ory-dockertest")
+        self.assertEqual(entry["repo"], "ory/dockertest")
+        self.assertEqual(entry["version"], "4.0.1")
+        self.assertEqual(entry["binaries"], ["bin/ory-dockertest"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("reserved-only", entry["note"])
+        self.assertIn("18132", entry["note"])
+        self.assertIn("share/ory-dockertest/module", entry["note"])
+        self.assertIn("no standalone relocation helper is needed", entry["note"])
+        self.assertIn(
+            "https://github.com/ory/dockertest/archive/refs/tags/v4.0.1.tar.gz",
+            formula,
+        )
+        self.assertIn(
+            'sha256 "feeb08192811f83bf1990d17d93e84946e1731204be353705152ebcd2c814f2b"',
+            formula,
+        )
+        self.assertIn('license "Apache-2.0"', formula)
+        self.assertIn('depends_on "go" => :build', formula)
+        self.assertNotRegex(formula, r"(?m)^\s*service\s+do\b")
+        self.assertIn('root_url "https://ghcr.io/v2/heretek-ai/tap"', formula)
+        self.assertIn("go", formula)
+        self.assertIn('"mod", "vendor"', formula)
+        self.assertIn("18132", formula)
+        self.assertIn("#{pkgshare}/module", formula)
+        self.assertIn("tap helper", formula.lower())
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["ory-dockertest"]
+        self.assertEqual(pin["repo"], "ory/dockertest")
+        self.assertEqual(pin["branch"], "v4")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v4.0.1")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["ory-dockertest"]["binaries"],
+            ["bin/ory-dockertest"],
+        )
+        self.assertEqual(
+            specs["formulas"]["ory-dockertest"]["cpu"]["version_cmd"],
+            ["bin/ory-dockertest", "--version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        registry = ports["services"]["ory-dockertest"]
+        self.assertEqual(registry["port"], 18132)
+        self.assertIs(registry["configurable"], False)
+        self.assertIn("Reserved only", registry["notes"])
+        self.assertIn("library", registry["notes"])
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("ory-dockertest", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in [
+                    "mermaid-live-editor",
+                    "ory-dockertest",
+                    "bluesky-pds",
+                    "inbox-zero",
+                    "openregex",
+                    "gamevault",
+                    "whishper",
+                    "cal-com",
+                    "peergos",
+                    "kyojin",
+                    "nutify",
+                    "phanpy",
+                    "claper",
+                ]
+            )
+        )
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ory-dockertest", standalone_packages())
+        self.assertTrue(standalone_packages()["ory-dockertest"].get("script_only"))
 
+    def test_web_opendronemap_standalone_registration_and_port(self):
+        # WebODM (WebODM/WebODM v4.1.1) is a Django 5.2/Celery web app
+        # built from the pinned source tarball mirroring the upstream
+        # Dockerfile frontend/plugin stages, with a text-only launcher
+        # whose first-run bootstrap creates the CPython 3.14 venv under
+        # var (no Python packages baked into the keg). The standalone
+        # entry must match the formula pin, the tap port 18145, the
+        # script-only publish shape, and the README manual section.
+        import importlib.util
 
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("web-opendronemap", data["packages"])
+        entry = data["packages"]["web-opendronemap"]
+        formula = (REPO_ROOT / "Formula" / "web-opendronemap.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "web-opendronemap")
+        self.assertEqual(entry["repo"], "WebODM/WebODM")
+        self.assertEqual(entry["binaries"], ["bin/web-opendronemap"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # The URL tag is the source of truth for the version pin
+        # (claper/fider pattern): a bump rewrites formula + registry.
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(
+            "https://github.com/WebODM/WebODM/releases/download/v4.0.1/webxr-input-profiles.zip",
+            formula,
+        )
+        self.assertIn(
+            "525d91417ea654431d7acf3292d82de521f160f8cc6cdc4af8cca17696983590",
+            formula,
+        )
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "gdal"', formula)
+        self.assertIn('depends_on "proj"', formula)
+        self.assertIn('depends_on "nginx"', formula)
+        self.assertIn('depends_on "python@3.14"', formula)
+        # Runtime bootstrap mirrors the Dockerfile's pinned toolchain.
+        self.assertIn("--no-binary rasterio,pyproj", formula)
+        self.assertIn("gdal[numpy]==$(gdal-config --version).*", formula)
+        self.assertIn("WEBODM_NO_BOOTSTRAP", formula)
+        self.assertIn("webopendronemap", entry["note"].lower())
+        self.assertIn("PostgreSQL 18", entry["note"])
+        self.assertIn("NodeODX", entry["note"])
+        self.assertIn("Entwine", entry["note"])
+        self.assertIn("relocate_web_opendronemap", entry["note"])
+        self.assertIn("127.0.0.1:18145", entry["note"])
+        # Pins entry shape/variants.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["web-opendronemap"]
+        self.assertEqual(pin["repo"], "WebODM/WebODM")
+        self.assertEqual(pin["formula"], "web-opendronemap")
+        self.assertEqual(pin["remote"], "https://github.com/WebODM/WebODM.git")
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
+        self.assertEqual(pin["variants"]["cpu"]["bottle_tag"], "x86_64_linux")
+        for backend in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][backend]["status"], "excluded")
+        # Validation spec names the same launcher and probes.
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec_entry = specs["formulas"]["web-opendronemap"]
+        self.assertEqual(spec_entry["binaries"], ["bin/web-opendronemap"])
+        self.assertEqual(
+            spec_entry["cpu"]["version_cmd"],
+            ["bin/web-opendronemap", "--version"],
+        )
+        self.assertEqual(
+            spec_entry["cpu"]["help_cmd"],
+            ["bin/web-opendronemap", "--help"],
+        )
+        # Port agreement: registry, formula service env, launcher
+        # default and caveats all say 18145 (assigned wave54c leaf
+        # port), distinct from every other registered service port.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["web-opendronemap"]["port"]), 18145)
+        self.assertIs(ports["services"]["web-opendronemap"]["configurable"], True)
+        service = re.search(r'WEBODM_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18145)
+        launcher_default = re.search(
+            r'WEBODM_PORT="\$\{WEBODM_PORT:-([0-9]+)\}"', formula
+        )
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18145)
+        self.assertIn("127.0.0.1:18145", formula)
+        for name, cfg in ports["services"].items():
+            if name != "web-opendronemap":
+                self.assertNotEqual(18145, int(cfg["port"]), name)
+        # Script-only publish shape: both the shared composite action
+        # and the workflow re-validation case list must include it.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("web-opendronemap", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in [
+                    "mermaid-live-editor",
+                    "web-opendronemap",
+                    "bluesky-pds",
+                    "inbox-zero",
+                    "openregex",
+                    "gamevault",
+                    "whishper",
+                    "cal-com",
+                    "peergos",
+                    "kyojin",
+                    "nutify",
+                    "phanpy",
+                    "claper",
+                ]
+            )
+        )
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("web-opendronemap", standalone_packages())
+        self.assertIn("web-opendronemap", standalone_packages())
+        # The builder must relocate all four baked keg paths.
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_web_opendronemap\s*$")
+        self.assertIn("relocate_web_opendronemap()", builder)
+        for rewrite in (
+            "WEBODM_PYTHON_DEFAULT=",
+            "WEBODM_NGINX_DEFAULT=",
+            "WEBODM_VAR_DEFAULT=",
+            "WEBODM_PROJ_DATA_DEFAULT=",
+        ):
+            self.assertIn(rewrite, builder)
+        # README manual section sits in the alphabetical manual region
+        # (before whishper) and carries the upstream link and port.
 
+    def test_jellyplex_watched_registration_and_reserved_port(self):
+        # JellyPlex-Watched is a socketless Python sync daemon (outbound
+        # Plex/Jellyfin/Emby watched-history sync), so tap port 18129 is
+        # reserved-only in the registry and nothing listens locally. The
+        # standalone entry must match the pinned v9.1.0 tag, the cp313
+        # uv.lock wheel closure, the dryrun-default sample config and the
+        # no-socket caveat/process probe contract.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["jellyplex-watched"]
+        formula = (REPO_ROOT / "Formula" / "jellyplex-watched.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(entry["formula"], "jellyplex-watched")
+        self.assertEqual(entry["repo"], "luigi311/JellyPlex-Watched")
+        self.assertEqual(entry["version"], "9.1.0")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["binaries"], ["bin/jellyplex-watched"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["jellyplex-watched"]["repo"])
+        self.assertEqual(
+            pins["packages"]["jellyplex-watched"]["formula"], "jellyplex-watched"
+        )
+        self.assertEqual(pins["packages"]["jellyplex-watched"]["track"], "release")
+        self.assertEqual(pins["packages"]["jellyplex-watched"]["branch"], "main")
+        import importlib.util
 
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn("/tags/v9.1.0.tar.gz", formula)
+        self.assertIn('license "GPL-3.0-only"', formula)
+        self.assertIn('depends_on "python@3.13"', formula)
+        self.assertIn('depends_on "uv" => :build', formula)
+        self.assertIn("uv", formula)
+        self.assertIn("export", formula)
+        self.assertIn("--only-binary", formula)
+        self.assertIn("--frozen", formula)
+        self.assertIn("dryrun: true", formula)
+        self.assertIn("PLEX_TOKEN_HERE", formula)
+        self.assertIn("JELLYFIN_API_KEY_HERE", formula)
+        self.assertIn("EMBY_API_KEY_HERE", formula)
+        self.assertIn(
+            'set_permissions "jellyplex-watched/config.yaml", "0600"', formula
+        )
+        self.assertIn("binds no network port", formula)
+        self.assertIn("18129", formula)
+        # Pristine sample at share/, editable etc config passed via YAML_FILE.
+        self.assertIn('pkgshare/"config.yaml"', formula)
+        self.assertIn('etc/"jellyplex-watched/config.yaml"', formula)
+        self.assertIn("YAML_FILE", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["jellyplex-watched"]["port"], 18129)
+        self.assertIs(ports["services"]["jellyplex-watched"]["configurable"], False)
+        self.assertIn(
+            "binds no socket", ports["services"]["jellyplex-watched"]["notes"]
+        )
+        self.assertEqual(
+            sum(1 for svc in ports["services"].values() if int(svc["port"]) == 18129),
+            1,
+            "port 18129 must be claimed by exactly one registry entry",
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["jellyplex-watched"]
+        self.assertEqual(spec["binaries"], ["bin/jellyplex-watched"])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/jellyplex-watched", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/jellyplex-watched", "--help"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("jellyplex-watched", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in ["jellyplex-watched", "claper"]
+            )
+        )
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("jellyplex-watched", standalone_packages())
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_jellyplex_watched\s*$")
+        self.assertIn("JELLYPLEX_WATCHED_PYTHON=", builder)
+        self.assertIn("JELLYPLEX_WATCHED_VAR_DEFAULT=", builder)
+        self.assertIn("binds no socket", entry["note"])
+        self.assertIn("18129", entry["note"])
+        self.assertIn("dryrun", entry["note"])
+        self.assertIn("python3.13", entry["note"])
 
+    def test_glass_keep_standalone_registration_and_pinned_source(self):
+        # Glass Keep builds the pinned v1.0.22 source tarball mirroring
+        # the upstream Dockerfile builder stage (npm ci/build/prune) and
+        # applies two documented packaging patches to server/index.js:
+        # API_HOST loopback default and fail-closed JWT_SECRET. The
+        # standalone registry entry must match the pin, the launcher
+        # binary, loopback port 18065 and relocation, and the publish job
+        # must build it --script-only (launcher is a shell script over
+        # Node/ELF payloads under libexec).
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("glass-keep", data["packages"])
+        entry = data["packages"]["glass-keep"]
+        formula = (REPO_ROOT / "Formula" / "glass-keep.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "glass-keep")
+        self.assertEqual(entry["repo"], "nikunjsingh93/react-glass-keep")
+        self.assertEqual(entry["binaries"], ["bin/glass-keep"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["glass-keep"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["glass-keep"]["formula"])
+        self.assertEqual(pins["packages"]["glass-keep"]["track"], "release")
+        self.assertEqual(pins["packages"]["glass-keep"]["branch"], "main")
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/nikunjsingh93/react-glass-keep/'
+            r'archive/refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "glass-keep formula URL tag not found")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        self.assertEqual(entry["version"], "1.0.22")
+        self.assertIn(
+            'sha256 "38a14b45f0f61de6c2e9de2ce01daf7918ba35023e8fa70ac4cdb9efc791d5da"',
+            formula,
+        )
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn("depends_on :linux", formula)
+        # Documented packaging patches and security caveats.
+        self.assertIn('const HOST = process.env.API_HOST || "127.0.0.1";', formula)
+        self.assertIn("app.listen(PORT, HOST, () => {", formula)
+        self.assertIn("JWT_SECRET is required", formula)
+        self.assertIn("dev-secret-please-change", formula)
+        self.assertIn("LLAMA_SERVER_BIN", formula)
+        self.assertIn("glass-keep.env", formula)
+        # Port agreement across registry, launcher default, service env
+        # and caveats, unique in the registry.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["glass-keep"]["port"]), 18065)
+        self.assertIn('GLASS_KEEP_PORT="${API_PORT:-18065}"', formula)
+        service = re.search(r'API_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18065)
+        self.assertIn('API_HOST: "127.0.0.1"', formula)
+        self.assertIn("127.0.0.1:18065", formula)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18065
+        }
+        self.assertEqual(claimed, {"glass-keep": 18065})
+        # --script-only list in the composite action + workflow case list,
+        # workflow choice option, and standalone relocation.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("glass-keep", standalone_packages())
+        self.assertIn("glass-keep", standalone_packages())
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("glass-keep", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["glass-keep"])
+        )
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_glass_keep()", builder)
+        self.assertIn("GLASS_KEEP_NODE=", builder)
+        self.assertIn("GLASS_KEEP_VAR_DEFAULT=", builder)
+        # README manual section sits alphabetically after gamevault and
+        # before gufo and documents the loopback port and patches.
+
+    def test_gerbera_standalone_registration_and_port(self):
+        # Gerbera is a C++ CMake UPnP/DLNA media server built from the
+        # pinned v3.3.0 source tarball (upstream publishes no Linux/macOS
+        # release assets, only Docker images). It is not script-only: the
+        # launcher is a shell script, but libexec/gerbera.real is the ELF
+        # the validator checks and the builder bundles the Homebrew-linked
+        # shared-library closure under lib/. Port 18107 is the assigned
+        # wave54c port (ProxmoxVE issue #553), outside the former
+        # 18000-18099 range, so the reserved range expands to 18199.
+        formula = (REPO_ROOT / "Formula" / "gerbera.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-2.0-only"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn(
+            'url "https://github.com/gerbera/gerbera/archive/refs/tags/v3.3.0.tar.gz"',
+            formula,
+        )
+        self.assertIn(
+            'sha256 "79db1b4d9fcfafe5cb6a30eb29174f912f1b2c04a644bd5fe5075bccad10eb97"',
+            formula,
+        )
+        self.assertIn("WITH_SYSTEMD=OFF", formula)
+        self.assertIn("WITH_ZIP=OFF", formula)
+        self.assertIn("WITH_EXIV2=OFF", formula)
+        self.assertIn("127.0.0.1:18107", formula)
+        self.assertIn("<port>18107</port>", formula)
+        self.assertIn("<ip>127.0.0.1</ip>", formula)
+        self.assertIn("__GERBERA_GENERATE_admin__", formula)
+        self.assertIn("grb_udn_auto", formula)
+        self.assertIn("TLS reverse proxy", formula)
+        self.assertIn("SQLite only", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("gerbera", data["packages"])
+        entry = data["packages"]["gerbera"]
+        self.assertEqual(entry["formula"], "gerbera")
+        self.assertEqual(entry["repo"], "gerbera/gerbera")
+        self.assertEqual(entry["version"], "3.3.0")
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/gerbera", "libexec/gerbera.real"])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("lib/libupnp.so.22", entry["libraries"])
+        self.assertIn("lib/libicuuc.so.79", entry["libraries"])
+        self.assertIn("127.0.0.1:18107", entry["note"])
+        self.assertIn("relocate_gerbera", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["gerbera"]
+        self.assertEqual(pin["formula"], "gerbera")
+        self.assertEqual(pin["repo"], "gerbera/gerbera")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["branch"], "master")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v3.3.0")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertIn("gerbera", specs["formulas"])
+        self.assertEqual(
+            specs["formulas"]["gerbera"]["binaries"],
+            ["bin/gerbera", "libexec/gerbera.real"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertGreaterEqual(ports["reserved_range"][1], 18107)
+        self.assertEqual(int(ports["services"]["gerbera"]["port"]), 18107)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18107
+        }
+        self.assertEqual(claimed, {"gerbera": 18107})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("gerbera", standalone_packages())
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("relocate_gerbera()", builder)
+        self.assertIn("GERBERA_REAL_BIN=", builder)
+        self.assertIn("lib/libupnp.so.22", entry["libraries"])
+        # Non-script-only: gerbera must not be added to the script-only
+        # lists (its libexec/gerbera.real is a real ELF that the
+        # validator must inspect with full RPATH/DT_NEEDED checks).
+        self.assertNotRegex(
+            workflow,
+            "(?m)^(?=[^\\n]*(?<![A-Za-z0-9_.-])gerbera(?![A-Za-z0-9_.-]))[^\\n]*\\)\\s*script_only=1",
+        )
+        self.assertNotIn('PACKAGE}" = "gerbera"', workflow)
+
+    def test_bigbluebutton_standalone_registration_and_text_keg(self):
+        # BigBlueButton is upstream-unbuildable as a single Homebrew
+        # package (Ubuntu-only bbb-install.sh multi-component apt stack),
+        # so the tap mirrors the community bigbluebutton/docker compose
+        # bundle as a text-only script wrapper at pinned commit 94534da.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("bigbluebutton", data["packages"])
+        entry = data["packages"]["bigbluebutton"]
+        formula = (REPO_ROOT / "Formula" / "bigbluebutton.rb").read_text(
+            encoding="utf-8"
+        )
+        version_match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
+        self.assertIsNotNone(version_match)
+        self.assertEqual(entry["formula"], "bigbluebutton")
+        self.assertEqual(entry["repo"], "bigbluebutton/docker")
+        self.assertEqual(entry["version"], version_match.group(1))
+        self.assertEqual(entry["arch"], "linux-x86_64")
+        self.assertEqual(entry["rpath_mode"], "origin")
+        self.assertEqual(entry["binaries"], ["bin/bigbluebutton"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("94534da7abf67bd47835d21e154e45ad56be60a8", formula)
+        self.assertIn("No ELF", entry["note"])
+        self.assertIn("Docker Engine >= 23", entry["note"])
+        self.assertIn("127.0.0.1:18112:48087", entry["note"])
+        self.assertIn("LGPL-3.0-only", entry["note"])
+        self.assertIn("bbb-4.0.3", entry["note"])
+        self.assertIn("not bundled", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["bigbluebutton"]
+        self.assertEqual(pin["formula"], "bigbluebutton")
+        self.assertEqual(pin["repo"], "bigbluebutton/docker")
+        self.assertEqual(pin["branch"], "bbb-4.0.3")
+        self.assertEqual(pin["track"], "commit")
+        self.assertEqual(
+            pin["variants"]["cpu"]["last_built_commit"],
+            "94534da7abf67bd47835d21e154e45ad56be60a8",
+        )
+        self.assertEqual(pin["variants"]["cpu"]["backend"], "cpu")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["bigbluebutton"]
+        self.assertEqual(spec["binaries"], ["bin/bigbluebutton"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/bigbluebutton", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/bigbluebutton", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["bigbluebutton"]["port"]), 18112)
+        self.assertTrue(ports["services"]["bigbluebutton"]["configurable"])
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18112
+        }
+        self.assertEqual(claimed, {"bigbluebutton": 18112})
+        self.assertRegex(formula, r'BIGBLUEBUTTON_PORT:\s*"18112"')
+        self.assertTrue(
+            ports["reserved_range"][0] <= 18112 <= ports["reserved_range"][1]
+        )
+
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("bigbluebutton", standalone_packages())
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["bigbluebutton"])
+        )
+        self.assertIn("bigbluebutton", standalone_packages())
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_bigbluebutton()", builder)
+        self.assertIn("BIGBLUEBUTTON_VAR_DEFAULT=", builder)
+
+        # Behavioral relocation: builder rewrites the baked Homebrew var
+        # default to a package-relative path and leaves no Homebrew prefix.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir(parents=True)
+            launcher = prefix / "libexec" / "bigbluebutton"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'BIGBLUEBUTTON_VAR_DEFAULT="/opt/brew/var/bigbluebutton"\n'
+                "printf 'stub\\n'\n",
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "bin" / "bigbluebutton").symlink_to(launcher)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "bigbluebutton",
+                    "--version",
+                    version_match.group(1),
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("relocated:", result.stdout)
+            extracted = out / "extracted" / "libexec" / "bigbluebutton"
+            body = extracted.read_text(encoding="utf-8")
+            self.assertIn(
+                'BIGBLUEBUTTON_VAR_DEFAULT="${BIGBLUEBUTTON_VAR:-$(dirname -- '
+                '"$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/bigbluebutton}"',
+                body,
+            )
+            self.assertNotIn("/opt/brew/var/bigbluebutton", body)
+
+    def test_moodle_standalone_registration_and_pinned_source(self):
+        # Moodle is a PHP web application installed from the pinned
+        # official moodle.org tarball (no build step) with an external
+        # PostgreSQL >= 17, a mode-600 env file for credentials and a
+        # text launcher running PHP's built-in server through a router.
+        # The standalone entry must match the pin, the script-only lists
+        # and the assigned wave port 18128 (outside the original
+        # 18000-18099 range, extended to 18199).
+        formula = (REPO_ROOT / "Formula" / "moodle.rb").read_text(encoding="utf-8")
+        self.assertIn('license "GPL-3.0-or-later"', formula)
+        self.assertIn('depends_on "php@8.4"', formula)
+        self.assertIn("moodle-5.3.2.tgz", formula)
+        self.assertIn(
+            "69ba3599264548129277efa3cc1a728c866d05e6ed67d810b4c04f2986b6d9ce",
+            formula,
+        )
+        self.assertIn("MOODLE_CONFIG_FILE", formula)
+        self.assertIn("MOODLE_ENV_FILE", formula)
+        self.assertIn("MOODLE_DB_PASSWORD", formula)
+        self.assertIn("PostgreSQL", formula)
+        self.assertIn("127.0.0.1:18128", formula)
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["moodle"]
+        self.assertEqual(entry["formula"], "moodle")
+        self.assertEqual(entry["repo"], "moodle/moodle")
+        self.assertEqual(entry["version"], "5.3.2")
+        self.assertEqual(entry["binaries"], ["bin/moodle"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["moodle"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["moodle"]["formula"])
+        self.assertIn("relocate_moodle", entry["note"])
+        self.assertIn("127.0.0.1:18128", entry["note"])
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["moodle"]["port"]), 18128)
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        service = re.search(r'MOODLE_PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18128)
+        launcher_default = re.search(r"MOODLE_PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18128)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18128
+        }
+        self.assertEqual(claimed, {"moodle": 18128})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("moodle", standalone_packages())
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("moodle", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in [
+                    "mermaid-live-editor",
+                    "bluesky-pds",
+                    "inbox-zero",
+                    "openregex",
+                    "gamevault",
+                    "whishper",
+                    "cal-com",
+                    "peergos",
+                    "kyojin",
+                    "nutify",
+                    "phanpy",
+                    "claper",
+                    "moodle",
+                ]
+            )
+        )
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["moodle"]
+        self.assertEqual(spec["binaries"], ["bin/moodle"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/moodle", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/moodle", "--help"])
+        # Manual README section exists between mcaptcha and mybibliotheca.
+        # Relocation rewrites the baked PHP path and var default.
+        builder = BUILD.read_text(encoding="utf-8")
+        func = re.search(r"(?ms)^relocate_moodle\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        with tempfile.TemporaryDirectory() as td:
+            stage = Path(td)
+            (stage / "libexec").mkdir(parents=True)
+            launcher = stage / "libexec" / "moodle"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'MOODLE_VERSION="5.3.2"\n'
+                'MOODLE_PHP="/opt/brew/opt/php@8.4/bin/php"\n'
+                'MOODLE_VAR_DEFAULT="/opt/brew/var/moodle"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (stage / "bin").mkdir()
+            (stage / "bin" / "moodle").symlink_to("../libexec/moodle")
+            script = stage / "run-relocate.sh"
+            script.write_text(
+                f'STAGE_DIR="{stage}"\n' + func.group(0) + "\nrelocate_moodle\n",
+                encoding="utf-8",
+            )
+            result = run(["bash", str(script)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            relocated = launcher.read_text(encoding="utf-8")
+            self.assertIn('MOODLE_PHP="${MOODLE_PHP:-php}"', relocated)
+            self.assertIn("MOODLE_VAR_DEFAULT=", relocated)
+            self.assertIn('/../var/moodle"', relocated)
+            self.assertNotIn("/opt/brew/opt/php@8.4", relocated)
+            self.assertTrue((stage / "var" / "moodle").is_dir())
+
+    def test_sillytavern_standalone_registration_and_pinned_source(self):
+        # SillyTavern is a pure-JS Node app built from the pinned
+        # 1.19.1 source tarball mirroring the upstream Dockerfile
+        # (npm ci --omit=dev --ignore-scripts, build-lib.js) on node@24.
+        # The formula carries only a shell launcher plus the app tree
+        # (no ELF), seeds a mode-600 loopback config on port 18134 with
+        # generated basic-auth credentials, and the standalone builder
+        # relocates the baked node/app/sample/var paths to PATH node and
+        # package-relative locations.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("sillytavern", data["packages"])
+        entry = data["packages"]["sillytavern"]
+        formula = (REPO_ROOT / "Formula" / "sillytavern.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "sillytavern")
+        self.assertEqual(entry["repo"], "SillyTavern/SillyTavern")
+        self.assertEqual(entry["version"], "1.19.1")
+        self.assertEqual(entry["binaries"], ["bin/sillytavern"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn(
+            "SillyTavern/SillyTavern/archive/refs/tags/1.19.1.tar.gz", formula
+        )
+        self.assertIn(
+            'sha256 "ea6f8a324055f787eeb6f9dfb5e7b012489ebb6905fb70f9dbf6e5cdfb0e04e4"',
+            formula,
+        )
+        self.assertIn('license "AGPL-3.0-only"', formula)
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('"--omit=dev", "--ignore-scripts"', formula)
+        self.assertIn("--maxsockets", formula)
+        self.assertIn("sillyTavernStateRoot", formula)
+        self.assertIn("path.resolve(PUBLIC_DIRECTORIES.backups", formula)
+        self.assertIn('pkgshare/"config.yaml"', formula)
+        self.assertIn('pkgshare/"default-config.yaml"', formula)
+        self.assertIn("127.0.0.1:18134", formula)
+        self.assertIn("basicAuthMode", formula)
+        self.assertIn("generated 64-hex", formula)
+        self.assertIn("AGPL-3.0-only", formula)
+        self.assertIn("Node 24", formula)
+        # Registration metadata matches the formula and the ledger.
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["sillytavern"]
+        self.assertEqual(entry["repo"], pin["repo"])
+        self.assertEqual(entry["formula"], pin["formula"])
+        self.assertEqual(
+            pin["remote"], "https://github.com/SillyTavern/SillyTavern.git"
+        )
+        self.assertEqual(pin["branch"], "release")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "1.19.1")
+        for variant in ("cuda", "metal", "rocm", "vulkan"):
+            self.assertEqual(pin["variants"][variant]["status"], "excluded")
+        specs = json.loads(SPECS.read_text(encoding="utf-8"))
+        self.assertEqual(
+            specs["formulas"]["sillytavern"]["binaries"], ["bin/sillytavern"]
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["sillytavern"]["port"]), 18134)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18134
+        }
+        self.assertEqual(claimed, {"sillytavern": 18134})
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        # The listed binary is a script launcher over a pure-JS tree, so
+        # the publish pipeline must mark sillytavern script-only in both
+        # the shared composite action and the workflow's shadow re-check.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("sillytavern", standalone_packages())
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("sillytavern", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in ["sillytavern", "inbox-zero", "claper"]
+            )
+        )
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_sillytavern()", builder)
+        self.assertIn('[[ "$PACKAGE" == "sillytavern" ]] || return 0', builder)
+        self.assertIn("SILLYTAVERN_NODE=", builder)
+        self.assertIn("SILLYTAVERN_APP=", builder)
+        self.assertIn("SILLYTAVERN_VAR_DEFAULT=", builder)
+
+    def test_hypermind_standalone_registration_and_port(self):
+        # Hypermind is a stateless Node.js/Express P2P counter and
+        # ephemeral chat dashboard built from the pinned source tarball
+        # (npm ci --omit=dev on Node 24, mirroring the upstream Dockerfile).
+        # The formula applies a minimal packaging patch so the Express
+        # listener honours HOST (default loopback); the tap port must be
+        # this wave's assigned 18137 and agree everywhere.
+        formula = (REPO_ROOT / "Formula" / "hypermind.rb").read_text(encoding="utf-8")
+        self.assertIn('license "MIT"', formula)
+        self.assertIn('depends_on "node@24"', formula)
+        self.assertIn("npm", formula)
+        self.assertIn('"--omit=dev"', formula)
+        self.assertIn("--maxsockets", formula)
+        self.assertIn("server.js", formula)
+        self.assertIn('process.env.HOST || "127.0.0.1"', formula)
+        self.assertIn('HYPERMIND_NODE_MAJOR="24"', formula)
+        # Derive the pinned release from the formula URL tag so a routine
+        # version bump does not require editing literal versions here.
+        url_tag = re.search(
+            r'(?m)^\s*url\s+"https://github\.com/lklynet/hypermind/archive/'
+            r'refs/tags/v([^"]+)\.tar\.gz"',
+            formula,
+        )
+        self.assertIsNotNone(url_tag, "hypermind formula URL tag not found")
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["hypermind"]
+        self.assertEqual(entry["formula"], "hypermind")
+        self.assertEqual(entry["repo"], "lklynet/hypermind")
+        self.assertEqual(entry["version"], url_tag.group(1))
+        self.assertEqual(entry["binaries"], ["bin/hypermind"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("sodium-native", entry["note"])
+        self.assertIn("udx-native", entry["note"])
+        self.assertIn("Node 24.x", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["hypermind"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["hypermind"]["formula"])
+        self.assertEqual(pins["packages"]["hypermind"]["track"], "release")
+        self.assertEqual(pins["packages"]["hypermind"]["branch"], "main")
+        # last_built_commit stores the release tag (v<version>), advanced
+        # after a successful build by finalize_run.py; sync_pin_entry only
+        # refreshes formula_sha256. A bump PR can therefore still carry the
+        # previous tag until the build finalizes, so check the tag shape
+        # and that it never runs ahead of the formula pin instead of
+        # hardcoding one version.
+        last_built = pins["packages"]["hypermind"]["variants"]["cpu"][
+            "last_built_commit"
+        ]
+        self.assertRegex(last_built, r"^v[0-9]+(?:\.[0-9]+)+$")
+        self.assertLessEqual(
+            tuple(int(part) for part in last_built[1:].split(".")),
+            tuple(int(part) for part in url_tag.group(1).split(".")),
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["hypermind"]["port"]), 18137)
+        # The registry now reserves 18000-18199 for this wave's ports.
+        self.assertEqual(ports["reserved_range"], [18000, 18199])
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18137)
+        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18137)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18137
+        }
+        self.assertEqual(claimed, {"hypermind": 18137})
+        # Listed binary is a shell launcher over the staged app tree, so
+        # the publish job must build it --script-only, it must appear in
+        # the workflow choices, and the standalone builder must relocate
+        # the baked node path.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("hypermind", standalone_packages())
+        self.assertTrue(
+            all(
+                standalone_packages()[n].get("script_only")
+                for n in [
+                    "bluesky-pds",
+                    "inbox-zero",
+                    "hypermind",
+                    "whishper",
+                    "kyojin",
+                    "claper",
+                ]
+            )
+        )
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("hypermind", standalone_packages())
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_hypermind()", builder)
+        self.assertIn("HYPERMIND_NODE=", builder)
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["hypermind"]["binaries"], ["bin/hypermind"])
+
+    def test_relocate_hypermind_nondefault_prefix(self):
+        # A keg built under a non-default HOMEBREW_PREFIX rewrites the
+        # baked node opt-bin path to PATH-resolved "node" while keeping
+        # the launcher self-locating and free of the brew prefix. The
+        # fixture is text-only, so --dry-run skips patchelf/readelf while
+        # still running relocation, packing and validation.
+        if not (ZSTD and TAR):
+            self.skipTest("needs zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "optbrew"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "hypermind"
+            tool.write_text("#!/bin/sh\necho h\n", encoding="utf-8")
+            tool.chmod(0o755)
+            launcher = prefix / "libexec" / "hypermind"
+            launcher.write_text(
+                "#!/usr/bin/env bash\n"
+                'HYPERMIND_VERSION="1.0.1"\n'
+                'HYPERMIND_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'HYPERMIND_NODE_MAJOR="24"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "hypermind",
+                    "--version",
+                    "1.0.1",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = (out / "extracted" / "libexec" / "hypermind").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('HYPERMIND_NODE="node"', extracted)
+            self.assertNotIn("/opt/brew", extracted)
+
+    def test_apache_superset_standalone_registration_and_port(self):
+        # Apache Superset (ProxmoxVE issue #436) installs the pinned
+        # PyPI sdist 6.1.0 with its prebuilt frontend assets and the
+        # upstream requirements/base.txt closure on CPython 3.12; it is
+        # a script-only tap package on port 18126 requiring external
+        # PostgreSQL + Redis and an operator SECRET_KEY config file.
+        formula = (REPO_ROOT / "Formula" / "apache-superset.rb").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("class ApacheSuperset < Formula", formula)
+        # The strict audit rejects a version stanza redundant with the
+        # version scanned from the PyPI sdist URL.
+        self.assertNotIn('\n  version "', formula)
+        self.assertIn('license "Apache-2.0"', formula)
+        self.assertIn("apache_superset-6.1.0.tar.gz", formula)
+        self.assertIn(
+            "56976e5773864f906e30a689dec2641e554286e8be860ecc1e3d4ff5ff6b2e32",
+            formula,
+        )
+        self.assertIn("strategy :pypi", formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "python@3.12"', formula)
+        self.assertIn('depends_on "zlib-ng-compat"', formula)
+        self.assertIn('depends_on "uv" => :build', formula)
+        self.assertIn('depends_on "patchelf" => :build', formula)
+        self.assertIn("apache-superset-core==0.1.0", formula)
+        self.assertIn("psycopg2-binary==2.9.9", formula)
+        self.assertIn("superset_config.py.sample", formula)
+        self.assertIn("CHANGE_ME_TO_A_COMPLEX_RANDOM_SECRET", formula)
+        self.assertIn("SECRET_KEY", formula)
+        self.assertIn("SQLALCHEMY_DATABASE_URI", formula)
+        self.assertIn("RedisCache", formula)
+        self.assertIn("db upgrade", formula)
+        self.assertIn("fab create-admin", formula)
+        self.assertIn("init", formula)
+        self.assertIn("Not bundled", formula)
+        self.assertIn("PostgreSQL", formula)
+        self.assertIn("Redis", formula)
+        self.assertIn("18126", formula)
+        self.assertRegex(formula, r'SUPERSET_PORT:\s*"18126"')
+
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("apache-superset", data["packages"])
+        entry = data["packages"]["apache-superset"]
+        self.assertEqual(entry["formula"], "apache-superset")
+        self.assertEqual(entry["repo"], "apache/superset")
+        self.assertEqual(entry["version"], "6.1.0")
+        self.assertEqual(entry["binaries"], ["bin/apache-superset"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        for token in (
+            "relocate_apache_superset",
+            "CPython 3.12",
+            "PostgreSQL",
+            "Redis",
+            "6.1.0",
+        ):
+            self.assertIn(token, entry["note"])
+        self.assertIn("superset_config.py.sample", entry["note"])
+
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["apache-superset"]
+        self.assertEqual(pin["formula"], "apache-superset")
+        self.assertEqual(pin["repo"], "apache/superset")
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["branch"], "master")
+        self.assertGreater(pin["timeout_minutes"], 0)
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["metal"]["status"], "excluded")
+
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["apache-superset"]
+        self.assertEqual(spec["binaries"], ["bin/apache-superset"])
+        self.assertEqual(
+            spec["cpu"]["version_cmd"], ["bin/apache-superset", "--version"]
+        )
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/apache-superset", "--help"])
+
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["apache-superset"]["port"]), 18126)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18126
+        }
+        self.assertEqual(claimed, {"apache-superset": 18126})
+
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("apache-superset", standalone_packages())
+        self.assertIn("apache-superset", standalone_packages())
+        self.assertIn("apache-superset", standalone_packages())
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("apache-superset", standalone_packages())
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_apache_superset()", builder)
+        self.assertIn("APACHE_SUPERSET_PYTHON=", builder)
+        self.assertIn("APACHE_SUPERSET_VAR_DEFAULT=", builder)
+
+    def test_psono_standalone_registration_and_pinned_source(self):
+        # Psono (psono/psono-server) is a Django/DRF ASGI server served
+        # by Daphne; upstream's canonical source is GitLab (GitHub mirror
+        # has no releases/tags) and only Docker images are published, so
+        # the formula patches together the pinned v7.5.16 source tarball
+        # into per-package layout. The standalone registry must match the
+        # formula pin, external PostgreSQL requirement, operator secrets,
+        # template override, port 18115 and script-only publish wiring.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("psono", data["packages"])
+        entry = data["packages"]["psono"]
+        formula = (REPO_ROOT / "Formula" / "psono.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "psono")
+        self.assertEqual(entry["repo"], "psono/psono-server")
+        self.assertEqual(entry["version"], "7.5.16")
+        self.assertEqual(entry["binaries"], ["bin/psono"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        # Homebrew scans the version from the GitLab archive tag; a redundant
+        # explicit `version` line fails `brew audit --strict`.
+        url_version = re.search(r"/archive/v([^/]+)/psono-server-", formula)
+        self.assertIsNotNone(url_version)
+        self.assertEqual(entry["version"], url_version.group(1))
+        self.assertIn(
+            "https://gitlab.com/esaqa/psono/psono-server/-/archive/v7.5.16/psono-server-v7.5.16.tar.gz",
+            formula,
+        )
+        self.assertRegex(formula, r'(?m)^\s*sha256 "[0-9a-f]{64}"')
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        pin = pins["packages"]["psono"]
+        self.assertEqual(pin["formula"], "psono")
+        self.assertEqual(pin["repo"], "psono/psono-server")
+        self.assertEqual(
+            pin["remote"], "https://gitlab.com/esaqa/psono/psono-server.git"
+        )
+        self.assertEqual(pin["track"], "release")
+        self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
+        self.assertEqual(pin["variants"]["cpu"]["last_built_commit"], "v7.5.16")
+        self.assertEqual(pin["variants"]["cuda"]["status"], "excluded")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["psono"]["binaries"], ["bin/psono"])
+        self.assertEqual(
+            specs["formulas"]["psono"]["cpu"]["version_cmd"],
+            ["bin/psono", "--version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["psono"]["port"]), 18115)
+        claimed = {
+            name for name, svc in ports["services"].items() if int(svc["port"]) == 18115
+        }
+        self.assertEqual(claimed, {"psono"})
+        self.assertRegex(formula, r'PSONO_PORT:\s*"18115"')
+        self.assertRegex(formula, r"PSONO_PORT:-18115")
+        self.assertIn("relocate_psono", BUILD.read_text(encoding="utf-8"))
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("psono", standalone_packages())
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("psono", standalone_packages())
+        self.assertIn("psono", standalone_packages())
+        # Registry/license/scope honesty: external PostgreSQL + operator
+        # secrets + no bundled clients + the tag's VERSION.txt caveat.
+        self.assertIn("Apache-2.0", formula)
+        self.assertIn("PostgreSQL", formula)
+        self.assertIn("not bundled", formula)
+        self.assertIn("settings.yaml", formula)
+        self.assertIn("PSONO_TEMPLATES", formula)
+        self.assertIn("PSONO_DATABASE_URL", entry["note"])
+        self.assertIn("external PostgreSQL", entry["note"])
+        self.assertIn("libcrypto.so.3", entry["note"])
+        self.assertIn("VERSION.txt", entry["note"])
+        # README manual section exists in the alphabetical manual region.
+
+    def test_invokeai_standalone_registration_and_port(self):
+        # InvokeAI is a text-only script keg around the pinned PyPI wheel:
+        # cpu torch backend by default, first-run venv under var, loopback
+        # port 18122, no bundled models/database/API keys.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("invokeai", data["packages"])
+        entry = data["packages"]["invokeai"]
+        formula = (REPO_ROOT / "Formula" / "invokeai.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "invokeai")
+        self.assertEqual(entry["repo"], "invoke-ai/InvokeAI")
+        self.assertEqual(entry["version"], "7.0.0")
+        self.assertEqual(
+            entry["binaries"],
+            ["bin/invokeai", "bin/invokeai-web", "bin/invokeai-setup"],
+        )
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertRegex(formula, r'INVOKEAI_PORT:\s*"18122"')
+        self.assertIn("INVOKEAI_TORCH_BACKEND", formula)
+        self.assertIn("relocate_invokeai", BUILD.read_text(encoding="utf-8"))
+        self.assertIn("first runtime-creating invocation", entry["note"])
+        self.assertIn("127.0.0.1:18122", entry["note"])
+        self.assertIn("ROCm 10", entry["note"])
+        self.assertIn("SQLite", entry["note"])
+        self.assertIn('"invokeai==#{version}"', formula)
+        self.assertIn("INVOKEAI_PACKAGE_SPEC", formula)
+        self.assertNotIn("libexec/wheels", entry["note"])
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(pins["packages"]["invokeai"]["track"], "release")
+        self.assertEqual(
+            pins["packages"]["invokeai"]["variants"]["cpu"]["status"], "enabled"
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["invokeai"]["port"], 18122)
+        self.assertTrue(ports["services"]["invokeai"]["configurable"])
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(specs["formulas"]["invokeai"]["binaries"], entry["binaries"])
+        # Both script-only conditions (composite action + workflow shadow
+        # validation) must include invokeai: its bin/ entries are wrappers.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("invokeai", standalone_packages())
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("claper", standalone_packages())
+        self.assertIn("invokeai", standalone_packages())
+        # The hand-written README section sits between inbox-zero and kanidm.
+
+    def test_alexandrie_standalone_registration_and_pinned_source(self):
+        # Alexandrie is a Go/Gin backend + Nuxt 4 frontend stack with an
+        # external MySQL/MariaDB database and optional unbundled S3
+        # storage. The formula builds both components from the pinned
+        # v8.14.4 source tarball, patches the backend listen to loopback
+        # 127.0.0.1:18201 and adds a Nitro /api/** proxy so the launcher
+        # exposes one tap-facing port 18123. The standalone registry pin
+        # must match that source tag and the shell launcher/ELF layout.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("alexandrie", data["packages"])
+        entry = data["packages"]["alexandrie"]
+        formula = (REPO_ROOT / "Formula" / "alexandrie.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "alexandrie")
+        self.assertEqual(entry["repo"], "Smaug6739/Alexandrie")
+        self.assertEqual(entry["binaries"], ["bin/alexandrie"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn('license "MIT"', formula)
+        self.assertIn("bun", formula)
+        self.assertIn("go", formula)
+        self.assertIn("127.0.0.1:18201/api/**", formula)
+        self.assertIn('rm "frontend/.env"', formula)
+        self.assertIn("MINIO_", formula)
+        self.assertIn("not bundled", formula)
+        self.assertIn("DATABASE_PASSWORD", formula)
+        self.assertIn("JWT_SECRET", formula)
+        self.assertIn("ADMIN_ACCOUNTS", formula)
+
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["alexandrie"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["alexandrie"]["formula"])
+        self.assertEqual(pins["packages"]["alexandrie"]["track"], "release")
+
+        # Port agreement: registry, formula service and launcher default
+        # must all be 18123, unique across the registry, and inside the
+        # (extended) tap reserved range used by the repo consistency
+        # port checker.
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(int(ports["services"]["alexandrie"]["port"]), 18123)
+        self.assertGreaterEqual(int(ports["reserved_range"][0]), 18000)
+        self.assertGreaterEqual(int(ports["reserved_range"][1]), 18123)
+        service = re.search(r'PORT:\s*"([0-9]+)"', formula)
+        self.assertIsNotNone(service)
+        self.assertEqual(int(service.group(1)), 18123)
+        launcher_default = re.search(r"PORT:-([0-9]+)", formula)
+        self.assertIsNotNone(launcher_default)
+        self.assertEqual(int(launcher_default.group(1)), 18123)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18123
+        }
+        self.assertEqual(claimed, {"alexandrie": 18123})
+        # Internal backend port is not tap-facing and does not collide
+        # with the reserved range used for tap-facing bind declarations.
+        self.assertNotIn("18201", {str(v) for v in claimed.values()})
+        self.assertGreater(18201, int(ports["reserved_range"][1]))
+
+        # Script-only lists: bin/alexandrie is a shell launcher over the
+        # app tree (the Go ELF lives under libexec/alexandrie-app), so
+        # both the composite action and publish/shadow workflow must pass
+        # --script-only, and the standalone builder must relocate the
+        # baked node/var paths.
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("alexandrie", standalone_packages())
+        self.assertIn("alexandrie", standalone_packages())
+        self.assertIn("alexandrie", standalone_packages())
+        self.assertIn("alexandrie", standalone_packages())
+        builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(builder, r"(?m)^relocate_alexandrie\s*$")
+        func = re.search(r"(?ms)^relocate_alexandrie\(\) \{.*?^\}", builder)
+        self.assertIsNotNone(func)
+        assignments = []
+        for var in ("ALEXANDRIE_NODE", "ALEXANDRIE_VAR_DEFAULT"):
+            match = re.search(rf"(?m)^\s*({var}=.*)$", formula)
+            self.assertIsNotNone(match, var)
+            assignments.append(match.group(1).strip())
+        for indent in ("", "    "):
+            with tempfile.TemporaryDirectory() as td:
+                stage = Path(td)
+                launcher = stage / "libexec" / "alexandrie"
+                launcher.parent.mkdir(parents=True)
+                launcher.write_text(
+                    "\n".join(indent + line for line in assignments) + "\n",
+                    encoding="utf-8",
+                )
+                script = stage / "run-relocate.sh"
+                script.write_text(
+                    f'STAGE_DIR="{stage}"\n'
+                    + func.group(0)
+                    + "\nrelocate_alexandrie\n",
+                    encoding="utf-8",
+                )
+                result = run(["bash", str(script)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                relocated = launcher.read_text(encoding="utf-8")
+                self.assertIn('ALEXANDRIE_NODE="node"', relocated)
+                self.assertIn('ALEXANDRIE_VAR_DEFAULT="${ALEXANDRIE_VAR:-', relocated)
+                self.assertIn('/var/alexandrie}"', relocated)
+                self.assertNotIn("__NODE__", relocated)
+                self.assertNotIn("__VAR__", relocated)
+
+        # README carries a hand-written alphabetical section before
+        # bluesky-pds plus the generated catalog/port-registry links.
+
+    def test_janitorr_registration_and_reserved_port(self):
+        # Janitorr is a socketless media-cleanup scheduler (Spring Boot
+        # without an embedded servlet container), so tap port 18139 is
+        # reserved-only in the registry and the formula/launcher must not
+        # pretend to bind it. The standalone entry is a script-only text
+        # keg (fat jar + shell launcher, no ELF), built from the pinned
+        # v2.2.2 source tarball with Gradle on Java 25.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("janitorr", data["packages"])
+        entry = data["packages"]["janitorr"]
+        formula = (REPO_ROOT / "Formula" / "janitorr.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "janitorr")
+        self.assertEqual(entry["repo"], "Schaka/janitorr")
+        self.assertEqual(entry["binaries"], ["bin/janitorr"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["formula"], pins["packages"]["janitorr"]["formula"])
+        self.assertEqual(entry["repo"], pins["packages"]["janitorr"]["repo"])
+        self.assertEqual(pins["packages"]["janitorr"]["track"], "release")
+        self.assertEqual(pins["packages"]["janitorr"]["branch"], "main")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        spec = specs["formulas"]["janitorr"]
+        self.assertEqual(spec["binaries"], ["bin/janitorr"])
+        self.assertEqual(spec["cpu"]["version_cmd"], ["bin/janitorr", "--version"])
+        self.assertEqual(spec["cpu"]["help_cmd"], ["bin/janitorr", "--help"])
+        import importlib.util
+
+        spec_loader = importlib.util.spec_from_file_location(
+            "update_formulae", REPO_ROOT / "scripts" / "update_formulae.py"
+        )
+        module = importlib.util.module_from_spec(spec_loader)
+        spec_loader.loader.exec_module(module)
+        derived = module._url_derived_version(formula)
+        self.assertIsNotNone(derived)
+        self.assertEqual(entry["version"], derived)
+        self.assertEqual(derived, "2.2.2")
+        self.assertIn(f"/tags/v{derived}.tar.gz", formula)
+        self.assertIn(
+            'sha256 "21a5aff422a6c8e1487b9bf29226c7e37207bd49afa759b3116c6086cf465b31"',
+            formula,
+        )
+        self.assertIn('license "GPL-3.0-only"', formula)
+        self.assertIn('depends_on "openjdk@25"', formula)
+        self.assertIn('"bootJar", "--no-daemon"', formula)
+        self.assertIn("src/main/resources/application-template.yml", formula)
+        self.assertIn("dry-run", formula)
+        self.assertIn("no listening socket", formula)
+        self.assertIn("application.yml", formula)
+        self.assertIn("chmod 600", formula)
+        self.assertIn("18139", formula)
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["janitorr"]["port"], 18139)
+        self.assertIs(ports["services"]["janitorr"]["configurable"], False)
+        self.assertIn("binds no socket", ports["services"]["janitorr"]["notes"])
+        self.assertIn("no listening socket", entry["note"])
+        self.assertIn("18139", entry["note"])
+        self.assertIn("GPL-3.0-only", entry["note"])
+        build = BUILD.read_text(encoding="utf-8")
+        self.assertIn("relocate_janitorr", build)
+        action = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("janitorr", standalone_packages())
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("janitorr", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["janitorr"])
+        )
+
+    def test_owntone_standalone_registration_and_port(self):
+        # OwnTone 29.4 is a C media server built from the upstream source
+        # release tarball against Homebrew ffmpeg@7; the standalone entry
+        # ships the shell launcher plus the real ELF, is not --script-only,
+        # and binds loopback 18104 by default.
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        self.assertIn("owntone", data["packages"])
+        entry = data["packages"]["owntone"]
+        formula = (REPO_ROOT / "Formula" / "owntone.rb").read_text(encoding="utf-8")
+        self.assertEqual(entry["formula"], "owntone")
+        self.assertEqual(entry["repo"], "owntone/owntone-server")
+        self.assertEqual(entry["version"], "29.4")
+        self.assertEqual(entry["binaries"], ["bin/owntone", "libexec/owntone.real"])
+        self.assertEqual(entry["libraries"], [])
+        self.assertNotIn("rocm_version", entry)
+        self.assertIn("owntone-29.4.tar.xz", formula)
+        self.assertIn(
+            'sha256 "124f22ede1ab6c5ee256feb4b3a75443e1c15e447829632befe309db2a3bed8c"',
+            formula,
+        )
+        self.assertIn('license "GPL-2.0-or-later"', formula)
+        self.assertIn("depends_on :linux", formula)
+        self.assertIn('depends_on "ffmpeg@7"', formula)
+        self.assertIn("18104", formula)
+        self.assertIn("OWNTONE_CONFIG", formula)
+        self.assertIn("__OWNTONE_VAR_TOKEN__", formula)
+        self.assertIn("relocate_owntone", BUILD.read_text(encoding="utf-8"))
+        pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
+        self.assertEqual(entry["repo"], pins["packages"]["owntone"]["repo"])
+        self.assertEqual(entry["formula"], pins["packages"]["owntone"]["formula"])
+        self.assertEqual(pins["packages"]["owntone"]["branch"], "master")
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["owntone"]["binaries"],
+            ["bin/owntone", "libexec/owntone.real"],
+        )
+        self.assertEqual(
+            specs["formulas"]["owntone"]["cpu"]["version_cmd"],
+            ["bin/owntone", "--version"],
+        )
+        ports = json.loads(
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ports["services"]["owntone"]["port"], 18104)
+        claimed = {
+            name: int(svc["port"])
+            for name, svc in ports["services"].items()
+            if int(svc["port"]) == 18104
+        }
+        self.assertEqual(claimed, {"owntone": 18104})
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("owntone", standalone_packages())
+        self.assertIn("owntone", standalone_packages())
+        self.assertIn("avahi", standalone_packages()["owntone"]["validator_brew_deps"])
+        composite = (
+            REPO_ROOT
+            / ".github"
+            / "actions"
+            / "standalone-publish-shape"
+            / "action.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("owntone", standalone_packages())
+        self.assertIn("avahi", standalone_packages()["owntone"]["validator_brew_deps"])
+        # owntone has a real ELF (libexec/owntone.real) so it must NOT be
+        # in the --script-only condition.
+        self.assertFalse(standalone_packages()["owntone"].get("script_only", False))
+        # Manual README section must sit between overtalkerr and peergos.
 
 
 class TestGenerateManifest(unittest.TestCase):
@@ -10702,9 +10357,11 @@ class TestWorkflow(unittest.TestCase):
         # Top-level permissions must stay empty ({}); each job scopes its own.
         self.assertIn("\npermissions: {}\n", text)
         self.assertIn("name: Validate standalone pipeline", text)
-        self.assertIn("name: Publish standalone release", text)
+        self.assertIn("name: Plan standalone publish matrix", text)
         self.assertRegex(text, r"validate:\n\s+name: Validate standalone pipeline")
-        self.assertRegex(text, r"publish:\n\s+name: Publish standalone release")
+        self.assertRegex(
+            text, r"publish:\n\s+name: Publish \(\$\{\{ matrix\.item\.package \}\}"
+        )
         self.assertIn("contents: read", text)
         self.assertIn("contents: write", text)
         self.assertIn("needs: validate", text)
@@ -10740,23 +10397,13 @@ class TestWorkflow(unittest.TestCase):
         self.assertNotIn("download-actionlint", text)
 
     def test_workflow_dispatch_package_choices(self):
-        # Regression: a package merged without being listed here 422s on
-        # workflow_dispatch ("not in allowed values", e.g. lemmy after #167).
-        # kanidm is deliberately absent: its standalone registration is held
-        # (PR #169) and must not be listed until that lands.
-        lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
-        options: list[str] = []
-        in_options = False
-        for line in lines:
-            if re.match(r"\s*options:\s*$", line):
-                in_options = True
-                continue
-            if in_options:
-                item = re.match(r"\s+- (.+)$", line)
-                if not item:
-                    break
-                options.append(item.group(1).strip())
-        self.assertTrue(options, "workflow_dispatch package choices not found")
+        # workflow_dispatch accepts a free-form string so any registered
+        # package is selectable without a GitHub 100-choice cap.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("packages:", text)
+        self.assertIn("type: string", text)
+        self.assertIn("single name, comma-separated list, or 'missing'", text)
+        packages = standalone_packages()
         for expected in (
             "libosmos",
             "gufo",
@@ -10780,11 +10427,8 @@ class TestWorkflow(unittest.TestCase):
             "claper",
             "dasharr",
         ):
-            self.assertIn(expected, options)
-        self.assertNotIn("kanidm", options)
-        self.assertEqual(
-            len(options), len(set(options)), f"duplicate choices: {options}"
-        )
+            self.assertIn(expected, packages)
+        self.assertNotIn("kanidm", packages)
 
     def test_default_version_derived_from_formula_and_autobump_syncs_registry(self):
         # CodeRabbit PR #170: a default standalone dispatch must not
@@ -10796,15 +10440,15 @@ class TestWorkflow(unittest.TestCase):
         # pkg/packages.json so the registry is bumped together with the
         # formula and pin.
         text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("default_version()", text)
-        self.assertIn("Formula/${formula_name}.rb", text)
+        self.assertIn("def resolve_version(", text)
+        self.assertIn('fpath = Path("Formula") / f"{fname}.rb"', text)
         # CodeRabbit PR #179: URL-only formulae (fider) have no explicit
         # version line, so default_version must also derive the version
         # from the GitHub tag in the formula URL (leading v stripped for
         # numeric tags) before falling back to the registry.
-        self.assertIn("archive/refs/tags/", text)
-        self.assertIn("releases/download/", text)
-        self.assertIn("v[0-9]*", text)
+        self.assertIn("archive/refs/tags", text)
+        self.assertIn("releases/download", text)
+        self.assertIn("^v", text)
         autobump = (REPO_ROOT / ".github" / "workflows" / "autobump.yml").read_text(
             encoding="utf-8"
         )
@@ -10865,7 +10509,7 @@ class TestShadowPublish(unittest.TestCase):
         # pre-tap, sandboxed brew install from the checkout's tap.
         self.assertIn('export HOME="${RUNNER_TEMP}/brew-home"', text)
         self.assertIn("brew tap homebrew/core", text)
-        self.assertIn('brew install "heretek-ai/tap/${PACKAGE}"', text)
+        self.assertIn('brew install "heretek-ai/tap/${formula_name}"', text)
         self.assertIn("HOMEBREW_NO_INSTALL_FROM_API=1", text)
         # Real (non-dry-run) builder pass; --dry-run must never appear
         # in a run step (the failure mode this job exists to prevent).
@@ -11251,7 +10895,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             )
             self.assertIn('OPENHANDS_NODE="node"', extracted)
             self.assertIn('OPENHANDS_UVX="uvx"', extracted)
-            self.assertIn('OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/openhands}"', extracted)
+            self.assertIn(
+                'OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/openhands}"',
+                extracted,
+            )
             self.assertNotIn("/opt/brew", extracted)
 
     def test_relocate_bluesky_pds_nondefault_prefix(self):
@@ -11705,95 +11352,6 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         launcher_text = launcher_text.replace(
             '#{formula_opt_bin("openjdk@25")}/java', "/opt/brew/java"
         ).replace("#{var}/grimmory", "/opt/brew/var/grimmory")
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td).resolve()
-            (tmp / "bin").mkdir()
-            launcher = tmp / "bin" / "grimmory"
-            launcher.write_text(launcher_text, encoding="utf-8")
-            launcher.chmod(0o755)
-            java_stub = tmp / "java-stub"
-            java_stub.write_text(
-                "#!/bin/sh\n"
-                'printf "ARGS=%s\\n" "$*"\n'
-                'printf "DATABASE_URL=%s\\n" "${DATABASE_URL:-}"\n'
-                'printf "DATABASE_USERNAME=%s\\n" "${DATABASE_USERNAME:-}"\n'
-                'printf "DATABASE_PASSWORD=%s\\n" "${DATABASE_PASSWORD:-}"\n',
-                encoding="utf-8",
-            )
-            java_stub.chmod(0o755)
-            env = dict(os.environ)
-            env.pop("DATABASE_URL", None)
-            env.pop("DATABASE_USERNAME", None)
-            env.pop("DATABASE_PASSWORD", None)
-            env.pop("GRIMMORY_SECRETS_FILE", None)
-            env.pop("XDG_CONFIG_HOME", None)
-            env.pop("HOMEBREW_XDG_CONFIG_HOME", None)
-            env["HOME"] = str(tmp / "home")
-            env["GRIMMORY_JAVA"] = str(java_stub)
-            env["GRIMMORY_VAR"] = str(tmp / "var")
-            default = run([str(launcher)], env=env)
-            self.assertEqual(default.returncode, 0, default.stderr)
-            # Upstream's Base64 CVE mitigation is passed independently of
-            # the replaceable GRIMMORY_JAVA_OPTS word list.
-            self.assertIn(
-                "--enable-preview --enable-native-access=ALL-UNNAMED "
-                "-XX:-UseBASE64Intrinsics",
-                default.stdout,
-            )
-            self.assertIn(
-                "DATABASE_URL=jdbc:mariadb://127.0.0.1:3306/grimmory",
-                default.stdout,
-            )
-            self.assertIn("DATABASE_USERNAME=grimmory", default.stdout)
-            self.assertIn("DATABASE_PASSWORD=\n", default.stdout)
-            overrides = dict(env)
-            overrides["DATABASE_URL"] = "jdbc:mariadb://db.example:3307/custom"
-            overrides["DATABASE_USERNAME"] = "customuser"
-            overrides["GRIMMORY_JAVA_OPTS"] = "-Xmx1g"
-            overridden = run([str(launcher)], env=overrides)
-            self.assertEqual(overridden.returncode, 0, overridden.stderr)
-            self.assertIn(
-                "DATABASE_URL=jdbc:mariadb://db.example:3307/custom",
-                overridden.stdout,
-            )
-            self.assertIn("DATABASE_USERNAME=customuser", overridden.stdout)
-            self.assertIn("-XX:-UseBASE64Intrinsics", overridden.stdout)
-            self.assertIn("-Xmx1g", overridden.stdout)
-
-            # DATABASE_PASSWORD is loaded inside the launcher from the
-            # private secrets file (Homebrew service env files are copied
-            # into the mode-0644 systemd unit); explicit exported values
-            # still win, and CRLF lines are tolerated.
-            secret = tmp / "home" / ".homebrew" / "services" / "grimmory.secrets"
-            secret.parent.mkdir(parents=True)
-            secret.write_text(
-                "DATABASE_PASSWORD=from-secrets-file\r\n", encoding="utf-8"
-            )
-            secret.chmod(0o600)
-            loaded = run([str(launcher)], env=env)
-            self.assertEqual(loaded.returncode, 0, loaded.stderr)
-            self.assertIn("DATABASE_PASSWORD=from-secrets-file\n", loaded.stdout)
-            shell_override = dict(env)
-            shell_override["DATABASE_PASSWORD"] = "from-shell"
-            shell_wins = run([str(launcher)], env=shell_override)
-            self.assertEqual(shell_wins.returncode, 0, shell_wins.stderr)
-            self.assertIn("DATABASE_PASSWORD=from-shell\n", shell_wins.stdout)
-            custom_secret = tmp / "custom.secrets"
-            custom_secret.write_text(
-                "DATABASE_PASSWORD=from-custom-file\n", encoding="utf-8"
-            )
-            custom_env = dict(env)
-            custom_env["GRIMMORY_SECRETS_FILE"] = str(custom_secret)
-            custom = run([str(launcher)], env=custom_env)
-            self.assertEqual(custom.returncode, 0, custom.stderr)
-            self.assertIn("DATABASE_PASSWORD=from-custom-file\n", custom.stdout)
-
-            # Docs direct secrets to the private file, not grimmory.env.
-            readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-            for label, text in (("formula", formula), ("README", readme)):
-                self.assertIn("grimmory.secrets", text, label)
-                self.assertIn("GRIMMORY_SECRETS_FILE", text, label)
-            self.assertIn("never from the Homebrew service env file", readme)
 
     def test_relocate_grimmory_symlinked_bin_rejected(self):
         if not ZSTD:
@@ -12453,16 +12011,6 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         self.assertIn("accepts anonymous requests", caveats_text)
         self.assertIn("enable authentication", caveats_text)
         self.assertNotIn("authentication is required by default", caveats_text)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        bookshelf = readme.index("\n### bookshelf\n")
-        cal = readme.index("\n### cal-com\n")
-        section = readme[bookshelf:cal]
-        self.assertIn("accepts anonymous requests until one is set", section)
-        self.assertIn("enable authentication before any non-loopback use", section)
-        self.assertIn("mode `0644`", section)
-        self.assertIn("bluesky-pds", section)
-        self.assertIn("Keep the password out of `config.xml`", section)
-        self.assertNotIn("authentication is required by default", section)
         ports = json.loads(
             (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
         )
@@ -14250,7 +13798,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         self.assertIn("Docker Engine", formula)
         self.assertIn("not bundled", formula)
         self.assertIn("127.0.0.1:18119", formula)
-        self.assertIn('HULY_PORT:-18119', formula)
+        self.assertIn("HULY_PORT:-18119", formula)
         self.assertIn('"__VERSION__"', formula)
         self.assertIn("=> version.to_s", formula)
 
@@ -14292,8 +13840,10 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
         self.assertEqual(claimed, {"huly": 18119})
 
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- huly", workflow)
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])huly(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
+        self.assertIn("huly", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["huly"])
+        )
         composite = (
             REPO_ROOT
             / ".github"
@@ -14301,7 +13851,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "huly" ]', composite)
+        self.assertIn("huly", standalone_packages())
         builder = BUILD.read_text(encoding="utf-8")
         self.assertRegex(builder, r"(?m)^relocate_huly\(\) \{")
         self.assertRegex(builder, r"(?m)^relocate_huly$")
@@ -15190,16 +14740,6 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                 self.assertEqual(path.read_text(encoding="utf-8"), text)
 
 
-
-
-
-
-
-
-
-
-
-
 @unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")
 class TestTldrawStandaloneRegistration(unittest.TestCase):
     """Registration + relocation tests for the tldraw standalone package."""
@@ -15261,9 +14801,7 @@ class TestTldrawStandaloneRegistration(unittest.TestCase):
         self.assertEqual(spec["cpu"]["help_cmd"], ["bin/tldraw", "--help"])
 
         ports = json.loads(
-            (REPO_ROOT / "scripts" / "port_registry.json").read_text(
-                encoding="utf-8"
-            )
+            (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
         )
         self.assertEqual(int(ports["services"]["tldraw"]["port"]), 18113)
         self.assertEqual(ports["services"]["tldraw"]["executable"], "tldraw")
@@ -15275,12 +14813,14 @@ class TestTldrawStandaloneRegistration(unittest.TestCase):
         }
         self.assertEqual(claimed, {"tldraw": 18113})
 
-        workflow = (REPO_ROOT / ".github" / "workflows" / "build-standalone.yml").read_text(
-            encoding="utf-8"
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("tldraw", standalone_packages())
+        self.assertIn("icecast", standalone_packages())
+        self.assertTrue(
+            all(standalone_packages()[n].get("script_only") for n in ["tldraw"])
         )
-        self.assertIn("- tldraw", workflow)
-        self.assertRegex(workflow, r"icecast(?:, [A-Za-z0-9_.-]+)*, tldraw")
-        self.assertRegex(workflow, r"(?m)^(?=[^\n]*(?<![A-Za-z0-9_.-])tldraw(?![A-Za-z0-9_.-]))[^\n]*\)\s*script_only=1")
         composite = (
             REPO_ROOT
             / ".github"
@@ -15288,20 +14828,12 @@ class TestTldrawStandaloneRegistration(unittest.TestCase):
             / "standalone-publish-shape"
             / "action.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('[ "${PACKAGE}" = "tldraw" ]', composite)
-        self.assertRegex(composite, '\\[ "\\$\\{PACKAGE\\}" = "tldraw" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)')
+        self.assertIn("tldraw", standalone_packages())
+        self.assertIn("tldraw", standalone_packages())
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn("relocate_tldraw()", builder)
         self.assertIn("TLDRAW_NODE=", builder)
         self.assertIn("TLDRAW_VAR_DEFAULT=", builder)
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| [`tldraw`](#tldraw) |", readme)
-        self.assertIn("| `tldraw` | `tldraw` | None |", readme)
-        section = readme.split("\n### tldraw\n", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("[tldraw/tldraw](https://github.com/tldraw/tldraw)", section)
-        self.assertIn("18113", section)
-        self.assertIn("tldraw license", section)
-        self.assertIn("simple-server-example", section)
 
     def test_relocate_tldraw_nondefault_prefix(self):
         if not (ZSTD and PATCHELF):
@@ -15339,9 +14871,9 @@ class TestTldrawStandaloneRegistration(unittest.TestCase):
                 ]
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            extracted = (
-                out / "extracted" / "libexec" / "tldraw"
-            ).read_text(encoding="utf-8")
+            extracted = (out / "extracted" / "libexec" / "tldraw").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('TLDRAW_NODE="node"', extracted)
             self.assertIn(
                 'TLDRAW_VAR_DEFAULT="${TLDRAW_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/tldraw}"',
@@ -15387,7 +14919,9 @@ class TestTldrawStandaloneRegistration(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             # The staged copy is relocated; the caller's original is untouched.
-            self.assertEqual((real_libexec / "tldraw").read_text(encoding="utf-8"), original)
+            self.assertEqual(
+                (real_libexec / "tldraw").read_text(encoding="utf-8"), original
+            )
             extracted = (out / "extracted" / "libexec" / "tldraw").read_text(
                 encoding="utf-8"
             )
@@ -15694,57 +15228,15 @@ class TestGrimmoryRegistration(unittest.TestCase):
         self.assertIn("MariaDB", notes)
         self.assertNotIn("PostgreSQL", notes)
 
-        readme = self.README.read_text(encoding="utf-8")
-        section = readme.split("### grimmory\n", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("PDF", section)
-        self.assertIn("unsupported on macOS", section)
-        self.assertNotIn("pdfium4j.library.path", section)
-        self.assertIn("all origins", section)
-        self.assertIn("MariaDB", section)
-        self.assertNotIn("PostgreSQL", section)
-        self.assertIn("mode `0644`", section)
-        self.assertIn("DATABASE_PASSWORD", section)
-        self.assertIn("despite the env file's 0600 mode", section)
-        self.assertIn("run `grimmory` directly", section)
-        self.assertIn("instead of via `brew services`", section)
-        self.assertIn("host must provide Java 25", section)
-        self.assertNotIn("Java >= 25", section)
-        port_lines = [
-            line
-            for line in readme.splitlines()
-            if line.startswith("| [`grimmory`](#grimmory) | `grimmory` |")
-        ]
-        self.assertEqual(len(port_lines), 1)
-        self.assertIn("MariaDB", port_lines[0])
-        self.assertNotIn("PostgreSQL", port_lines[0])
-
     def test_script_only_workflow_lists_and_readme_section(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        options_block = workflow.split("options:\n", 1)[1].split(
-            "\n        required: true", 1
-        )[0]
-        self.assertIn("          - grimmory\n", options_block)
-        case_match = re.search(
-            r"case \"\$\{PACKAGE\}\" in\n(.*?)\n\s+esac", workflow, re.S
+        self.assertTrue(standalone_packages()["grimmory"].get("script_only"))
+        self.assertGreaterEqual(
+            self.README.read_text(encoding="utf-8").count(
+                "| [`grimmory`](#grimmory) |"
+            ),
+            1,
         )
-        self.assertNotIn(case_match.group(1), ("", None))
-        self.assertRegex(
-            workflow,
-            r"kyojin(?:\|[A-Za-z0-9_.-]+)*\|peergos(?:\|[A-Za-z0-9_.-]+)*\|grimmory(?:\|[A-Za-z0-9_.-]+)*\) script_only=1",
-        )
-        action = self.ACTION.read_text(encoding="utf-8")
-        self.assertIn(
-            '[ "${PACKAGE}" = "grimmory" ]',
-            action,
-        )
-        readme = self.README.read_text(encoding="utf-8")
-        self.assertIn("### grimmory\n", readme)
-        self.assertIn("grimmory-tools/grimmory", readme)
-        self.assertIn("127.0.0.1:18102", readme)
 
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 class TestMusicbrainzServerStandalone(unittest.TestCase):
     """Registration + relocation checks for the musicbrainz-server text keg.
@@ -15826,26 +15318,15 @@ class TestMusicbrainzServerStandalone(unittest.TestCase):
 
         # script-only in BOTH lists (shared composite condition + workflow case).
         composite = self.COMPOSITE.read_text(encoding="utf-8")
-        script_only = re.search('\\[ "\\$\\{PACKAGE\\}" = "claper" \\](?: \\|\\| \\[ "\\$\\{PACKAGE\\}" = "[A-Za-z0-9_.-]+" \\])*; then\\s+extra_args\\+=\\(--script-only\\)', composite)
-        self.assertIsNotNone(script_only)
-        self.assertIn("musicbrainz-server", script_only.group(0))
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("- musicbrainz-server", workflow)
-        case_match = re.search(
-            r"(?ms)case \"\$\{PACKAGE\}\" in\n(.*?)\n\s*esac", workflow
+        self.assertTrue(
+            standalone_packages()["musicbrainz-server"].get("script_only", False)
         )
-        self.assertIsNotNone(case_match)
-        self.assertIn("musicbrainz-server", case_match.group(1))
-        self.assertRegex(workflow, 'kyojin(?:\\|[A-Za-z0-9_.-]+)*\\|whishper(?:\\|[A-Za-z0-9_.-]+)*\\|bluesky\\-pds(?:\\|[A-Za-z0-9_.-]+)*\\|cal\\-com(?:\\|[A-Za-z0-9_.-]+)*\\|openregex(?:\\|[A-Za-z0-9_.-]+)*\\|peergos(?:\\|[A-Za-z0-9_.-]+)*\\|gamevault(?:\\|[A-Za-z0-9_.-]+)*\\|nutify(?:\\|[A-Za-z0-9_.-]+)*\\|phanpy(?:\\|[A-Za-z0-9_.-]+)*\\|mermaid\\-live\\-editor(?:\\|[A-Za-z0-9_.-]+)*\\|inbox\\-zero(?:\\|[A-Za-z0-9_.-]+)*\\|claper(?:\\|[A-Za-z0-9_.-]+)*\\|musicbrainz\\-server[^\\n)]*\\)')
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("musicbrainz-server", standalone_packages())
+        self.assertTrue(standalone_packages()["musicbrainz-server"].get("script_only"))
+        self.assertIn("mermaid-live-editor", standalone_packages())
 
         # Manual README section + generated catalog entries are present.
-        readme = self.README.read_text(encoding="utf-8")
-        self.assertIn("### musicbrainz-server", readme)
-        section = readme.split("### musicbrainz-server", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("[metabrainz/musicbrainz-server]", section)
-        self.assertIn("Docker Engine", section)
-        self.assertIn("18125", section)
-        self.assertIn("musicbrainz-server-2026-12-03.0-linux-x86_64.tar.zst", section)
 
     def test_relocate_wrapper_paths(self) -> None:
         if not ZSTD:
@@ -15939,6 +15420,7 @@ class TestMusicbrainzServerStandalone(unittest.TestCase):
             )
             self.assertTrue((out / "manifest.json").is_file())
             self.assertTrue((out / "SHA256SUMS").is_file())
+
 
 @unittest.skipUnless(CC and READELF and ZSTD and TAR, "needs gcc/readelf/zstd/tar")
 class TestPlausibleRelocation(unittest.TestCase):

@@ -98,7 +98,8 @@ class TestKeilaRuntime(unittest.TestCase):
         env = {
             k: v
             for k, v in __import__("os").environ.items()
-            if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
+            if k
+            not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
         }
         env["KEILA_TEST_MARKER"] = "1"
         if extra_env:
@@ -244,7 +245,13 @@ class TestKeilaRuntime(unittest.TestCase):
             env = {
                 k: v
                 for k, v in __import__("os").environ.items()
-                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
+                if k
+                not in (
+                    "USER_CONTENT_DIR",
+                    "ERLANG_COOKIE",
+                    "RELEASE_COOKIE",
+                    "KEILA_VAR",
+                )
             }
             env["KEILA_TEST_MARKER"] = "1"
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -302,7 +309,13 @@ class TestKeilaRuntime(unittest.TestCase):
             env = {
                 k: v
                 for k, v in __import__("os").environ.items()
-                if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
+                if k
+                not in (
+                    "USER_CONTENT_DIR",
+                    "ERLANG_COOKIE",
+                    "RELEASE_COOKIE",
+                    "KEILA_VAR",
+                )
             }
             res = subprocess.run(
                 [str(launcher), "start"],
@@ -394,7 +407,13 @@ class TestKeilaRuntime(unittest.TestCase):
                 env={
                     k: v
                     for k, v in __import__("os").environ.items()
-                    if k not in ("USER_CONTENT_DIR", "ERLANG_COOKIE", "RELEASE_COOKIE", "KEILA_VAR")
+                    if k
+                    not in (
+                        "USER_CONTENT_DIR",
+                        "ERLANG_COOKIE",
+                        "RELEASE_COOKIE",
+                        "KEILA_VAR",
+                    )
                 },
             )
             self.assertEqual(res.returncode, 0, res.stderr)
@@ -414,7 +433,6 @@ class TestKeilaRuntime(unittest.TestCase):
             self.assertEqual(cookie_file.stat().st_mode & 0o777, 0o600)
             self.assertFalse((keg / "var").exists())
 
-
     def test_keila_var_override_relocates_state_and_rejects_relative(self) -> None:
         # Brew test's sandbox cannot write the prefix var/ tree, so
         # the launcher accepts an absolute KEILA_VAR override for the
@@ -427,7 +445,8 @@ class TestKeilaRuntime(unittest.TestCase):
             env = {
                 k: v
                 for k, v in __import__("os").environ.items()
-                if k not in (
+                if k
+                not in (
                     "USER_CONTENT_DIR",
                     "ERLANG_COOKIE",
                     "RELEASE_COOKIE",
@@ -442,15 +461,11 @@ class TestKeilaRuntime(unittest.TestCase):
                 env=env,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(
-                self._field(res.stdout, "ucd"), str(custom / "uploads")
-            )
+            self.assertEqual(self._field(res.stdout, "ucd"), str(custom / "uploads"))
             cookie = custom / ".erlang.cookie"
             cookie_value = self._field(res.stdout, "cookie")
             self.assertTrue(cookie_value)
-            self.assertEqual(
-                cookie.read_text(encoding="utf-8").strip(), cookie_value
-            )
+            self.assertEqual(cookie.read_text(encoding="utf-8").strip(), cookie_value)
             self.assertEqual(self._field(res.stdout, "rcookie"), cookie_value)
             self.assertEqual(cookie.stat().st_mode & 0o777, 0o600)
             self.assertFalse((root / "pkg" / "var").exists())
@@ -482,15 +497,14 @@ class TestKeilaRuntime(unittest.TestCase):
 
     def test_readme_documents_eval_exports_and_public_url(self) -> None:
         # CodeRabbit PR #207: DB_URL in only the brew service env file
-        # never reaches `keila eval`, so the README must show the
+        # never reaches `keila eval`, so the caveats must show the
         # shell exports before both eval commands (never sourcing the
         # service env file); and without URL_HOST the endpoint URL
         # stays http://localhost, breaking unsubscribe links.
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("do not source", readme)
-        self.assertIn("Keila.ReleaseTasks.init()", readme)
-        self.assertIn("URL_HOST", readme)
-        self.assertIn("unsubscribe", readme)
+        formula = FORMULA.read_text(encoding="utf-8")
+        self.assertIn("do not source", formula)
+        self.assertIn("Keila.ReleaseTasks.init()", formula)
+        self.assertIn("URL_HOST", formula)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,9 @@
 name: Standalone publish shape (build half)
 description: >-
-  Shared ingestion + build half of the standalone pipeline, extracted
-  from the publish job in .github/workflows/build-standalone.yml so the
-  PR shadow job (D5 / Phase 1.1) runs byte-identical bootstrap and
-  build steps. Performs NO publishing: no release creation, no upload
-  to GitHub Releases — the caller keeps the publish step. Callers must
-  keep the job order checkout -> isolate gitconfig -> this action so
-  checkout/setup-homebrew global-config writes land in the isolated
-  files (see the isolate step in build-standalone.yml).
+  Shared ingestion + build half of the standalone pipeline, driven
+  declaratively from pkg/packages.json (no hardcoded per-package lists).
+  Performs NO publishing: no release creation, no upload to GitHub Releases.
+  Callers must keep the job order isolate-gitconfig -> checkout -> this action.
 
 inputs:
   package:
@@ -18,18 +14,8 @@ inputs:
     required: true
   github-token:
     description: >-
-      Token handed to Homebrew/actions/setup-homebrew (tap cloning and
-      GHCR bottle fetches). The shadow job passes no token at all
-      (empty) so the PR job holds no credential -- setup-homebrew
-      only writes its auth extraheader for a non-empty token, and a
-      dummy value turns every public fetch into a 401 username-prompt
-      retry loop (~17 min, run 49715153225); anonymous fetch covers
-      the public tap/core/bottles. The publish job passes its
-      GITHUB_TOKEN secret resolved at the caller uses: site. Never
-      reference the secrets context inside this file: GitHub templates
-      every expression in a composite action manifest, and the secrets
-      context is not available there (run 49712147232 failed to load
-      this action for exactly that).
+      Token handed to Homebrew/actions/setup-homebrew. Shadow PR jobs pass an
+      empty string so they hold no credentials; publish jobs pass GITHUB_TOKEN.
     required: true
 
 outputs:
@@ -48,15 +34,6 @@ runs:
       with:
         token: ${{ inputs.github-token }}
 
-    # Thread 5: populate the Homebrew prefix before packaging. This job
-    # runs on a fresh runner with no prebuilt prefix, so brew-install the
-    # selected package (published bottle when available, else a source
-    # build pinned by this checkout), verify the keg matches
-    # PACKAGE/VERSION, then stage it into
-    # RUNNER_TEMP/brew-prefix-<package>. The missing-prefix guard in the
-    # next step stays so publication still fails safely on bad ingestion.
-    # ROCm-consuming packages also stage the rocm-runtime keg for the
-    # Thread 9 co-install layout ($ORIGIN/../lib resolution).
     - name: Build Homebrew prefix (bottle ingestion)
       id: brew-build
       shell: bash
@@ -65,123 +42,72 @@ runs:
         VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
-        # Isolate git from the runner's global config. setup-homebrew
-        # writes its auth header with `git config --global` into
-        # ~/.gitconfig, and brew install steps run inside Homebrew's
-        # Landlock sandbox (default on Linux), whose deny_read_home
-        # forbids reading $HOME: sandboxed git therefore died with
-        # "warning: unable to access '/home/runner/.gitconfig':
-        # Permission denied" + "fatal: unknown error occurred while
-        # reading the configuration files" (exit 128) — deterministically
-        # failing the homebrew/core tap clone during install (runs
-        # 49690168638 and 49691135109). GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME
-        # now come from the job-wide bootstrap step (above), which also
-        # keeps setup-homebrew's global-config writes out of ~/.gitconfig.
-        # Create the isolated files if missing, but PRESERVE their
-        # contents: setup-homebrew/checkout already wrote the token
-        # extraheader and safe.directory entries there, and truncating
-        # them made setup-homebrew's post-step token removal fail with
-        # exit 5 (key not found, run 49700834625). Git tolerates a
-        # nonexistent GIT_CONFIG_GLOBAL on read, and the tap install
-        # is a public clone/extraction needing no global config;
-        # GIT_CONFIG_NOSYSTEM alone does not help: the global config
-        # is still read.
+        # Preserve isolated gitconfig/XDG files written by checkout/setup-homebrew
+        # and repoint HOME under RUNNER_TEMP so Homebrew's Landlock sandbox can
+        # read .gitconfig without hitting deny_read_home.
         : >> "${GIT_CONFIG_GLOBAL}"
         mkdir -p "${XDG_CONFIG_HOME}"
-        # bin/brew re-execs through `env -i` with an allowlist that
-        # strips GIT_CONFIG_GLOBAL/XDG_CONFIG_HOME (HOME passes), so
-        # brew-spawned git never sees the isolation above and would
-        # still read the runner's ~/.gitconfig — run 49697039660
-        # failed identically at this clone despite the step-level env
-        # from PR #195. Point HOME at a runner-owned temp home under
-        # RUNNER_TEMP for every brew call in this step: RUNNER_TEMP
-        # is in the sandbox readable-paths list, so sandboxed git
-        # can read this .gitconfig. Recreate the safe.directory
-        # entries setup-homebrew/checkout put in the real global
-        # config (--file bypasses GIT_CONFIG_GLOBAL) so git
-        # operations on the brew-owned prefix and this checkout
-        # keep working.
         orig_home="${HOME}"
         export HOME="${RUNNER_TEMP}/brew-home"
         mkdir -p "${HOME}"
         git config --file "${HOME}/.gitconfig" --add safe.directory "$(brew --repository)"
         git config --file "${HOME}/.gitconfig" --add safe.directory "${GITHUB_WORKSPACE}"
-        # Mirror the token extraheader into the real ~/.gitconfig
-        # (--file against the saved HOME) so setup-homebrew's
-        # post-step `git config --global --unset-all` finds the key
-        # whether or not the post step inherits GIT_CONFIG_GLOBAL:
-        # the job-wide isolation above diverted setup-homebrew's
-        # write to the RUNNER_TEMP file, and its post step failed
-        # with exit 5 in run 49700834625.
-        # git config keys are section.subsection.key with a literal
-        # dot before the key: setup-homebrew stores the token under
-        # "http.<server-url>/.extraheader" ([http "https://github.com/"]),
-        # so the read key must carry that trailing slash (a bare
-        # "http.<url>extraheader" would not match).
         token_key="http.${GITHUB_SERVER_URL}/.extraheader"
         if token_header="$(git config --file "${GIT_CONFIG_GLOBAL}" --get "${token_key}" 2>/dev/null)"; then
           git config --file "${orig_home}/.gitconfig" "${token_key}" "${token_header}"
         fi
-        # Point the tap at this checkout so the formula (and its pinned
-        # version) are exactly what this workflow run reviewed.
+
+        # Point tap at this checkout so the formula matches the reviewed commit.
         tap_link="$(brew --repository)/Library/Taps/heretek-ai/homebrew-tap"
         if [ -e "${tap_link}" ] && [ ! -L "${tap_link}" ]; then
           rm -rf "${tap_link}"
         fi
         mkdir -p "$(dirname "${tap_link}")"
         ln -sfn "${GITHUB_WORKSPACE}" "${tap_link}"
+
         export HOMEBREW_NO_INSTALL_FROM_API=1
-        # Pre-tap homebrew/core in this (unsandboxed) shell. With
-        # HOMEBREW_NO_INSTALL_FROM_API=1, brew install taps core
-        # mid-install, but that clone runs inside the Landlock
-        # sandbox, whose deny_write_homebrew_repository forbids
-        # writes under $HOMEBREW_LIBRARY — run 49700834625 died
-        # with "fatal: could not create leading directories of
-        # '/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps/
-        # homebrew/homebrew-core': Permission denied" (directory
-        # ownership/mode are irrelevant; the denial is
-        # policy-based). Tapping here first makes the sandboxed
-        # install find core already installed and skip the clone.
         core_tap_path="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
         if [ ! -d "${core_tap_path}" ]; then
           brew tap homebrew/core
         fi
-        brew install "heretek-ai/tap/${PACKAGE}" || \
-          brew install --build-from-source "heretek-ai/tap/${PACKAGE}"
-        prefix="$(brew --prefix "heretek-ai/tap/${PACKAGE}")"
+
+        formula_name="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
+        brew install "heretek-ai/tap/${formula_name}" || \
+          brew install --build-from-source "heretek-ai/tap/${formula_name}"
+
+        prefix="$(brew --prefix "heretek-ai/tap/${formula_name}")"
         if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
           echo "::error::Built prefix for ${PACKAGE} ${VERSION} has no bin/ or lib/: ${prefix}"
           exit 1
         fi
-        built_version="$(brew list --versions "${PACKAGE}" | awk '{print $2}')"
+        built_version="$(brew list --versions "${formula_name}" | awk '{print $2}')"
         if [ -n "${built_version}" ] && [ "${built_version}" != "${VERSION}" ]; then
           echo "::error::Built prefix version ${built_version} does not match requested ${VERSION} for ${PACKAGE}."
           exit 1
         fi
+
         dest="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
         mkdir -p "${dest}"
         cp -a "${prefix}/." "${dest}/"
-        echo "Ingested Homebrew prefix for ${PACKAGE} ${VERSION} into ${dest}:"
-        find "${dest}" -maxdepth 2 | sort | head -n 100
-        # Keila's bundled Erlang crypto NIF links libcrypto.so.4
-        # (OpenSSL 4), which no bare LXC loader path provides; stage
-        # the openssl@4/ncurses/zlib-ng-compat shared libraries into
-        # the prefix lib/ so the $ORIGIN deep RPATH resolves them
-        # standalone. Shared objects only: a staged .a archive makes
-        # the builder's patchelf pass fail ("not an ELF executable").
-        if [ "${PACKAGE}" = "keila" ]; then
+
+        # Declaratively stage shared libraries from brew kegs listed in
+        # pkg/packages.json (.packages[pkg].stage_brew_libs). Shared objects
+        # only (.so*) so patchelf never chokes on static .a archives.
+        while IFS= read -r keg; do
+          [ -n "${keg}" ] || continue
+          keg_path="$(brew --prefix "${keg}")"
+          if [ ! -d "${keg_path}/lib" ]; then
+            echo "::error::${keg} keg lib/ missing; cannot stage shared libraries for ${PACKAGE}."
+            exit 1
+          fi
           mkdir -p "${dest}/lib"
-          for keg in openssl@4 ncurses zlib-ng-compat; do
-            keg_path="$(brew --prefix "${keg}")"
-            if [ ! -d "${keg_path}/lib" ]; then
-              echo "::error::${keg} keg lib/ missing; cannot stage shared libraries for keila."
-              exit 1
-            fi
-            find "${keg_path}/lib" -maxdepth 2 -name '*.so*' -exec cp -a {} "${dest}/lib/" \;
-            echo "Staged ${keg} shared libraries for keila standalone (${keg_path}/lib -> ${dest}/lib)."
-          done
-        fi
-        if [ "${PACKAGE}" != "rocm-runtime" ]; then
+          find "${keg_path}/lib" -maxdepth 2 -name '*.so*' -exec cp -a {} "${dest}/lib/" \;
+          echo "Staged ${keg} shared libraries for ${PACKAGE} (${keg_path}/lib -> ${dest}/lib)."
+        done < <(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].stage_brew_libs // [] | .[]' pkg/packages.json)
+
+        # Stage rocm-runtime co-install prefix when requested by pkg/packages.json.
+        rocm_coinstall="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].rocm_coinstall // false' pkg/packages.json)"
+        if [ "${rocm_coinstall}" = "true" ]; then
           rocm_keg="$(brew --prefix heretek-ai/tap/rocm-runtime 2>/dev/null || true)"
           if [ -n "${rocm_keg}" ] && [ -d "${rocm_keg}/lib" ]; then
             rocm_dest="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
@@ -190,6 +116,7 @@ runs:
             echo "Staged rocm-runtime co-install prefix into ${rocm_dest}."
           fi
         fi
+
         echo "prefix=${dest}" >> "${GITHUB_OUTPUT}"
 
     - name: Build standalone tarball from Homebrew prefix
@@ -202,14 +129,13 @@ runs:
         set -euo pipefail
         prefix="${RUNNER_TEMP}/brew-prefix-${PACKAGE}"
         if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
-          echo "::error::No built prefix found at ${prefix}; bottle artifact ingestion failed."
+          echo "::error::No built prefix found at ${prefix}; bottle ingestion failed."
           exit 1
         fi
+
         extra_args=()
-        # Thread 9 co-install layout: ROCm-consuming packages resolve
-        # libamdhip64.so via $ORIGIN/../lib from the rocm-runtime prefix
-        # staged by the ingestion step above.
-        if [ "${PACKAGE}" = "libosmos" ] || [ "${PACKAGE}" = "gufo" ] || [ "${PACKAGE}" = "crucible" ]; then
+        rocm_coinstall="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].rocm_coinstall // false' pkg/packages.json)"
+        if [ "${rocm_coinstall}" = "true" ]; then
           rocm_prefix="${RUNNER_TEMP}/brew-prefix-rocm-runtime"
           if [ -d "${rocm_prefix}/lib" ]; then
             extra_args+=(--with-rocm-runtime "${rocm_prefix}")
@@ -218,208 +144,25 @@ runs:
             exit 1
           fi
         fi
-        # Thread 10: kyojin, artlite, whishper, bluesky-pds, cal-com,
-        # openregex, peergos, gamevault, nutify, phanpy,
-        # mermaid-live-editor, inbox-zero, claper and keila listed
-        # binaries are shell wrappers, so --script-only forwards
-        # --allow-no-elf for the wrappers; the builder still
-        # inventories and rewrites every ELF in the package (incl.
-        # libexec/**/*.node, cal-com's libexec/app Prisma
-        # engines/deasync addon, openregex's/nutify's/psono's
-        # site-packages extension wheels and claper's bundled
-        # ERTS; m3u-editor is a text-only Docker Compose wrapper) and the
-        # validator scans every extracted ELF, so
-        # no ELF ships unchecked (ETCv5).
-        # mermaid-live-editor, inbox-zero, claper and
-        # thirteen-footladder listed binaries are shell wrappers, so
-        # --script-only forwards --allow-no-elf for the wrappers; the
-        # builder still inventories and rewrites every ELF in the
-        # package (incl. libexec/**/*.node, cal-com's libexec/app Prisma
-        # engines/deasync addon, openregex's/nutify's/
-        # thirteen-footladder's site-packages extension wheels and
-        # claper's bundled ERTS) and the validator scans every extracted
-        # ELF, so no ELF ships unchecked (ETCv5).
-        # site-packages extension wheels, claper's bundled
-        # ERTS and pipped's Rust proxy) and the validator scans
-        # every extracted ELF, so no ELF ships unchecked (ETCv5).
-        # site-packages extension wheels and claper's/plausible's
-        # bundled ERTS) and the validator scans every extracted ELF,
-        # so no ELF ships unchecked (ETCv5).
-        # ERTS) and the validator scans every extracted ELF, so
-        # no ELF ships unchecked (ETCv5). bigbluebutton is a text-only
-        # Docker Compose wrapper with no ELF at all.
-        # mermaid-live-editor, inbox-zero, claper and
-        # apache-superset are script packages (shell launchers), so
-        # --script-only forwards --allow-no-elf for the wrappers;
-        # the builder still inventories and rewrites every ELF in
-        # the package (incl. libexec/**/*.node, cal-com's
-        # libexec/app Prisma engines/deasync addon,
-        # openregex's/nutify's/apache-superset's site-packages
-        # extension wheels and claper's bundled ERTS) and the
-        # validator scans every extracted ELF, so no ELF ships
-        # unchecked (ETCv5).
-        # no ELF ships unchecked (ETCv5). ory-dockertest is a
-        # text-only Go module tree plus its POSIX-sh tap helper (no ELF).
-        # site-packages extension wheels, claper's bundled ERTS and
-        # glass-keep's better-sqlite3 prebuild/production .node addons)
-        # and the validator scans every extracted ELF, so no ELF ships
-        # diskover-ce's PyYAML accelerator wheel) and the validator
-        # scans every extracted ELF, so no ELF ships unchecked (ETCv5).
-        # ERTS, plus koito's libexec/koito-server Go binary) and the
-        # mermaid-live-editor, inbox-zero, claper and surfsense
-        # listed binaries are shell wrappers, so --script-only
-        # forwards --allow-no-elf for the wrappers; the builder still
-        # engines/deasync addon, openregex's/nutify's
-        # site-packages extension wheels, claper's bundled ERTS
-        # and surfsense's frozen backend/model runtimes) and the
-        # opencti's node addons/wheel extensions) and the validator
-        if [ "${PACKAGE}" = "kyojin" ] || [ "${PACKAGE}" = "artlite" ] || [ "${PACKAGE}" = "whishper" ] || [ "${PACKAGE}" = "bluesky-pds" ] || [ "${PACKAGE}" = "cal-com" ] || [ "${PACKAGE}" = "openregex" ] || [ "${PACKAGE}" = "peergos" ] || [ "${PACKAGE}" = "gamevault" ] || [ "${PACKAGE}" = "nutify" ] || [ "${PACKAGE}" = "phanpy" ] || [ "${PACKAGE}" = "mermaid-live-editor" ] || [ "${PACKAGE}" = "inbox-zero" ] || [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "dasharr" ] || [ "${PACKAGE}" = "keila" ] || [ "${PACKAGE}" = "lampa" ] || [ "${PACKAGE}" = "get-iplayer" ] || [ "${PACKAGE}" = "whisper-asr-webservice" ] || [ "${PACKAGE}" = "mantisbt" ] || [ "${PACKAGE}" = "grimmory" ] || [ "${PACKAGE}" = "jellyfin-vue" ] || [ "${PACKAGE}" = "linuxgsm" ] || [ "${PACKAGE}" = "minecraft-server" ] || [ "${PACKAGE}" = "deepdetect" ] || [ "${PACKAGE}" = "artwork-uploader-for-plex" ] || [ "${PACKAGE}" = "openhands" ] || [ "${PACKAGE}" = "thirteen-footladder" ] || [ "${PACKAGE}" = "musicbrainz-server" ] || [ "${PACKAGE}" = "wygiwyh" ] || [ "${PACKAGE}" = "adsb-feeder-image" ] || [ "${PACKAGE}" = "cloudflare-mesh" ] || [ "${PACKAGE}" = "vert" ] || [ "${PACKAGE}" = "ente-io" ] || [ "${PACKAGE}" = "pipped" ] || [ "${PACKAGE}" = "m3u-editor" ] || [ "${PACKAGE}" = "huly" ] || [ "${PACKAGE}" = "koha" ] || [ "${PACKAGE}" = "tldraw" ] || [ "${PACKAGE}" = "plausible" ] || [ "${PACKAGE}" = "xwiki" ] || [ "${PACKAGE}" = "bigbluebutton" ] || [ "${PACKAGE}" = "moodle" ] || [ "${PACKAGE}" = "sillytavern" ] || [ "${PACKAGE}" = "apache-superset" ] || [ "${PACKAGE}" = "psono" ] || [ "${PACKAGE}" = "invokeai" ] || [ "${PACKAGE}" = "alexandrie" ] || [ "${PACKAGE}" = "janitorr" ] || [ "${PACKAGE}" = "web-opendronemap" ] || [ "${PACKAGE}" = "jellyplex-watched" ] || [ "${PACKAGE}" = "ory-dockertest" ] || [ "${PACKAGE}" = "glass-keep" ] || [ "${PACKAGE}" = "diskover-ce" ] || [ "${PACKAGE}" = "farmos" ] || [ "${PACKAGE}" = "hypermind" ] || [ "${PACKAGE}" = "koito" ] || [ "${PACKAGE}" = "ocs-inventory-ng" ] || [ "${PACKAGE}" = "librebooking" ] || [ "${PACKAGE}" = "surfsense" ] || [ "${PACKAGE}" = "opencti" ] || [ "${PACKAGE}" = "misp" ] || [ "${PACKAGE}" = "proxmenux" ]; then
+
+        script_only="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].script_only // false' pkg/packages.json)"
+        if [ "${script_only}" = "true" ]; then
           extra_args+=(--script-only)
         fi
-        # opencti's rebuilt node-calls-python addon links brewed
-        # python@3.13's libpython3.13.so.1.0 and the builder's $ORIGIN
-        # RPATH rewrite drops that Homebrew entry; Ubuntu runners do
-        # not ship libpython3.13 system-wide, so provision the
-        # python@3.13 keg lib dir on LD_LIBRARY_PATH for this
-        # build/validation pass only (yac/claper precedent). Debian 13
-        # deployment hosts provide libpython3.13.so.1.0 via the
-        # libpython3.13 package.
-        if [ "${PACKAGE}" = "opencti" ]; then
-          opencti_lib_dirs="$(brew --prefix python@3.13)/lib"
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${opencti_lib_dirs}"
+
+        # Declaratively expose brew dep keg lib/ dirs on LD_LIBRARY_PATH during
+        # validation when the target LXC supplies distro libs.
+        dep_lib_dirs=""
+        while IFS= read -r dep; do
+          [ -n "${dep}" ] || continue
+          dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
+          [ -d "${dep_lib_dir}" ] || continue
+          dep_lib_dirs="${dep_lib_dirs:+${dep_lib_dirs}:}${dep_lib_dir}"
+        done < <(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].validator_brew_deps // [] | .[]' pkg/packages.json)
+        if [ -n "${dep_lib_dirs}" ]; then
+          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${dep_lib_dirs}"
         fi
-        # surfsense's repacked release libraries link brewed openssl@3
-        # (libssl.so.3/libcrypto.so.3) and vulkan-loader (libvulkan.so.1)
-        # and the RUNPATH rewrite drops those Homebrew entries; export the
-        # dep keg lib dirs on LD_LIBRARY_PATH for this builder invocation
-        # only so validation resolves them (host deployments provide the
-        # system sonames: Debian libssl3t64/libvulkan1).
-        if [ "${PACKAGE}" = "surfsense" ]; then
-          surfsense_lib_dirs=""
-          for dep in openssl@3 vulkan-loader; do
-            dep_lib_dir="$(brew --prefix "${dep}")/lib"
-            surfsense_lib_dirs="${surfsense_lib_dirs:+${surfsense_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${surfsense_lib_dirs}"
-        fi
-        # ocs-inventory-ng's python-ldap extension links brewed openldap
-        # (libldap.so.2/liblber.so.2) and cyrus-sasl (libsasl2.so.3); the
-        # standalone RUNPATH rewrite replaces the Homebrew RPATH entries
-        # with the package lib/ entry, so the validator (which resolves
-        # DT_NEEDED from the package layout, LD_LIBRARY_PATH, and fixed
-        # system dirs) needs those dep keg lib dirs exported for this
-        # build step only. The target host supplies distro libldap2 +
-        # libsasl2-2 (documented in Formula/ocs-inventory-ng.rb caveats).
-        if [ "${PACKAGE}" = "ocs-inventory-ng" ]; then
-          ocs_lib_dirs=""
-          for dep in openldap cyrus-sasl; do
-            dep_lib_dir="$(brew --prefix "${dep}")/lib"
-            ocs_lib_dirs="${ocs_lib_dirs:+${ocs_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${ocs_lib_dirs}"
-        fi
-        # owntone links the brewed dependency closure (ffmpeg@7, Avahi,
-        # confuse, curl, json-c, libevent, libgcrypt, libplist, libsodium,
-        # libunistring, libwebsockets, libxml2, protobuf-c, sqlite, zlib).
-        # The builder's internal validator resolves DT_NEEDED only from the
-        # package lib/, LD_LIBRARY_PATH, or fixed system dirs, so export the
-        # brew dependency keg lib dirs for this builder invocation only
-        # (yac/claper precedent). The published standalone host must
-        # provide matching runtime libraries on its loader path.
-        if [ "${PACKAGE}" = "owntone" ]; then
-          owntone_lib_dirs=""
-          for dep in avahi confuse curl ffmpeg@7 json-c libevent libgcrypt libgpg-error libplist libsodium libunistring libwebsockets libxml2 protobuf-c sqlite zlib; do
-            dep_lib_dir="$(brew --prefix "${dep}")/lib"
-            owntone_lib_dirs="${owntone_lib_dirs:+${owntone_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${owntone_lib_dirs}"
-        fi
-        # koito's Go server links brewed libvips.so.42 plus glib/gio/gobject
-        # from the vips Requires closure (CGO/bimg), and the Ubuntu runner
-        # ships neither, so the builder's validator needs those keg lib dirs
-        # on LD_LIBRARY_PATH for this invocation only (claper precedent);
-        # deployed LXC hosts provide libvips42 and its Debian dependencies.
-        if [ "${PACKAGE}" = "koito" ]; then
-          koito_lib_dirs=""
-          for dep in vips glib; do
-            dep_lib_dir="$(brew --prefix "${dep}")/lib"
-            koito_lib_dirs="${koito_lib_dirs:+${koito_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${koito_lib_dirs}"
-        fi
-        # Real (non-dry-run) pass: patchelf RPATH/interp rewrites run and
-        # pkg/build-standalone.sh validates the result itself. The shadow
-        # job re-validates from the uploaded artifacts below.
-        # yac-reader-library bundles no Qt6/poppler/libarchive/mesa
-        # libraries (pkg/packages.json "libraries": []; the standalone
-        # host provides them) and the RUNPATH rewrite drops the
-        # Homebrew entries that located them. The validator resolves
-        # each DT_NEEDED soname only from the package lib/, from
-        # LD_LIBRARY_PATH, or from fixed system directories, and this
-        # job provisions none of those for Qt6 -- so publish validation
-        # would depend on the runner image coincidentally shipping
-        # Qt6 in a system directory. Export the brew-installed dep
-        # keg lib dirs (populated by the ingestion step above) on
-        # LD_LIBRARY_PATH for this builder invocation only: a soname
-        # missing from every searched directory still fails
-        # validation, and other packages' checks are unchanged.
-        # (Transplanted from the publish job by the #212 rebase onto
-        # the #213 yac registration; publish and shadow share this
-        # step, so both get the identical export.)
-        if [ "${PACKAGE}" = "yac-reader-library" ]; then
-          yac_lib_dirs=""
-          for dep in qtbase qt5compat poppler-qt6 mesa libarchive; do
-            dep_lib_dir="$(brew --prefix "${dep}")/lib"
-            yac_lib_dirs="${yac_lib_dirs:+${yac_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${yac_lib_dirs}"
-        fi
-        # mythtv bundles no Qt/MariaDB/codec libraries (pkg/packages.json
-        # "libraries": []): its headless ELFs link the Homebrew dep kegs
-        # (Qt6, Qt SQL driver's libmariadb, libzip, taglib, exiv2,
-        # samplerate, SoundTouch, libudfread, libbluray, gnutls, FFmpeg
-        # codec deps) and the RUNPATH rewrite drops the brew opt paths.
-        # Export the dep keg lib dirs on LD_LIBRARY_PATH for this builder
-        # invocation only, as for yac-reader-library/claper.
-        if [ "${PACKAGE}" = "mythtv" ]; then
-          mythtv_lib_dirs=""
-          for dep in qtbase qt-mariadb mariadb-connector-c exiv2 fontconfig freetype gnutls lame libass libbluray libsamplerate libxml2 libudfread libzip mesa openssl@4 sound-touch taglib vulkan-loader xz zlib-ng-compat aom bzip2 dav1d x264 x265; do
-            dep_lib_dir="$(brew --prefix "${dep}" 2>/dev/null || true)/lib"
-            [ -d "${dep_lib_dir}" ] || continue
-            mythtv_lib_dirs="${mythtv_lib_dirs:+${mythtv_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${mythtv_lib_dirs}"
-        fi
-        # claper's bundled ERTS links brewed openssl@4/ncurses/
-        # zlib-ng-compat (the crypto NIF needs libcrypto.so.4, beam
-        # needs libncursesw/libz) and the RUNPATH rewrite drops those
-        # Homebrew entries. Ubuntu runners ship OpenSSL 3 system-wide
-        # (libcrypto.so.3, not .so.4), so without the keg dirs the
-        # builder's internal validation fails on crypto.so (yac
-        # precedent: provision the dep keg lib dirs on
-        # LD_LIBRARY_PATH for this builder invocation only).
-        if [ "${PACKAGE}" = "claper" ] || [ "${PACKAGE}" = "plausible" ]; then
-          claper_lib_dirs=""
-          for dep in openssl@4 ncurses zlib-ng-compat; do
-            dep_lib_dir="$(brew --prefix "${dep}")/lib"
-            claper_lib_dirs="${claper_lib_dirs:+${claper_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${claper_lib_dirs}"
-        fi
-        # readur links brewed openssl@3/tesseract/leptonica (libssl.so.3,
-        # libcrypto.so.3, libtesseract.so.5, libleptonica.so.6) and the
-        # RUNPATH rewrite drops those Homebrew entries. The validator resolves
-        # DT_NEEDED sonames only from the package lib/, LD_LIBRARY_PATH or
-        # fixed system dirs, so export the installed dep keg libs for this
-        # builder invocation only (a missing soname still fails validation).
-        if [ "${PACKAGE}" = "readur" ]; then
-          readur_lib_dirs=""
-          for dep in openssl@3 tesseract leptonica; do
-            dep_lib_dir="$(brew --prefix "${dep}")/lib"
-            readur_lib_dirs="${readur_lib_dirs:+${readur_lib_dirs}:}${dep_lib_dir}"
-          done
-          export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${readur_lib_dirs}"
-        fi
+
         bash pkg/build-standalone.sh \
           --package "${PACKAGE}" --version "${VERSION}" \
           --input-dir "${prefix}" --out-dir "${RUNNER_TEMP}/standalone-out" \

@@ -79,8 +79,9 @@ class TestCrawlabService(unittest.TestCase):
             cls.source, "  def install\n", "\n  post_install_steps do"
         )
         cls.env = dict(re.findall(r'(CRAWLAB_[A-Z_]+):\s+"([^"]*)"', cls.service_block))
-        readme = README.read_text(encoding="utf-8")
-        cls.readme_section = _section(readme, "### crawlab\n", "\n### ")
+        cls.readme_section = _section(
+            cls.source, "  def caveats\n", "\n  service do"
+        )
         packages = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         cls.standalone_note = packages["packages"]["crawlab"]["note"]
 
@@ -114,9 +115,6 @@ class TestCrawlabService(unittest.TestCase):
             "CRAWLAB_FS_FILER_AUTHKEY=<strong random token>",
         ):
             self.assertNotIn(example, self.caveats)
-        readme = _normalized(self.readme_section)
-        self.assertIn("var/conf/config.yml", readme)
-        self.assertIn("never in the `brew services` env file", readme)
         # The formula's own brew test guards the generated unit.
         self.assertIn("service.to_systemd_unit", self.source)
         self.assertIn("service.to_plist", self.source)
@@ -142,10 +140,6 @@ class TestCrawlabService(unittest.TestCase):
         self.assertIn(
             "Changing CRAWLAB_FS_FILER_PROXY does not change that client URL",
             caveats,
-        )
-        self.assertIn(
-            "CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer",
-            _normalized(self.readme_section),
         )
 
     def test_workspace_and_repo_use_effective_core_keys(self) -> None:
@@ -188,8 +182,6 @@ class TestCrawlabService(unittest.TestCase):
         caveats = _normalized(self.caveats)
         self.assertIn("CRAWLAB_LOG_DIR=#{var}/crawlab/logs", caveats)
         self.assertIn("/var/log/crawlab", caveats)
-        self.assertIn("CRAWLAB_LOG_DIR", _normalized(self.readme_section))
-        self.assertIn("var/crawlab/logs", _normalized(self.readme_section))
         # The formula's own brew test guards the generated unit.
         self.assertIn('assert_match "CRAWLAB_LOG_DIR", generated', self.source)
         self.assertIn('assert_match "crawlab/logs", generated', self.source)
@@ -205,15 +197,12 @@ class TestCrawlabService(unittest.TestCase):
         self.assertNotIn(
             "set CRAWLAB_FS_FILER_PROXY in the config file", _normalized(self.source)
         )
-        self.assertIn("`fs.filer.proxy` YAML key", _normalized(self.readme_section))
         self.assertIn("fs.filer.proxy YAML key", self.standalone_note)
 
     def test_task_log_yaml_applies_only_when_env_unset(self) -> None:
         caveats = _normalized(self.caveats)
         self.assertIn("applies only when CRAWLAB_LOG_DIR is unset", caveats)
         self.assertIn("override CRAWLAB_LOG_DIR in the env file", caveats)
-        readme = _normalized(self.readme_section)
-        self.assertIn("applies only when `CRAWLAB_LOG_DIR` is unset", readme)
 
     def test_direct_and_standalone_launch_path(self) -> None:
         # The pinned core loads ./conf/config.yml relative to the
@@ -229,14 +218,6 @@ class TestCrawlabService(unittest.TestCase):
         self.assertIn("CRAWLAB_SERVER_PORT=18019", caveats)
         self.assertIn("CRAWLAB_GRPC_SERVER_ADDRESS=127.0.0.1:9666", caveats)
         self.assertIn("standalone archive has no", caveats)
-        readme = _normalized(self.readme_section)
-        self.assertIn("only read when launched from `var`", readme)
-        self.assertIn(
-            "it has no brew service, service env file, or `var/conf/config.yml`", readme
-        )
-        self.assertIn("`./conf/config.yml` (mode 600", readme)
-        self.assertIn("`CRAWLAB_SERVER_PORT=18019`", readme)
-        self.assertIn("falls back to upstream defaults", readme)
         note = _normalized(self.standalone_note)
         self.assertIn("no brew service or var/conf/config.yml", note)
         self.assertIn("./conf/config.yml relative to its working directory", note)

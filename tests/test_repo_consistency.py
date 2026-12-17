@@ -394,27 +394,26 @@ class TestRepoConsistency(unittest.TestCase):
         self.assertEqual(npm_hardening_gaps(hardened), [])
 
     def test_standalone_packages_are_publishable_choices(self) -> None:
-        # Every package registered in pkg/packages.json must be selectable
-        # from the standalone workflow's workflow_dispatch choices, or it can
-        # never be published via dispatch. Packages absent from
-        # packages.json (e.g. kanidm, by design) are not demanded here, and
-        # choices may list upcoming packages ahead of their registry entry.
-        packages = json.loads(
-            (REPO_ROOT / "pkg" / "packages.json").read_text(encoding="utf-8")
-        )["packages"]
+        # workflow_dispatch takes a free-form package string (single name,
+        # comma-separated list, or 'missing') so every registered package is
+        # selectable without a GitHub 100-choice input limit.
         workflow = load_workflow("build-standalone.yml")
         # PyYAML (YAML 1.1) parses the `on:` key as boolean True.
         triggers = workflow.get(True) or workflow.get("on")
-        options = triggers["workflow_dispatch"]["inputs"]["package"]["options"]
-        self.assertIsInstance(options, list)
-        missing = sorted(set(packages) - set(options))
-        self.assertEqual(
-            missing,
-            [],
-            "pkg/packages.json packages missing from workflow_dispatch package "
-            "options in .github/workflows/build-standalone.yml; add each "
-            "registered package there so it can be published",
-        )
+        dispatch_inputs = triggers["workflow_dispatch"]["inputs"]
+        packages_input = dispatch_inputs["packages"]
+        self.assertEqual(packages_input["type"], "string")
+        self.assertTrue(packages_input.get("required"))
+        self.assertNotIn("options", packages_input)
+        registry = json.loads(
+            (REPO_ROOT / "pkg" / "packages.json").read_text(encoding="utf-8")
+        )["packages"]
+        self.assertNotIn("kanidm", registry)
+        workflow_text = (
+            REPO_ROOT / ".github" / "workflows" / "build-standalone.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("pkg/packages.json", workflow_text)
+        self.assertIn("Package(s) to build", workflow_text)
 
     def test_toolchain_versions_match_dockerfiles_and_runtime_formulae(self) -> None:
         rocm_pin = self.pins["rocm"]["pinned_version"]

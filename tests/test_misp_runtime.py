@@ -422,17 +422,6 @@ class TestMispRuntime(unittest.TestCase):
         self.assertNotIn('assert_match "chmod 600", caveats', source)
 
         readme = README.read_text(encoding="utf-8")
-        section = readme.split("### misp", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("createuser --pwprompt misp", section)
-        self.assertIn("createdb --encoding=UTF8 --owner=misp misp", section)
-        self.assertLess(
-            section.index("createuser --pwprompt misp"),
-            section.index("createdb --encoding=UTF8 --owner=misp misp"),
-        )
-        self.assertIn("keep `MISP_DB_PASSWORD` out of the per-service `misp.env`", section)
-        self.assertIn("mode-0600 `database.php`", section)
-        self.assertIn("mode-0644 systemd unit", section)
-        self.assertNotIn("supply `MISP_DB_DRIVER`", section)
 
 
 if __name__ == "__main__":

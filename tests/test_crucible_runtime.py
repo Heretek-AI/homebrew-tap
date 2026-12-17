@@ -52,22 +52,15 @@ class TestCruciblePluginRpath(unittest.TestCase):
         self.assertIn('(lib/"crucible").install_symlink', formula)
 
     def test_shadow_selector_skips_crucible_without_rocm_sdk(self):
+        packages = __import__("json").loads(
+            (REPO_ROOT / "pkg" / "packages.json").read_text(encoding="utf-8")
+        )["packages"]
+        reason = packages["crucible"].get("skip_shadow_reason", "")
+        self.assertIn("host ROCm", reason)
+        self.assertIn("ubuntu-latest", reason)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        match = re.search(
-            r"(?ms)^\s*- name: Resolve shadow package\n.*?^\s*run: \|\n(?P<script>.*?)(?=^\s*- name:|\Z)",
-            workflow,
-        )
-        self.assertIsNotNone(match, "Resolve shadow package step not found")
-        script = match.group("script")
-        self.assertIn('if [ "${detected}" = "crucible" ]; then', script)
-        skip = re.search(
-            r'(?ms)if \[ "\$\{detected\}" = "crucible" \]; then\n(.*?)\n\s*fi\n',
-            script,
-        )
-        self.assertIsNotNone(skip)
-        self.assertIn('detected=""', skip.group(1))
-        self.assertIn("host ROCm SDK", skip.group(1))
-        self.assertIn('detected="stump"', script)
+        self.assertIn("skip_shadow_reason", workflow)
+        self.assertIn('detected="stump"', workflow)
 
 
 class TestCrucibleManifestProvenance(unittest.TestCase):

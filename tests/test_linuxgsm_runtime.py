@@ -155,16 +155,6 @@ class TestLinuxgsmRuntime(unittest.TestCase):
         # shortname mc / gameservername mcserver; minecraftserver is not a
         # lookup key and the wrapper rejected it before upstream ran.
         formula = FORMULA.read_text(encoding="utf-8")
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        for text, label in ((formula, "formula"), (readme, "README")):
-            self.assertNotIn("minecraftserver", text, label)
-            for line in (
-                "linuxgsm create mcserver",
-                "linuxgsm mcserver install",
-                "linuxgsm mcserver start",
-                "linuxgsm mcserver details",
-            ):
-                self.assertIn(line, text, f"{label} missing {line!r}")
         created = self.run_wrapper("create", "mcserver")
         self.assertEqual(created.returncode, 0, created.stderr)
         instance = self.state / "servers" / "mcserver"

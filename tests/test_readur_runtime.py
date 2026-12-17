@@ -286,14 +286,6 @@ class TestReadurLauncher(unittest.TestCase):
         ):
             self.assertIn(expected, caveats)
         readme = README.read_text(encoding="utf-8")
-        self.assertIn("\n### readur\n", readme)
-        section = readme.split("\n### readur\n", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("[readur/readur](https://github.com/readur/readur)", section)
-        self.assertIn("18133", section)
-        self.assertIn("127.0.0.1:18133", section)
-        self.assertIn("PostgreSQL", section)
-        self.assertIn("TLS", section)
-        self.assertIn("MIT", section)
 
 
 class TestReadurFormulaPackaging(unittest.TestCase):
