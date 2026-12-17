@@ -9240,7 +9240,60 @@ class TestPackagesJson(unittest.TestCase):
                 if pkg == "tryton":
                     self.assertIn('if [[ -n "$TRYTOND_LIBPQ_LIB" ]]', relocated)
 
+    def test_new_relocators_preserve_relative_links_in_internal_libexec_symlink(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            prefix = root / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "share" / "libexec").mkdir(parents=True)
+            (prefix / "share" / "site").mkdir()
+            (prefix / "share" / "site" / "marker").write_text(
+                "ok\n", encoding="utf-8"
+            )
+            launcher = prefix / "share" / "libexec" / "gamehub-backlog"
+            launcher.write_text(
+                '#!/bin/bash\nGAMEHUB_BACKLOG_ENV_FILE_DEFAULT="/opt/brew/var/x.env"\n',
+                encoding="utf-8",
+            )
+            launcher.chmod(0o755)
+            (prefix / "share" / "libexec" / "site").symlink_to("../site")
+            (prefix / "libexec").symlink_to("share/libexec")
+            (prefix / "bin" / "gamehub-backlog").symlink_to(
+                "../libexec/gamehub-backlog"
+            )
+            out = root / "out"
+            out.mkdir()
+            result = run([
+                "bash", str(BUILD), "--package", "gamehub-backlog",
+                "--version", "0.0.0", "--input-dir", str(prefix),
+                "--out-dir", str(out), "--dry-run", "--script-only",
+            ])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            raw = subprocess.check_output(
+                ["zstd", "-dc", str(next(out.glob("*.tar.zst")))]
+            )
+            with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+                names = {m.name.lstrip("./") for m in archive.getmembers()}
+                self.assertIn("share/site/marker", names)
+                site = next(
+                    m for m in archive.getmembers()
+                    if m.name.endswith("share/libexec/site")
+                )
+                self.assertEqual(site.linkname, "../site")
+            extracted = root / "extracted"
+            extracted.mkdir()
+            subprocess.run(
+                ["tar", "--zstd", "-xf", str(next(out.glob("*.tar.zst"))),
+                 "-C", str(extracted)],
+                check=True,
+            )
+            self.assertTrue((extracted / "libexec" / "site" / "marker").is_file())
+
     def test_new_relocators_reject_symlinked_libexec(self):
+        if not ZSTD:
+            self.skipTest("needs zstd")
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             external = root / "external"
