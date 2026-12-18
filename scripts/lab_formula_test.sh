@@ -48,7 +48,7 @@ echo "=== brew audit --strict ${FORMULA} ==="
 brew audit --strict "heretek-ai/tap/${FORMULA}"
 
 echo "=== brew install --build-from-source ${FORMULA} ==="
-brew install --build-from-source "heretek-ai/tap/${FORMULA}" || brew install "heretek-ai/tap/${FORMULA}"
+brew install --build-from-source "heretek-ai/tap/${FORMULA}"
 
 echo "=== brew test ${FORMULA} ==="
 brew test "heretek-ai/tap/${FORMULA}"

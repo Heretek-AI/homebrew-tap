@@ -65,10 +65,9 @@ jobs:
     steps:
       - name: Resolve and validate formulae
         id: plan
-        uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const core = require('@actions/core');
             const { owner, repo } = context.repo;
             const MAX_TARGETS = 10;
             const { data: repoInfo } = await github.rest.repos.get({ owner, repo });
@@ -406,7 +405,7 @@ jobs:
           path: artifacts
 
       - name: Publish sticky comment and check
-        uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PLAN_JSON: ${{ needs.gate.outputs.plan }}
           TEST_RESULT: ${{ needs.lab-test.result }}
@@ -414,7 +413,6 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
         with:
           script: |
-            const core = require('@actions/core');
             const fs = require('fs');
             const { owner, repo } = context.repo;
             const MARK = '<!-- heretek-lab-tap-e2e -->';
