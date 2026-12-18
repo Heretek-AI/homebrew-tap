@@ -444,7 +444,7 @@ jobs:
                 .filter((n) => n.startsWith(prefix))
                 .map((n) => ({ name: n, attempt: parseInt(n.slice(prefix.length), 10) || 0 }))
                 .sort((a, b) => b.attempt - a.attempt);
-              return matches.length ? `artifacts/${matches[0].name}` : null;
+              return matches.length ? { path: `artifacts/${matches[0].name}`, attempt: matches[0].attempt } : null;
             }
             const plan = JSON.parse(process.env.PLAN_JSON || '{}');
             const testResult = process.env.TEST_RESULT || 'skipped';
@@ -472,25 +472,26 @@ jobs:
               lines.push('| --- | --- | --- |');
               for (const entry of plan.entries) {
                 let result = null;
-                const resultFile = findLatestArtifact(`result-${entry.formula}`);
-                try { result = JSON.parse(fs.readFileSync(`${resultFile}`, 'utf8')); } catch (err) { result = null; }
+                const resultArtifact = findLatestArtifact(`result-${entry.formula}`);
+                try { result = JSON.parse(fs.readFileSync(`${resultArtifact?.path}`, 'utf8')); } catch (err) { result = null; }
                 let status = result?.status || 'failed';
                 if (!result && testResult !== 'success') status = 'failed';
                 if (!result && testResult === 'success') status = 'missing';
                 const timing = result?.duration_seconds ? `${result.duration_seconds}s` : '-';
                 lines.push(`| \`${entry.formula_path}\` | ${status} | ${timing} |`);
-                results.push({ entry, result, status });
+                results.push({ entry, result, status, resultAttempt: resultArtifact?.attempt ?? null });
               }
               lines.push('');
               const failed = results.filter((r) => r.status !== 'passed');
               if (failed.length) {
                 lines.push('### Failure logs');
-                for (const { entry, status } of failed) {
+                for (const { entry, status, resultAttempt } of failed) {
                   lines.push(`<details><summary>${entry.formula_path} (${status})</summary>`);
                   lines.push('');
                   lines.push('```');
                   try {
-                    const log = fs.readFileSync(`${findLatestArtifact(`log-${entry.formula}`)}`, 'utf8');
+                    if (resultAttempt === null) throw new Error('no attempt');
+                    const log = fs.readFileSync(`artifacts/log-${entry.formula}-${process.env.RUN_ID}-${resultAttempt}.txt`, 'utf8');
                     const tail = log.slice(-4000).replace(/```/g, '~~~');
                     lines.push(tail || '(no log captured)');
                   } catch (err) {
