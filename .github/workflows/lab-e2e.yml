@@ -24,6 +24,7 @@ on:
       - "pkg/**"
       - "scripts/**"
       - ".github/workflows/lab-e2e.yml"
+      - ".github/workflows/lab-test-worker.yml"
   issue_comment: # zizmor: ignore[dangerous-triggers] /testtap is gated on write permission; gate never checks out PR code; test job is read-only on the disposable lab VM
     types: [created]
   issues:
@@ -216,7 +217,8 @@ jobs:
                   f.status !== 'removed' && (
                     f.filename.startsWith('pkg/') ||
                     f.filename.startsWith('scripts/') ||
-                    f.filename === '.github/workflows/lab-e2e.yml'
+                    f.filename === '.github/workflows/lab-e2e.yml' ||
+                    f.filename === '.github/workflows/lab-test-worker.yml'
                   ));
                 if (!infraChanged) return finish('no formula targets changed');
                 formulae = ['stump'];
