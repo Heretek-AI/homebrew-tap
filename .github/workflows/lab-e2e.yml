@@ -92,8 +92,7 @@ jobs:
             function finish(skipReason) {
               if (skipReason) core.info(`skip: ${skipReason}`);
               const hasTargets = matrixInclude.length > 0;
-              const hasReport = !!(hasTargets || plan.errors.length || plan.report) &&
-                (plan.comment_on > 0 || !!plan.check_sha);
+              const hasReport = !!(hasTargets || plan.errors.length || plan.report);
               core.setOutput('has_targets', hasTargets ? 'true' : 'false');
               core.setOutput('has_report', hasReport ? 'true' : 'false');
               core.setOutput('matrix', JSON.stringify({ include: matrixInclude }));
@@ -207,6 +206,8 @@ jobs:
                 plan.notes.push('fork PRs are not executed on the lab runner; push a branch in this repository or ask a maintainer to retest from a same-repo branch');
                 return finish('fork PR');
               }
+              const { data: livePr } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+              if (livePr.head.sha !== pr.head.sha) return finish('PR head moved; newer event will handle it');
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 owner, repo, pull_number: pr.number, per_page: 100,
               });
@@ -263,11 +264,20 @@ jobs:
                 plan.pr_number = pr.number;
                 plan.check_sha = targetSha;
                 plan.head_sha = targetSha;
+                if (parsed.pinnedSha && parsed.pinnedSha !== pr.head.sha && !parsed.formulae.length && !parsed.errors.length) {
+                  plan.errors.push('explicit formulae are required when pinning a SHA that is not the current PR head');
+                  return finish();
+                }
                 let formulae = parsed.formulae;
                 if (!formulae.length && !parsed.errors.length) {
                   const files = await github.paginate(github.rest.pulls.listFiles, {
                     owner, repo, pull_number: pr.number, per_page: 100,
                   });
+                  const { data: afterPr } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+                  if (afterPr.head.sha !== pr.head.sha) {
+                    plan.errors.push('PR head moved while planning; rerun /testtap');
+                    return finish();
+                  }
                   formulae = await changedFormulae(files);
                   if (!formulae.length) plan.errors.push('PR changes no Formula/*.rb; pass a formula name');
                 }
@@ -325,6 +335,14 @@ jobs:
               if (!parsed.formulae.length && !parsed.errors.length) {
                 plan.errors.push('No formula resolved from this issue. Comment `/testtap <formula>` to run it.');
                 return finish();
+              }
+              if (parsed.pinnedSha) {
+                try {
+                  await github.rest.repos.getCommit({ owner, repo, ref: parsed.pinnedSha });
+                } catch (err) {
+                  plan.errors.push(`unknown commit ${parsed.pinnedSha}`);
+                  return finish();
+                }
               }
               const targetSha = parsed.pinnedSha || await getDefaultSha();
               plan.head_sha = targetSha;
@@ -410,12 +428,22 @@ jobs:
           PLAN_JSON: ${{ needs.gate.outputs.plan }}
           TEST_RESULT: ${{ needs.lab-test.result }}
           RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
         with:
           script: |
             const fs = require('fs');
             const { owner, repo } = context.repo;
             const MARK = '<!-- heretek-lab-tap-e2e -->';
+            function findArtifactDir(prefix) {
+              let names = [];
+              try {
+                names = fs.readdirSync('artifacts', { withFileTypes: true })
+                  .filter((d) => d.isDirectory() && d.name.startsWith(prefix))
+                  .map((d) => d.name);
+              } catch (err) { return null; }
+              if (!names.length) return null;
+              names.sort((a, b) => (parseInt(b.slice(prefix.length), 10) || 0) - (parseInt(a.slice(prefix.length), 10) || 0));
+              return `artifacts/${names[0]}`;
+            }
             const plan = JSON.parse(process.env.PLAN_JSON || '{}');
             const testResult = process.env.TEST_RESULT || 'skipped';
             const lines = [MARK, '## Heretek lab Tap E2E', ''];
@@ -442,7 +470,7 @@ jobs:
               lines.push('| --- | --- | --- |');
               for (const entry of plan.entries) {
                 let result = null;
-                const artDir = `artifacts/lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-${process.env.RUN_ATTEMPT}`;
+                const artDir = findArtifactDir(`lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-`);
                 try { result = JSON.parse(fs.readFileSync(`${artDir}/result.json`, 'utf8')); } catch (err) { result = null; }
                 let status = result?.status || 'failed';
                 if (!result && testResult !== 'success') status = 'failed';
@@ -460,7 +488,7 @@ jobs:
                   lines.push('');
                   lines.push('```');
                   try {
-                    const log = fs.readFileSync(`artifacts/lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-${process.env.RUN_ATTEMPT}/log.txt`, 'utf8');
+                    const log = fs.readFileSync(`${findArtifactDir(`lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-`)}/log.txt`, 'utf8');
                     const tail = log.slice(-4000).replace(/```/g, '~~~');
                     lines.push(tail || '(no log captured)');
                   } catch (err) {
@@ -504,4 +532,7 @@ jobs:
               } catch (err) {
                 core.warning(`could not create check run: ${err.message}`);
               }
+            }
+            if ((!plan.comment_on || plan.comment_on <= 0) && !plan.check_sha && process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${body}\n`);
             }
