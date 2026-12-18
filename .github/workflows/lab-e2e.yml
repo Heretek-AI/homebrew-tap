@@ -17,14 +17,14 @@ name: Heretek lab Tap E2E
 # with `contents: read` only and never receives secrets.
 
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] gate only reads metadata (no PR checkout/execution); test job runs with contents:read on the disposable isolated lab VM; report job renders artifacts as data only
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - "Formula/**"
       - "pkg/**"
       - "scripts/**"
       - ".github/workflows/lab-e2e.yml"
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] /testtap is gated on write permission; gate never checks out PR code; test job is read-only on the disposable lab VM
     types: [created]
   issues:
     types: [labeled]
