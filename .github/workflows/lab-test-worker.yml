@@ -1,0 +1,88 @@
+name: Heretek lab Tap E2E worker
+
+# Reusable worker invoked by the trusted gate/report workflow. It runs on the
+# disposable lab VM with contents:read only and no secrets; the caller never
+# checks out PR code itself.
+
+on:
+  workflow_call:
+    inputs:
+      formula:
+        required: true
+        type: string
+      formula_path:
+        required: true
+        type: string
+      sha:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  test:
+    name: Run (${{ inputs.formula }})
+    runs-on: [self-hosted, lab]
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Check out target commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: target
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run formula test in disposable Homebrew container
+        env:
+          FORMULA: ${{ inputs.formula }}
+          FORMULA_PATH: ${{ inputs.formula_path }}
+          BREW_IMAGE: ghcr.io/homebrew/brew@sha256:391ef9247c62e4b7704bdff95953e2065604ca984e2ad7c451c265eee0ba8f7a
+        run: |
+          set -uo pipefail
+          mkdir -p "artifacts/${FORMULA}"
+          LOG="artifacts/${FORMULA}/log.txt"
+          RESULT="artifacts/${FORMULA}/result.json"
+          START="$(date +%s)"
+          cleanup() {
+            local rc=$?
+            local duration=$(( $(date +%s) - START ))
+            local status=failed
+            [ "${rc}" -eq 0 ] && status=passed
+            jq -n --arg formula "${FORMULA}" --arg formula_path "${FORMULA_PATH}" \
+              --arg status "${status}" --argjson exit_code "${rc}" --argjson duration_seconds "${duration}" \
+              '{formula:$formula,formula_path:$formula_path,status:$status,exit_code:$exit_code,duration_seconds:$duration_seconds}' \
+              >"${RESULT}" || true
+            exit "${rc}"
+          }
+          trap cleanup EXIT
+
+          echo "[lab] formula=${FORMULA} path=${FORMULA_PATH}"
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error::Docker is not available on the lab runner" | tee -a "${LOG}"
+            exit 1
+          fi
+
+          set +e
+          docker run --rm --memory=4g --memory-swap=4g --cpus=2 --pids-limit=4096 \
+            --workdir /work \
+            -v "${PWD}/target:/work:ro" \
+            -e "FORMULA=${FORMULA}" -e "FORMULA_PATH=${FORMULA_PATH}" \
+            "${BREW_IMAGE}" \
+            bash /work/scripts/lab_formula_test.sh 2>&1 | tee -a "${LOG}"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "${rc}" -ne 0 ]; then
+            exit "${rc}"
+          fi
+
+      - name: Upload lab artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-tap-e2e-${{ inputs.formula }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/${{ inputs.formula }}
+          if-no-files-found: warn
+          retention-days: 7
