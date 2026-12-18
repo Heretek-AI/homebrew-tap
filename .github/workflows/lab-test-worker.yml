@@ -35,7 +35,7 @@ jobs:
           [[ "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid target SHA"; exit 1; }
           rm -rf target
           mkdir -p target
-          curl -fsSL --retry 3 "https://codeload.github.com/Heretek-AI/homebrew-tap/tar.gz/${TARGET_SHA}" \
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 "https://codeload.github.com/Heretek-AI/homebrew-tap/tar.gz/${TARGET_SHA}" \
             | tar -xz --strip-components=1 -C target
 
       - name: Run formula test in disposable Homebrew container
