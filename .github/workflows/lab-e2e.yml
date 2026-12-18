@@ -1,0 +1,552 @@
+name: Heretek lab Tap E2E
+
+# Issue/PR-driven Linux Homebrew formula tests on the isolated lab runner
+# (VM 140 on evileye, NAT-only vmbr2, snapshot-reset per job). macOS bottle and
+# portability coverage stays on GitHub-hosted macos-26 runners in the existing
+# workflows.
+#
+# Triggers:
+#   - PR changes under Formula/, pkg/, scripts/ or this workflow
+#   - maintainer `/testtap <formula>...` comment on an issue or PR
+#   - maintainer `test:ready` label on an issue (explicit /testtap line or
+#     Formula/<name>.rb reference in the issue body)
+#   - workflow_dispatch for bulk runs
+#
+# Security model: the gate/report jobs run on GitHub-hosted runners with a
+# write token; the test job runs untrusted PR code on the disposable lab VM
+# with `contents: read` only and never receives secrets.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - "Formula/**"
+      - "pkg/**"
+      - "scripts/**"
+      - ".github/workflows/lab-e2e.yml"
+  issue_comment:
+    types: [created]
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      formulae:
+        description: "Space/comma-separated formula names or Formula/<name>.rb paths"
+        required: true
+        type: string
+      ref:
+        description: "Git ref or full SHA to test (default: main)"
+        required: false
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: heretek-lab-tap-e2e-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Plan lab Tap E2E
+    if: github.repository == 'Heretek-AI/homebrew-tap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      has_targets: ${{ steps.plan.outputs.has_targets }}
+      has_report: ${{ steps.plan.outputs.has_report }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - name: Resolve and validate formulae
+        id: plan
+        uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
+        with:
+          script: |
+            const core = require('@actions/core');
+            const { owner, repo } = context.repo;
+            const MAX_TARGETS = 10;
+            const { data: repoInfo } = await github.rest.repos.get({ owner, repo });
+            const defaultBranch = repoInfo.default_branch;
+
+            const plan = {
+              trigger: context.eventName,
+              requester: context.payload.sender?.login || context.payload.comment?.user?.login || '',
+              entries: [],
+              waived: [],
+              notes: [],
+              errors: [],
+              comment_on: 0,
+              pr_number: 0,
+              issue_number: 0,
+              check_sha: '',
+              head_sha: '',
+            };
+            let matrixInclude = [];
+
+            function finish(skipReason) {
+              if (skipReason) core.info(`skip: ${skipReason}`);
+              const hasTargets = matrixInclude.length > 0;
+              const hasReport = !!(hasTargets || plan.errors.length) &&
+                (plan.comment_on > 0 || !!plan.check_sha);
+              core.setOutput('has_targets', hasTargets ? 'true' : 'false');
+              core.setOutput('has_report', hasReport ? 'true' : 'false');
+              core.setOutput('matrix', JSON.stringify({ include: matrixInclude }));
+              core.setOutput('plan', JSON.stringify(plan));
+              if (plan.errors.length && !plan.comment_on) {
+                core.setFailed(plan.errors.join('; '));
+              }
+            }
+
+            async function canWrite(login) {
+              if (!login) return false;
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner, repo, username: login,
+                });
+                return ['admin', 'maintain', 'write'].includes(data.permission);
+              } catch (err) {
+                if (err.status === 404) return false;
+                throw err;
+              }
+            }
+
+            async function fileExists(repoFullName, path, ref) {
+              const [o, r] = repoFullName.split('/');
+              try {
+                await github.rest.repos.getContent({ owner: o, repo: r, path, ref });
+                return true;
+              } catch (err) {
+                if (err.status === 404) return false;
+                throw err;
+              }
+            }
+
+            async function getDefaultSha() {
+              const { data } = await github.rest.git.getRef({
+                owner, repo, ref: `heads/${defaultBranch}`,
+              });
+              return data.object.sha;
+            }
+
+            function parseArgs(raw) {
+              const formulae = [];
+              const errors = [];
+              let pinnedSha = '';
+              for (const token of (raw || '').split(/[\s,]+/).filter(Boolean)) {
+                if (/^[0-9a-f]{40}$/.test(token)) { pinnedSha = token; continue; }
+                let name;
+                const pathMatch = token.match(/^Formula\/([a-z0-9][a-z0-9._-]*)\.rb$/);
+                if (pathMatch) name = pathMatch[1];
+                else if (/^[a-z0-9][a-z0-9._-]*$/.test(token)) name = token;
+                else { errors.push(`invalid formula name: ${token}`); continue; }
+                if (!formulae.includes(name)) formulae.push(name);
+              }
+              return { formulae, errors, pinnedSha };
+            }
+
+            async function changedFormulae(files) {
+              const formulae = [];
+              for (const file of files) {
+                if (file.status === 'removed') continue;
+                const m = file.filename.match(/^Formula\/([a-z0-9][a-z0-9._-]*)\.rb$/);
+                if (m && !formulae.includes(m[1])) formulae.push(m[1]);
+              }
+              return formulae;
+            }
+
+            async function buildPlan({ repoFullName, refSha, rawFormulae, parsed, formulaeOverride }) {
+              let formulae = formulaeOverride || parsed.formulae;
+              if (parsed.errors.length) {
+                plan.errors.push(...parsed.errors);
+                return;
+              }
+              if (!formulae.length) {
+                plan.errors.push('no formula target resolved; pass formula names like `stump` or `Formula/stump.rb`');
+                return;
+              }
+              formulae = [...new Set(formulae)];
+              const valid = [];
+              for (const name of formulae) {
+                const path = `Formula/${name}.rb`;
+                if (!(await fileExists(repoFullName, path, refSha))) {
+                  plan.errors.push(`${path} not found at ${refSha.slice(0, 12)}`);
+                } else {
+                  valid.push(name);
+                }
+              }
+              if (plan.errors.length) return;
+              if (valid.length > MAX_TARGETS) {
+                plan.notes.push(`formula list truncated to ${MAX_TARGETS} targets (got ${valid.length})`);
+              }
+              for (const name of valid.slice(0, MAX_TARGETS)) {
+                plan.entries.push({ formula: name, formula_path: `Formula/${name}.rb` });
+                matrixInclude.push({
+                  formula: name,
+                  formula_path: `Formula/${name}.rb`,
+                  repo: repoFullName,
+                  sha: refSha,
+                });
+              }
+            }
+
+            if (context.eventName === 'pull_request_target') {
+              const pr = context.payload.pull_request;
+              if (pr.draft) return finish('draft PR');
+              if (!pr.head.repo) return finish('PR head repository is unavailable');
+              plan.pr_number = pr.number;
+              plan.comment_on = pr.number;
+              plan.check_sha = pr.head.sha;
+              plan.head_sha = pr.head.sha;
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner, repo, pull_number: pr.number, per_page: 100,
+              });
+              let formulae = await changedFormulae(files);
+              if (!formulae.length) {
+                const infraChanged = files.some((f) =>
+                  f.status !== 'removed' && (
+                    f.filename.startsWith('pkg/') ||
+                    f.filename.startsWith('scripts/') ||
+                    f.filename === '.github/workflows/lab-e2e.yml'
+                  ));
+                if (!infraChanged) return finish('no formula targets changed');
+                formulae = ['stump'];
+                plan.notes.push('build/script-only change: running smoke Formula/stump.rb');
+              }
+              await buildPlan({
+                repoFullName: pr.head.repo.full_name,
+                refSha: pr.head.sha,
+                parsed: { formulae: [], errors: [], pinnedSha: '' },
+                formulaeOverride: formulae,
+              });
+              return finish();
+            }
+
+            if (context.eventName === 'issue_comment') {
+              if (context.payload.action !== 'created') return finish('not a created comment');
+              const issue = context.payload.issue;
+              const comment = context.payload.comment;
+              const firstLine = String(comment.body || '').split(/\r?\n/)[0].trim();
+              const match = firstLine.match(/^\/testtap(?:\s+(.*))?$/);
+              if (!match) return finish('not a /testtap command');
+              if (!(await canWrite(comment.user?.login))) return finish('requestor lacks write permission');
+              plan.requester = comment.user.login;
+              plan.issue_number = issue.number;
+              plan.comment_on = issue.number;
+              const parsed = parseArgs((match[1] || '').trim());
+
+              if (issue.pull_request) {
+                const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: issue.number });
+                if (!pr.head.repo) {
+                  plan.errors.push('PR head repository is unavailable');
+                  return finish();
+                }
+                const targetSha = parsed.pinnedSha || pr.head.sha;
+                plan.pr_number = pr.number;
+                plan.check_sha = targetSha;
+                plan.head_sha = targetSha;
+                let formulae = parsed.formulae;
+                if (!formulae.length && !parsed.errors.length) {
+                  const files = await github.paginate(github.rest.pulls.listFiles, {
+                    owner, repo, pull_number: pr.number, per_page: 100,
+                  });
+                  formulae = await changedFormulae(files);
+                  if (!formulae.length) plan.errors.push('PR changes no Formula/*.rb; pass a formula name');
+                }
+                await buildPlan({
+                  repoFullName: pr.head.repo.full_name,
+                  refSha: targetSha,
+                  parsed,
+                  formulaeOverride: formulae,
+                });
+                return finish();
+              }
+
+              if (parsed.pinnedSha) {
+                try {
+                  await github.rest.repos.getCommit({ owner, repo, ref: parsed.pinnedSha });
+                } catch (err) {
+                  plan.errors.push(`unknown commit ${parsed.pinnedSha}`);
+                  return finish();
+                }
+              }
+              const targetSha = parsed.pinnedSha || await getDefaultSha();
+              plan.head_sha = targetSha;
+              await buildPlan({
+                repoFullName: `${owner}/${repo}`,
+                refSha: targetSha,
+                parsed,
+              });
+              return finish();
+            }
+
+            if (context.eventName === 'issues' && context.payload.action === 'labeled') {
+              if (context.payload.label?.name !== 'test:ready') return finish('not the test:ready label');
+              const issue = context.payload.issue;
+              if (issue.pull_request) return finish('label on a pull request');
+              const sender = context.payload.sender || {};
+              if (sender.type !== 'Bot' && !(await canWrite(sender.login))) {
+                return finish('label applied without write permission');
+              }
+              plan.requester = sender.login || 'unknown';
+              plan.issue_number = issue.number;
+              plan.comment_on = issue.number;
+              const body = issue.body || '';
+              const parsed = { formulae: [], errors: [], pinnedSha: '' };
+              const cmdMatch = body.match(/(?:^|\n)\s*\/testtap\s+([^\n]+)/);
+              if (cmdMatch) {
+                const fromCmd = parseArgs(cmdMatch[1]);
+                parsed.formulae.push(...fromCmd.formulae);
+                parsed.errors.push(...fromCmd.errors);
+                parsed.pinnedSha = fromCmd.pinnedSha;
+              } else {
+                for (const m of body.matchAll(/\bFormula\/([a-z0-9][a-z0-9._-]*)\.rb\b/g)) {
+                  if (!parsed.formulae.includes(m[1])) parsed.formulae.push(m[1]);
+                }
+              }
+              if (!parsed.formulae.length && !parsed.errors.length) {
+                plan.errors.push('No formula resolved from this issue. Comment `/testtap <formula>` to run it.');
+                return finish();
+              }
+              const targetSha = parsed.pinnedSha || await getDefaultSha();
+              plan.head_sha = targetSha;
+              await buildPlan({
+                repoFullName: `${owner}/${repo}`,
+                refSha: targetSha,
+                parsed,
+              });
+              return finish();
+            }
+
+            if (context.eventName === 'workflow_dispatch') {
+              plan.trigger = 'workflow_dispatch';
+              plan.requester = context.actor;
+              const rawFormulae = (context.payload.inputs?.formulae || '').trim();
+              const rawRef = (context.payload.inputs?.ref || '').trim();
+              const parsed = parseArgs(rawFormulae);
+              if (!rawFormulae) {
+                plan.errors.push('formulae input is required');
+                return finish();
+              }
+              let targetSha;
+              try {
+                if (rawRef) {
+                  const { data: commit } = await github.rest.repos.getCommit({ owner, repo, ref: rawRef });
+                  targetSha = commit.sha;
+                } else {
+                  targetSha = await getDefaultSha();
+                }
+              } catch (err) {
+                plan.errors.push(`cannot resolve ref ${rawRef || defaultBranch}: ${err.message}`);
+                return finish();
+              }
+              plan.head_sha = targetSha;
+              await buildPlan({
+                repoFullName: `${owner}/${repo}`,
+                refSha: targetSha,
+                parsed,
+              });
+              return finish();
+            }
+
+            return finish('unsupported event');
+  lab-test:
+    name: Lab Tap E2E (${{ matrix.formula }})
+    needs: gate
+    if: needs.gate.outputs.has_targets == 'true'
+    runs-on: [self-hosted, lab]
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.gate.outputs.matrix) }}
+    steps:
+      - name: Check out target commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.sha }}
+          path: target
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run formula test in disposable Homebrew container
+        env:
+          FORMULA: ${{ matrix.formula }}
+          FORMULA_PATH: ${{ matrix.formula_path }}
+          BREW_IMAGE: ghcr.io/homebrew/brew@sha256:391ef9247c62e4b7704bdff95953e2065604ca984e2ad7c451c265eee0ba8f7a
+        run: |
+          set -uo pipefail
+          mkdir -p "artifacts/${FORMULA}"
+          LOG="artifacts/${FORMULA}/log.txt"
+          RESULT="artifacts/${FORMULA}/result.json"
+          START="$(date +%s)"
+          cleanup() {
+            local rc=$?
+            local duration=$(( $(date +%s) - START ))
+            local status=failed
+            [ "${rc}" -eq 0 ] && status=passed
+            jq -n --arg formula "${FORMULA}" --arg formula_path "${FORMULA_PATH}" \
+              --arg status "${status}" --argjson exit_code "${rc}" --argjson duration_seconds "${duration}" \
+              '{formula:$formula,formula_path:$formula_path,status:$status,exit_code:$exit_code,duration_seconds:$duration_seconds}' \
+              >"${RESULT}" || true
+            exit "${rc}"
+          }
+          trap cleanup EXIT
+
+          echo "[lab] formula=${FORMULA} path=${FORMULA_PATH}"
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error::Docker is not available on the lab runner" | tee -a "${LOG}"
+            exit 1
+          fi
+
+          set +e
+          docker run --rm --memory=4g --memory-swap=4g --cpus=2 --pids-limit=4096 \
+            --workdir /work \
+            -v "${PWD}/target:/work:ro" \
+            -e "FORMULA=${FORMULA}" -e "FORMULA_PATH=${FORMULA_PATH}" \
+            "${BREW_IMAGE}" \
+            bash /work/scripts/lab_formula_test.sh 2>&1 | tee -a "${LOG}"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "${rc}" -ne 0 ]; then
+            exit "${rc}"
+          fi
+
+      - name: Upload lab artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-tap-e2e-${{ matrix.formula }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/${{ matrix.formula }}
+          if-no-files-found: warn
+          retention-days: 7
+
+  report:
+    name: Report lab Tap E2E
+    needs: [gate, lab-test]
+    if: always() && needs.gate.result == 'success' && needs.gate.outputs.has_report == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Download lab artifacts
+        if: needs.gate.outputs.has_targets == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lab-tap-e2e-*
+          path: artifacts
+
+      - name: Publish sticky comment and check
+        uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
+        env:
+          PLAN_JSON: ${{ needs.gate.outputs.plan }}
+          TEST_RESULT: ${{ needs.lab-test.result }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        with:
+          script: |
+            const core = require('@actions/core');
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const MARK = '<!-- heretek-lab-tap-e2e -->';
+            const plan = JSON.parse(process.env.PLAN_JSON || '{}');
+            const testResult = process.env.TEST_RESULT || 'skipped';
+            const lines = [MARK, '## Heretek lab Tap E2E', ''];
+            if (plan.requester) {
+              lines.push(`Trigger: \`${plan.trigger || 'manual'}\` by @${plan.requester}`);
+            } else {
+              lines.push(`Trigger: \`${plan.trigger || 'manual'}\``);
+            }
+            lines.push('');
+            if (plan.notes?.length) {
+              lines.push('Notes:');
+              for (const note of plan.notes) lines.push(`- ${note}`);
+              lines.push('');
+            }
+            if (plan.errors?.length) {
+              lines.push('**Not run:**');
+              for (const err of plan.errors) lines.push(`- ${err}`);
+              lines.push('');
+            }
+            const results = [];
+            if (plan.entries?.length) {
+              lines.push('### Results');
+              lines.push('| Formula | Result | Time |');
+              lines.push('| --- | --- | --- |');
+              for (const entry of plan.entries) {
+                let result = null;
+                const artDir = `artifacts/lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-${process.env.RUN_ATTEMPT}`;
+                try { result = JSON.parse(fs.readFileSync(`${artDir}/result.json`, 'utf8')); } catch (err) { result = null; }
+                let status = result?.status || 'failed';
+                if (!result && testResult !== 'success') status = 'failed';
+                if (!result && testResult === 'success') status = 'missing';
+                const timing = result?.duration_seconds ? `${result.duration_seconds}s` : '-';
+                lines.push(`| \`${entry.formula_path}\` | ${status} | ${timing} |`);
+                results.push({ entry, result, status });
+              }
+              lines.push('');
+              const failed = results.filter((r) => r.status !== 'passed');
+              if (failed.length) {
+                lines.push('### Failure logs');
+                for (const { entry, status } of failed) {
+                  lines.push(`<details><summary>${entry.formula_path} (${status})</summary>`);
+                  lines.push('');
+                  lines.push('```');
+                  try {
+                    const log = fs.readFileSync(`artifacts/lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-${process.env.RUN_ATTEMPT}/log.txt`, 'utf8');
+                    const tail = log.slice(-4000).replace(/```/g, '~~~');
+                    lines.push(tail || '(no log captured)');
+                  } catch (err) {
+                    lines.push('(no log artifact captured)');
+                  }
+                  lines.push('```');
+                  lines.push('</details>');
+                  lines.push('');
+                }
+              }
+            }
+            const body = lines.join('\n').slice(0, 60000);
+
+            if (plan.comment_on && plan.comment_on > 0) {
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: plan.comment_on, per_page: 100,
+              });
+              const mine = comments.find((c) => c.user?.type === 'Bot' && (c.body || '').includes(MARK));
+              if (mine) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+              } else {
+                await github.rest.issues.createComment({ owner, repo, issue_number: plan.comment_on, body });
+              }
+            }
+
+            let conclusion = 'success';
+            if (plan.errors?.length) conclusion = 'failure';
+            else if (!plan.entries?.length) conclusion = 'neutral';
+            else if (testResult !== 'success' || results.some((r) => r.status !== 'passed')) conclusion = 'failure';
+
+            if (plan.check_sha) {
+              try {
+                await github.rest.checks.create({
+                  owner, repo,
+                  name: 'Heretek lab Tap E2E',
+                  head_sha: plan.check_sha,
+                  status: 'completed',
+                  conclusion,
+                  output: { title: 'Heretek lab Tap E2E', summary: body.slice(0, 60000) },
+                });
+              } catch (err) {
+                core.warning(`could not create check run: ${err.message}`);
+              }
+            }
