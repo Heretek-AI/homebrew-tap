@@ -80,6 +80,7 @@ jobs:
               waived: [],
               notes: [],
               errors: [],
+              report: false,
               comment_on: 0,
               pr_number: 0,
               issue_number: 0,
@@ -91,7 +92,7 @@ jobs:
             function finish(skipReason) {
               if (skipReason) core.info(`skip: ${skipReason}`);
               const hasTargets = matrixInclude.length > 0;
-              const hasReport = !!(hasTargets || plan.errors.length) &&
+              const hasReport = !!(hasTargets || plan.errors.length || plan.report) &&
                 (plan.comment_on > 0 || !!plan.check_sha);
               core.setOutput('has_targets', hasTargets ? 'true' : 'false');
               core.setOutput('has_report', hasReport ? 'true' : 'false');
@@ -188,7 +189,6 @@ jobs:
                 matrixInclude.push({
                   formula: name,
                   formula_path: `Formula/${name}.rb`,
-                  repo: repoFullName,
                   sha: refSha,
                 });
               }
@@ -202,6 +202,11 @@ jobs:
               plan.comment_on = pr.number;
               plan.check_sha = pr.head.sha;
               plan.head_sha = pr.head.sha;
+              if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+                plan.report = true;
+                plan.notes.push('fork PRs are not executed on the lab runner; push a branch in this repository or ask a maintainer to retest from a same-repo branch');
+                return finish('fork PR');
+              }
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 owner, repo, pull_number: pr.number, per_page: 100,
               });
@@ -218,7 +223,7 @@ jobs:
                 plan.notes.push('build/script-only change: running smoke Formula/stump.rb');
               }
               await buildPlan({
-                repoFullName: pr.head.repo.full_name,
+                repoFullName: `${owner}/${repo}`,
                 refSha: pr.head.sha,
                 parsed: { formulae: [], errors: [], pinnedSha: '' },
                 formulaeOverride: formulae,
@@ -245,6 +250,14 @@ jobs:
                   plan.errors.push('PR head repository is unavailable');
                   return finish();
                 }
+                if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+                  plan.pr_number = pr.number;
+                  plan.check_sha = pr.head.sha;
+                  plan.head_sha = pr.head.sha;
+                  plan.report = true;
+                plan.notes.push('fork PRs are not executed on the lab runner; push a branch in this repository or ask a maintainer to retest from a same-repo branch');
+                  return finish();
+                }
                 const targetSha = parsed.pinnedSha || pr.head.sha;
                 plan.pr_number = pr.number;
                 plan.check_sha = targetSha;
@@ -258,7 +271,7 @@ jobs:
                   if (!formulae.length) plan.errors.push('PR changes no Formula/*.rb; pass a formula name');
                 }
                 await buildPlan({
-                  repoFullName: pr.head.repo.full_name,
+                  repoFullName: `${owner}/${repo}`,
                   refSha: targetSha,
                   parsed,
                   formulaeOverride: formulae,
@@ -370,7 +383,6 @@ jobs:
       - name: Check out target commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ matrix.repo }}
           ref: ${{ matrix.sha }}
           path: target
           fetch-depth: 0
