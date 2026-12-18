@@ -211,6 +211,8 @@ jobs:
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 owner, repo, pull_number: pr.number, per_page: 100,
               });
+              const { data: afterPr } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+              if (afterPr.head.sha !== pr.head.sha) return finish('PR head moved while planning; newer event will handle it');
               let formulae = await changedFormulae(files);
               if (!formulae.length) {
                 const infraChanged = files.some((f) =>
@@ -421,6 +423,7 @@ jobs:
         with:
           pattern: lab-tap-e2e-*
           path: artifacts
+          merge-multiple: true
 
       - name: Publish sticky comment and check
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -433,16 +436,15 @@ jobs:
             const fs = require('fs');
             const { owner, repo } = context.repo;
             const MARK = '<!-- heretek-lab-tap-e2e -->';
-            function findArtifactDir(prefix) {
+            function findLatestArtifact(base) {
+              const prefix = `${base}-${process.env.RUN_ID}-`;
               let names = [];
-              try {
-                names = fs.readdirSync('artifacts', { withFileTypes: true })
-                  .filter((d) => d.isDirectory() && d.name.startsWith(prefix))
-                  .map((d) => d.name);
-              } catch (err) { return null; }
-              if (!names.length) return null;
-              names.sort((a, b) => (parseInt(b.slice(prefix.length), 10) || 0) - (parseInt(a.slice(prefix.length), 10) || 0));
-              return `artifacts/${names[0]}`;
+              try { names = fs.readdirSync('artifacts'); } catch (err) { return null; }
+              const matches = names
+                .filter((n) => n.startsWith(prefix))
+                .map((n) => ({ name: n, attempt: parseInt(n.slice(prefix.length), 10) || 0 }))
+                .sort((a, b) => b.attempt - a.attempt);
+              return matches.length ? `artifacts/${matches[0].name}` : null;
             }
             const plan = JSON.parse(process.env.PLAN_JSON || '{}');
             const testResult = process.env.TEST_RESULT || 'skipped';
@@ -470,8 +472,8 @@ jobs:
               lines.push('| --- | --- | --- |');
               for (const entry of plan.entries) {
                 let result = null;
-                const artDir = findArtifactDir(`lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-`);
-                try { result = JSON.parse(fs.readFileSync(`${artDir}/result.json`, 'utf8')); } catch (err) { result = null; }
+                const resultFile = findLatestArtifact(`result-${entry.formula}`);
+                try { result = JSON.parse(fs.readFileSync(`${resultFile}`, 'utf8')); } catch (err) { result = null; }
                 let status = result?.status || 'failed';
                 if (!result && testResult !== 'success') status = 'failed';
                 if (!result && testResult === 'success') status = 'missing';
@@ -488,7 +490,7 @@ jobs:
                   lines.push('');
                   lines.push('```');
                   try {
-                    const log = fs.readFileSync(`${findArtifactDir(`lab-tap-e2e-${entry.formula}-${process.env.RUN_ID}-`)}/log.txt`, 'utf8');
+                    const log = fs.readFileSync(`${findLatestArtifact(`log-${entry.formula}`)}`, 'utf8');
                     const tail = log.slice(-4000).replace(/```/g, '~~~');
                     lines.push(tail || '(no log captured)');
                   } catch (err) {
