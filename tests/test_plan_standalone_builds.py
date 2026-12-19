@@ -10,9 +10,10 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLANNER_PATH = REPO_ROOT / "scripts" / "plan_standalone_builds.py"
@@ -334,40 +335,79 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
         )
         self.assertEqual(get_json.call_count, 3)
 
-    def test_github_changed_paths_filters_and_skips_invalid_shas(self):
-        compare_data = {
-            "files": [
-                {"filename": "Formula/alpha.rb", "status": "modified"},
-                {"filename": "pkg/packages.json", "status": "added"},
-                {"filename": "README.md", "status": "removed"},
-                "invalid",
+    def test_fetch_release_index_reads_beyond_page_49_and_rejects_non_list(self):
+        pages = [
+            [{"tag_name": f"pkg-{page}", "assets": []}]
+            for page in range(1, 52)
+        ]
+        pages.append([])
+        with patch.object(
+            self.planner, "_github_get_json", side_effect=pages
+        ) as get_json:
+            index = self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertIn("pkg-51", index)
+        self.assertEqual(get_json.call_count, 52)
+        with patch.object(
+            self.planner, "_github_get_json", return_value={"message": "bad"}
+        ):
+            with self.assertRaisesRegex(ValueError, "unexpected releases"):
+                self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+
+    def test_default_rotation_seed_tracks_day_not_run_number(self):
+        with patch.dict(os.environ, {"ROTATION_SEED": ""}, clear=False):
+            with patch.object(
+                self.planner.time, "time", return_value=86400 * 20000 + 1
+            ):
+                self.assertEqual(self.planner._default_rotation_seed(), 20000)
+        with patch.dict(os.environ, {"ROTATION_SEED": "7"}, clear=False):
+            self.assertEqual(self.planner._default_rotation_seed(), 7)
+
+    def test_github_changed_paths_diffs_complete_trees(self):
+        base_tree = {
+            "tree": [
+                {"path": "Formula/alpha.rb", "sha": "old-alpha", "type": "blob"},
+                {"path": "Formula/beta.rb", "sha": "same-beta", "type": "blob"},
+                {"path": "README.md", "sha": "same-readme", "type": "blob"},
+                {"path": "removed.txt", "sha": "gone", "type": "blob"},
+                {"path": "Formula", "sha": "dir-sha", "type": "tree"},
+            ]
+        }
+        head_tree = {
+            "tree": [
+                {"path": "Formula/alpha.rb", "sha": "new-alpha", "type": "blob"},
+                {"path": "Formula/beta.rb", "sha": "same-beta", "type": "blob"},
+                {"path": "pkg/packages.json", "sha": "added-reg", "type": "blob"},
+                {"path": "README.md", "sha": "same-readme", "type": "blob"},
+                {"path": "Formula", "sha": "new-dir-sha", "type": "tree"},
             ]
         }
         with patch.object(
-            self.planner, "_github_get_json", return_value=compare_data
+            self.planner, "_github_get_json", side_effect=[base_tree, head_tree]
         ) as get_json:
             changed = self.planner.github_changed_paths(
                 "Heretek-AI/homebrew-tap", "a" * 40, "b" * 40
             )
         self.assertEqual(changed, ["Formula/alpha.rb", "pkg/packages.json"])
-        get_json.assert_called_once()
-        self.assertIn("/compare/" + "a" * 40 + "..." + "b" * 40, get_json.call_args[0][0])
+        self.assertEqual(get_json.call_count, 2)
+        self.assertIn("/git/trees/" + "a" * 40, get_json.call_args_list[0][0][0])
+        self.assertIn("/git/trees/" + "b" * 40, get_json.call_args_list[1][0][0])
+
+        truncated = {"tree": [], "truncated": True}
+        with patch.object(self.planner, "_github_get_json", return_value=truncated):
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                self.planner.github_changed_paths(
+                    "Heretek-AI/homebrew-tap", "a" * 40, "b" * 40
+                )
 
         with patch.object(
             self.planner, "_github_get_json", side_effect=AssertionError("api ran")
-        ):
-            self.assertEqual(
-                self.planner.github_changed_paths(
-                    "Heretek-AI/homebrew-tap", "0" * 40, "b" * 40
-                ),
-                [],
-            )
-            self.assertEqual(
-                self.planner.github_changed_paths(
-                    "Heretek-AI/homebrew-tap", "not-a-sha", "b" * 40
-                ),
-                [],
-            )
+        ) as get_json:
+            for before in ("0" * 40, "not-a-sha"):
+                with self.assertRaisesRegex(ValueError, "non-zero"):
+                    self.planner.github_changed_paths(
+                        "Heretek-AI/homebrew-tap", before, "b" * 40
+                    )
+            get_json.assert_not_called()
 
     def test_github_old_registry_decodes_contents_api(self):
         payload = json.dumps({"packages": self.registry}).encode("utf-8")
@@ -375,21 +415,48 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             "encoding": "base64",
             "content": base64.b64encode(payload).decode("ascii"),
         }
-        with patch.object(self.planner, "_github_get_json", return_value=data) as get_json:
+        with patch.object(
+            self.planner, "_github_get_json", return_value=data
+        ) as get_json:
             old = self.planner.github_old_registry(
                 "Heretek-AI/homebrew-tap", "a" * 40
             )
         self.assertEqual(old, self.registry)
-        self.assertIn("/contents/pkg/packages.json?ref=" + "a" * 40, get_json.call_args[0][0])
+        self.assertIn(
+            "/contents/pkg/packages.json?ref=" + "a" * 40,
+            get_json.call_args[0][0],
+        )
+        missing = HTTPError("https://api.github.com", 404, "Not Found", {}, None)
+        with patch.object(self.planner, "_github_get_json", side_effect=missing):
+            self.assertIsNone(
+                self.planner.github_old_registry(
+                    "Heretek-AI/homebrew-tap", "a" * 40
+                )
+            )
         with patch.object(
             self.planner, "_github_get_json", side_effect=AssertionError("api ran")
         ):
-            self.assertEqual(
+            with self.assertRaisesRegex(ValueError, "non-zero"):
                 self.planner.github_old_registry(
                     "Heretek-AI/homebrew-tap", "0" * 40
-                ),
-                {},
+                )
+
+    def test_push_with_missing_historical_registry_skips_registry_diff(self):
+        with patch.object(
+            self.planner, "github_old_registry", return_value=None
+        ), redirect_stderr(io.StringIO()) as stderr:
+            items = self.planner.plan_event(
+                "push",
+                self.registry,
+                formula_dir=self.formula_dir,
+                before_sha="a" * 40,
+                head_sha="b" * 40,
+                changed_paths=["pkg/packages.json"],
+                old_registry=None,
+                repository="Heretek-AI/homebrew-tap",
             )
+        self.assertEqual(items, [])
+        self.assertIn("skipping registry diff", stderr.getvalue())
 
     def test_main_writes_github_output_without_cli_path_escape(self):
         pkg_dir = self.root / "pkg"

@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path, PurePosixPath
@@ -43,6 +44,7 @@ WORKFLOW_PATHS = (
     ".github/workflows/build-standalone.yml",
     "scripts/plan_standalone_builds.py",
 )
+MAX_RELEASE_PAGES = 1000
 
 ReleaseIndex = dict[str, frozenset[str]]
 
@@ -157,18 +159,23 @@ def fetch_release_index(repository: str) -> ReleaseIndex:
     """Return release tag -> asset-name set from the GitHub Releases API."""
     repo = _validated_repository(repository)
     release_index: ReleaseIndex = {}
-    for page in range(1, 50):
+    page = 1
+    while True:
         data = _github_get_json(
             f"https://api.github.com/repos/{repo}/releases"
             f"?per_page=100&page={page}"
         )
-        if not isinstance(data, list) or not data:
-            break
+        if not isinstance(data, list):
+            raise ValueError("unexpected releases response from GitHub API")
+        if not data:
+            return release_index
         for item in data:
             entry = _release_assets(item)
             if entry is not None:
                 release_index[entry[0]] = entry[1]
-    return release_index
+        page += 1
+        if page > MAX_RELEASE_PAGES:
+            raise ValueError("release pagination exceeded safety limit")
 
 
 def _cap_rotated(
@@ -264,35 +271,49 @@ def _valid_sha(sha: str) -> bool:
     return bool(sha and SHA_RE.fullmatch(sha) and not ZERO_SHA_RE.fullmatch(sha))
 
 
+def _tree_entries(repo: str, sha: str) -> dict[str, str]:
+    data = _github_get_json(
+        f"https://api.github.com/repos/{repo}/git/trees/{sha}?recursive=1"
+    )
+    if not isinstance(data, dict):
+        raise ValueError("unexpected tree response from GitHub API")
+    if data.get("truncated"):
+        raise ValueError(f"repository tree at {sha} is truncated")
+    tree = data.get("tree")
+    if not isinstance(tree, list):
+        raise ValueError("unexpected tree entries from GitHub API")
+    entries: dict[str, str] = {}
+    for item in tree:
+        if (
+            isinstance(item, dict)
+            and item.get("type") != "tree"
+            and isinstance(item.get("path"), str)
+            and isinstance(item.get("sha"), str)
+        ):
+            entries[item["path"]] = item["sha"]
+    return entries
+
+
 def github_changed_paths(
     repository: str, before_sha: str, head_sha: str
 ) -> list[str]:
-    """Return added/modified paths between two commits via the compare API."""
+    """Return added/modified paths between two commits from their git trees."""
     if not _valid_sha(before_sha) or not _valid_sha(head_sha):
-        return []
+        raise ValueError("push diff requires non-zero 7-40 character hex SHAs")
     repo = _validated_repository(repository)
-    data = _github_get_json(
-        f"https://api.github.com/repos/{repo}/compare/"
-        f"{before_sha}...{head_sha}"
+    base_tree = _tree_entries(repo, before_sha)
+    head_tree = _tree_entries(repo, head_sha)
+    return sorted(
+        path
+        for path, sha in head_tree.items()
+        if base_tree.get(path) != sha
     )
-    if not isinstance(data, dict):
-        raise ValueError("unexpected compare response from GitHub API")
-    files = data.get("files") or []
-    if not isinstance(files, list):
-        raise ValueError("unexpected compare files from GitHub API")
-    return [
-        entry["filename"]
-        for entry in files
-        if isinstance(entry, dict)
-        and isinstance(entry.get("filename"), str)
-        and entry.get("status") in ("added", "modified")
-    ]
 
 
-def github_old_registry(repository: str, before_sha: str) -> dict:
-    """Load pkg/packages.json at *before_sha* via the contents API."""
+def github_old_registry(repository: str, before_sha: str) -> dict | None:
+    """Load pkg/packages.json at *before_sha*; None when absent."""
     if not _valid_sha(before_sha):
-        return {}
+        raise ValueError("registry lookup requires a non-zero 7-40 character hex SHA")
     repo = _validated_repository(repository)
     try:
         data = _github_get_json(
@@ -301,7 +322,7 @@ def github_old_registry(repository: str, before_sha: str) -> dict:
         )
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            return {}
+            return None
         raise
     if not isinstance(data, dict):
         raise ValueError("unexpected registry response from GitHub API")
@@ -382,6 +403,13 @@ def _push_selection(
         old_reg = old_registry
     elif DEFAULT_REGISTRY_PATH in changed:
         old_reg = github_old_registry(repository, before_sha)
+        if old_reg is None:
+            print(
+                "::warning::pkg/packages.json absent at base commit; "
+                "skipping registry diff",
+                file=sys.stderr,
+            )
+            old_reg = registry
     else:
         old_reg = {}
     selected = packages_from_changed_paths(
@@ -483,6 +511,13 @@ def plan_event(
     return _matrix_items(selected, registry, formula_dir, override_version)
 
 
+def _default_rotation_seed() -> int:
+    raw = os.environ.get("ROTATION_SEED", "").strip()
+    if raw:
+        return int(raw)
+    return int(time.time() // 86400)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -512,7 +547,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--rotation-seed",
         type=int,
-        default=int(os.environ.get("GITHUB_RUN_NUMBER", "0") or "0"),
+        default=_default_rotation_seed(),
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Print matrix without writing GITHUB_OUTPUT"
