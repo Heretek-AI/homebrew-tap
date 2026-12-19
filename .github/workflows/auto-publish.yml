@@ -80,9 +80,24 @@ jobs:
             exit 0
           fi
 
-          mapfile -t changed_files < <(
+          if ! files_raw="$(
             gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename'
-          )
+          )"; then
+            echo "::warning::Failed to fetch changed files for PR #${PR_NUMBER}; refusing to auto-publish."
+            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          changed_files=()
+          if [[ -n "${files_raw}" ]]; then
+            mapfile -t changed_files <<< "${files_raw}"
+          fi
+          if (( ${#changed_files[@]} == 0 )); then
+            echo "::warning::PR #${PR_NUMBER} has no changed files; refusing to auto-publish."
+            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
           for file in "${changed_files[@]}"; do
             case "${file}" in
               Formula/*.rb|.github/upstream-pins.json|README.md)
