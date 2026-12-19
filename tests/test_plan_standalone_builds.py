@@ -287,6 +287,7 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             formula_dir=self.formula_dir,
             changed_paths=["Formula/alpha.rb"],
             old_registry=self.registry,
+            release_index={},
         )
         self.assertEqual([i["package"] for i in items], ["alpha"])
 
@@ -306,9 +307,59 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             release_index=releases,
             max_packages=2,
         )
+        # alpha's changed formula keeps the already-published 1.0.0 release;
+        # immutable releases cannot be overwritten, so only missing packages
+        # (delta, gamma with rotation 0 and cap 2) are planned.
         self.assertEqual(
             [i["package"] for i in items],
-            ["alpha", "delta", "gamma"],
+            ["delta", "gamma"],
+        )
+
+    def test_plan_event_push_skips_changed_formula_with_complete_release(self):
+        releases = {
+            **self._complete_release("alpha", "1.0.0"),
+            **self._complete_release("beta", "2.0.0"),
+            **self._complete_release("gamma", "3.0.0"),
+            **self._complete_release("delta", "4.0.0"),
+        }
+        items = self.planner.plan_event(
+            "push",
+            self.registry,
+            formula_dir=self.formula_dir,
+            changed_paths=["Formula/alpha.rb"],
+            old_registry=self.registry,
+            release_index=releases,
+        )
+        self.assertEqual(items, [])
+
+    def test_plan_event_push_selects_changed_registry_version_when_release_missing(self):
+        new_registry = {
+            **self.registry,
+            "alpha": {"formula": "alpha", "version": "1.1.0"},
+        }
+        (self.formula_dir / "alpha.rb").write_text(
+            'class Alpha < Formula\n'
+            '  url "https://github.com/acme/alpha/archive/refs/tags/v1.1.0.tar.gz"\n'
+            "end\n",
+            encoding="utf-8",
+        )
+        releases = {
+            **self._complete_release("alpha", "1.0.0"),
+            **self._complete_release("beta", "2.0.0"),
+            **self._complete_release("gamma", "3.0.0"),
+            **self._complete_release("delta", "4.0.0"),
+        }
+        items = self.planner.plan_event(
+            "push",
+            new_registry,
+            formula_dir=self.formula_dir,
+            changed_paths=["Formula/alpha.rb", "pkg/packages.json"],
+            old_registry=self.registry,
+            release_index=releases,
+        )
+        self.assertEqual(
+            [(i["package"], i["version"]) for i in items],
+            [("alpha", "1.1.0")],
         )
 
     def test_plan_event_dispatch_missing_and_override_validation(self):
@@ -495,6 +546,7 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
                 head_sha="b" * 40,
                 changed_paths=["pkg/packages.json"],
                 old_registry=None,
+                release_index={},
                 repository="Heretek-AI/homebrew-tap",
             )
         self.assertEqual(items, [])
