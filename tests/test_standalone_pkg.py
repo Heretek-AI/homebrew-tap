@@ -10756,6 +10756,14 @@ class TestWorkflow(unittest.TestCase):
         self.assertNotIn("pip install", text)
         self.assertNotIn("download-actionlint", text)
 
+    def test_standalone_jobs_pin_ubuntu_24_04_runner(self):
+        # Build on glibc 2.39 (Ubuntu 24.04), compatible with Debian 13 and
+        # Ubuntu 24.04 LXC guests; ubuntu-latest moved to Ubuntu 26.04
+        # (glibc 2.43) and produced binaries that fail on the lab LXCs.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("runs-on: ubuntu-latest", text)
+        self.assertEqual(text.count("runs-on: ubuntu-24.04"), 4)
+
     def test_workflow_dispatch_package_choices(self):
         # workflow_dispatch accepts a free-form string so any registered
         # package is selectable without a GitHub 100-choice cap.
