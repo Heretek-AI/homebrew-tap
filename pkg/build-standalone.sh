@@ -4158,7 +4158,9 @@ relocate_gerbera() {
     rm -f -- "$sample"
     cp -a -- "$resolved_sample" "$sample"
   fi
-  [[ -f "$sample" ]] && chmod u+w -- "$sample" 2>/dev/null || true
+  if [[ -f "$sample" ]]; then
+    chmod u+w -- "$sample" 2>/dev/null || true
+  fi
 
   local baked_sample baked_var baked_share baked_var_root brew_prefix
   baked_sample="$(sed -n 's|^GERBERA_SAMPLE="\(.*\)"$|\1|p' "$launcher" | head -n 1)"
