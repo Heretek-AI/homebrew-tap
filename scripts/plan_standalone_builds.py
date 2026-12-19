@@ -311,8 +311,10 @@ def github_old_registry(repository: str, before_sha: str) -> dict:
     try:
         raw = base64.b64decode(content).decode("utf-8")
         parsed = json.loads(raw)
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise ValueError(f"invalid {DEFAULT_REGISTRY_PATH} response from GitHub API") from exc
+    except ValueError as exc:
+        raise ValueError(
+            f"invalid {DEFAULT_REGISTRY_PATH} response from GitHub API"
+        ) from exc
     if not isinstance(parsed, dict):
         return {}
     packages = parsed.get("packages", {})
