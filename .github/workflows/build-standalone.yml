@@ -13,6 +13,9 @@ name: Build Standalone Packages
 #    files and changed pkg/packages.json entries, then publishes only those
 #    packages in a bounded matrix (max-parallel: 4, fail-fast: false). No
 #    manual pub-* branches needed.
+#    Runner pin: jobs use ubuntu-24.04 (glibc 2.39) so published standalone
+#    binaries run on supported Debian 13 / Ubuntu 24.04 LXC guests; Ubuntu
+#    26.04 (ubuntu-latest, glibc 2.43) breaks runtime compatibility.
 # 3. Clean triggers: push is restricted to `branches: [main]` so feature/bot
 #    branches never double-trigger push + pull_request/workflow_dispatch.
 # 4. Daily reconciliation: a schedule pass rebuilds only registered packages
@@ -76,7 +79,7 @@ defaults:
 jobs:
   validate:
     name: Validate standalone pipeline
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -132,7 +135,7 @@ jobs:
     name: Plan standalone publish matrix
     needs: validate
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -164,7 +167,7 @@ jobs:
     name: Publish (${{ matrix.item.package }} ${{ matrix.item.version }})
     needs: [validate, plan-publish]
     if: needs.plan-publish.outputs.has_packages == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -270,7 +273,7 @@ jobs:
     name: Shadow publish (dry-run)
     needs: validate
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions: {}
     steps:
