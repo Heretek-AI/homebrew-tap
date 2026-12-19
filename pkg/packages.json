@@ -48,11 +48,16 @@
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
       "binaries": [
-        "bin/gufo"
+        "bin/gufo",
+        "bin/gufo-server"
       ],
       "libraries": [],
-      "note": "Default (no --with-tools) build installs bin/gufo; optional tools are namespaced gufo-* binaries when enabled.",
-      "rocm_coinstall": true
+      "note": "Default (no --with-tools) build installs bin/gufo and bin/gufo-server; optional tools are namespaced gufo-* binaries when enabled. Standalone builds stage icu4c@79 and opus shared libraries under lib/ alongside the rocm-runtime co-install.",
+      "rocm_coinstall": true,
+      "stage_brew_libs": [
+        "icu4c@79",
+        "opus"
+      ]
     },
     "kyojin": {
       "formula": "kyojin",
