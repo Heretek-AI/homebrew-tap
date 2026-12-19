@@ -10634,9 +10634,8 @@ class TestWorkflow(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("python3 scripts/plan_standalone_builds.py", text)
         self.assertIn("def resolve_version(", planner)
-        self.assertIn(
-            'formula_path = Path(formula_dir) / f"{formula_name}.rb"', planner
-        )
+        self.assertIn("def _formula_file(", planner)
+        self.assertIn("resolve_under(", planner)
         # CodeRabbit PR #179: URL-only formulae (fider) have no explicit
         # version line, so default_version must also derive the version
         # from the GitHub tag in the formula URL (leading v stripped for

@@ -8,10 +8,12 @@ Selects only packages that need a new standalone release:
 * ``push`` to ``main``: packages whose ``Formula/<formula>.rb`` changed or whose
   existing ``pkg/packages.json`` entry changed. Pushes that change the build
   workflow, build action, or this planner also pick up missing/outdated
-  packages (capped) so build fixes self-heal.
+  packages (capped and rotated) so build fixes self-heal.
 * ``schedule``: daily reconciliation of registered packages whose
-  ``<pkg>-latest`` release is missing or whose current version has no
-  ``<pkg>-<version>`` release yet (capped).
+  ``<pkg>-latest`` release is missing, whose current version has no
+  ``<pkg>-<version>`` release yet, or whose ``-latest`` release still points at
+  an older artifact (capped and rotated so a failing package cannot starve the
+  rest).
 
 Writes ``matrix=<json>`` and ``has_packages=true|false`` to $GITHUB_OUTPUT.
 """
@@ -24,29 +26,66 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
+import urllib.request
+from pathlib import Path, PurePosixPath
 
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+FORMULA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 FORMULA_PATH_RE = re.compile(r"^Formula/(.+)\.rb$")
+OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+ZERO_SHA_RE = re.compile(r"^0+$")
+DEFAULT_REGISTRY_PATH = "pkg/packages.json"
+DEFAULT_FORMULA_DIR = "Formula"
+ACTION_PREFIX = ".github/actions/standalone-publish-shape/"
 WORKFLOW_PATHS = (
     ".github/workflows/build-standalone.yml",
     "scripts/plan_standalone_builds.py",
 )
-ACTION_PREFIX = ".github/actions/standalone-publish-shape/"
+
+ReleaseIndex = dict[str, frozenset[str]]
 
 
-def load_registry(path: str | Path = "pkg/packages.json") -> dict:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    packages = data.get("packages", {})
+def resolve_under(base: Path, rel: str) -> Path | None:
+    """Resolve tar/relative style *rel* under *base*; None if it escapes."""
+    if not rel or "\x00" in rel or "\\" in rel:
+        return None
+    pure = PurePosixPath(rel)
+    if pure.is_absolute() or ".." in pure.parts or "." in pure.parts:
+        return None
+    base_resolved = base.resolve()
+    target = (base_resolved / Path(*pure.parts)).resolve()
+    if target == base_resolved or base_resolved not in target.parents:
+        return None
+    return target
+
+
+def load_registry() -> dict:
+    """Load pkg/packages.json from the repository root."""
+    path = resolve_under(Path.cwd(), DEFAULT_REGISTRY_PATH)
+    if path is None or not path.is_file():
+        raise ValueError(f"registry not found inside repository: {DEFAULT_REGISTRY_PATH}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    packages = data.get("packages")
     if not isinstance(packages, dict):
-        raise ValueError(f"{path} must contain a packages object")
+        raise ValueError(f"{DEFAULT_REGISTRY_PATH} must contain a packages object")
     return packages
+
+
+def _formula_file(formula_name: object, formula_dir: str | Path) -> Path | None:
+    if (
+        not isinstance(formula_name, str)
+        or not FORMULA_NAME_RE.fullmatch(formula_name)
+        or ".." in formula_name
+    ):
+        return None
+    return resolve_under(Path(formula_dir), f"{formula_name}.rb")
 
 
 def resolve_version(
     pkg: str,
     registry: dict,
-    formula_dir: str | Path = "Formula",
+    formula_dir: str | Path = DEFAULT_FORMULA_DIR,
     override: str = "",
 ) -> str:
     """Resolve the version a standalone build should carry for *pkg*."""
@@ -54,8 +93,8 @@ def resolve_version(
         return override
     entry = registry.get(pkg, {})
     formula_name = entry.get("formula") or pkg
-    formula_path = Path(formula_dir) / f"{formula_name}.rb"
-    if formula_path.is_file():
+    formula_path = _formula_file(formula_name, formula_dir)
+    if formula_path is not None and formula_path.is_file():
         text = formula_path.read_text(encoding="utf-8", errors="ignore")
         match = re.search(r'^\s*version\s+"([^"]+)"', text, re.M)
         if match:
@@ -75,60 +114,107 @@ def resolve_version(
     return str(entry.get("version") or "")
 
 
-def fetch_release_tags(repository: str) -> set[str]:
-    if not repository:
-        raise ValueError("GITHUB_REPOSITORY is required to query releases")
-    output = subprocess.check_output(
-        [
-            "gh",
-            "api",
-            "--paginate",
-            f"repos/{repository}/releases",
-            "--jq",
-            ".[].tag_name",
-        ],
-        text=True,
-    )
-    return set(output.splitlines())
+def fetch_release_index(repository: str) -> ReleaseIndex:
+    """Return release tag -> asset-name set from the GitHub Releases API."""
+    if not OWNER_REPO_RE.fullmatch(repository):
+        raise ValueError(f"invalid repository slug: {repository!r}")
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    headers = {
+        "User-Agent": "Heretek-Tap-Standalone-Planner",
+        "Accept": "application/vnd.github+json",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    release_index: ReleaseIndex = {}
+    for page in range(1, 50):
+        url = (
+            f"https://api.github.com/repos/{repository}/releases"
+            f"?per_page=100&page={page}"
+        )
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.load(response)
+        if not isinstance(data, list) or not data:
+            break
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            tag = item.get("tag_name")
+            if not isinstance(tag, str) or not tag:
+                continue
+            assets = item.get("assets") or []
+            names = frozenset(
+                asset.get("name")
+                for asset in assets
+                if isinstance(asset, dict) and isinstance(asset.get("name"), str)
+            )
+            release_index[tag] = names
+    return release_index
+
+
+def _cap_rotated(
+    candidates: list[str], max_packages: int, rotation: int
+) -> list[str]:
+    if not candidates or not max_packages or len(candidates) <= max_packages:
+        return list(candidates)
+    start = rotation % len(candidates)
+    rotated = candidates[start:] + candidates[:start]
+    return rotated[:max_packages]
 
 
 def missing_latest_packages(
-    registry: dict, release_tags: set[str], *, max_packages: int = 0
+    registry: dict,
+    releases: ReleaseIndex,
+    *,
+    max_packages: int = 0,
 ) -> list[str]:
-    selected = []
-    for pkg in sorted(registry):
-        if f"{pkg}-latest" not in release_tags:
-            selected.append(pkg)
-            if max_packages and len(selected) >= max_packages:
-                break
-    return selected
+    candidates = [
+        pkg for pkg in sorted(registry) if f"{pkg}-latest" not in releases
+    ]
+    return _cap_rotated(candidates, max_packages, 0)
+
+
+def _expected_arch(registry: dict, pkg: str) -> str:
+    entry = registry.get(pkg)
+    arch = entry.get("arch") if isinstance(entry, dict) else None
+    return arch if isinstance(arch, str) and arch else "linux-x86_64"
+
+
+def _has_current_build(
+    pkg: str,
+    version: str,
+    registry: dict,
+    releases: ReleaseIndex,
+) -> bool:
+    latest_tag = f"{pkg}-latest"
+    if latest_tag not in releases or f"{pkg}-{version}" not in releases:
+        return False
+    expected_asset = f"{pkg}-{version}-{_expected_arch(registry, pkg)}.tar.zst"
+    latest_assets = releases.get(latest_tag, frozenset())
+    return expected_asset in latest_assets
 
 
 def missing_or_outdated_packages(
     registry: dict,
-    release_tags: set[str],
-    formula_dir: str | Path = "Formula",
+    releases: ReleaseIndex,
+    formula_dir: str | Path = DEFAULT_FORMULA_DIR,
     *,
     max_packages: int = 0,
+    rotation: int = 0,
 ) -> list[str]:
-    selected = []
+    candidates = []
     for pkg in sorted(registry):
         version = resolve_version(pkg, registry, formula_dir)
-        if (
-            f"{pkg}-latest" not in release_tags
-            or f"{pkg}-{version}" not in release_tags
-        ):
-            selected.append(pkg)
-            if max_packages and len(selected) >= max_packages:
-                break
-    return selected
+        if not _has_current_build(pkg, version, registry, releases):
+            candidates.append(pkg)
+    return _cap_rotated(candidates, max_packages, rotation)
 
 
 def packages_from_changed_paths(
     changed_paths: list[str],
     registry: dict,
     old_registry: dict,
-    formula_dir: str | Path = "Formula",
+    formula_dir: str | Path = DEFAULT_FORMULA_DIR,
 ) -> list[str]:
     formula_to_pkgs: dict[str, list[str]] = {}
     for pkg, meta in registry.items():
@@ -138,10 +224,10 @@ def packages_from_changed_paths(
     selected: set[str] = set()
     for path in changed_paths:
         match = FORMULA_PATH_RE.fullmatch(path)
-        if match and (Path(formula_dir) / f"{match.group(1)}.rb").is_file():
+        if match and _formula_file(match.group(1), formula_dir) is not None:
             selected.update(formula_to_pkgs.get(match.group(1), []))
 
-    if "pkg/packages.json" in changed_paths:
+    if DEFAULT_REGISTRY_PATH in changed_paths:
         for pkg, meta in registry.items():
             if old_registry.get(pkg) != meta:
                 selected.add(pkg)
@@ -155,8 +241,12 @@ def build_trigger_changed(changed_paths: list[str]) -> bool:
     )
 
 
+def _valid_sha(sha: str) -> bool:
+    return bool(sha and SHA_RE.fullmatch(sha) and not ZERO_SHA_RE.fullmatch(sha))
+
+
 def git_changed_paths(before_sha: str, head: str = "HEAD") -> list[str]:
-    if not before_sha or re.fullmatch(r"0+", before_sha):
+    if not _valid_sha(before_sha):
         return []
     output = subprocess.check_output(
         ["git", "diff", "--name-only", "--diff-filter=AM", f"{before_sha}..{head}"],
@@ -165,14 +255,12 @@ def git_changed_paths(before_sha: str, head: str = "HEAD") -> list[str]:
     return output.splitlines()
 
 
-def git_old_registry(
-    before_sha: str, registry_path: str = "pkg/packages.json"
-) -> dict:
-    if not before_sha or re.fullmatch(r"0+", before_sha):
+def git_old_registry(before_sha: str) -> dict:
+    if not _valid_sha(before_sha):
         return {}
     try:
         raw = subprocess.check_output(
-            ["git", "show", f"{before_sha}:{registry_path}"],
+            ["git", "show", f"{before_sha}:{DEFAULT_REGISTRY_PATH}"],
             text=True,
         )
     except subprocess.CalledProcessError:
@@ -185,82 +273,87 @@ def git_old_registry(
     return packages if isinstance(packages, dict) else {}
 
 
-def plan_event(
-    event: str,
+def _release_index(
+    release_index: ReleaseIndex | None, repository: str
+) -> ReleaseIndex:
+    return (
+        release_index
+        if release_index is not None
+        else fetch_release_index(repository)
+    )
+
+
+def _dispatch_selection(
+    registry: dict,
+    releases: ReleaseIndex | None,
+    repository: str,
+    packages_input: str,
+    version_input: str,
+    max_packages: int,
+) -> tuple[list[str], str]:
+    raw = packages_input.strip()
+    override_version = version_input.strip()
+    if raw == "missing":
+        index = _release_index(releases, repository)
+        return missing_latest_packages(
+            registry, index, max_packages=max_packages
+        ), ""
+    selected = []
+    for item in [x.strip() for x in raw.split(",") if x.strip()]:
+        if item not in registry:
+            raise ValueError(
+                f"Package '{item}' is not registered in {DEFAULT_REGISTRY_PATH}"
+            )
+        selected.append(item)
+    if override_version and len(selected) > 1:
+        raise ValueError(
+            "version override is only valid when dispatching a single package."
+        )
+    return selected, override_version
+
+
+def _push_selection(
     registry: dict,
     *,
-    formula_dir: str | Path = "Formula",
-    before_sha: str = "",
-    packages_input: str = "",
-    version_input: str = "",
-    max_packages: int = 10,
-    repository: str = "",
-    release_tags: set[str] | None = None,
-    changed_paths: list[str] | None = None,
-    old_registry: dict | None = None,
+    formula_dir: str | Path,
+    before_sha: str,
+    changed_paths: list[str] | None,
+    old_registry: dict | None,
+    releases: ReleaseIndex | None,
+    repository: str,
+    max_packages: int,
+    rotation: int,
+) -> list[str]:
+    changed = (
+        changed_paths if changed_paths is not None else git_changed_paths(before_sha)
+    )
+    old_reg = (
+        old_registry if old_registry is not None else git_old_registry(before_sha)
+    )
+    selected = packages_from_changed_paths(
+        changed, registry, old_reg, formula_dir
+    )
+    if not build_trigger_changed(changed):
+        return selected
+    index = _release_index(releases, repository)
+    for pkg in missing_or_outdated_packages(
+        registry,
+        index,
+        formula_dir,
+        max_packages=max_packages,
+        rotation=rotation,
+    ):
+        if pkg not in selected:
+            selected.append(pkg)
+    return sorted(selected)
+
+
+def _matrix_items(
+    selected: list[str],
+    registry: dict,
+    formula_dir: str | Path,
+    override_version: str = "",
 ) -> list[dict]:
-    selected: list[str] = []
-    override_version = version_input.strip()
-    cap = max(1, int(max_packages or 10))
-
-    if event == "workflow_dispatch":
-        raw = packages_input.strip()
-        if raw == "missing":
-            tags = (
-                release_tags
-                if release_tags is not None
-                else fetch_release_tags(repository)
-            )
-            selected = missing_latest_packages(registry, tags, max_packages=cap)
-        else:
-            for item in [x.strip() for x in raw.split(",") if x.strip()]:
-                if item not in registry:
-                    raise ValueError(
-                        f"Package '{item}' is not registered in pkg/packages.json"
-                    )
-                selected.append(item)
-            if override_version and len(selected) > 1:
-                raise ValueError(
-                    "version override is only valid when dispatching a single package."
-                )
-    elif event == "schedule":
-        tags = (
-            release_tags
-            if release_tags is not None
-            else fetch_release_tags(repository)
-        )
-        selected = missing_or_outdated_packages(
-            registry, tags, formula_dir, max_packages=cap
-        )
-    elif event == "push":
-        changed = (
-            changed_paths
-            if changed_paths is not None
-            else git_changed_paths(before_sha)
-        )
-        old_reg = (
-            old_registry
-            if old_registry is not None
-            else git_old_registry(before_sha)
-        )
-        selected = packages_from_changed_paths(
-            changed, registry, old_reg, formula_dir
-        )
-        if build_trigger_changed(changed):
-            tags = (
-                release_tags
-                if release_tags is not None
-                else fetch_release_tags(repository)
-            )
-            for pkg in missing_or_outdated_packages(
-                registry, tags, formula_dir, max_packages=cap
-            ):
-                if pkg not in selected:
-                    selected.append(pkg)
-            selected = sorted(selected)
-    else:
-        raise ValueError(f"unsupported event: {event}")
-
     items = []
     for pkg in selected:
         version = resolve_version(
@@ -277,6 +370,61 @@ def plan_event(
             {"package": pkg, "version": version, "tag": f"{pkg}-{version}"}
         )
     return items
+
+
+def plan_event(
+    event: str,
+    registry: dict,
+    *,
+    formula_dir: str | Path = DEFAULT_FORMULA_DIR,
+    before_sha: str = "",
+    packages_input: str = "",
+    version_input: str = "",
+    max_packages: int = 10,
+    repository: str = "",
+    release_index: ReleaseIndex | None = None,
+    changed_paths: list[str] | None = None,
+    old_registry: dict | None = None,
+    rotation_seed: int = 0,
+) -> list[dict]:
+    cap = max(1, int(max_packages or 10))
+
+    if event == "workflow_dispatch":
+        selected, override_version = _dispatch_selection(
+            registry,
+            release_index,
+            repository,
+            packages_input,
+            version_input,
+            cap,
+        )
+    elif event == "schedule":
+        index = _release_index(release_index, repository)
+        selected = missing_or_outdated_packages(
+            registry,
+            index,
+            formula_dir,
+            max_packages=cap,
+            rotation=rotation_seed,
+        )
+        override_version = ""
+    elif event == "push":
+        selected = _push_selection(
+            registry,
+            formula_dir=formula_dir,
+            before_sha=before_sha,
+            changed_paths=changed_paths,
+            old_registry=old_registry,
+            releases=release_index,
+            repository=repository,
+            max_packages=cap,
+            rotation=rotation_seed,
+        )
+        override_version = ""
+    else:
+        raise ValueError(f"unsupported event: {event}")
+
+    return _matrix_items(selected, registry, formula_dir, override_version)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -302,10 +450,9 @@ def main(argv: list[str] | None = None) -> int:
         "--repository", default=os.environ.get("GITHUB_REPOSITORY", "")
     )
     parser.add_argument(
-        "--registry", default="pkg/packages.json"
-    )
-    parser.add_argument(
-        "--formula-dir", default="Formula"
+        "--rotation-seed",
+        type=int,
+        default=int(os.environ.get("GITHUB_RUN_NUMBER", "0") or "0"),
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Print matrix without writing GITHUB_OUTPUT"
@@ -313,16 +460,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        registry = load_registry(args.registry)
+        formula_dir = resolve_under(Path.cwd(), DEFAULT_FORMULA_DIR)
+        if formula_dir is None or not formula_dir.is_dir():
+            raise ValueError("Formula directory not found inside repository")
+        registry = load_registry()
         items = plan_event(
             args.event,
             registry,
-            formula_dir=args.formula_dir,
+            formula_dir=formula_dir,
             before_sha=args.before_sha,
             packages_input=args.packages,
             version_input=args.version,
             max_packages=args.max_packages,
             repository=args.repository,
+            rotation_seed=args.rotation_seed,
         )
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(f"::error::{exc}", file=sys.stderr)

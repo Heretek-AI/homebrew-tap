@@ -47,6 +47,11 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
+    def _complete_release(self, pkg: str, version: str) -> dict:
+        asset = f"{pkg}-{version}-linux-x86_64.tar.zst"
+        assets = frozenset({asset, "manifest.json", "SHA256SUMS"})
+        return {f"{pkg}-latest": assets, f"{pkg}-{version}": assets}
+
     def test_resolve_version_prefers_explicit_then_url_then_registry(self):
         explicit = self.formula_dir / "explicit.rb"
         explicit.write_text(
@@ -75,6 +80,17 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
                 "missing", {"missing": {"version": "7.7.7"}}, self.formula_dir
             ),
             "7.7.7",
+        )
+
+    def test_resolve_version_rejects_traversal_formula_name(self):
+        (self.root / "evil.rb").write_text(
+            'class Evil < Formula\n  version "9.9.9"\nend\n',
+            encoding="utf-8",
+        )
+        registry = {"pkg": {"formula": "../evil", "version": "1.0.0"}}
+        self.assertEqual(
+            self.planner.resolve_version("pkg", registry, self.formula_dir),
+            "1.0.0",
         )
 
     def test_changed_paths_select_only_affected_packages(self):
@@ -123,38 +139,94 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
         )
 
     def test_missing_and_outdated_selection(self):
-        tags = {
-            "alpha-latest",
-            "alpha-1.0.0",
-            "beta-2.0.0",
-            "gamma-latest",
-            "gamma-2.9.0",
+        releases = {
+            **self._complete_release("alpha", "1.0.0"),
+            **self._complete_release("beta", "2.0.0"),
         }
+        releases["beta-latest"] = frozenset({"manifest.json"})
+        releases["gamma-latest"] = frozenset(
+            {"gamma-2.9.0-linux-x86_64.tar.zst"}
+        )
+        releases["gamma-2.9.0"] = frozenset(
+            {"gamma-2.9.0-linux-x86_64.tar.zst"}
+        )
         self.assertEqual(
-            self.planner.missing_latest_packages(self.registry, tags),
-            ["beta", "delta"],
+            self.planner.missing_latest_packages(self.registry, releases),
+            ["delta"],
         )
         self.assertEqual(
             self.planner.missing_or_outdated_packages(
-                self.registry, tags, self.formula_dir
+                self.registry, releases, self.formula_dir
             ),
             ["beta", "delta", "gamma"],
         )
         self.assertEqual(
             self.planner.missing_or_outdated_packages(
-                self.registry, tags, self.formula_dir, max_packages=2
+                self.registry, releases, self.formula_dir, max_packages=2
             ),
             ["beta", "delta"],
         )
 
+    def test_stale_latest_is_reselected_while_current_assets_exist(self):
+        releases = {
+            **self._complete_release("alpha", "1.0.0"),
+            **self._complete_release("beta", "2.0.0"),
+            "gamma-latest": frozenset({"gamma-2.9.0-linux-x86_64.tar.zst"}),
+            "gamma-3.0.0": frozenset({"gamma-3.0.0-linux-x86_64.tar.zst"}),
+            **self._complete_release("delta", "4.0.0"),
+        }
+        self.assertEqual(
+            self.planner.missing_or_outdated_packages(
+                self.registry, releases, self.formula_dir
+            ),
+            ["gamma"],
+        )
+
+    def test_capped_reconciliation_rotates_through_missing_packages(self):
+        releases = {}
+        self.assertEqual(
+            self.planner.missing_or_outdated_packages(
+                self.registry, releases, self.formula_dir, max_packages=2, rotation=0
+            ),
+            ["alpha", "beta"],
+        )
+        self.assertEqual(
+            self.planner.missing_or_outdated_packages(
+                self.registry, releases, self.formula_dir, max_packages=2, rotation=1
+            ),
+            ["beta", "delta"],
+        )
+        self.assertEqual(
+            self.planner.missing_or_outdated_packages(
+                self.registry, releases, self.formula_dir, max_packages=2, rotation=2
+            ),
+            ["delta", "gamma"],
+        )
+
     def test_plan_event_schedule_reconciles_missing_or_outdated_capped(self):
-        tags = {"alpha-latest", "alpha-1.0.0"}
+        releases = self._complete_release("alpha", "1.0.0")
         items = self.planner.plan_event(
             "schedule",
             self.registry,
             formula_dir=self.formula_dir,
             max_packages=2,
-            release_tags=tags,
+            release_index=releases,
+            rotation_seed=1,
+        )
+        self.assertEqual(
+            [(i["package"], i["version"], i["tag"]) for i in items],
+            [
+                ("delta", "4.0.0", "delta-4.0.0"),
+                ("gamma", "3.0.0", "gamma-3.0.0"),
+            ],
+        )
+        items = self.planner.plan_event(
+            "schedule",
+            self.registry,
+            formula_dir=self.formula_dir,
+            max_packages=2,
+            release_index=releases,
+            rotation_seed=0,
         )
         self.assertEqual(
             [(i["package"], i["version"], i["tag"]) for i in items],
@@ -171,22 +243,23 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             formula_dir=self.formula_dir,
             changed_paths=["Formula/alpha.rb"],
             old_registry=self.registry,
-            release_tags=set(),
         )
         self.assertEqual([i["package"] for i in items], ["alpha"])
 
+        releases = {
+            **self._complete_release("alpha", "1.0.0"),
+            **self._complete_release("beta", "2.0.0"),
+        }
         items = self.planner.plan_event(
             "push",
             self.registry,
             formula_dir=self.formula_dir,
-            changed_paths=["Formula/alpha.rb", ".github/workflows/build-standalone.yml"],
+            changed_paths=[
+                "Formula/alpha.rb",
+                ".github/workflows/build-standalone.yml",
+            ],
             old_registry=self.registry,
-            release_tags={
-                "alpha-latest",
-                "alpha-1.0.0",
-                "beta-latest",
-                "beta-2.0.0",
-            },
+            release_index=releases,
             max_packages=2,
         )
         self.assertEqual(
@@ -195,14 +268,14 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
         )
 
     def test_plan_event_dispatch_missing_and_override_validation(self):
-        tags = {"alpha-latest"}
+        releases = {"alpha-latest": frozenset({"manifest.json"})}
         items = self.planner.plan_event(
             "workflow_dispatch",
             self.registry,
             formula_dir=self.formula_dir,
             packages_input="missing",
             max_packages=1,
-            release_tags=tags,
+            release_index=releases,
         )
         self.assertEqual([i["package"] for i in items], ["beta"])
 
@@ -231,9 +304,25 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
                 version_input="9.9.9",
             )
 
-    def test_main_writes_github_output(self):
-        registry_path = self.root / "packages.json"
-        registry_path.write_text(json.dumps({"packages": self.registry}))
+    def test_fetch_release_index_rejects_invalid_repository(self):
+        with self.assertRaisesRegex(ValueError, "invalid repository"):
+            self.planner.fetch_release_index("bad repo")
+
+    def test_zero_or_invalid_before_sha_skips_git_commands(self):
+        with patch.object(
+            self.planner.subprocess, "check_output", side_effect=AssertionError("git ran")
+        ):
+            self.assertEqual(self.planner.git_changed_paths("0" * 40), [])
+            self.assertEqual(self.planner.git_old_registry("0" * 40), {})
+            self.assertEqual(self.planner.git_changed_paths("not-a-sha"), [])
+            self.assertEqual(self.planner.git_old_registry("not-a-sha"), {})
+
+    def test_main_writes_github_output_without_cli_path_escape(self):
+        pkg_dir = self.root / "pkg"
+        pkg_dir.mkdir()
+        (pkg_dir / "packages.json").write_text(
+            json.dumps({"packages": self.registry})
+        )
         output_path = self.root / "github-output.txt"
         env = {
             "GITHUB_OUTPUT": str(output_path),
@@ -243,15 +332,15 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             "MAX_PACKAGES": "10",
             "GITHUB_REPOSITORY": "Heretek-AI/homebrew-tap",
         }
-        with patch.dict(os.environ, env, clear=False), redirect_stdout(io.StringIO()):
-            code = self.planner.main(
-                [
-                    "--registry",
-                    str(registry_path),
-                    "--formula-dir",
-                    str(self.formula_dir),
-                ]
-            )
+        old_cwd = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with patch.dict(os.environ, env, clear=False), redirect_stdout(io.StringIO()):
+                code = self.planner.main(
+                    ["--event", "workflow_dispatch", "--packages", "alpha"]
+                )
+        finally:
+            os.chdir(old_cwd)
         self.assertEqual(code, 0)
         output = output_path.read_text(encoding="utf-8")
         self.assertIn('"package": "alpha"', output)
