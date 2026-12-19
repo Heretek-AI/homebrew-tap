@@ -35,7 +35,9 @@ by [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE) via
    `shadow-publish` (real non-publishing build).
 5. Merge to `main`. `build-standalone.yml` automatically detects the
    changed package and publishes `<pkg>-<version>` and `<pkg>-latest`
-   GitHub Releases (`manifest.json`, `SHA256SUMS`, `.tar.zst`).
+   GitHub Releases (`manifest.json`, `SHA256SUMS`, `.tar.zst`). A daily
+   schedule additionally reconciles only registered packages whose
+   `<pkg>-latest` or current `<pkg>-<version>` release is missing.
 6. Only **after** `<pkg>-latest` is live with all 3 assets, open/merge the
    companion `Heretek-AI/ProxmoxVE` PR calling `tap_pkg_install <pkg>`.
 

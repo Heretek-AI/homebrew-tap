@@ -7,10 +7,9 @@ name: brew bump
 # trigger the independent builder workflows.
 on:
   schedule:
-    # Release-tag and livecheck bumps, every six hours.
-    - cron: "17 */6 * * *"
-    # Commit-tracking and rolling/multi-asset bumps, every twelve hours.
-    - cron: "43 */12 * * *"
+    # One daily upstream refresh: release/livecheck bumps plus
+    # commit-tracking/rolling/multi-asset bumps, 06:17 UTC every 24 hours.
+    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       target:
@@ -22,7 +21,7 @@ on:
         required: false
         default: latest
       max_prs:
-        description: Maximum number of per-formula PRs to open or update in one run
+        description: Maximum number of per-formula PRs to open or update in one run (0 = unlimited)
         required: false
         default: "12"
   repository_dispatch:
@@ -37,11 +36,11 @@ defaults:
 jobs:
   release-bump:
     name: Release and livecheck bumps
-    # Runs every six hours and on manual dispatches that target "all":
+    # Runs once every 24 hours and on manual dispatches that target "all":
     # `brew bump` discovers new release and livecheck versions itself and opens
     # one PR per formula/cask.
     if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '17 */6 * * *') ||
+      (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *') ||
       (github.event_name == 'workflow_dispatch' && (inputs.target || 'all') == 'all')
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -149,7 +148,7 @@ jobs:
     name: Cask release bumps (macOS)
     # Runs on macos-26 so `brew audit` has `hdiutil` available for `.dmg` casks.
     if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '17 */6 * * *') ||
+      (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *') ||
       (github.event_name == 'workflow_dispatch' && (inputs.target || 'all') == 'all')
     runs-on: macos-26
     timeout-minutes: 20
@@ -227,11 +226,11 @@ jobs:
 
   per-formula-bump:
     name: Per-formula commit & multi-asset bumps
-    # Runs every 12 hours, on upstream-update / builder-release dispatches, and
-    # on manual dispatches. Opens or updates ONE deduplicated PR per formula
+    # Runs once every 24 hours, on upstream-update / builder-release dispatches,
+    # and on manual dispatches. Opens or updates ONE deduplicated PR per formula
     # (`autobump/<formula>`) so one broken upstream never blocks other formulae.
     if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '43 */12 * * *') ||
+      (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *') ||
       github.event_name == 'repository_dispatch' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -244,7 +243,7 @@ jobs:
       APP_CONFIGURED: ${{ vars.APP_CLIENT_ID != '' }}
       TARGET: ${{ github.event.client_payload.formula || github.event.client_payload.target || github.event.client_payload.builder || inputs.target || 'all' }}
       TAG: ${{ github.event.client_payload.release_tag || github.event.client_payload.tag || inputs.release_tag || 'latest' }}
-      MAX_PRS: ${{ inputs.max_prs || '12' }}
+      MAX_PRS: ${{ inputs.max_prs || '0' }}
     steps:
       - name: Generate GitHub App token
         id: app-token

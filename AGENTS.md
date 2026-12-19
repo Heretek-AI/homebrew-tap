@@ -76,9 +76,15 @@ or `.github/actions/standalone-publish-shape/action.yml`.
   `jq`, dry-run smoke) + `shadow-publish` (non-publishing real build of one
   changed registered package, or `stump` fallback, with `permissions: {}`).
 - **`push` to `main` only** (`branches: [main]`): runs `validate`, computes
-  changed registered packages from `github.event.before..HEAD`, and
-  automatically publishes their standalone releases (`max-parallel: 4`,
-  `fail-fast: false`). Feature/bot branches never trigger `push` runs.
+  changed registered packages from `github.event.before..HEAD` (changed
+  `Formula/*.rb` or existing `pkg/packages.json` entries), and automatically
+  publishes their standalone releases (`max-parallel: 4`, `fail-fast: false`).
+  Pushes changing the workflow/action/planner also pick up missing or outdated
+  standalone releases (capped) to self-heal. Feature/bot branches never trigger
+  `push` runs.
+- **`schedule`**: daily (06:47 UTC) reconciliation publishes only registered
+  packages missing `<pkg>-latest` or the current `<pkg>-<version>` release,
+  capped by `max_packages` (default 10).
 - **`workflow_dispatch`**: accepts a `string` input `packages` (single
   package name, comma-separated list, or `missing` to publish registered
   packages lacking a `<pkg>-latest` release) — never a `choice` dropdown
