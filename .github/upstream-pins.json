@@ -144,7 +144,7 @@
       "repo": "gufo-org/gufo",
       "branch": "main",
       "track": "release",
-      "formula_sha256": "132557641331b829c46f9aa4b99a3934973d36e785998a9405333143577201b1",
+      "formula_sha256": "01c3d3811055ba2d9dfbf4d66473ff06a203d38be9e483fef2ab4c989ba70ea4",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -423,7 +423,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "040c9d9653dc96a1bcde6b16c4d0d5e36c2598b581de519d47da39e2d673cb0c",
+      "formula_sha256": "f92fc9c9fb73033a462a341851a028ba5adcc40fbb1c50f5eb9ac9f6e009d163",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -2840,7 +2840,7 @@
       "branch": "main",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "ce416bda271f4fa2dd4a1df29b1f1c119ce0cf1d37729b2f1e292f20a31ad0e3",
+      "formula_sha256": "da5d7f77f7cb36eb1c4d5eb4ab1e009cc83a4347b82e96ae50c116d42d323628",
       "variants": {
         "rocm": {
           "status": "enabled",
