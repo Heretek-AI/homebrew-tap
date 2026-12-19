@@ -122,12 +122,14 @@ class EnteIo < Formula
     ENV["RUSTC"] = (toolchain_bin/"rustc").to_s
     ENV["RUSTDOC"] = (toolchain_bin/"rustdoc").to_s
     ENV["RUSTUP_TOOLCHAIN"] = "stable"
-    # Hosted runners provide Clang, whose wasm32 default enables
-    # reference-types while the pinned wasm-bindgen crate build expects the
-    # baseline feature set. Keep C/C++ objects off reference-types so the
-    # wasm-bindgen 0.2.125 CLI finds the externref table intrinsics it emits.
-    ENV["CFLAGS_wasm32_unknown_unknown"] = "-mno-reference-types"
-    ENV["CXXFLAGS_wasm32_unknown_unknown"] = "-mno-reference-types"
+    # Homebrew superenv injects RUSTC_WRAPPER/HOMEBREW_RUSTFLAGS with the
+    # host x86_64 target-cpu (e.g. emeraldrapids on hosted runners). That
+    # flag is invalid for wasm32-unknown-unknown: `rustc --print cfg`
+    # reports no target features, wasm-bindgen's build script then omits
+    # the externref exports, and its CLI fails looking for
+    # `__wbindgen_externref_table_dealloc`. Clear both for the wasm build.
+    ENV.delete("RUSTC_WRAPPER")
+    ENV.delete("HOMEBREW_RUSTFLAGS")
 
     # --- Web static exports (photos + public albums) ------------------
     ENV.prepend_path "PATH", (formula_opt_bin("node@24")/"node").dirname
