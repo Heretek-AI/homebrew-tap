@@ -161,6 +161,50 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             ["delta"],
         )
 
+    def test_immutable_incomplete_release_is_not_rescheduled(self):
+        releases = self.planner.ReleaseIndex(
+            {
+                **self._complete_release("alpha", "1.0.0"),
+                **self._complete_release("beta", "2.0.0"),
+                "gamma-3.0.0": frozenset(
+                    {"gamma-3.0.0-linux-x86_64.tar.zst", "manifest.json"}
+                ),
+                "delta-4.0.0": frozenset(
+                    {"delta-4.0.0-linux-x86_64.tar.zst", "manifest.json"}
+                ),
+            },
+            immutable_tags={"gamma-3.0.0"},
+        )
+        with redirect_stderr(io.StringIO()) as stderr:
+            missing = self.planner.missing_or_outdated_packages(
+                self.registry, releases, self.formula_dir
+            )
+        self.assertEqual(missing, ["delta"])
+        self.assertIn("gamma 3.0.0", stderr.getvalue())
+        self.assertIn("immutable", stderr.getvalue())
+
+    def test_fetch_release_index_records_immutable_tags(self):
+        pages = [
+            [
+                {
+                    "tag_name": "alpha-1.0.0",
+                    "immutable": True,
+                    "assets": [{"name": "manifest.json"}],
+                },
+                {
+                    "tag_name": "beta-2.0.0",
+                    "immutable": False,
+                    "assets": [{"name": "manifest.json"}],
+                },
+                {"tag_name": "gamma-3.0.0", "assets": []},
+            ],
+            [],
+        ]
+        with patch.object(self.planner, "_github_get_json", side_effect=pages):
+            index = self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertEqual(index.immutable_tags, frozenset({"alpha-1.0.0"}))
+        self.assertIn("gamma-3.0.0", index)
+
     def test_legacy_latest_tag_does_not_satisfy_current_version_release(self):
         releases = {
             **self._complete_release("alpha", "1.0.0"),

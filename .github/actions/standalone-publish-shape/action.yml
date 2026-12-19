@@ -83,7 +83,7 @@ runs:
         built_version="$(brew list --versions "${formula_name}" | awk '{print $2}')"
         built_revision="${built_version#"${VERSION}"}"
         if [ -n "${built_version}" ] && [ "${built_version}" != "${VERSION}" ] \
-          && { [ "${built_version}" != "${VERSION}"* ] || [[ ! "${built_revision}" =~ ^_[0-9]+$ ]]; }; then
+          && { [[ "${built_version}" != "${VERSION}"* ]] || [[ ! "${built_revision}" =~ ^_[0-9]+$ ]]; }; then
           echo "::error::Built prefix version ${built_version} does not match requested ${VERSION} for ${PACKAGE}."
           exit 1
         fi

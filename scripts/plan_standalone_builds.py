@@ -46,7 +46,22 @@ WORKFLOW_PATHS = (
 )
 MAX_RELEASE_PAGES = 1000
 
-ReleaseIndex = dict[str, frozenset[str]]
+
+class ReleaseIndex(dict[str, frozenset[str]]):
+    """Release tag -> asset-name set, with immutable tag metadata."""
+
+    immutable_tags: frozenset[str]
+
+    def __init__(
+        self,
+        *args: object,
+        immutable_tags: frozenset[str] | set[str] = frozenset(),
+        **kwargs: object,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.immutable_tags = frozenset(
+            tag for tag in immutable_tags if isinstance(tag, str)
+        )
 
 
 def resolve_under(base: Path, rel: str) -> Path | None:
@@ -140,7 +155,7 @@ def _validated_repository(repository: str) -> str:
     return repository
 
 
-def _release_assets(item: object) -> tuple[str, frozenset[str]] | None:
+def _release_assets(item: object) -> tuple[str, frozenset[str], bool] | None:
     if not isinstance(item, dict):
         return None
     tag = item.get("tag_name")
@@ -152,13 +167,14 @@ def _release_assets(item: object) -> tuple[str, frozenset[str]] | None:
         for asset in assets
         if isinstance(asset, dict) and isinstance(asset.get("name"), str)
     )
-    return tag, names
+    return tag, names, item.get("immutable") is True
 
 
 def fetch_release_index(repository: str) -> ReleaseIndex:
     """Return release tag -> asset-name set from the GitHub Releases API."""
     repo = _validated_repository(repository)
-    release_index: ReleaseIndex = {}
+    release_index: dict[str, frozenset[str]] = {}
+    immutable_tags: set[str] = set()
     page = 1
     while True:
         data = _github_get_json(
@@ -168,11 +184,14 @@ def fetch_release_index(repository: str) -> ReleaseIndex:
         if not isinstance(data, list):
             raise ValueError("unexpected releases response from GitHub API")
         if not data:
-            return release_index
+            return ReleaseIndex(release_index, immutable_tags=immutable_tags)
         for item in data:
             entry = _release_assets(item)
             if entry is not None:
-                release_index[entry[0]] = entry[1]
+                tag, names, immutable = entry
+                release_index[tag] = names
+                if immutable:
+                    immutable_tags.add(tag)
         page += 1
         if page > MAX_RELEASE_PAGES:
             raise ValueError("release pagination exceeded safety limit")
@@ -194,19 +213,6 @@ def _expected_arch(registry: dict, pkg: str) -> str:
     return arch if isinstance(arch, str) and arch else "linux-x86_64"
 
 
-def _has_current_build(
-    pkg: str,
-    version: str,
-    registry: dict,
-    releases: ReleaseIndex,
-) -> bool:
-    release_assets = releases.get(f"{pkg}-{version}")
-    if release_assets is None:
-        return False
-    expected_asset = f"{pkg}-{version}-{_expected_arch(registry, pkg)}.tar.zst"
-    return {"manifest.json", "SHA256SUMS", expected_asset} <= release_assets
-
-
 def missing_or_outdated_packages(
     registry: dict,
     releases: ReleaseIndex,
@@ -216,10 +222,28 @@ def missing_or_outdated_packages(
     rotation: int = 0,
 ) -> list[str]:
     candidates = []
+    immutable_tags = getattr(releases, "immutable_tags", frozenset())
     for pkg in sorted(registry):
         version = resolve_version(pkg, registry, formula_dir)
-        if not _has_current_build(pkg, version, registry, releases):
-            candidates.append(pkg)
+        tag = f"{pkg}-{version}"
+        release_assets = releases.get(tag)
+        if release_assets is not None:
+            expected_asset = (
+                f"{pkg}-{version}-{_expected_arch(registry, pkg)}.tar.zst"
+            )
+            if {"manifest.json", "SHA256SUMS", expected_asset} <= release_assets:
+                continue
+            if tag in immutable_tags:
+                # Immutable releases cannot gain missing assets; retrying the
+                # same tag only burns a capped reconciliation slot. Surface it
+                # so operators bump the package version to rebuild.
+                print(
+                    f"::warning::{pkg} {version}: release {tag} is immutable "
+                    "but incomplete; bump the version to rebuild.",
+                    file=sys.stderr,
+                )
+                continue
+        candidates.append(pkg)
     return _cap_rotated(candidates, max_packages, rotation)
 
 

@@ -10844,10 +10844,41 @@ class TestShadowPublish(unittest.TestCase):
         # Homebrew reports versions built from `revision N` formulae as
         # `<version>_N`; kyojin/rocm-runtime set revision 1, so the exact
         # comparison rejected valid builds. Allow only the numeric revision
-        # suffix and keep rejecting any other mismatch.
+        # suffix and keep rejecting any other mismatch. Run the actual
+        # composite condition under bash so `[ ... ]` glob bugs fail here.
         text = self.ACTION.read_text(encoding="utf-8")
         self.assertIn('built_revision="${built_version#"${VERSION}"}"', text)
         self.assertIn('[[ ! "${built_revision}" =~ ^_[0-9]+$ ]]', text)
+        match = re.search(
+            r'(?ms)^        if \[ -n "\$\{built_version\}" \].*?^        fi\n',
+            text,
+        )
+        self.assertIsNotNone(match)
+        condition = match.group(0).replace("exit 1", "return 1")
+        script = (
+            "set -u\n"
+            "check() {\n"
+            '  local VERSION="$1" built_version="$2" PACKAGE=demo\n'
+            '  built_revision="${built_version#"${VERSION}"}"\n'
+            f"{condition}"
+            "  return 0\n"
+            "}\n"
+            'check "$1" "$2"\n'
+        )
+        for version, built, want_ok in (
+            ("1.2", "1.2_1", True),
+            ("1.2", "1.2_10", True),
+            ("1.2", "1.2", True),
+            ("1.2", "1.20", False),
+            ("1.2", "1.2.1", False),
+            ("1.2", "1.2_x", False),
+            ("1.2", "1.3", False),
+        ):
+            with self.subTest(version=version, built=built):
+                r = run(
+                    ["bash", "-c", script, "check", version, built]
+                )
+                self.assertEqual(r.returncode == 0, want_ok, r.stdout + r.stderr)
 
     def test_pr_trigger_covers_formula_and_shadow_inputs(self):
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -14958,6 +14989,150 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "surfsense").read_text(encoding="utf-8"), original
             )
+
+    def test_relocate_surfsense_torchvision_symlink_containment(self):
+        # A torchvision directory that is an absolute symlink into the input
+        # prefix must be relativized into the stage before patching; the
+        # caller's original ELF must stay unchanged.
+        if not (CC and PATCHELF and READELF and ZSTD):
+            self.skipTest("needs gcc/patchelf/readelf/zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "surfsense"
+            tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "surfsense").write_text(
+                "#!/usr/bin/env bash\n"
+                'SURFSENSE_VERSION="2.4.0"\n'
+                'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
+                'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n',
+                encoding="utf-8",
+            )
+            base = (
+                prefix
+                / "libexec"
+                / "surfsense-src"
+                / "surfsense_local"
+                / "backend"
+                / "_internal"
+            )
+            (base / "torch" / "lib").mkdir(parents=True)
+            real_tv = base / "torchvision-real"
+            real_tv.mkdir()
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            tv_so = real_tv / "extension.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(tv_so),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            (base / "torchvision").symlink_to(real_tv, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "surfsense",
+                    "--version",
+                    "2.4.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            original_rpath = run([READELF, "-d", str(tv_so)])
+            self.assertIn(FAKE_RPATH, original_rpath.stdout)
+            self.assertNotIn("torch/lib", original_rpath.stdout)
+            staged_so = out / "extracted" / tv_so.relative_to(prefix)
+            self.assertTrue(staged_so.is_file())
+            staged_rpath = run([READELF, "-d", str(staged_so)])
+            self.assertIn("$ORIGIN/../torch/lib", staged_rpath.stdout)
+
+    def test_relocate_surfsense_torchvision_skips_dry_run_patch(self):
+        # --dry-run promises no patchelf rewrites; the torchvision RPATH
+        # augmentation must stay off so the staged ELF is untouched.
+        if not (CC and PATCHELF and READELF and ZSTD):
+            self.skipTest("needs gcc/patchelf/readelf/zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "libexec").mkdir()
+            tool = prefix / "bin" / "surfsense"
+            tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
+            tool.chmod(0o755)
+            (prefix / "libexec" / "surfsense").write_text(
+                "#!/usr/bin/env bash\n"
+                'SURFSENSE_VERSION="2.4.0"\n'
+                'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
+                'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
+                'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n',
+                encoding="utf-8",
+            )
+            base = (
+                prefix
+                / "libexec"
+                / "surfsense-src"
+                / "surfsense_local"
+                / "backend"
+                / "_internal"
+            )
+            (base / "torch" / "lib").mkdir(parents=True)
+            tv_dir = base / "torchvision"
+            tv_dir.mkdir()
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            tv_so = tv_dir / "extension.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    "-Wl,-rpath,$ORIGIN",
+                    "-o",
+                    str(tv_so),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            before = run([READELF, "-d", str(tv_so)])
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "surfsense",
+                    "--version",
+                    "2.4.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted" / tv_so.relative_to(prefix)
+            self.assertEqual(extracted.read_bytes(), tv_so.read_bytes())
+            after = run([READELF, "-d", str(tv_so)])
+            self.assertEqual(after.stdout, before.stdout)
+            self.assertNotIn("torch/lib", after.stdout)
 
     def test_relocate_opencti_nondefault_prefix(self):
         # OpenCTI keg: launchers bake the keg node/python paths and

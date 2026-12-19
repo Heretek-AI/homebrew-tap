@@ -4437,20 +4437,6 @@ relocate_surfsense() {
     -e 's|^SURFSENSE_CADDY=.*|SURFSENSE_CADDY="caddy"|' \
     -e 's|^SURFSENSE_VAR_DEFAULT=.*|SURFSENSE_VAR_DEFAULT="${SURFSENSE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/surfsense}"|' \
     "$launcher"
-  # Torchvision extensions link libtorch/libc10 from the sibling torch/lib
-  # tree; keep that path in their RPATHs so the standalone layout resolves
-  # without relying on PyTorch's import-time preload order.
-  local torch_lib="$keg/libexec/surfsense-src/surfsense_local/backend/_internal/torch/lib"
-  if [[ -d "$torch_lib" ]]; then
-    local tv_so
-    for tv_so in "$keg/libexec/surfsense-src/surfsense_local/backend/_internal/torchvision"/*.so; do
-      [[ -f "$tv_so" ]] || continue
-      if is_elf_file "$tv_so"; then
-        # shellcheck disable=SC2016 # literal $ORIGIN for patchelf
-        patchelf --add-rpath '$ORIGIN/../torch/lib' "$tv_so" 2>/dev/null || true
-      fi
-    done
-  fi
   printf 'relocated: %s (standalone node/caddy/state paths)\n' "$launcher"
 }
 relocate_surfsense
@@ -4700,6 +4686,34 @@ relativize_links() {
   done < <(find "$root" -type l -print0 | sort -z)
 }
 relativize_links "$STAGE_DIR" "$(cd "$INPUT_DIR" && pwd -P)"
+
+# Torchvision extensions link libtorch/libc10 from the sibling torch/lib
+# tree; keep that path in their RPATHs so the standalone layout resolves
+# without relying on PyTorch's import-time preload order. Runs after
+# relativize_links so absolute directory symlinks are normalized/contained
+# inside the stage before patching, and stays off under --dry-run.
+relocate_surfsense_torchvision() {
+  local keg="$STAGE_DIR"
+  [[ -f "$keg/libexec/surfsense" ]] || return 0
+  ((DRY_RUN == 0)) || return 0
+  local torch_lib="$keg/libexec/surfsense-src/surfsense_local/backend/_internal/torch/lib"
+  [[ -d "$torch_lib" ]] || return 0
+  local tv_dir="$keg/libexec/surfsense-src/surfsense_local/backend/_internal/torchvision"
+  local tv_so resolved
+  for tv_so in "$tv_dir"/*.so; do
+    [[ -f "$tv_so" ]] || continue
+    resolved="$(readlink -f -- "$tv_so")" || continue
+    case "$resolved" in
+      "$STAGE_DIR"/*) ;;
+      *) continue ;;
+    esac
+    if is_elf_file "$resolved"; then
+      # shellcheck disable=SC2016 # literal $ORIGIN for patchelf
+      patchelf --add-rpath '$ORIGIN/../torch/lib' "$resolved" 2>/dev/null || true
+    fi
+  done
+}
+relocate_surfsense_torchvision
 
 # Collect manifest inventory: regular files AND symlinked commands (Thread 8).
 # Kyojin installs bin/<cmd> as symlinks to libexec/<cmd>; `find -type f`
