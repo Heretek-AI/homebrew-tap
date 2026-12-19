@@ -18,14 +18,15 @@ class Plausible < Formula
   # carries no assets; distribution is the ghcr.io/plausible/
   # community-edition Docker image or a source build). This formula
   # mirrors the upstream Dockerfile builder stage from the pinned
-  # source tarball: Elixir on the Homebrew core elixir/erlang toolchain
-  # (upstream's builder image pins Elixir 1.19.4 on Erlang/OTP 27),
-  # MIX_ENV=ce, mix deps.get/compile, npm install for assets/ and
-  # tracker/, tracker deploy, mix assets.deploy, phx.digest, the DB-IP
-  # country geolocation download, then `mix release plausible`. The
-  # release bundles its own ERTS, so the keg needs no linked Erlang/
-  # Elixir at runtime. Homebrew's elixir formula carries its matching
-  # Erlang/OTP dependency, so no keg-only OTP 27 PATH override is applied.
+  # source tarball: upstream's builder image pins Elixir 1.19.4 on
+  # Erlang/OTP 27, so the formula stages the official Elixir 1.19.4
+  # OTP-27 zip resource alongside homebrew-core erlang@27 (core's elixir
+  # is 1.20+ and incompatible with OTP 27; OTP 29 breaks the pinned x509
+  # dependency). MIX_ENV=ce, mix deps.get/compile, npm install for
+  # assets/ and tracker/, tracker deploy, mix assets.deploy, phx.digest,
+  # the DB-IP country geolocation download, then `mix release plausible`.
+  # The release bundles its own ERTS, so the keg needs no linked Erlang/
+  # Elixir at runtime.
   # The Sentry source-code packaging step from the Dockerfile is
   # omitted: it only uploads error-context metadata to Sentry, which is
   # not configured for self-hosted use (SENTRY_DSN unset).
@@ -54,7 +55,7 @@ class Plausible < Formula
   # automatic TLS (HTTPS_PORT + certbot) is not bundled: front the
   # loopback HTTP port with your own TLS reverse proxy.
   depends_on "brotli" => :build
-  depends_on "elixir" => :build
+  depends_on "erlang@27" => :build
   depends_on "node@24" => :build
   depends_on "python3" => :build
   depends_on :linux
@@ -66,7 +67,20 @@ class Plausible < Formula
   depends_on "openssl@4"
   depends_on "zlib-ng-compat"
 
+  # Official Elixir 1.19.4 build for Erlang/OTP 27 (upstream Dockerfile's
+  # hexpm/elixir:1.19.4-erlang-27.3.4.6 builder image).
+  resource "elixir" do
+    url "https://github.com/elixir-lang/elixir/releases/download/v1.19.4/elixir-otp-27.zip"
+    sha256 "0ff2a75771d9b81d2b5d563df5c97bd27a58eeeb9b338323c1623b211ab4f2c2"
+  end
+
   def install
+    # Stage upstream's Elixir 1.19.4 OTP-27 build and put it plus the
+    # direct erlang@27 keg on PATH so mix resolves the matching `erl`.
+    elixir_dir = buildpath/"elixir"
+    resource("elixir").stage elixir_dir
+    ENV.prepend_path "PATH", (elixir_dir/"bin").to_s
+    ENV.prepend_path "PATH", formula_opt_bin("erlang@27").to_s
     # Node 24 LTS (build-only: the release bundles no Node runtime);
     # node@24 is keg-only, so prepend its bin for npm/tracker assets.
     ENV.prepend_path "PATH", formula_opt_bin("node@24").to_s

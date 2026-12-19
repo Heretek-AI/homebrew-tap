@@ -105,16 +105,17 @@ class Opencti < Formula
     rm Dir[app_dir/"build/**/*.map"] if Dir[app_dir/"build/**/*.map"].any?
 
     # Prune @datadog/pprof prebuilds to the Linux x86_64 glibc ABI files
-    # this release runs on: foreign Mach-O/arm64/musl payloads trip
-    # Homebrew audit and the standalone ELF scan (gamevault prebuild
-    # prune pattern). The loader picks the matching abi*.node at runtime.
+    # this release runs on: foreign Mach-O/arm64 and musl payloads
+    # (`dd_pprof.musl.node.abi*.node` included) trip Homebrew audit and the
+    # standalone ELF scan (gamevault prebuild prune pattern). The loader
+    # picks the matching glibc abi*.node at runtime.
     prebuilds = app_dir/"build/prebuilds"
     if prebuilds.directory?
       prebuilds.children.each do |entry|
         keep = entry.basename.to_s == "linux-x64" && entry.directory?
         rm_r entry unless keep
       end
-      rm Dir[prebuilds/"**/*.musl.node"] if Dir[prebuilds/"**/*.musl.node"].any?
+      rm Dir[prebuilds/"**/*.musl*.node"] if Dir[prebuilds/"**/*.musl*.node"].any?
     end
 
     # Python runtime dependencies (wheels only; --only-binary keeps a
@@ -528,9 +529,9 @@ class Opencti < Formula
       shared RabbitMQ/Redis/S3 services yourself.
 
       Licence: the OpenCTI Community Edition is Apache-2.0; Enterprise
-      Edition features are under the separate OpenCTI Enterprise Edition
-      License and require a license from Filigran. Review upstream terms
-      before business or Enterprise use.
+      features are under the separate OpenCTI Enterprise Edition License
+      and require a license from Filigran. Review upstream terms before
+      business or Enterprise use.
 
       The standalone package (pkg/packages.json) ships the same keg for
       root consumption inside LXCs with a $ORIGIN/../lib RPATH on the
@@ -623,7 +624,7 @@ class Opencti < Formula
     assert_path_exists libexec/"python-bin/python3"
     assert_path_exists libexec/"python-bin/python3-config"
     assert_empty Dir[app/"build/**/*.map"]
-    assert_empty Dir[app/"build/prebuilds/**/*.musl.node"]
+    assert_empty Dir[app/"build/prebuilds/**/*.musl*.node"]
     assert_empty Dir[app/"build/prebuilds/darwin-*"]
     assert_empty Dir[app/"build/prebuilds/linux-arm64"]
     refute_empty Dir[app/"build/prebuilds/linux-x64/dd_pprof.node.abi*.node"]
