@@ -11,6 +11,13 @@ class Gufo < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "87b4175d9e1cae6c53d82b2ade6411ff15a277c8cc50c29fbfc3811cc183fbfa"
+    sha256 x86_64_linux: "8094e630c99b49e865cef2fdd00de7ee060d1fc59da96f63d8b03fd99b98fb1c"
+  end
+
   option "with-tools", "Build and install developer tools (gufo-tune-hipblaslt, gufo-kernel-bench)"
   option "with-znver4", "Compile host code with -march=znver4 + AVX-512 on upstream trees that pin znver5"
   option "with-npu", "Require the XRT-based NPU backend (fails if Xilinx XRT is not installed)"

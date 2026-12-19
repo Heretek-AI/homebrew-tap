@@ -13,6 +13,9 @@ class Crucible < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "84d86168ae0f7d2f4559fe842f98b336367336ec5d0533351246cb0740249f24"
+    sha256 x86_64_linux: "fb948da63480855f50ca575d715c1f9e429a334e451f4246036965ff6760d96e"
   end
 
   depends_on "cmake" => :build
