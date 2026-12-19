@@ -7389,10 +7389,14 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('mix", "release", "--overwrite"', formula)
         self.assertIn("plausible createdb", formula)
         self.assertIn("plausible migrate", formula)
-        self.assertNotIn('depends_on "erlang@27"', formula)
-        self.assertNotIn('formula_opt_bin("erlang@27")', formula)
-        self.assertIn('depends_on "erlang" => :build', formula)
-        self.assertIn('formula_opt_bin("erlang")', formula)
+        self.assertIn('depends_on "erlang@27" => :build', formula)
+        self.assertNotIn('depends_on "elixir" => :build', formula)
+        self.assertIn('formula_opt_bin("erlang@27")', formula)
+        self.assertIn("elixir-otp-27.zip", formula)
+        self.assertIn(
+            '0ff2a75771d9b81d2b5d563df5c97bd27a58eeeb9b338323c1623b211ab4f2c2',
+            formula,
+        )
         self.assertIn('runtime: "elixir"', formula)
         self.assertIn("PostgreSQL 16", formula)
         self.assertIn("ClickHouse 24.12", formula)

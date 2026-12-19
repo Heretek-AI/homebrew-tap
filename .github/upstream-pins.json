@@ -4096,7 +4096,7 @@
       "branch": "master",
       "track": "release",
       "timeout_minutes": 180,
-      "formula_sha256": "1c2b01cd08defc09dd26b0663ad3ea60cbd95f30ae1f458c42ebb2545c2b76dc",
+      "formula_sha256": "b4f10301f6e6cba46c4584d829d5b333bf7b30c8976ee0168b949bdb6a70de32",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -4134,7 +4134,7 @@
       "branch": "master",
       "track": "release",
       "timeout_minutes": 180,
-      "formula_sha256": "16d9b3730b2fbbc28a1a6c652299680a94dce47ed2627a9e9bd3f1fb5001578d",
+      "formula_sha256": "51b7054761a7d96d97899473860eaa0c82c885c8434b5386c43c5febc0e71283",
       "variants": {
         "cpu": {
           "status": "enabled",

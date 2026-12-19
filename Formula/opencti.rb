@@ -529,9 +529,9 @@ class Opencti < Formula
       shared RabbitMQ/Redis/S3 services yourself.
 
       Licence: the OpenCTI Community Edition is Apache-2.0; Enterprise
-      Edition features are under the separate OpenCTI Enterprise Edition
-      License and require a license from Filigran. Review upstream terms
-      before business or Enterprise use.
+      features are under the separate OpenCTI Enterprise Edition License
+      and require a license from Filigran. Review upstream terms before
+      business or Enterprise use.
 
       The standalone package (pkg/packages.json) ships the same keg for
       root consumption inside LXCs with a $ORIGIN/../lib RPATH on the
