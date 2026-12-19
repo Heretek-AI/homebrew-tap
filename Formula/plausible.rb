@@ -14,13 +14,6 @@ class Plausible < Formula
     root_url "https://ghcr.io/v2/heretek-ai/tap"
   end
 
-  # Official Elixir 1.19.4 build for Erlang/OTP 27 (upstream Dockerfile's
-  # hexpm/elixir:1.19.4-erlang-27.3.4.6 builder image).
-  resource "elixir" do
-    url "https://github.com/elixir-lang/elixir/releases/download/v1.19.4/elixir-otp-27.zip"
-    sha256 "0ff2a75771d9b81d2b5d563df5c97bd27a58eeeb9b338323c1623b211ab4f2c2"
-  end
-
   # Upstream publishes no release binaries for v3.2.2 (the release
   # carries no assets; distribution is the ghcr.io/plausible/
   # community-edition Docker image or a source build). This formula
@@ -73,6 +66,13 @@ class Plausible < Formula
   depends_on "ncurses"
   depends_on "openssl@4"
   depends_on "zlib-ng-compat"
+
+  # Official Elixir 1.19.4 build for Erlang/OTP 27 (upstream Dockerfile's
+  # hexpm/elixir:1.19.4-erlang-27.3.4.6 builder image).
+  resource "elixir" do
+    url "https://github.com/elixir-lang/elixir/releases/download/v1.19.4/elixir-otp-27.zip"
+    sha256 "0ff2a75771d9b81d2b5d563df5c97bd27a58eeeb9b338323c1623b211ab4f2c2"
+  end
 
   def install
     # Stage upstream's Elixir 1.19.4 OTP-27 build and put it plus the
