@@ -13,7 +13,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLANNER_PATH = REPO_ROOT / "scripts" / "plan_standalone_builds.py"
@@ -402,6 +402,40 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
     def test_fetch_release_index_rejects_invalid_repository(self):
         with self.assertRaisesRegex(ValueError, "invalid repository"):
             self.planner.fetch_release_index("bad repo")
+
+    def test_fetch_release_index_retries_transient_errors(self):
+        transient = HTTPError("https://api.github.com", 503, "Unavailable", {}, None)
+        pages = [
+            transient,
+            URLError("temporary network failure"),
+            [
+                {
+                    "tag_name": "alpha-1.0.0",
+                    "immutable": True,
+                    "assets": [{"name": "manifest.json"}],
+                }
+            ],
+            [],
+        ]
+        with (
+            patch.object(self.planner, "_github_get_json", side_effect=pages) as get_json,
+            patch.object(self.planner.time, "sleep") as sleep,
+        ):
+            index = self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertEqual(index["alpha-1.0.0"], frozenset({"manifest.json"}))
+        self.assertEqual(get_json.call_count, 4)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2])
+
+    def test_fetch_release_index_does_not_retry_not_found(self):
+        not_found = HTTPError("https://api.github.com", 404, "Not Found", {}, None)
+        with (
+            patch.object(self.planner, "_github_get_json", side_effect=not_found) as get_json,
+            patch.object(self.planner.time, "sleep") as sleep,
+        ):
+            with self.assertRaises(HTTPError):
+                self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertEqual(get_json.call_count, 1)
+        sleep.assert_not_called()
 
     def test_fetch_release_index_parses_paginated_releases(self):
         pages = [

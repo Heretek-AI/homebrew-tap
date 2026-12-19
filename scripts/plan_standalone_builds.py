@@ -151,6 +151,24 @@ def _github_get_json(url: str) -> object:
         return json.load(response)
 
 
+TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
+
+
+def _github_get_json_retry(url: str, attempts: int = 3) -> object:
+    """Fetch JSON with bounded retries for transient network/HTTP failures."""
+    for attempt in range(attempts):
+        try:
+            return _github_get_json(url)
+        except urllib.error.HTTPError as exc:
+            if attempt + 1 >= attempts or exc.code not in TRANSIENT_HTTP_CODES:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt + 1 >= attempts:
+                raise
+        time.sleep(min(2**attempt, 4))
+    raise AssertionError("retry loop did not return or raise")
+
+
 def _validated_repository(repository: str) -> str:
     if not OWNER_REPO_RE.fullmatch(repository):
         raise ValueError(f"invalid repository slug: {repository!r}")
@@ -179,7 +197,7 @@ def fetch_release_index(repository: str) -> ReleaseIndex:
     immutable_tags: set[str] = set()
     page = 1
     while True:
-        data = _github_get_json(
+        data = _github_get_json_retry(
             f"https://api.github.com/repos/{repo}/releases"
             f"?per_page=100&page={page}"
         )
