@@ -2,7 +2,7 @@ name: Build Standalone Packages
 
 # Dual-output standalone pipeline (docs/ARCHITECTURE_SPEC.md contract v1):
 # builds relocatable Linux x86_64 .tar.zst packages with $ORIGIN/../lib RPATHs
-# and publishes them to GitHub Releases (<pkg>-<version> and <pkg>-latest)
+# and publishes them to immutable GitHub Releases (<pkg>-<version>)
 # alongside SHA256SUMS + manifest.json for Heretek-AI/ProxmoxVE consumption.
 #
 # Key design properties:
@@ -16,16 +16,17 @@ name: Build Standalone Packages
 # 3. Clean triggers: push is restricted to `branches: [main]` so feature/bot
 #    branches never double-trigger push + pull_request/workflow_dispatch.
 # 4. Daily reconciliation: a schedule pass rebuilds only registered packages
-#    whose `<pkg>-latest` or current `<pkg>-<version>` release is missing.
+#    whose current `<pkg>-<version>` release is missing or incomplete.
 # 5. Scalable dispatch: `packages` is a string (single name, comma-separated
-#    list, or `missing` to backfill packages without a `-latest` release)
+#    list, or `missing` to backfill packages without the current versioned
+#    release)
 #    instead of a 90-item choice dropdown approaching GitHub's 100-item cap.
 
 on:
   workflow_dispatch:
     inputs:
       packages:
-        description: "Package(s) to build: single name, comma-separated list, or 'missing' (all registered packages without a -latest release)"
+        description: "Package(s) to build: single name, comma-separated list, or 'missing' (all registered packages without a complete release for the current version)"
         type: string
         required: true
       version:
@@ -264,13 +265,6 @@ jobs:
             --notes "Standalone ${PACKAGE} ${VERSION} (linux-x86_64): ${PACKAGE}-${VERSION}-linux-x86_64.tar.zst with \$ORIGIN/../lib RPATHs. Verified by pkg/validate-standalone.py." \
             --latest=false || \
           gh release upload "${TAG}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
-
-          latest_tag="${PACKAGE}-latest"
-          gh release create "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" \
-            --title "${PACKAGE} latest (${VERSION})" \
-            --notes "Rolling latest standalone ${PACKAGE} release (currently ${VERSION})." \
-            --latest=false || \
-          gh release upload "${latest_tag}" "${tarball}" "${out}/SHA256SUMS" "${out}/manifest.json" --clobber
 
   shadow-publish:
     name: Shadow publish (dry-run)

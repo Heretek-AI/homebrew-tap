@@ -121,6 +121,9 @@ class Wygiwyh < Formula
 
     # --- Django build steps (Dockerfile python-run-stage) ---------------
     ENV["PYTHONPATH"] = [site_packages, buildpath/"app"].join(File::PATH_SEPARATOR)
+    # The hosted runner exports a POSIX TZ such as UTC0, which Django's
+    # zoneinfo validation rejects (upstream settings.py reads TZ directly).
+    ENV["TZ"] = "UTC"
     (buildpath/"app").cd do
       system python_bin.to_s, "manage.py", "compilemessages", "--settings", "WYGIWYH.settings"
       system python_bin.to_s, "manage.py", "collectstatic", "--noinput", "--settings", "WYGIWYH.settings"

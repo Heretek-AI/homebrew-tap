@@ -2,7 +2,7 @@ class DiskoverCe < Formula
   desc "File indexer, search and analytics platform powered by Elasticsearch"
   homepage "https://github.com/diskoverdata/diskover-community"
   url "https://github.com/diskoverdata/diskover-community/archive/refs/tags/v2.3.5.tar.gz"
-  sha256 "198c7f57f2e5e04a0c12a46762344b56428a4f63b6d11da3061056e3423a3b02"
+  sha256 "97456ffb800d7661541953ad5c501d02970338fd68bb3a2a01619d7e84be0964"
   license "Apache-2.0"
 
   livecheck do

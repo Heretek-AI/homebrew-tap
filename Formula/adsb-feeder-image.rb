@@ -419,7 +419,7 @@ class AdsbFeederImage < Formula
     inreplace libexec/"adsb-feeder-image", "__VERSION__", version.to_s
     inreplace libexec/"adsb-feeder-image", "__PYTHON__", python_bin.to_s
     inreplace libexec/"adsb-feeder-image", "__VAR_DEFAULT__", (var/"adsb-feeder-image").to_s
-    chmod 0755, libexec/"adsb-feeder-image", libexec/"adsb-feeder-image-sync.py"
+    chmod 0755, [libexec/"adsb-feeder-image", libexec/"adsb-feeder-image-sync.py"]
     bin.install_symlink libexec/"adsb-feeder-image"
 
     (pkgshare/"build-manifest.json").write JSON.pretty_generate(

@@ -4,16 +4,16 @@
 Selects only packages that need a new standalone release:
 
 * ``workflow_dispatch``: explicit comma-separated package list, or ``missing``
-  for registered packages without a ``<pkg>-latest`` release.
+  for registered packages without a complete ``<pkg>-<version>`` release for
+  the version currently pinned in the registry/formula.
 * ``push`` to ``main``: packages whose ``Formula/<formula>.rb`` changed or whose
   existing ``pkg/packages.json`` entry changed. Pushes that change the build
-  workflow, build action, or this planner also pick up missing/outdated
+  workflow, build action, or this planner also pick up missing/incomplete
   packages (capped and rotated) so build fixes self-heal.
 * ``schedule``: daily reconciliation of registered packages whose
-  ``<pkg>-latest`` release is missing, whose current version has no
-  ``<pkg>-<version>`` release yet, or whose ``-latest`` release still points at
-  an older artifact (capped and rotated so a failing package cannot starve the
-  rest).
+  ``<pkg>-<version>`` release is missing or incomplete (any of the tarball,
+  ``manifest.json`` or ``SHA256SUMS`` assets absent), capped and rotated so a
+  failing package cannot starve the rest.
 
 Writes ``matrix=<json>`` and ``has_packages=true|false`` to $GITHUB_OUTPUT.
 """
@@ -188,18 +188,6 @@ def _cap_rotated(
     return rotated[:max_packages]
 
 
-def missing_latest_packages(
-    registry: dict,
-    releases: ReleaseIndex,
-    *,
-    max_packages: int = 0,
-) -> list[str]:
-    candidates = [
-        pkg for pkg in sorted(registry) if f"{pkg}-latest" not in releases
-    ]
-    return _cap_rotated(candidates, max_packages, 0)
-
-
 def _expected_arch(registry: dict, pkg: str) -> str:
     entry = registry.get(pkg)
     arch = entry.get("arch") if isinstance(entry, dict) else None
@@ -212,12 +200,11 @@ def _has_current_build(
     registry: dict,
     releases: ReleaseIndex,
 ) -> bool:
-    latest_tag = f"{pkg}-latest"
-    if latest_tag not in releases or f"{pkg}-{version}" not in releases:
+    release_assets = releases.get(f"{pkg}-{version}")
+    if release_assets is None:
         return False
     expected_asset = f"{pkg}-{version}-{_expected_arch(registry, pkg)}.tar.zst"
-    latest_assets = releases.get(latest_tag, frozenset())
-    return expected_asset in latest_assets
+    return {"manifest.json", "SHA256SUMS", expected_asset} <= release_assets
 
 
 def missing_or_outdated_packages(
@@ -359,13 +346,17 @@ def _dispatch_selection(
     packages_input: str,
     version_input: str,
     max_packages: int,
+    formula_dir: str | Path,
 ) -> tuple[list[str], str]:
     raw = packages_input.strip()
     override_version = version_input.strip()
     if raw == "missing":
         index = _release_index(releases, repository)
-        return missing_latest_packages(
-            registry, index, max_packages=max_packages
+        return missing_or_outdated_packages(
+            registry,
+            index,
+            formula_dir,
+            max_packages=max_packages,
         ), ""
     selected = []
     for item in [x.strip() for x in raw.split(",") if x.strip()]:
@@ -480,6 +471,7 @@ def plan_event(
             packages_input,
             version_input,
             cap,
+            formula_dir,
         )
     elif event == "schedule":
         index = _release_index(release_index, repository)

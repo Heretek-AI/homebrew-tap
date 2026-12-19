@@ -143,6 +143,12 @@ fi
 
 mkdir -p "$OUT_DIR"
 
+is_elf_file() {
+  local magic
+  magic="$(head -c 4 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+  [[ "$magic" == "7f454c46" ]]
+}
+
 # Stage a private copy so the caller's prefix is never mutated in place.
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
@@ -4431,6 +4437,20 @@ relocate_surfsense() {
     -e 's|^SURFSENSE_CADDY=.*|SURFSENSE_CADDY="caddy"|' \
     -e 's|^SURFSENSE_VAR_DEFAULT=.*|SURFSENSE_VAR_DEFAULT="${SURFSENSE_VAR:-$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../var/surfsense}"|' \
     "$launcher"
+  # Torchvision extensions link libtorch/libc10 from the sibling torch/lib
+  # tree; keep that path in their RPATHs so the standalone layout resolves
+  # without relying on PyTorch's import-time preload order.
+  local torch_lib="$keg/libexec/surfsense-src/surfsense_local/backend/_internal/torch/lib"
+  if [[ -d "$torch_lib" ]]; then
+    local tv_so
+    for tv_so in "$keg/libexec/surfsense-src/surfsense_local/backend/_internal/torchvision"/*.so; do
+      [[ -f "$tv_so" ]] || continue
+      if is_elf_file "$tv_so"; then
+        # shellcheck disable=SC2016 # literal $ORIGIN for patchelf
+        patchelf --add-rpath '$ORIGIN/../torch/lib' "$tv_so" 2>/dev/null || true
+      fi
+    done
+  fi
   printf 'relocated: %s (standalone node/caddy/state paths)\n' "$launcher"
 }
 relocate_surfsense
@@ -4691,11 +4711,6 @@ relativize_links "$STAGE_DIR" "$(cd "$INPUT_DIR" && pwd -P)"
 # validator checks it and the build fails if an ELF is unlisted (ETCv5).
 # ELFs are detected by magic via head -c 4 (no readelf dependency here).
 BINARIES_CSV=""
-is_elf_file() {
-  local magic
-  magic="$(head -c 4 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
-  [[ "$magic" == "7f454c46" ]]
-}
 append_binary() {
   if [[ -n "$BINARIES_CSV" ]]; then
     BINARIES_CSV+=",$1"
@@ -4756,11 +4771,13 @@ normalize_interp() {
 rewrite_rpath() {
   # $1 = directory to scan (whole staged package), $2 = mode:
   #   bin/lib  legacy: bin -> $ORIGIN/../lib, lib -> $ORIGIN
-  #   deep     every other ELF (libexec/**): rpath reaches the package
-  #            lib/ from the ELF's own directory: $ORIGIN/<../ * depth>lib
+  #   deep     every other ELF (libexec/**): own directory ($ORIGIN) plus
+  #            the package lib/ from the ELF's own directory:
+  #            $ORIGIN:$ORIGIN/<../ * depth>lib
   # Symlinked commands resolve to their ELF targets; each real target is
   # rewritten once (a bin/ symlink and its libexec/ target share a path).
   local dir="$1" mode="$2" f target rel rpath depth ups elf_type existing entry kept_rpath
+  local -a entries default_entries
   [[ -d "$dir" ]] || return 0
   local -A seen=()
   while IFS= read -r -d '' f; do
@@ -4815,7 +4832,7 @@ rewrite_rpath() {
     if [[ "$mode" == "deep" ]]; then
       # shellcheck disable=SC2016 # literal $ORIGIN for patchelf
       case "$rel" in
-      bin/*) rpath='$ORIGIN/../lib' ;;
+      bin/*) rpath='$ORIGIN:$ORIGIN/../lib' ;;
       lib/*) rpath='$ORIGIN' ;;
       */*)
         depth="${rel%/*}"
@@ -4825,9 +4842,9 @@ rewrite_rpath() {
           depth="${depth#*/}"
         done
         ups+="../"
-        rpath='$ORIGIN/'"${ups}lib"
+        rpath='$ORIGIN:$ORIGIN/'"${ups}lib"
         ;;
-      *) rpath='$ORIGIN/lib' ;;
+      *) rpath='$ORIGIN:$ORIGIN/lib' ;;
       esac
     else
       rpath="$2"
@@ -4835,23 +4852,27 @@ rewrite_rpath() {
     # Preserve relocatable entries the ELF already carries (e.g. a
     # wheel's $ORIGIN/../numpy.libs locating its bundled libraries):
     # overwriting them strands bundled DT_NEEDED sonames and fails
-    # validation. This is an append-only merge -- keep existing
-    # $ORIGIN-relative entries, drop non-relocatable ones (absolute
-    # Homebrew-prefix paths are exactly what this rewrite exists to
-    # remove), then append the package lib/ entry unless already present.
+    # validation. Deep-mode defaults include $ORIGIN (the ELF's own
+    # directory) so bundled libraries that ship without their own RPATH
+    # still resolve same-directory DT_NEEDED sonames. This is an
+    # append-only merge -- keep existing $ORIGIN-relative entries, drop
+    # non-relocatable ones (absolute Homebrew-prefix paths are exactly
+    # what this rewrite exists to remove), then append every default
+    # entry not already present.
     if ((! DRY_RUN)); then
       existing="$(readelf -d -- "$target" 2>/dev/null | sed -n 's/.*\(RUNPATH\|RPATH\)[^]]*\[\([^]]*\)\].*/\2/p' | head -n 1)"
       kept_rpath=""
       if [[ -n "$existing" ]]; then
         # shellcheck disable=SC2206 # intentional IFS split on ':'
-        local -a entries
         IFS=':' read -ra entries <<<"$existing"
         for entry in "${entries[@]}"; do
           # shellcheck disable=SC2016 # literal $ORIGIN patterns, not expansions
           case "$entry" in
           '$ORIGIN' | '$ORIGIN/'* | '${ORIGIN}' | '${ORIGIN}/'*)
-            [[ "$kept_rpath" == *":$entry:"* ]] && continue
-            kept_rpath+=":$entry"
+            case ":$kept_rpath:" in
+            *":$entry:"*) ;;
+            *) kept_rpath="${kept_rpath:+$kept_rpath:}$entry" ;;
+            esac
             ;;
           "")
             ;;
@@ -4861,11 +4882,14 @@ rewrite_rpath() {
           esac
         done
       fi
-      kept_rpath="${kept_rpath#:}"
-      case ":$kept_rpath:" in
-      *":$rpath:"*) ;;
-      *) kept_rpath="${kept_rpath:+$kept_rpath:}$rpath" ;;
-      esac
+      IFS=':' read -ra default_entries <<<"$rpath"
+      for entry in "${default_entries[@]}"; do
+        [[ -n "$entry" ]] || continue
+        case ":$kept_rpath:" in
+        *":$entry:"*) ;;
+        *) kept_rpath="${kept_rpath:+$kept_rpath:}$entry" ;;
+        esac
+      done
       rpath="$kept_rpath"
     fi
     if ((DRY_RUN)); then

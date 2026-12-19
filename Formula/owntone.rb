@@ -65,7 +65,7 @@ class Owntone < Formula
            "--without-pulseaudio",
            "--without-pipewire",
            *std_configure_args
-    system "make", *std_make_args
+    system "make", "-j#{ENV.make_jobs}"
     system "make", "install"
 
     # Move the upstream server binary beside the launcher; bin/owntone is

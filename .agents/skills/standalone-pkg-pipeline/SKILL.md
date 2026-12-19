@@ -34,17 +34,19 @@ by [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE) via
 4. Open a PR. `build-standalone.yml` automatically runs `validate` +
    `shadow-publish` (real non-publishing build).
 5. Merge to `main`. `build-standalone.yml` automatically detects the
-   changed package and publishes `<pkg>-<version>` and `<pkg>-latest`
-   GitHub Releases (`manifest.json`, `SHA256SUMS`, `.tar.zst`). A daily
-   schedule additionally reconciles only registered packages whose
-   `<pkg>-latest` or current `<pkg>-<version>` release is missing.
-6. Only **after** `<pkg>-latest` is live with all 3 assets, open/merge the
+   changed package and publishes the immutable `<pkg>-<version>` GitHub
+   Release (`manifest.json`, `SHA256SUMS`, `.tar.zst`). A daily schedule
+   additionally reconciles only registered packages whose current
+   `<pkg>-<version>` release is missing or incomplete.
+6. Only **after** `<pkg>-<version>` is live with all 3 assets, open/merge the
    companion `Heretek-AI/ProxmoxVE` PR calling `tap_pkg_install <pkg>`.
+   Legacy `<pkg>-latest` tags are frozen by GitHub immutable releases;
+   `tap-pkg.func` resolves the registry version to the versioned release.
 
 ## Pipeline invariants
 
 - **Artifacts:** `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`,
-  `manifest.json` (schema v1) on both `<pkg>-<version>` and `<pkg>-latest`.
+  `manifest.json` (schema v1) on `<pkg>-<version>`.
 - **RPATH:** `bin/*` → `'$ORIGIN/../lib'`, `lib/*` → `'$ORIGIN'`. Zero
   `/home/linuxbrew` references at runtime.
 - **Symlinks:** Relativized inside the package; dangling/escaping links fail.

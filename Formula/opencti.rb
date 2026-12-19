@@ -82,7 +82,7 @@ class Opencti < Formula
     ENV.prepend_path "PATH", (formula_opt_bin("node@24")/"node").dirname.to_s
     ENV["PYTHON"] = python_bin.to_s
 
-    release = buildpath/"opencti"
+    release = buildpath
     app_src = release/"opencti-platform/opencti-graphql"
     odie "unexpected OpenCTI release tarball layout" unless (app_src/"build/back.mjs").file?
     odie "OpenCTI release tarball is missing public/ (built web UI)" unless (app_src/"public/index.html").file?

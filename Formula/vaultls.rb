@@ -79,7 +79,7 @@ class Vaultls < Formula
     isolated_home = buildpath/".home"
     isolated_home.mkpath
     ENV["HOME"] = isolated_home.to_s
-    (isolated_home/".npmrc").write ""
+    (isolated_home/".npmrc").atomic_write ""
 
     # node@26 is keg-only (an alias of node while 26 is current);
     # its lifecycle/build scripts resolve `node`/`npm` from PATH,
@@ -107,7 +107,7 @@ class Vaultls < Formula
     isolated_home = buildpath/".home"
     isolated_home.mkpath
     ENV["HOME"] = isolated_home.to_s
-    (isolated_home/".npmrc").write ""
+    (isolated_home/".npmrc").atomic_write ""
 
     # node@26 is keg-only (an alias of node while 26 is current);
     # its lifecycle/build scripts resolve `node`/`npm` from PATH,

@@ -9,7 +9,7 @@
 `Heretek-AI/homebrew-tap` serves two roles:
 
 1. **Homebrew Tap (`Formula/*.rb`)** — 110+ Homebrew formulae covering self-hosted services, source-only applications that lack official prebuilt Linux binaries, and AMD ROCm (Strix Halo `gfx1151`) AI/ML inference runtimes (`libosmos`, `gufo`, `kyojin`, `crucible`, `rocm-runtime`).
-2. **Automated Standalone Build Factory for [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE)** — packages registered in [`pkg/packages.json`](pkg/packages.json) are automatically compiled in CI into relocatable Linux `x86_64` `.tar.zst` tarballs (`$ORIGIN/../lib` RPATHs, `SHA256SUMS`, `manifest.json` schema v1) and published to GitHub Releases (`<pkg>-<version>` and rolling `<pkg>-latest`). Proxmox VE LXC installers consume these directly as root via `tap-pkg.func` — no compilation and no Linuxbrew inside containers.
+2. **Automated Standalone Build Factory for [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE)** — packages registered in [`pkg/packages.json`](pkg/packages.json) are automatically compiled in CI into relocatable Linux `x86_64` `.tar.zst` tarballs (`$ORIGIN/../lib` RPATHs, `SHA256SUMS`, `manifest.json` schema v1) and published to immutable GitHub Releases (`<pkg>-<version>`). Proxmox VE LXC installers consume these directly as root via `tap-pkg.func` — no compilation and no Linuxbrew inside containers.
 
 > **Source of truth:** Formulae live in [`Formula/`](Formula/), standalone package metadata in [`pkg/packages.json`](pkg/packages.json), upstream pins in [`.github/upstream-pins.json`](.github/upstream-pins.json), and service port assignments in [`scripts/port_registry.json`](scripts/port_registry.json). Per-formula configuration and caveats live in each formula's `caveats` block (`brew info heretek-ai/tap/<formula>`) and [`docs/`](docs/) rather than being duplicated in this README.
 
@@ -31,7 +31,7 @@ brew heretek recommend
 
 ### Standalone Linux packages (Proxmox VE LXCs / root environments)
 
-Every package registered in [`pkg/packages.json`](pkg/packages.json) publishes three release assets under `https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest/`:
+Every package registered in [`pkg/packages.json`](pkg/packages.json) publishes three release assets under `https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-<version>/` for the version recorded in the registry. The legacy `<pkg>-latest` release tags predate GitHub immutable releases and are no longer updated; `tap-pkg.func` resolves the registry version to the matching versioned release.
 
 - `<pkg>-<version>-linux-x86_64.tar.zst`
 - `SHA256SUMS`
