@@ -553,13 +553,11 @@ class TestRepoConsistency(unittest.TestCase):
             jobs["pr-pull"]["if"], "needs.preflight.outputs.open == 'true'"
         )
 
-    def test_auto_publish_leaves_casks_for_manual_merge(self) -> None:
+    def test_auto_publish_restricts_to_safe_formula_paths(self) -> None:
         text = (WORKFLOWS_DIR / "auto-publish.yml").read_text(encoding="utf-8")
-        self.assertIn(
-            "only changes casks",
-            text,
-            "cask bumps have no bottle artifacts; auto-publish must not dispatch pr-pull",
-        )
+        self.assertNotIn("Casks/*.rb", text)
+        self.assertNotIn("cask_only", text)
+        self.assertIn("Formula/*.rb|.github/upstream-pins.json|README.md", text)
 
     def test_publish_uses_scoped_token_for_github_api(self) -> None:
         text = (WORKFLOWS_DIR / "publish.yml").read_text(encoding="utf-8")
@@ -575,7 +573,7 @@ class TestRepoConsistency(unittest.TestCase):
         )
 
     def test_app_token_workflows_use_client_id_not_deprecated_app_id(self) -> None:
-        app_token_workflows = ("autobump.yml", "publish.yml", "publish-bottles.yml")
+        app_token_workflows = ("autobump.yml", "publish.yml")
         for wf in WORKFLOWS_DIR.glob("*.yml"):
             text = wf.read_text(encoding="utf-8")
             self.assertNotIn(

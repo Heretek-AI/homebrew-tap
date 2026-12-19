@@ -40,14 +40,12 @@ env:
 
 jobs:
   plan:
-    name: Plan hosted Linux & macOS matrices
-    runs-on: ubuntu-latest
+    name: Plan hosted Linux matrix
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     outputs:
-      macos_matrix: ${{ steps.plan.outputs.macos_matrix }}
-      macos_non_empty: ${{ steps.plan.outputs.macos_non_empty }}
       linux_matrix: ${{ steps.plan.outputs.linux_matrix }}
       linux_non_empty: ${{ steps.plan.outputs.linux_non_empty }}
       added_formulae: ${{ steps.plan.outputs.added_formulae }}
@@ -75,85 +73,22 @@ jobs:
           fi
 
           # classify_changed_formulae.py writes added_formulae=/deleted_formulae=
-          # to GITHUB_OUTPUT on the base..HEAD path (empty for --all/--formulae);
-          # both classify calls emit the same raw sets, the last write wins.
-          macos_json="$(python3 scripts/classify_changed_formulae.py --runner hosted-macos --format matrix "${args[@]}")"
+          # to GITHUB_OUTPUT on the base..HEAD path (empty for --all/--formulae).
           linux_json="$(python3 scripts/classify_changed_formulae.py --runner hosted-linux --format matrix "${args[@]}")"
 
-          macos_non_empty=false
-          [[ "${macos_json}" != "[]" ]] && macos_non_empty=true
           linux_non_empty=false
           [[ "${linux_json}" != "[]" ]] && linux_non_empty=true
 
           {
-            echo "macos_matrix=${macos_json}"
-            echo "macos_non_empty=${macos_non_empty}"
             echo "linux_matrix=${linux_json}"
             echo "linux_non_empty=${linux_non_empty}"
           } >> "${GITHUB_OUTPUT}"
-
-  bottles-macos:
-    name: macOS bottle (${{ matrix.item.formula }})
-    needs: plan
-    if: needs.plan.outputs.macos_non_empty == 'true'
-    runs-on: macos-26
-    timeout-minutes: ${{ matrix.item.timeout_minutes || 45 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        item: ${{ fromJSON(needs.plan.outputs.macos_matrix) }}
-    permissions:
-      actions: read
-      checks: read
-      contents: read
-      packages: read
-      pull-requests: read
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      CMAKE_C_COMPILER_LAUNCHER: sccache
-      CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      RUSTC_WRAPPER: sccache
-    steps:
-      - name: Set up Homebrew
-        id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Stage local composite action from tap checkout
-        run: |
-          tap_dir="$(brew --repository)/Library/Taps/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
-          src="${tap_dir}/.github/actions/brew-bottle-build"
-          dst=".github/actions/brew-bottle-build"
-          mkdir -p .github/actions
-          src_real="$(cd "${src}" && pwd -P)"
-          dst_real="$(cd "${dst}" 2>/dev/null && pwd -P || true)"
-          if [[ "${src_real}" != "${dst_real}" ]]; then
-            rm -rf "${dst}"
-            cp -a "${src}" .github/actions/
-          fi
-
-      - name: Build and validate macOS bottle
-        uses: ./.github/actions/brew-bottle-build # zizmor: ignore[self-repository] actionlint 1.7.12 does not yet support $/... syntax
-        with:
-          formula: ${{ matrix.item.formula }}
-          backend: macos
-          variant: ${{ matrix.item.variant }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          use-sccache: "true"
-          sccache-mode: gha
-          artifact-name: bottles_macos_${{ matrix.item.formula }}
-          rubygems-cache-prefix: macos-26
-          gems-path: ${{ steps.set-up-homebrew.outputs.gems-path }}
-          gems-hash: ${{ steps.set-up-homebrew.outputs.gems-hash }}
-          added-formulae: ${{ needs.plan.outputs.added_formulae }}
-          deleted-formulae: ${{ needs.plan.outputs.deleted_formulae }}
 
   bottles-linux:
     name: Linux bottle (${{ matrix.item.formula }})
     needs: plan
     if: needs.plan.outputs.linux_non_empty == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.item.timeout_minutes || 45 }}
     strategy:
       fail-fast: false
@@ -204,7 +139,7 @@ jobs:
           sccache-mode: gha
           install-python: "true"
           artifact-name: bottles_linux_${{ matrix.item.formula }}
-          rubygems-cache-prefix: ubuntu-latest
+          rubygems-cache-prefix: ubuntu-24.04
           gems-path: ${{ steps.set-up-homebrew.outputs.gems-path }}
           gems-hash: ${{ steps.set-up-homebrew.outputs.gems-hash }}
           added-formulae: ${{ needs.plan.outputs.added_formulae }}
