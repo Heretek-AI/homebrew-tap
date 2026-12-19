@@ -9,12 +9,12 @@ name: auto-merge-bottles
 # without a deliberate security review:
 #
 #  1. LABEL GATE — only pull requests carrying the `bottle-bootstrap` label are
-#     considered. `bottle-bootstrap` is created by `publish.yml` /
-#     `publish-bottles.yml` for machine-generated bottle metadata. `autobump`
-#     pull requests are NOT touched by this workflow; they are handled
-#     separately by `auto-publish.yml`. (`publish.yml` / `publish-bottles.yml`
-#     apply `bottle-bootstrap`, not `autobump`, to the PRs this workflow
-#     considers; nothing applies `bottle-bootstrap` to `autobump` PRs.)
+#     considered. `bottle-bootstrap` is created by `publish.yml` for
+#     machine-generated bottle metadata. `autobump` pull requests are NOT
+#     touched by this workflow; they are handled separately by
+#     `auto-publish.yml`. (`publish.yml` applies `bottle-bootstrap`, not
+#     `autobump`, to the PRs this workflow considers; nothing applies
+#     `bottle-bootstrap` to `autobump` PRs.)
 #     A human applying the label to a pull request of their own does not make
 #     it eligible: gates 2 and 3 still apply.
 #  2. AUTHOR GATE — the pull request author MUST be a bot account

@@ -147,3 +147,60 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint" -color
+
+  hygiene-local-paths:
+    name: "hygiene / No machine-local paths"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan tracked files
+        env:
+          # 1. file:// URIs into a home directory.
+          # 2. Absolute home paths that continue into a personal or agent-state folder.
+          PATTERN: >-
+            file:///(home|Users|root)/|/(home|Users)/[^/[:space:]"'`<>]+/(Projects|Documents|Desktop|Downloads|\.gemini|\.claude|\.codex|\.cursor)(/|[^A-Za-z0-9_-]|$)
+        run: |
+          specs=(
+            .
+            ":(exclude)docs/reports"
+            ":(exclude)docs/evidence"
+            ":(exclude).omo"
+          )
+          if git grep -nIE "$PATTERN" -- "${specs[@]}"; then
+            echo "::error::Machine-local paths found in tracked files. Use repo-relative paths, or owner/name for another repository."
+            exit 1
+          else
+            scan_status=$?
+            if [ "$scan_status" -ne 1 ]; then
+              echo "::error::Machine-local path scan failed (git grep exit $scan_status)."
+              exit "$scan_status"
+            fi
+          fi
+          echo "No machine-local paths in tracked files."
+
+  workflow-security:
+    name: Workflow syntax and security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Audit workflows with zizmor
+        run: uvx --no-build "zizmor@1.33.1" --format=github --min-severity high .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

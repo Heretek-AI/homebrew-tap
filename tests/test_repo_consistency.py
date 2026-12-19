@@ -553,13 +553,100 @@ class TestRepoConsistency(unittest.TestCase):
             jobs["pr-pull"]["if"], "needs.preflight.outputs.open == 'true'"
         )
 
-    def test_auto_publish_leaves_casks_for_manual_merge(self) -> None:
+    def test_auto_publish_restricts_to_safe_formula_paths(self) -> None:
         text = (WORKFLOWS_DIR / "auto-publish.yml").read_text(encoding="utf-8")
-        self.assertIn(
-            "only changes casks",
-            text,
-            "cask bumps have no bottle artifacts; auto-publish must not dispatch pr-pull",
+        self.assertNotIn("Casks/*.rb", text)
+        self.assertNotIn("cask_only", text)
+        self.assertIn("Formula/*.rb|.github/upstream-pins.json|README.md", text)
+
+        workflow = load_workflow("auto-publish.yml")
+        steps = workflow["jobs"]["handle-result"]["steps"]
+        verify_step = next(
+            step
+            for step in steps
+            if step.get("name") == "Verify autobump label and safe changed paths"
         )
+        script = verify_step["run"]
+
+        def run_verify(files_mode: str) -> str:
+            import os
+            import stat
+            import subprocess
+
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                bin_dir = tmp / "bin"
+                bin_dir.mkdir()
+                gh_stub = bin_dir / "gh"
+                gh_stub.write_text(
+                    "#!/usr/bin/env bash\n"
+                    "set -euo pipefail\n"
+                    'args="$*"\n'
+                    'if [[ "$args" == *"issues/1/labels"* ]]; then\n'
+                    '  printf "autobump\\n"\n'
+                    '  exit 0\n'
+                    "fi\n"
+                    'if [[ "$args" == *".user.type"* ]]; then\n'
+                    '  printf "Bot\\n"\n'
+                    '  exit 0\n'
+                    "fi\n"
+                    'if [[ "$args" == *".head.repo.full_name"* ]]; then\n'
+                    '  printf "Heretek-AI/homebrew-tap\\n"\n'
+                    '  exit 0\n'
+                    "fi\n"
+                    'if [[ "$args" == *"pulls/1/files"* ]]; then\n'
+                    f'  case "{files_mode}" in\n'
+                    "    fail)\n"
+                    '      echo "HTTP 500" >&2\n'
+                    "      exit 1\n"
+                    "      ;;\n"
+                    "    empty)\n"
+                    "      exit 0\n"
+                    "      ;;\n"
+                    "    allowed)\n"
+                    '      printf "Formula/foo.rb\\n.github/upstream-pins.json\\nREADME.md\\n"\n'
+                    "      exit 0\n"
+                    "      ;;\n"
+                    "    forbidden)\n"
+                    '      printf "Formula/foo.rb\\n.github/workflows/evil.yml\\n"\n'
+                    "      exit 0\n"
+                    "      ;;\n"
+                    "  esac\n"
+                    "fi\n"
+                    "exit 1\n",
+                    encoding="utf-8",
+                )
+                gh_stub.chmod(gh_stub.stat().st_mode | stat.S_IXUSR)
+                gh_output = tmp / "github_output.txt"
+                gh_output.write_text("", encoding="utf-8")
+                env = os.environ.copy()
+                env.update(
+                    {
+                        "PATH": f"{bin_dir}:{env.get('PATH', '')}",
+                        "GH_TOKEN": "stub",
+                        "GITHUB_REPOSITORY": "Heretek-AI/homebrew-tap",
+                        "GITHUB_OUTPUT": str(gh_output),
+                        "PR_NUMBER": "1",
+                    }
+                )
+                proc = subprocess.run(
+                    ["bash", "-xeuo", "pipefail", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    proc.returncode,
+                    0,
+                    f"verify step failed for mode={files_mode}: {proc.stderr}",
+                )
+                return gh_output.read_text(encoding="utf-8")
+
+        self.assertEqual(run_verify("fail").strip(), "eligible=false")
+        self.assertEqual(run_verify("empty").strip(), "eligible=false")
+        self.assertEqual(run_verify("forbidden").strip(), "eligible=false")
+        self.assertEqual(run_verify("allowed").strip(), "eligible=true")
 
     def test_publish_uses_scoped_token_for_github_api(self) -> None:
         text = (WORKFLOWS_DIR / "publish.yml").read_text(encoding="utf-8")
@@ -575,7 +662,7 @@ class TestRepoConsistency(unittest.TestCase):
         )
 
     def test_app_token_workflows_use_client_id_not_deprecated_app_id(self) -> None:
-        app_token_workflows = ("autobump.yml", "publish.yml", "publish-bottles.yml")
+        app_token_workflows = ("autobump.yml", "publish.yml")
         for wf in WORKFLOWS_DIR.glob("*.yml"):
             text = wf.read_text(encoding="utf-8")
             self.assertNotIn(
