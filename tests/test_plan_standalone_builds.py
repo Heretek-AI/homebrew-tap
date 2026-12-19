@@ -13,7 +13,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLANNER_PATH = REPO_ROOT / "scripts" / "plan_standalone_builds.py"
@@ -287,6 +287,7 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             formula_dir=self.formula_dir,
             changed_paths=["Formula/alpha.rb"],
             old_registry=self.registry,
+            release_index={},
         )
         self.assertEqual([i["package"] for i in items], ["alpha"])
 
@@ -306,9 +307,59 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             release_index=releases,
             max_packages=2,
         )
+        # alpha's changed formula keeps the already-published 1.0.0 release;
+        # immutable releases cannot be overwritten, so only missing packages
+        # (delta, gamma with rotation 0 and cap 2) are planned.
         self.assertEqual(
             [i["package"] for i in items],
-            ["alpha", "delta", "gamma"],
+            ["delta", "gamma"],
+        )
+
+    def test_plan_event_push_skips_changed_formula_with_complete_release(self):
+        releases = {
+            **self._complete_release("alpha", "1.0.0"),
+            **self._complete_release("beta", "2.0.0"),
+            **self._complete_release("gamma", "3.0.0"),
+            **self._complete_release("delta", "4.0.0"),
+        }
+        items = self.planner.plan_event(
+            "push",
+            self.registry,
+            formula_dir=self.formula_dir,
+            changed_paths=["Formula/alpha.rb"],
+            old_registry=self.registry,
+            release_index=releases,
+        )
+        self.assertEqual(items, [])
+
+    def test_plan_event_push_selects_changed_registry_version_when_release_missing(self):
+        new_registry = {
+            **self.registry,
+            "alpha": {"formula": "alpha", "version": "1.1.0"},
+        }
+        (self.formula_dir / "alpha.rb").write_text(
+            'class Alpha < Formula\n'
+            '  url "https://github.com/acme/alpha/archive/refs/tags/v1.1.0.tar.gz"\n'
+            "end\n",
+            encoding="utf-8",
+        )
+        releases = {
+            **self._complete_release("alpha", "1.0.0"),
+            **self._complete_release("beta", "2.0.0"),
+            **self._complete_release("gamma", "3.0.0"),
+            **self._complete_release("delta", "4.0.0"),
+        }
+        items = self.planner.plan_event(
+            "push",
+            new_registry,
+            formula_dir=self.formula_dir,
+            changed_paths=["Formula/alpha.rb", "pkg/packages.json"],
+            old_registry=self.registry,
+            release_index=releases,
+        )
+        self.assertEqual(
+            [(i["package"], i["version"]) for i in items],
+            [("alpha", "1.1.0")],
         )
 
     def test_plan_event_dispatch_missing_and_override_validation(self):
@@ -351,6 +402,40 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
     def test_fetch_release_index_rejects_invalid_repository(self):
         with self.assertRaisesRegex(ValueError, "invalid repository"):
             self.planner.fetch_release_index("bad repo")
+
+    def test_fetch_release_index_retries_transient_errors(self):
+        transient = HTTPError("https://api.github.com", 503, "Unavailable", {}, None)
+        pages = [
+            transient,
+            URLError("temporary network failure"),
+            [
+                {
+                    "tag_name": "alpha-1.0.0",
+                    "immutable": True,
+                    "assets": [{"name": "manifest.json"}],
+                }
+            ],
+            [],
+        ]
+        with (
+            patch.object(self.planner, "_github_get_json", side_effect=pages) as get_json,
+            patch.object(self.planner.time, "sleep") as sleep,
+        ):
+            index = self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertEqual(index["alpha-1.0.0"], frozenset({"manifest.json"}))
+        self.assertEqual(get_json.call_count, 4)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2])
+
+    def test_fetch_release_index_does_not_retry_not_found(self):
+        not_found = HTTPError("https://api.github.com", 404, "Not Found", {}, None)
+        with (
+            patch.object(self.planner, "_github_get_json", side_effect=not_found) as get_json,
+            patch.object(self.planner.time, "sleep") as sleep,
+        ):
+            with self.assertRaises(HTTPError):
+                self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertEqual(get_json.call_count, 1)
+        sleep.assert_not_called()
 
     def test_fetch_release_index_parses_paginated_releases(self):
         pages = [
@@ -495,6 +580,7 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
                 head_sha="b" * 40,
                 changed_paths=["pkg/packages.json"],
                 old_registry=None,
+                release_index={},
                 repository="Heretek-AI/homebrew-tap",
             )
         self.assertEqual(items, [])

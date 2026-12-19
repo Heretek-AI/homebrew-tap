@@ -6,10 +6,12 @@ Selects only packages that need a new standalone release:
 * ``workflow_dispatch``: explicit comma-separated package list, or ``missing``
   for registered packages without a complete ``<pkg>-<version>`` release for
   the version currently pinned in the registry/formula.
-* ``push`` to ``main``: packages whose ``Formula/<formula>.rb`` changed or whose
-  existing ``pkg/packages.json`` entry changed. Pushes that change the build
-  workflow, build action, or this planner also pick up missing/incomplete
-  packages (capped and rotated) so build fixes self-heal.
+* ``push`` to ``main``: packages whose ``Formula/<formula>.rb`` or
+  ``pkg/packages.json`` entry changed AND whose current versioned release is
+  missing or incomplete (complete immutable releases cannot be republished).
+  Pushes that change the build workflow, build action, or this planner also
+  pick up missing/incomplete packages (capped and rotated) so build fixes
+  self-heal.
 * ``schedule``: daily reconciliation of registered packages whose
   ``<pkg>-<version>`` release is missing or incomplete (any of the tarball,
   ``manifest.json`` or ``SHA256SUMS`` assets absent), capped and rotated so a
@@ -149,6 +151,24 @@ def _github_get_json(url: str) -> object:
         return json.load(response)
 
 
+TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
+
+
+def _github_get_json_retry(url: str, attempts: int = 3) -> object:
+    """Fetch JSON with bounded retries for transient network/HTTP failures."""
+    for attempt in range(attempts):
+        try:
+            return _github_get_json(url)
+        except urllib.error.HTTPError as exc:
+            if attempt + 1 >= attempts or exc.code not in TRANSIENT_HTTP_CODES:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt + 1 >= attempts:
+                raise
+        time.sleep(min(2**attempt, 4))
+    raise AssertionError("retry loop did not return or raise")
+
+
 def _validated_repository(repository: str) -> str:
     if not OWNER_REPO_RE.fullmatch(repository):
         raise ValueError(f"invalid repository slug: {repository!r}")
@@ -177,7 +197,7 @@ def fetch_release_index(repository: str) -> ReleaseIndex:
     immutable_tags: set[str] = set()
     page = 1
     while True:
-        data = _github_get_json(
+        data = _github_get_json_retry(
             f"https://api.github.com/repos/{repo}/releases"
             f"?per_page=100&page={page}"
         )
@@ -430,16 +450,23 @@ def _push_selection(
     selected = packages_from_changed_paths(
         changed, registry, old_reg, formula_dir
     )
-    if not build_trigger_changed(changed):
-        return selected
+    trigger = build_trigger_changed(changed)
+    if not selected and not trigger:
+        return []
     index = _release_index(releases, repository)
-    for pkg in missing_or_outdated_packages(
+    missing = missing_or_outdated_packages(
         registry,
         index,
         formula_dir,
-        max_packages=max_packages,
-        rotation=rotation,
-    ):
+        max_packages=0,
+    )
+    missing_set = set(missing)
+    # A changed formula/registry line whose versioned release is already
+    # complete cannot be republished under immutable releases; skip it.
+    selected = [pkg for pkg in selected if pkg in missing_set]
+    if not trigger:
+        return sorted(selected)
+    for pkg in _cap_rotated(missing, max_packages, rotation):
         if pkg not in selected:
             selected.append(pkg)
     return sorted(selected)
