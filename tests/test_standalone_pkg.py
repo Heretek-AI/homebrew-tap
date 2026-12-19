@@ -9419,6 +9419,26 @@ class TestPackagesJson(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("symlink escapes staged package", result.stderr)
             self.assertEqual(launcher.read_text(encoding="utf-8"), original)
+    def test_gufo_standalone_stages_icu_and_opus_with_server_binary(self):
+        data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
+        entry = data["packages"]["gufo"]
+        self.assertEqual(entry["binaries"], ["bin/gufo", "bin/gufo-server"])
+        self.assertEqual(entry["stage_brew_libs"], ["icu4c@79", "opus"])
+        self.assertTrue(entry["rocm_coinstall"])
+        formula = (REPO_ROOT / "Formula" / "gufo.rb").read_text(encoding="utf-8")
+        self.assertIn('depends_on "icu4c@79"', formula)
+        self.assertIn('depends_on "opus"', formula)
+        self.assertIn('depends_on "heretek-ai/tap/rocm-runtime"', formula)
+        specs = json.loads(
+            (REPO_ROOT / ".github" / "validation-specs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            specs["formulas"]["gufo"]["binaries"],
+            ["bin/gufo", "bin/gufo-server"],
+        )
+
 
 class TestGenerateManifest(unittest.TestCase):
     def _dummy(self, tmp: Path) -> Path:
