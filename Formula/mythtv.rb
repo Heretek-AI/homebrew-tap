@@ -153,6 +153,13 @@ class Mythtv < Formula
                       .flatten.reject(&:empty?).uniq
     ENV["PKG_CONFIG_PATH"] = pkg_config_dirs.join(":")
 
+    # Upstream declares update_version_h ALL without wiring mythbase to it,
+    # so parallel Ninja builds can compile mythversion.cpp before version.sh
+    # generates version.h. Make the dependency explicit.
+    inreplace "mythtv/libs/libmythbase/CMakeLists.txt",
+              "  BYPRODUCTS version.h)",
+              "  BYPRODUCTS version.h)\nadd_dependencies(mythbase update_version_h)"
+
     # The superbuild's CMDLINE_ARGS does not forward BUILD_TESTING to the
     # mythtv subproject (include(CTest) recreates the option as ON), so
     # disable the upstream test executables explicitly before configuring.

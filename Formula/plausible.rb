@@ -24,8 +24,8 @@ class Plausible < Formula
   # tracker/, tracker deploy, mix assets.deploy, phx.digest, the DB-IP
   # country geolocation download, then `mix release plausible`. The
   # release bundles its own ERTS, so the keg needs no linked Erlang/
-  # Elixir at runtime. Homebrew's elixir formula carries its matching
-  # Erlang/OTP dependency, so no keg-only OTP 27 PATH override is applied.
+  # Elixir at runtime. elixir and erlang are direct build deps so brew
+  # exposes the matching Erlang/OTP `erl` on PATH for mix.
   # The Sentry source-code packaging step from the Dockerfile is
   # omitted: it only uploads error-context metadata to Sentry, which is
   # not configured for self-hosted use (SENTRY_DSN unset).
@@ -55,6 +55,7 @@ class Plausible < Formula
   # loopback HTTP port with your own TLS reverse proxy.
   depends_on "brotli" => :build
   depends_on "elixir" => :build
+  depends_on "erlang" => :build
   depends_on "node@24" => :build
   depends_on "python3" => :build
   depends_on :linux
@@ -67,6 +68,9 @@ class Plausible < Formula
   depends_on "zlib-ng-compat"
 
   def install
+    # elixir/mix spawn `erl`; expose the direct erlang build dependency's
+    # matching toolchain explicitly (Homebrew only prepends direct deps).
+    ENV.prepend_path "PATH", formula_opt_bin("erlang").to_s
     # Node 24 LTS (build-only: the release bundles no Node runtime);
     # node@24 is keg-only, so prepend its bin for npm/tracker assets.
     ENV.prepend_path "PATH", formula_opt_bin("node@24").to_s
