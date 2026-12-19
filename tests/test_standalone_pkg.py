@@ -164,6 +164,34 @@ def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     return prefix
 
 
+def stage_surfsense_torchvision_prefix(tmp: Path) -> tuple[Path, Path]:
+    """Create a surfsense prefix with torch/lib for torchvision tests."""
+    prefix = tmp / "prefix"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "libexec").mkdir()
+    tool = prefix / "bin" / "surfsense"
+    tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
+    tool.chmod(0o755)
+    (prefix / "libexec" / "surfsense").write_text(
+        "#!/usr/bin/env bash\n"
+        'SURFSENSE_VERSION="2.4.0"\n'
+        'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
+        'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
+        'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n',
+        encoding="utf-8",
+    )
+    base = (
+        prefix
+        / "libexec"
+        / "surfsense-src"
+        / "surfsense_local"
+        / "backend"
+        / "_internal"
+    )
+    (base / "torch" / "lib").mkdir(parents=True)
+    return prefix, base
+
+
 def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
     """Prefix whose bin/heretek-demo carries ``interp`` as PT_INTERP.
 
@@ -14998,29 +15026,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.skipTest("needs gcc/patchelf/readelf/zstd")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
-            tool = prefix / "bin" / "surfsense"
-            tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
-            tool.chmod(0o755)
-            (prefix / "libexec" / "surfsense").write_text(
-                "#!/usr/bin/env bash\n"
-                'SURFSENSE_VERSION="2.4.0"\n'
-                'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
-                'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
-                'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n',
-                encoding="utf-8",
-            )
-            base = (
-                prefix
-                / "libexec"
-                / "surfsense-src"
-                / "surfsense_local"
-                / "backend"
-                / "_internal"
-            )
-            (base / "torch" / "lib").mkdir(parents=True)
+            prefix, base = stage_surfsense_torchvision_prefix(tmp)
             real_tv = base / "torchvision-real"
             real_tv.mkdir()
             (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
@@ -15070,29 +15076,7 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.skipTest("needs gcc/patchelf/readelf/zstd")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            prefix = tmp / "prefix"
-            (prefix / "bin").mkdir(parents=True)
-            (prefix / "libexec").mkdir()
-            tool = prefix / "bin" / "surfsense"
-            tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
-            tool.chmod(0o755)
-            (prefix / "libexec" / "surfsense").write_text(
-                "#!/usr/bin/env bash\n"
-                'SURFSENSE_VERSION="2.4.0"\n'
-                'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
-                'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
-                'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n',
-                encoding="utf-8",
-            )
-            base = (
-                prefix
-                / "libexec"
-                / "surfsense-src"
-                / "surfsense_local"
-                / "backend"
-                / "_internal"
-            )
-            (base / "torch" / "lib").mkdir(parents=True)
+            prefix, base = stage_surfsense_torchvision_prefix(tmp)
             tv_dir = base / "torchvision"
             tv_dir.mkdir()
             (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
