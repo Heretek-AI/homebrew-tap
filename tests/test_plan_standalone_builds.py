@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import io
 import json
@@ -308,14 +309,87 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid repository"):
             self.planner.fetch_release_index("bad repo")
 
-    def test_zero_or_invalid_before_sha_skips_git_commands(self):
+    def test_fetch_release_index_parses_paginated_releases(self):
+        pages = [
+            [
+                {
+                    "tag_name": "alpha-latest",
+                    "assets": [{"name": "alpha-1.0.0-linux-x86_64.tar.zst"}],
+                },
+                {"tag_name": "", "assets": []},
+            ],
+            [{"tag_name": "alpha-1.0.0", "assets": []}],
+            [],
+        ]
         with patch.object(
-            self.planner.subprocess, "check_output", side_effect=AssertionError("git ran")
+            self.planner, "_github_get_json", side_effect=pages
+        ) as get_json:
+            index = self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertEqual(
+            index,
+            {
+                "alpha-latest": frozenset({"alpha-1.0.0-linux-x86_64.tar.zst"}),
+                "alpha-1.0.0": frozenset(),
+            },
+        )
+        self.assertEqual(get_json.call_count, 3)
+
+    def test_github_changed_paths_filters_and_skips_invalid_shas(self):
+        compare_data = {
+            "files": [
+                {"filename": "Formula/alpha.rb", "status": "modified"},
+                {"filename": "pkg/packages.json", "status": "added"},
+                {"filename": "README.md", "status": "removed"},
+                "invalid",
+            ]
+        }
+        with patch.object(
+            self.planner, "_github_get_json", return_value=compare_data
+        ) as get_json:
+            changed = self.planner.github_changed_paths(
+                "Heretek-AI/homebrew-tap", "a" * 40, "b" * 40
+            )
+        self.assertEqual(changed, ["Formula/alpha.rb", "pkg/packages.json"])
+        get_json.assert_called_once()
+        self.assertIn("/compare/" + "a" * 40 + "..." + "b" * 40, get_json.call_args[0][0])
+
+        with patch.object(
+            self.planner, "_github_get_json", side_effect=AssertionError("api ran")
         ):
-            self.assertEqual(self.planner.git_changed_paths("0" * 40), [])
-            self.assertEqual(self.planner.git_old_registry("0" * 40), {})
-            self.assertEqual(self.planner.git_changed_paths("not-a-sha"), [])
-            self.assertEqual(self.planner.git_old_registry("not-a-sha"), {})
+            self.assertEqual(
+                self.planner.github_changed_paths(
+                    "Heretek-AI/homebrew-tap", "0" * 40, "b" * 40
+                ),
+                [],
+            )
+            self.assertEqual(
+                self.planner.github_changed_paths(
+                    "Heretek-AI/homebrew-tap", "not-a-sha", "b" * 40
+                ),
+                [],
+            )
+
+    def test_github_old_registry_decodes_contents_api(self):
+        payload = json.dumps({"packages": self.registry}).encode("utf-8")
+        data = {
+            "encoding": "base64",
+            "content": base64.b64encode(payload).decode("ascii"),
+        }
+        with patch.object(self.planner, "_github_get_json", return_value=data) as get_json:
+            old = self.planner.github_old_registry(
+                "Heretek-AI/homebrew-tap", "a" * 40
+            )
+        self.assertEqual(old, self.registry)
+        self.assertIn("/contents/pkg/packages.json?ref=" + "a" * 40, get_json.call_args[0][0])
+        with patch.object(
+            self.planner, "_github_get_json", side_effect=AssertionError("api ran")
+        ):
+            self.assertEqual(
+                self.planner.github_old_registry(
+                    "Heretek-AI/homebrew-tap", "0" * 40
+                ),
+                {},
+            )
 
     def test_main_writes_github_output_without_cli_path_escape(self):
         pkg_dir = self.root / "pkg"
@@ -375,6 +449,7 @@ class DailyUpstreamSchedulingTests(unittest.TestCase):
         self.assertIn("'schedule'", text)
         self.assertIn("python3 scripts/plan_standalone_builds.py", text)
         self.assertIn("BEFORE_SHA: ${{ github.event.before }}", text)
+        self.assertIn("HEAD_SHA: ${{ github.sha }}", text)
         self.assertIn("GITHUB_EVENT_NAME: ${{ github.event_name }}", text)
 
 

@@ -21,11 +21,12 @@ Writes ``matrix=<json>`` and ``has_packages=true|false`` to $GITHUB_OUTPUT.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
-import subprocess
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path, PurePosixPath
 
@@ -114,10 +115,7 @@ def resolve_version(
     return str(entry.get("version") or "")
 
 
-def fetch_release_index(repository: str) -> ReleaseIndex:
-    """Return release tag -> asset-name set from the GitHub Releases API."""
-    if not OWNER_REPO_RE.fullmatch(repository):
-        raise ValueError(f"invalid repository slug: {repository!r}")
+def _github_headers() -> dict[str, str]:
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
     headers = {
         "User-Agent": "Heretek-Tap-Standalone-Planner",
@@ -125,30 +123,51 @@ def fetch_release_index(repository: str) -> ReleaseIndex:
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _github_get_json(url: str) -> object:
+    request = urllib.request.Request(url, headers=_github_headers())
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def _validated_repository(repository: str) -> str:
+    if not OWNER_REPO_RE.fullmatch(repository):
+        raise ValueError(f"invalid repository slug: {repository!r}")
+    return repository
+
+
+def _release_assets(item: object) -> tuple[str, frozenset[str]] | None:
+    if not isinstance(item, dict):
+        return None
+    tag = item.get("tag_name")
+    if not isinstance(tag, str) or not tag:
+        return None
+    assets = item.get("assets") or []
+    names = frozenset(
+        asset.get("name")
+        for asset in assets
+        if isinstance(asset, dict) and isinstance(asset.get("name"), str)
+    )
+    return tag, names
+
+
+def fetch_release_index(repository: str) -> ReleaseIndex:
+    """Return release tag -> asset-name set from the GitHub Releases API."""
+    repo = _validated_repository(repository)
     release_index: ReleaseIndex = {}
     for page in range(1, 50):
-        url = (
-            f"https://api.github.com/repos/{repository}/releases"
+        data = _github_get_json(
+            f"https://api.github.com/repos/{repo}/releases"
             f"?per_page=100&page={page}"
         )
-        request = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(request, timeout=30) as response:
-            data = json.load(response)
         if not isinstance(data, list) or not data:
             break
         for item in data:
-            if not isinstance(item, dict):
-                continue
-            tag = item.get("tag_name")
-            if not isinstance(tag, str) or not tag:
-                continue
-            assets = item.get("assets") or []
-            names = frozenset(
-                asset.get("name")
-                for asset in assets
-                if isinstance(asset, dict) and isinstance(asset.get("name"), str)
-            )
-            release_index[tag] = names
+            entry = _release_assets(item)
+            if entry is not None:
+                release_index[entry[0]] = entry[1]
     return release_index
 
 
@@ -245,31 +264,58 @@ def _valid_sha(sha: str) -> bool:
     return bool(sha and SHA_RE.fullmatch(sha) and not ZERO_SHA_RE.fullmatch(sha))
 
 
-def git_changed_paths(before_sha: str, head: str = "HEAD") -> list[str]:
-    if not _valid_sha(before_sha):
+def github_changed_paths(
+    repository: str, before_sha: str, head_sha: str
+) -> list[str]:
+    """Return added/modified paths between two commits via the compare API."""
+    if not _valid_sha(before_sha) or not _valid_sha(head_sha):
         return []
-    output = subprocess.check_output(
-        ["git", "diff", "--name-only", "--diff-filter=AM", f"{before_sha}..{head}"],
-        text=True,
+    repo = _validated_repository(repository)
+    data = _github_get_json(
+        f"https://api.github.com/repos/{repo}/compare/"
+        f"{before_sha}...{head_sha}"
     )
-    return output.splitlines()
+    if not isinstance(data, dict):
+        raise ValueError("unexpected compare response from GitHub API")
+    files = data.get("files") or []
+    if not isinstance(files, list):
+        raise ValueError("unexpected compare files from GitHub API")
+    return [
+        entry["filename"]
+        for entry in files
+        if isinstance(entry, dict)
+        and isinstance(entry.get("filename"), str)
+        and entry.get("status") in ("added", "modified")
+    ]
 
 
-def git_old_registry(before_sha: str) -> dict:
+def github_old_registry(repository: str, before_sha: str) -> dict:
+    """Load pkg/packages.json at *before_sha* via the contents API."""
     if not _valid_sha(before_sha):
         return {}
+    repo = _validated_repository(repository)
     try:
-        raw = subprocess.check_output(
-            ["git", "show", f"{before_sha}:{DEFAULT_REGISTRY_PATH}"],
-            text=True,
+        data = _github_get_json(
+            f"https://api.github.com/repos/{repo}/contents/"
+            f"{DEFAULT_REGISTRY_PATH}?ref={before_sha}"
         )
-    except subprocess.CalledProcessError:
-        return {}
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return {}
+        raise
+    if not isinstance(data, dict):
+        raise ValueError("unexpected registry response from GitHub API")
+    content = data.get("content")
+    if not isinstance(content, str) or data.get("encoding") != "base64":
+        raise ValueError("unsupported registry encoding from GitHub API")
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+        raw = base64.b64decode(content).decode("utf-8")
+        parsed = json.loads(raw)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError(f"invalid {DEFAULT_REGISTRY_PATH} response from GitHub API") from exc
+    if not isinstance(parsed, dict):
         return {}
-    packages = data.get("packages", {})
+    packages = parsed.get("packages", {})
     return packages if isinstance(packages, dict) else {}
 
 
@@ -317,6 +363,7 @@ def _push_selection(
     *,
     formula_dir: str | Path,
     before_sha: str,
+    head_sha: str,
     changed_paths: list[str] | None,
     old_registry: dict | None,
     releases: ReleaseIndex | None,
@@ -325,11 +372,16 @@ def _push_selection(
     rotation: int,
 ) -> list[str]:
     changed = (
-        changed_paths if changed_paths is not None else git_changed_paths(before_sha)
+        changed_paths
+        if changed_paths is not None
+        else github_changed_paths(repository, before_sha, head_sha)
     )
-    old_reg = (
-        old_registry if old_registry is not None else git_old_registry(before_sha)
-    )
+    if old_registry is not None:
+        old_reg = old_registry
+    elif DEFAULT_REGISTRY_PATH in changed:
+        old_reg = github_old_registry(repository, before_sha)
+    else:
+        old_reg = {}
     selected = packages_from_changed_paths(
         changed, registry, old_reg, formula_dir
     )
@@ -378,6 +430,7 @@ def plan_event(
     *,
     formula_dir: str | Path = DEFAULT_FORMULA_DIR,
     before_sha: str = "",
+    head_sha: str = "",
     packages_input: str = "",
     version_input: str = "",
     max_packages: int = 10,
@@ -413,6 +466,7 @@ def plan_event(
             registry,
             formula_dir=formula_dir,
             before_sha=before_sha,
+            head_sha=head_sha,
             changed_paths=changed_paths,
             old_registry=old_registry,
             releases=release_index,
@@ -434,6 +488,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--before-sha", default=os.environ.get("BEFORE_SHA", "")
+    )
+    parser.add_argument(
+        "--head-sha",
+        default=os.environ.get("HEAD_SHA", "") or os.environ.get("GITHUB_SHA", ""),
     )
     parser.add_argument(
         "--packages", default=os.environ.get("INPUT_PACKAGES", "")
@@ -469,13 +527,14 @@ def main(argv: list[str] | None = None) -> int:
             registry,
             formula_dir=formula_dir,
             before_sha=args.before_sha,
+            head_sha=args.head_sha,
             packages_input=args.packages,
             version_input=args.version,
             max_packages=args.max_packages,
             repository=args.repository,
             rotation_seed=args.rotation_seed,
         )
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+    except (ValueError, OSError) as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 1
 

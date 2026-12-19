@@ -151,6 +151,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
           INPUT_PACKAGES: ${{ inputs.packages }}
           INPUT_VERSION: ${{ inputs.version }}
           MAX_PACKAGES: ${{ inputs.max_packages || '10' }}
