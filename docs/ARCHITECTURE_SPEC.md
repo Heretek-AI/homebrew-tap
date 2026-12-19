@@ -5,7 +5,7 @@
 1. **Dual-Output Packaging Pipeline (`Heretek-AI/homebrew-tap`):**
    - Preserve existing Homebrew bottle builds (`Formula/*.rb`, GHCR `ghcr.io/v2/heretek-ai/tap`) for `brew tap` users.
    - Add a first-class **standalone root-friendly `.tar.zst` package builder** (`pkg/build-standalone.sh` + `pkg/packages.json` + `.github/workflows/build-standalone.yml`) that compiles/packages heavy AI & ROCm projects (`rocm-runtime`, `libosmos`, `gufo`, `kyojin`, plus reusable template for `llamacpp`, `gsqhalo`) for `linux-x86_64` (Debian/Ubuntu glibc) with `$ORIGIN/../lib` RPATHs (`patchelf --set-rpath '$ORIGIN/../lib'`) and **zero `/home/linuxbrew/.linuxbrew` coupling**.
-   - Publish each package version + rolling `latest` release to GitHub Releases with:
+   - Publish each package version `<pkg>-<version>` to immutable GitHub Releases with:
      - `<pkg>-<version>-linux-x86_64.tar.zst`
      - `SHA256SUMS`
      - `manifest.json` (contract v1)
@@ -24,7 +24,7 @@
 
 ## 3. Cross-Repo Contract (`manifest.json` Schema v1)
 
-Published at `https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-<version>/manifest.json` and `https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest/manifest.json`:
+Published at `https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-<version>/manifest.json`. Legacy `<pkg>-latest` tags are immutable and no longer updated; `heretek/lib/tap-pkg.func` resolves the version pinned in `pkg/packages.json` to `<pkg>-<version>`.
 
 ```json
 {

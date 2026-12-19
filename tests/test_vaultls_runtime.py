@@ -258,12 +258,14 @@ class TestVaultlsRuntime(unittest.TestCase):
         fetch_body = source.split("def fetch", 1)[1].split("def install", 1)[0]
         install_body = source.split("def install", 1)[1].split("def test", 1)[0]
         self.assertIn('"npm", "ci"', fetch_body)
+        self.assertIn('(isolated_home/".npmrc").atomic_write ""', fetch_body)
         self.assertIn('"--maxsockets", "1"', fetch_body)
         self.assertIn('"--fetch-retries=5"', fetch_body)
         self.assertIn('"--fetch-retry-mintimeout=20000"', fetch_body)
         self.assertIn('"--fetch-retry-maxtimeout=120000"', fetch_body)
         self.assertIn('"cargo", "fetch"', fetch_body)
         self.assertNotIn('"npm", "ci"', install_body)
+        self.assertIn('(isolated_home/".npmrc").atomic_write ""', install_body)
         self.assertIn('"npm", "run", "build"', install_body)
         self.assertIn('cp logo_src, buildpath/"frontend/public/logo.png"', install_body)
         self.assertIn(

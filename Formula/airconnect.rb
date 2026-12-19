@@ -53,7 +53,7 @@ class Airconnect < Formula
     # self-locate the keg/package root and seed the editable config.
     libexec.install airupnp_archive => "airupnp.real"
     libexec.install aircast_archive => "aircast.real"
-    chmod 0755, libexec/"airupnp.real", libexec/"aircast.real"
+    chmod 0755, [libexec/"airupnp.real", libexec/"aircast.real"]
 
     airupnp_xml = <<~XML
       <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

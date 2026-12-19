@@ -138,9 +138,20 @@ class Mythtv < Formula
       BRANCH=" (fixes/36)"
     DESCRIBE
 
-    # Keep pkg-config aware of the keg-only MariaDB connector (keg-only
-    # in Homebrew because it conflicts with the mariadb server formula).
-    ENV.append_path "PKG_CONFIG_PATH", formula_opt_lib("mariadb-connector-c")/"pkgconfig"
+    # MythTV's SetSearchPaths.cmake appends the install prefix to a CMake
+    # PKG_CONFIG_PATH cache variable and UpdatePkgConfig.cmake exports only
+    # that list, discarding Homebrew's dependency pkgconfig paths during the
+    # embedded FFmpeg configure (gnutls etc. then fail pkg-config probes).
+    # Seed the cache variable with the dependency pkgconfig directories.
+    dep_pkg_config_dirs = %w[
+      aom bzip2 dav1d exiv2 fontconfig freetype gnutls lame libass libbluray
+      libsamplerate libudfread libxml2 libzip mariadb-connector-c mesa
+      openssl@4 qtbase sound-touch taglib vulkan-loader x264 x265 xz
+      zlib-ng-compat
+    ].map { |dep| (formula_opt_lib(dep)/"pkgconfig").to_s }.select { |dir| File.directory?(dir) }
+    pkg_config_dirs = [ENV["PKG_CONFIG_PATH"].to_s.split(":"), dep_pkg_config_dirs]
+                      .flatten.reject(&:empty?).uniq
+    ENV["PKG_CONFIG_PATH"] = pkg_config_dirs.join(":")
 
     # The superbuild's CMDLINE_ARGS does not forward BUILD_TESTING to the
     # mythtv subproject (include(CTest) recreates the option as ON), so
@@ -179,6 +190,7 @@ class Mythtv < Formula
     cmake_args = %W[
       -DCMAKE_BUILD_TYPE=Release
       -DCMAKE_INSTALL_LIBDIR=lib
+      -DPKG_CONFIG_PATH=#{pkg_config_dirs.join(":")}
       -DPython3_EXECUTABLE=#{formula_opt_bin("python@3.13")}/python3.13
       -DQT_VERSION_MAJOR=6
       -DCMAKE_PREFIX_PATH=#{qt_prefix};#{mariadb_prefix};#{HOMEBREW_PREFIX}

@@ -52,7 +52,7 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
     def _complete_release(self, pkg: str, version: str) -> dict:
         asset = f"{pkg}-{version}-linux-x86_64.tar.zst"
         assets = frozenset({asset, "manifest.json", "SHA256SUMS"})
-        return {f"{pkg}-latest": assets, f"{pkg}-{version}": assets}
+        return {f"{pkg}-{version}": assets}
 
     def test_resolve_version_prefers_explicit_then_url_then_registry(self):
         explicit = self.formula_dir / "explicit.rb"
@@ -140,41 +140,83 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             self.planner.build_trigger_changed(["Formula/alpha.rb"])
         )
 
-    def test_missing_and_outdated_selection(self):
+    def test_missing_and_incomplete_current_release_selection(self):
         releases = {
             **self._complete_release("alpha", "1.0.0"),
             **self._complete_release("beta", "2.0.0"),
+            "gamma-3.0.0": frozenset(
+                {"gamma-3.0.0-linux-x86_64.tar.zst", "manifest.json"}
+            ),
         }
-        releases["beta-latest"] = frozenset({"manifest.json"})
-        releases["gamma-latest"] = frozenset(
-            {"gamma-2.9.0-linux-x86_64.tar.zst"}
-        )
-        releases["gamma-2.9.0"] = frozenset(
-            {"gamma-2.9.0-linux-x86_64.tar.zst"}
-        )
-        self.assertEqual(
-            self.planner.missing_latest_packages(self.registry, releases),
-            ["delta"],
-        )
         self.assertEqual(
             self.planner.missing_or_outdated_packages(
                 self.registry, releases, self.formula_dir
             ),
-            ["beta", "delta", "gamma"],
+            ["delta", "gamma"],
         )
         self.assertEqual(
             self.planner.missing_or_outdated_packages(
-                self.registry, releases, self.formula_dir, max_packages=2
+                self.registry, releases, self.formula_dir, max_packages=1
             ),
-            ["beta", "delta"],
+            ["delta"],
         )
 
-    def test_stale_latest_is_reselected_while_current_assets_exist(self):
+    def test_immutable_incomplete_release_is_not_rescheduled(self):
+        releases = self.planner.ReleaseIndex(
+            {
+                **self._complete_release("alpha", "1.0.0"),
+                **self._complete_release("beta", "2.0.0"),
+                "gamma-3.0.0": frozenset(
+                    {"gamma-3.0.0-linux-x86_64.tar.zst", "manifest.json"}
+                ),
+                "delta-4.0.0": frozenset(
+                    {"delta-4.0.0-linux-x86_64.tar.zst", "manifest.json"}
+                ),
+            },
+            immutable_tags={"gamma-3.0.0"},
+        )
+        with redirect_stderr(io.StringIO()) as stderr:
+            missing = self.planner.missing_or_outdated_packages(
+                self.registry, releases, self.formula_dir
+            )
+        self.assertEqual(missing, ["delta"])
+        self.assertIn("gamma 3.0.0", stderr.getvalue())
+        self.assertIn("immutable", stderr.getvalue())
+
+    def test_fetch_release_index_records_immutable_tags(self):
+        pages = [
+            [
+                {
+                    "tag_name": "alpha-1.0.0",
+                    "immutable": True,
+                    "assets": [{"name": "manifest.json"}],
+                },
+                {
+                    "tag_name": "beta-2.0.0",
+                    "immutable": False,
+                    "assets": [{"name": "manifest.json"}],
+                },
+                {"tag_name": "gamma-3.0.0", "assets": []},
+            ],
+            [],
+        ]
+        with patch.object(self.planner, "_github_get_json", side_effect=pages):
+            index = self.planner.fetch_release_index("Heretek-AI/homebrew-tap")
+        self.assertEqual(index.immutable_tags, frozenset({"alpha-1.0.0"}))
+        self.assertIn("gamma-3.0.0", index)
+
+    def test_legacy_latest_tag_does_not_satisfy_current_version_release(self):
         releases = {
             **self._complete_release("alpha", "1.0.0"),
             **self._complete_release("beta", "2.0.0"),
             "gamma-latest": frozenset({"gamma-2.9.0-linux-x86_64.tar.zst"}),
-            "gamma-3.0.0": frozenset({"gamma-3.0.0-linux-x86_64.tar.zst"}),
+            "gamma-2.9.0": frozenset(
+                {
+                    "gamma-2.9.0-linux-x86_64.tar.zst",
+                    "manifest.json",
+                    "SHA256SUMS",
+                }
+            ),
             **self._complete_release("delta", "4.0.0"),
         }
         self.assertEqual(
@@ -270,7 +312,7 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
         )
 
     def test_plan_event_dispatch_missing_and_override_validation(self):
-        releases = {"alpha-latest": frozenset({"manifest.json"})}
+        releases = self._complete_release("alpha", "1.0.0")
         items = self.planner.plan_event(
             "workflow_dispatch",
             self.registry,
@@ -314,12 +356,12 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
         pages = [
             [
                 {
-                    "tag_name": "alpha-latest",
+                    "tag_name": "alpha-1.0.0",
                     "assets": [{"name": "alpha-1.0.0-linux-x86_64.tar.zst"}],
                 },
                 {"tag_name": "", "assets": []},
             ],
-            [{"tag_name": "alpha-1.0.0", "assets": []}],
+            [{"tag_name": "alpha-0.9.0", "assets": []}],
             [],
         ]
         with patch.object(
@@ -329,8 +371,8 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
         self.assertEqual(
             index,
             {
-                "alpha-latest": frozenset({"alpha-1.0.0-linux-x86_64.tar.zst"}),
-                "alpha-1.0.0": frozenset(),
+                "alpha-1.0.0": frozenset({"alpha-1.0.0-linux-x86_64.tar.zst"}),
+                "alpha-0.9.0": frozenset(),
             },
         )
         self.assertEqual(get_json.call_count, 3)

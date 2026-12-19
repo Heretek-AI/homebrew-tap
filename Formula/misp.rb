@@ -633,7 +633,7 @@ class Misp < Formula
       gd, intl, bcmath and zip extensions, plus external PostgreSQL 16+ or
       MariaDB 10.11+/MySQL 8.4+; export MISP_DB_* and MISP_HOME before
       first setup. The ProxmoxVE installer pins version 3.0.0 and fails
-      closed until the tap's misp-latest standalone release is published.
+      closed until the tap's misp-3.0.0 standalone release is published.
     EOS
   end
 

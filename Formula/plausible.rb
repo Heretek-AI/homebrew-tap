@@ -18,15 +18,14 @@ class Plausible < Formula
   # carries no assets; distribution is the ghcr.io/plausible/
   # community-edition Docker image or a source build). This formula
   # mirrors the upstream Dockerfile builder stage from the pinned
-  # source tarball: Elixir 1.19.4 on Erlang/OTP 27 (Dockerfile builder
-  # image hexpm/elixir:1.19.4-erlang-27.3.4.6-alpine-3.22.2),
+  # source tarball: Elixir on the Homebrew core elixir/erlang toolchain
+  # (upstream's builder image pins Elixir 1.19.4 on Erlang/OTP 27),
   # MIX_ENV=ce, mix deps.get/compile, npm install for assets/ and
   # tracker/, tracker deploy, mix assets.deploy, phx.digest, the DB-IP
   # country geolocation download, then `mix release plausible`. The
   # release bundles its own ERTS, so the keg needs no linked Erlang/
-  # Elixir at runtime; brewed OTP 27 is selected first on PATH at build
-  # time because homebrew-core's elixir depends on the default erlang
-  # bottle (newer OTP) while upstream pins OTP 27 for this release.
+  # Elixir at runtime. Homebrew's elixir formula carries its matching
+  # Erlang/OTP dependency, so no keg-only OTP 27 PATH override is applied.
   # The Sentry source-code packaging step from the Dockerfile is
   # omitted: it only uploads error-context metadata to Sentry, which is
   # not configured for self-hosted use (SENTRY_DSN unset).
@@ -56,24 +55,18 @@ class Plausible < Formula
   # loopback HTTP port with your own TLS reverse proxy.
   depends_on "brotli" => :build
   depends_on "elixir" => :build
-  depends_on "erlang@27" => :build
   depends_on "node@24" => :build
   depends_on "python3" => :build
   depends_on :linux
   # The bundled ERTS links these directly (beam.smp DT_NEEDED
   # libncursesw/libz; the crypto NIF needs libcrypto.so.4), so they are
-  # declared runtime deps instead of relying on erlang@27's transitive
+  # declared runtime deps instead of relying on erlang's transitive
   # dependency tree (brew linkage --test, same posture as claper).
   depends_on "ncurses"
   depends_on "openssl@4"
   depends_on "zlib-ng-compat"
 
   def install
-    # OTP 27 pin (see header comment): erlang@27 is keg-only, so elect
-    # its bin/ ahead of the default erlang the elixir formula pulls.
-    # mix's shebang resolves `erl` through PATH, so this single prepend
-    # selects both the compiler VM and the bundled ERTS.
-    ENV.prepend_path "PATH", formula_opt_bin("erlang@27").to_s
     # Node 24 LTS (build-only: the release bundles no Node runtime);
     # node@24 is keg-only, so prepend its bin for npm/tracker assets.
     ENV.prepend_path "PATH", formula_opt_bin("node@24").to_s
@@ -306,7 +299,7 @@ class Plausible < Formula
       variant: "cpu",
       version: version.to_s,
       arch:    Hardware::CPU.arch.to_s,
-      runtime: "elixir-otp27",
+      runtime: "elixir",
     )
   end
 
@@ -505,6 +498,6 @@ class Plausible < Formula
     manifest = JSON.parse((pkgshare/"build-manifest.json").read)
     assert_equal version.to_s, manifest["version"]
     assert_equal "cpu", manifest["variant"]
-    assert_equal "elixir-otp27", manifest["runtime"]
+    assert_equal "elixir", manifest["runtime"]
   end
 end

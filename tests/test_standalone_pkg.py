@@ -164,6 +164,34 @@ def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     return prefix
 
 
+def stage_surfsense_torchvision_prefix(tmp: Path) -> tuple[Path, Path]:
+    """Create a surfsense prefix with torch/lib for torchvision tests."""
+    prefix = tmp / "prefix"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "libexec").mkdir()
+    tool = prefix / "bin" / "surfsense"
+    tool.write_text("#!/bin/sh\necho s\n", encoding="utf-8")
+    tool.chmod(0o755)
+    (prefix / "libexec" / "surfsense").write_text(
+        "#!/usr/bin/env bash\n"
+        'SURFSENSE_VERSION="2.4.0"\n'
+        'SURFSENSE_NODE="/opt/brew/opt/node@24/bin/node"\n'
+        'SURFSENSE_CADDY="/opt/brew/opt/caddy/bin/caddy"\n'
+        'SURFSENSE_VAR_DEFAULT="/opt/brew/var/surfsense"\n',
+        encoding="utf-8",
+    )
+    base = (
+        prefix
+        / "libexec"
+        / "surfsense-src"
+        / "surfsense_local"
+        / "backend"
+        / "_internal"
+    )
+    (base / "torch" / "lib").mkdir(parents=True)
+    return prefix, base
+
+
 def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
     """Prefix whose bin/heretek-demo carries ``interp`` as PT_INTERP.
 
@@ -3632,6 +3660,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(claimed, {"airconnect": 18108})
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("airconnect", standalone_packages())
+        self.assertIn(
+            'chmod 0755, [libexec/"airupnp.real", libexec/"aircast.real"]',
+            formula,
+        )
         builder = (REPO_ROOT / "pkg" / "build-standalone.sh").read_text(
             encoding="utf-8"
         )
@@ -3989,6 +4021,8 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("-DENABLE_FRONTEND=OFF", formula)
         self.assertIn("-DMYTH_BUILD_PLUGINS=OFF", formula)
         self.assertIn("-DPython3_EXECUTABLE=", formula)
+        self.assertIn("-DPKG_CONFIG_PATH=", formula)
+        self.assertIn("formula_opt_lib(dep)/\"pkgconfig\"", formula)
         self.assertIn("mythtv/DESCRIBE", formula)
         self.assertIn("BUILD_TESTING OFF", formula)
         self.assertIn("include(cmake/Frontend.cmake)", formula)
@@ -4069,6 +4103,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
         self.assertIn("/tags/v2.3.5.tar.gz", formula)
+        self.assertIn(
+            'sha256 "97456ffb800d7661541953ad5c501d02970338fd68bb3a2a01619d7e84be0964"',
+            formula,
+        )
         self.assertEqual(entry["version"], "2.3.5")
         self.assertIn('depends_on "php"', formula)
         self.assertIn('depends_on "python@3.12"', formula)
@@ -5894,6 +5932,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('license "AGPL-3.0-only"', formula)
         self.assertIn('depends_on "python@3.14"', formula)
         self.assertIn("depends_on :linux", formula)
+        self.assertIn('ENV["TZ"] = "UTC"', formula)
         self.assertIn('libexec/"app"', formula)
         self.assertIn('buildpath/"frontend/build", libexec/"frontend"', formula)
         self.assertIn('libexec/"site-packages"', formula)
@@ -5997,6 +6036,10 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("ADSBIM_HOST", formula)
         self.assertIn("ADSBIM_PORT", formula)
         self.assertIn("127.0.0.1:18103", formula)
+        self.assertIn(
+            'chmod 0755, [libexec/"adsb-feeder-image", libexec/"adsb-feeder-image-sync.py"]',
+            formula,
+        )
         self.assertIn("Docker Engine", formula)
         self.assertIn("not bundled", formula.lower())
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
@@ -6464,6 +6507,8 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('depends_on "go" => :build', formula)
         self.assertIn('depends_on "node@24" => :build', formula)
         self.assertIn('depends_on "rustup" => :build', formula)
+        self.assertIn('ENV["CFLAGS_wasm32_unknown_unknown"] = "-mno-reference-types"', formula)
+        self.assertIn('ENV["CXXFLAGS_wasm32_unknown_unknown"] = "-mno-reference-types"', formula)
         self.assertIn("depends_on :linux", formula)
         self.assertIn('depends_on "nginx"', formula)
         self.assertIn("ENTE_API_ORIGIN_PLACEHOLDER", formula)
@@ -7142,6 +7187,7 @@ class TestPackagesJson(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("relocate_surfsense()", builder)
+        self.assertIn("$ORIGIN/../torch/lib", builder)
         self.assertIn("SURFSENSE_NODE=", builder)
         self.assertIn("SURFSENSE_CADDY=", builder)
         self.assertIn("SURFSENSE_VAR_DEFAULT=", builder)
@@ -7179,6 +7225,8 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("NOT bundled", formula)
         self.assertIn("opencti.env", formula)
         self.assertIn("standalone package", formula)
+        self.assertIn("release = buildpath", formula)
+        self.assertNotIn('release = buildpath/"opencti"', formula)
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
         self.assertEqual(entry["repo"], pins["packages"]["opencti"]["repo"])
         self.assertEqual(entry["formula"], pins["packages"]["opencti"]["formula"])
@@ -7338,6 +7386,9 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn('mix", "release", "--overwrite"', formula)
         self.assertIn("plausible createdb", formula)
         self.assertIn("plausible migrate", formula)
+        self.assertNotIn('depends_on "erlang@27"', formula)
+        self.assertNotIn('formula_opt_bin("erlang@27")', formula)
+        self.assertIn('runtime: "elixir"', formula)
         self.assertIn("PostgreSQL 16", formula)
         self.assertIn("ClickHouse 24.12", formula)
         self.assertIn("18131", formula)
@@ -9124,6 +9175,8 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("18104", formula)
         self.assertIn("OWNTONE_CONFIG", formula)
         self.assertIn("__OWNTONE_VAR_TOKEN__", formula)
+        self.assertIn('system "make", "-j#{ENV.make_jobs}"', formula)
+        self.assertNotIn("std_make_args", formula)
         self.assertIn("relocate_owntone", BUILD.read_text(encoding="utf-8"))
         pins = json.loads(PINS_JSON.read_text(encoding="utf-8"))
         self.assertEqual(entry["repo"], pins["packages"]["owntone"]["repo"])
@@ -10202,6 +10255,95 @@ class TestBuildStandalone(unittest.TestCase):
             loaded = run([str(probe_bin)])
             self.assertEqual(loaded.returncode, 0, loaded.stderr)
 
+    def test_nested_elf_without_rpath_resolves_same_dir_bundled_libs(self):
+        # numpy 1.26.4's manylinux numpy.libs libraries ship with no RUNPATH
+        # of their own; they rely on the extension RPATH for discovery and
+        # then resolve sibling sonames from their own directory. The deep
+        # rewrite must add $ORIGIN so bundled libraries resolve same-dir
+        # DT_NEEDED entries and validation succeeds.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir()
+            (tmp / "sibling.c").write_text(
+                "int sibling_answer(void){return 42;}\n", encoding="utf-8"
+            )
+            bundled_dir = prefix / "libexec" / "site-packages" / "numpy.libs"
+            bundled_dir.mkdir(parents=True)
+            sibling = bundled_dir / "libsibling.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    "-Wl,-soname,libsibling.so",
+                    "-o",
+                    str(sibling),
+                    str(tmp / "sibling.c"),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            (tmp / "bundled.c").write_text(
+                "extern int sibling_answer(void);\n"
+                "int bundled_answer(void){return sibling_answer();}\n",
+                encoding="utf-8",
+            )
+            bundled = bundled_dir / "libbundled.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    str(tmp / "bundled.c"),
+                    f"-L{bundled_dir}",
+                    "-Wl,--no-as-needed",
+                    "-l:libsibling.so",
+                    "-o",
+                    str(bundled),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            before = run([READELF, "-d", str(bundled)])
+            self.assertNotIn("RUNPATH", before.stdout)
+            self.assertNotIn("RPATH", before.stdout)
+            tool = prefix / "bin" / "tool"
+            tool.write_text("#!/bin/sh\necho tool\n", encoding="utf-8")
+            tool.chmod(0o755)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "heretek-demo",
+                    "--version",
+                    "1.0.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted"
+            rpath = run(
+                [
+                    READELF,
+                    "-d",
+                    str(
+                        extracted
+                        / "libexec"
+                        / "site-packages"
+                        / "numpy.libs"
+                        / "libbundled.so"
+                    ),
+                ]
+            )
+            self.assertIn("$ORIGIN", rpath.stdout)
+            self.assertIn("$ORIGIN/../../../lib", rpath.stdout)
+
     def test_build_rewrites_homebrew_interp_to_system_loader(self):
         # OLl: a prefix built against the Homebrew loader must come out of
         # build-standalone.sh with the system loader as PT_INTERP (and
@@ -10725,6 +10867,46 @@ class TestShadowPublish(unittest.TestCase):
         self.assertNotIn("${{ secrets", text)
         publish = self._job_block("publish")
         self.assertIn("github-token: ${{ secrets.GITHUB_TOKEN }}", publish)
+
+    def test_composite_accepts_homebrew_formula_revision_suffix(self):
+        # Homebrew reports versions built from `revision N` formulae as
+        # `<version>_N`; kyojin/rocm-runtime set revision 1, so the exact
+        # comparison rejected valid builds. Allow only the numeric revision
+        # suffix and keep rejecting any other mismatch. Run the actual
+        # composite condition under bash so `[ ... ]` glob bugs fail here.
+        text = self.ACTION.read_text(encoding="utf-8")
+        self.assertIn('built_revision="${built_version#"${VERSION}"}"', text)
+        self.assertIn('[[ ! "${built_revision}" =~ ^_[0-9]+$ ]]', text)
+        match = re.search(
+            r'(?ms)^        if \[ -n "\$\{built_version\}" \].*?^        fi\n',
+            text,
+        )
+        self.assertIsNotNone(match)
+        condition = match.group(0).replace("exit 1", "return 1")
+        script = (
+            "set -u\n"
+            "check() {\n"
+            '  local VERSION="$1" built_version="$2" PACKAGE=demo\n'
+            '  built_revision="${built_version#"${VERSION}"}"\n'
+            f"{condition}"
+            "  return 0\n"
+            "}\n"
+            'check "$1" "$2"\n'
+        )
+        for version, built, want_ok in (
+            ("1.2", "1.2_1", True),
+            ("1.2", "1.2_10", True),
+            ("1.2", "1.2", True),
+            ("1.2", "1.20", False),
+            ("1.2", "1.2.1", False),
+            ("1.2", "1.2_x", False),
+            ("1.2", "1.3", False),
+        ):
+            with self.subTest(version=version, built=built):
+                r = run(
+                    ["bash", "-c", script, "check", version, built]
+                )
+                self.assertEqual(r.returncode == 0, want_ok, r.stdout + r.stderr)
 
     def test_pr_trigger_covers_formula_and_shadow_inputs(self):
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -14835,6 +15017,106 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             self.assertEqual(
                 (real_libexec / "surfsense").read_text(encoding="utf-8"), original
             )
+
+    def test_relocate_surfsense_torchvision_symlink_containment(self):
+        # A torchvision directory that is an absolute symlink into the input
+        # prefix must be relativized into the stage before patching; the
+        # caller's original ELF must stay unchanged.
+        if not (CC and PATCHELF and READELF and ZSTD):
+            self.skipTest("needs gcc/patchelf/readelf/zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix, base = stage_surfsense_torchvision_prefix(tmp)
+            real_tv = base / "torchvision-real"
+            real_tv.mkdir()
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            tv_so = real_tv / "extension.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    f"-Wl,-rpath,{FAKE_RPATH}",
+                    "-o",
+                    str(tv_so),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            (base / "torchvision").symlink_to(real_tv, target_is_directory=True)
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "surfsense",
+                    "--version",
+                    "2.4.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            original_rpath = run([READELF, "-d", str(tv_so)])
+            self.assertIn(FAKE_RPATH, original_rpath.stdout)
+            self.assertNotIn("torch/lib", original_rpath.stdout)
+            staged_so = out / "extracted" / tv_so.relative_to(prefix)
+            self.assertTrue(staged_so.is_file())
+            staged_rpath = run([READELF, "-d", str(staged_so)])
+            self.assertIn("$ORIGIN/../torch/lib", staged_rpath.stdout)
+
+    def test_relocate_surfsense_torchvision_skips_dry_run_patch(self):
+        # --dry-run promises no patchelf rewrites; the torchvision RPATH
+        # augmentation must stay off so the staged ELF is untouched.
+        if not (CC and PATCHELF and READELF and ZSTD):
+            self.skipTest("needs gcc/patchelf/readelf/zstd")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix, base = stage_surfsense_torchvision_prefix(tmp)
+            tv_dir = base / "torchvision"
+            tv_dir.mkdir()
+            (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+            tv_so = tv_dir / "extension.so"
+            built = run(
+                [
+                    CC,
+                    "-shared",
+                    "-fPIC",
+                    "-Wl,-rpath,$ORIGIN",
+                    "-o",
+                    str(tv_so),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            before = run([READELF, "-d", str(tv_so)])
+            out = tmp / "out"
+            result = run(
+                [
+                    "bash",
+                    str(BUILD),
+                    "--package",
+                    "surfsense",
+                    "--version",
+                    "2.4.0",
+                    "--input-dir",
+                    str(prefix),
+                    "--out-dir",
+                    str(out),
+                    "--script-only",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            extracted = out / "extracted" / tv_so.relative_to(prefix)
+            self.assertEqual(extracted.read_bytes(), tv_so.read_bytes())
+            after = run([READELF, "-d", str(tv_so)])
+            self.assertEqual(after.stdout, before.stdout)
+            self.assertNotIn("torch/lib", after.stdout)
 
     def test_relocate_opencti_nondefault_prefix(self):
         # OpenCTI keg: launchers bake the keg node/python paths and

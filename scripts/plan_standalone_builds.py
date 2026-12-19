@@ -4,16 +4,16 @@
 Selects only packages that need a new standalone release:
 
 * ``workflow_dispatch``: explicit comma-separated package list, or ``missing``
-  for registered packages without a ``<pkg>-latest`` release.
+  for registered packages without a complete ``<pkg>-<version>`` release for
+  the version currently pinned in the registry/formula.
 * ``push`` to ``main``: packages whose ``Formula/<formula>.rb`` changed or whose
   existing ``pkg/packages.json`` entry changed. Pushes that change the build
-  workflow, build action, or this planner also pick up missing/outdated
+  workflow, build action, or this planner also pick up missing/incomplete
   packages (capped and rotated) so build fixes self-heal.
 * ``schedule``: daily reconciliation of registered packages whose
-  ``<pkg>-latest`` release is missing, whose current version has no
-  ``<pkg>-<version>`` release yet, or whose ``-latest`` release still points at
-  an older artifact (capped and rotated so a failing package cannot starve the
-  rest).
+  ``<pkg>-<version>`` release is missing or incomplete (any of the tarball,
+  ``manifest.json`` or ``SHA256SUMS`` assets absent), capped and rotated so a
+  failing package cannot starve the rest.
 
 Writes ``matrix=<json>`` and ``has_packages=true|false`` to $GITHUB_OUTPUT.
 """
@@ -46,7 +46,22 @@ WORKFLOW_PATHS = (
 )
 MAX_RELEASE_PAGES = 1000
 
-ReleaseIndex = dict[str, frozenset[str]]
+
+class ReleaseIndex(dict[str, frozenset[str]]):
+    """Release tag -> asset-name set, with immutable tag metadata."""
+
+    immutable_tags: frozenset[str]
+
+    def __init__(
+        self,
+        *args: object,
+        immutable_tags: frozenset[str] | set[str] = frozenset(),
+        **kwargs: object,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.immutable_tags = frozenset(
+            tag for tag in immutable_tags if isinstance(tag, str)
+        )
 
 
 def resolve_under(base: Path, rel: str) -> Path | None:
@@ -140,7 +155,7 @@ def _validated_repository(repository: str) -> str:
     return repository
 
 
-def _release_assets(item: object) -> tuple[str, frozenset[str]] | None:
+def _release_assets(item: object) -> tuple[str, frozenset[str], bool] | None:
     if not isinstance(item, dict):
         return None
     tag = item.get("tag_name")
@@ -152,13 +167,14 @@ def _release_assets(item: object) -> tuple[str, frozenset[str]] | None:
         for asset in assets
         if isinstance(asset, dict) and isinstance(asset.get("name"), str)
     )
-    return tag, names
+    return tag, names, item.get("immutable") is True
 
 
 def fetch_release_index(repository: str) -> ReleaseIndex:
     """Return release tag -> asset-name set from the GitHub Releases API."""
     repo = _validated_repository(repository)
-    release_index: ReleaseIndex = {}
+    release_index: dict[str, frozenset[str]] = {}
+    immutable_tags: set[str] = set()
     page = 1
     while True:
         data = _github_get_json(
@@ -168,11 +184,14 @@ def fetch_release_index(repository: str) -> ReleaseIndex:
         if not isinstance(data, list):
             raise ValueError("unexpected releases response from GitHub API")
         if not data:
-            return release_index
+            return ReleaseIndex(release_index, immutable_tags=immutable_tags)
         for item in data:
             entry = _release_assets(item)
             if entry is not None:
-                release_index[entry[0]] = entry[1]
+                tag, names, immutable = entry
+                release_index[tag] = names
+                if immutable:
+                    immutable_tags.add(tag)
         page += 1
         if page > MAX_RELEASE_PAGES:
             raise ValueError("release pagination exceeded safety limit")
@@ -188,36 +207,10 @@ def _cap_rotated(
     return rotated[:max_packages]
 
 
-def missing_latest_packages(
-    registry: dict,
-    releases: ReleaseIndex,
-    *,
-    max_packages: int = 0,
-) -> list[str]:
-    candidates = [
-        pkg for pkg in sorted(registry) if f"{pkg}-latest" not in releases
-    ]
-    return _cap_rotated(candidates, max_packages, 0)
-
-
 def _expected_arch(registry: dict, pkg: str) -> str:
     entry = registry.get(pkg)
     arch = entry.get("arch") if isinstance(entry, dict) else None
     return arch if isinstance(arch, str) and arch else "linux-x86_64"
-
-
-def _has_current_build(
-    pkg: str,
-    version: str,
-    registry: dict,
-    releases: ReleaseIndex,
-) -> bool:
-    latest_tag = f"{pkg}-latest"
-    if latest_tag not in releases or f"{pkg}-{version}" not in releases:
-        return False
-    expected_asset = f"{pkg}-{version}-{_expected_arch(registry, pkg)}.tar.zst"
-    latest_assets = releases.get(latest_tag, frozenset())
-    return expected_asset in latest_assets
 
 
 def missing_or_outdated_packages(
@@ -229,10 +222,28 @@ def missing_or_outdated_packages(
     rotation: int = 0,
 ) -> list[str]:
     candidates = []
+    immutable_tags = getattr(releases, "immutable_tags", frozenset())
     for pkg in sorted(registry):
         version = resolve_version(pkg, registry, formula_dir)
-        if not _has_current_build(pkg, version, registry, releases):
-            candidates.append(pkg)
+        tag = f"{pkg}-{version}"
+        release_assets = releases.get(tag)
+        if release_assets is not None:
+            expected_asset = (
+                f"{pkg}-{version}-{_expected_arch(registry, pkg)}.tar.zst"
+            )
+            if {"manifest.json", "SHA256SUMS", expected_asset} <= release_assets:
+                continue
+            if tag in immutable_tags:
+                # Immutable releases cannot gain missing assets; retrying the
+                # same tag only burns a capped reconciliation slot. Surface it
+                # so operators bump the package version to rebuild.
+                print(
+                    f"::warning::{pkg} {version}: release {tag} is immutable "
+                    "but incomplete; bump the version to rebuild.",
+                    file=sys.stderr,
+                )
+                continue
+        candidates.append(pkg)
     return _cap_rotated(candidates, max_packages, rotation)
 
 
@@ -359,13 +370,17 @@ def _dispatch_selection(
     packages_input: str,
     version_input: str,
     max_packages: int,
+    formula_dir: str | Path,
 ) -> tuple[list[str], str]:
     raw = packages_input.strip()
     override_version = version_input.strip()
     if raw == "missing":
         index = _release_index(releases, repository)
-        return missing_latest_packages(
-            registry, index, max_packages=max_packages
+        return missing_or_outdated_packages(
+            registry,
+            index,
+            formula_dir,
+            max_packages=max_packages,
         ), ""
     selected = []
     for item in [x.strip() for x in raw.split(",") if x.strip()]:
@@ -480,6 +495,7 @@ def plan_event(
             packages_input,
             version_input,
             cap,
+            formula_dir,
         )
     elif event == "schedule":
         index = _release_index(release_index, repository)

@@ -16,7 +16,7 @@ stacks inside LXCs.
 Formula/<pkg>.rb + pkg/packages.json
   ├─► Homebrew Bottle (GHCR)          → `brew install heretek-ai/tap/<pkg>`
   └─► Standalone .tar.zst + SHA256SUMS
-      + manifest.json (schema v1)     → GitHub Releases (<pkg>-<version>, <pkg>-latest)
+      + manifest.json (schema v1)     → GitHub Releases (<pkg>-<version>)
                                       → Consumed by Heretek-AI/ProxmoxVE via tap-pkg.func
 ```
 
@@ -31,12 +31,14 @@ Formula/<pkg>.rb + pkg/packages.json
 1. **Always land & publish here first** before opening or merging a
    `Heretek-AI/ProxmoxVE` PR that calls `tap_pkg_install <pkg>`.
 2. Merging a PR that adds/updates `Formula/<pkg>.rb` or `pkg/packages.json`
-   **automatically builds and publishes** `<pkg>-<version>` and
-   `<pkg>-latest` via `.github/workflows/build-standalone.yml` (no manual
-   `pub-*` branches needed).
-3. Verify `<pkg>-latest` carries all 3 assets (`manifest.json`,
+   **automatically builds and publishes** the immutable `<pkg>-<version>`
+   release via `.github/workflows/build-standalone.yml` (no manual `pub-*`
+   branches needed).
+3. Verify `<pkg>-<version>` carries all 3 assets (`manifest.json`,
    `SHA256SUMS`, `<pkg>-<version>-linux-x86_64.tar.zst`) before referencing
-   `<pkg>` in `Heretek-AI/ProxmoxVE`.
+   `<pkg>` in `Heretek-AI/ProxmoxVE`. Legacy `<pkg>-latest` tags are frozen
+   by GitHub immutable releases; `tap-pkg.func` resolves the registry version
+   to the versioned release.
 
 ## Start here
 
@@ -83,11 +85,12 @@ or `.github/actions/standalone-publish-shape/action.yml`.
   standalone releases (capped) to self-heal. Feature/bot branches never trigger
   `push` runs.
 - **`schedule`**: daily (06:47 UTC) reconciliation publishes only registered
-  packages missing `<pkg>-latest` or the current `<pkg>-<version>` release,
-  capped by `max_packages` (default 10).
+  packages whose current `<pkg>-<version>` release is missing or incomplete
+  (any of tarball, `manifest.json`, `SHA256SUMS` absent), capped by
+  `max_packages` (default 10) and rotated daily.
 - **`workflow_dispatch`**: accepts a `string` input `packages` (single
   package name, comma-separated list, or `missing` to publish registered
-  packages lacking a `<pkg>-latest` release) — never a `choice` dropdown
+  packages lacking a complete current release) — never a `choice` dropdown
   (GitHub caps `choice` at 100 items).
 
 ### Packaging invariants
