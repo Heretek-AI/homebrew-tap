@@ -10,13 +10,14 @@ name: Build Standalone Packages
 #    stage_brew_libs, validator_brew_deps, skip_shadow_reason, boot_probe)
 #    live in pkg/packages.json — never hardcoded in workflow YAML.
 # 2. Automatic publish on merge to main: push to main diffs changed Formula/
-#    files and newly registered pkg/packages.json packages, then publishes
-#    them in a bounded matrix (max-parallel: 4, fail-fast: false). No manual
-#    pub-* branches needed. Existing registry flag edits are rebuilt via
-#    workflow_dispatch, not by rewriting every migrated entry.
+#    files and changed pkg/packages.json entries, then publishes only those
+#    packages in a bounded matrix (max-parallel: 4, fail-fast: false). No
+#    manual pub-* branches needed.
 # 3. Clean triggers: push is restricted to `branches: [main]` so feature/bot
 #    branches never double-trigger push + pull_request/workflow_dispatch.
-# 4. Scalable dispatch: `packages` is a string (single name, comma-separated
+# 4. Daily reconciliation: a schedule pass rebuilds only registered packages
+#    whose `<pkg>-latest` or current `<pkg>-<version>` release is missing.
+# 5. Scalable dispatch: `packages` is a string (single name, comma-separated
 #    list, or `missing` to backfill packages without a `-latest` release)
 #    instead of a 90-item choice dropdown approaching GitHub's 100-item cap.
 
@@ -33,16 +34,21 @@ on:
         required: false
         default: ""
       max_packages:
-        description: "Max packages to publish in one dispatch when using 'missing' (default 10)"
+        description: "Max missing/outdated packages to publish in one dispatch or daily reconciliation (default 10)"
         type: string
         required: false
         default: "10"
+  schedule:
+    # Daily missing/outdated build reconciliation (after the daily upstream
+    # autobump check at 06:17 UTC).
+    - cron: "47 6 * * *"
   push:
     branches:
       - main
     paths:
       - "pkg/**"
       - "Formula/**"
+      - "scripts/plan_standalone_builds.py"
       - ".github/workflows/build-standalone.yml"
       - ".github/actions/standalone-publish-shape/**"
   pull_request:
@@ -50,6 +56,7 @@ on:
       - "pkg/**"
       - "Formula/**"
       - "tests/test_standalone_pkg.py"
+      - "scripts/plan_standalone_builds.py"
       - ".github/workflows/build-standalone.yml"
       - ".github/actions/standalone-publish-shape/**"
 
@@ -123,7 +130,7 @@ jobs:
   plan-publish:
     name: Plan standalone publish matrix
     needs: validate
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -142,111 +149,14 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
           INPUT_PACKAGES: ${{ inputs.packages }}
           INPUT_VERSION: ${{ inputs.version }}
           MAX_PACKAGES: ${{ inputs.max_packages || '10' }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          python3 - <<'PY'
-          import json, os, re, subprocess, sys
-          from pathlib import Path
-
-          reg = json.loads(Path("pkg/packages.json").read_text(encoding="utf-8"))["packages"]
-          formula_to_pkgs = {}
-          for pkg, meta in reg.items():
-              fname = meta.get("formula") or pkg
-              formula_to_pkgs.setdefault(fname, []).append(pkg)
-
-          def resolve_version(pkg: str, override: str = "") -> str:
-              if override:
-                  return override
-              fname = reg[pkg].get("formula") or pkg
-              fpath = Path("Formula") / f"{fname}.rb"
-              if fpath.is_file():
-                  txt = fpath.read_text(encoding="utf-8", errors="ignore")
-                  m = re.search(r'^\s*version\s+"([^"]+)"', txt, re.M)
-                  if m:
-                      return m.group(1)
-                  m = re.search(
-                      r'^\s*url\s+"https://github\.com/[^/"]+/[^/"]+/(?:archive/refs/tags|releases/download)/([^"/]+)',
-                      txt,
-                      re.M,
-                  )
-                  if m:
-                      tag = re.sub(r'\.(?:tar\.gz|tgz|zip)$', '', m.group(1))
-                      if re.match(r'^v\d', tag):
-                          tag = tag[1:]
-                      if re.match(r'^\d', tag):
-                          return tag
-              return str(reg[pkg].get("version") or "")
-
-          selected = []
-          event = os.environ["EVENT_NAME"]
-          override_ver = os.environ.get("INPUT_VERSION", "").strip()
-
-          if event == "workflow_dispatch":
-              raw = os.environ["INPUT_PACKAGES"].strip()
-              if raw == "missing":
-                  cap = max(1, int(os.environ.get("MAX_PACKAGES", "10") or "10"))
-                  tags = set(
-                      subprocess.check_output(
-                          ["gh", "api", "--paginate", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases", "--jq", ".[].tag_name"],
-                          text=True,
-                      ).splitlines()
-                  )
-                  for pkg in sorted(reg):
-                      if f"{pkg}-latest" not in tags:
-                          selected.append(pkg)
-                  selected = selected[:cap]
-              else:
-                  for item in [x.strip() for x in raw.split(",") if x.strip()]:
-                      if item not in reg:
-                          print(f"::error::Package '{item}' is not registered in pkg/packages.json", file=sys.stderr)
-                          sys.exit(1)
-                      selected.append(item)
-                  if override_ver and len(selected) > 1:
-                      print("::error::version override is only valid when dispatching a single package.", file=sys.stderr)
-                      sys.exit(1)
-          else:
-              before = os.environ.get("BEFORE_SHA", "")
-              if before and not re.fullmatch(r"0+", before):
-                  changed = subprocess.check_output(
-                      ["git", "diff", "--name-only", "--diff-filter=AM", f"{before}..HEAD"],
-                      text=True,
-                  ).splitlines()
-                  pkgs_set = set()
-                  for path in changed:
-                      m = re.fullmatch(r"Formula/(.+)\.rb", path)
-                      if m:
-                          for p in formula_to_pkgs.get(m.group(1), []):
-                              pkgs_set.add(p)
-                  if "pkg/packages.json" in changed:
-                      try:
-                          old_raw = subprocess.check_output(
-                              ["git", "show", f"{before}:pkg/packages.json"], text=True
-                          )
-                          old_reg = json.loads(old_raw).get("packages", {})
-                      except Exception:
-                          old_reg = {}
-                      for p in set(reg) - set(old_reg):
-                          pkgs_set.add(p)
-                  selected = sorted(pkgs_set)
-
-          items = []
-          for pkg in selected:
-              ver = resolve_version(pkg, override_ver if len(selected) == 1 else "")
-              if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ver):
-                  print(f"::error::Invalid resolved version '{ver}' for package '{pkg}'", file=sys.stderr)
-                  sys.exit(1)
-              items.append({"package": pkg, "version": ver, "tag": f"{pkg}-{ver}"})
-
-          out_path = Path(os.environ["GITHUB_OUTPUT"])
-          with out_path.open("a", encoding="utf-8") as fh:
-              fh.write(f"matrix={json.dumps(items)}\n")
-              fh.write(f"has_packages={'true' if items else 'false'}\n")
-          print(f"Planned {len(items)} standalone package(s): {[i['package'] for i in items]}")
-          PY
+          python3 scripts/plan_standalone_builds.py
 
   publish:
     name: Publish (${{ matrix.item.package }} ${{ matrix.item.version }})

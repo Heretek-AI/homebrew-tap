@@ -10629,15 +10629,21 @@ class TestWorkflow(unittest.TestCase):
         # pkg/packages.json so the registry is bumped together with the
         # formula and pin.
         text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("def resolve_version(", text)
-        self.assertIn('fpath = Path("Formula") / f"{fname}.rb"', text)
+        planner = (
+            REPO_ROOT / "scripts" / "plan_standalone_builds.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("python3 scripts/plan_standalone_builds.py", text)
+        self.assertIn("def resolve_version(", planner)
+        self.assertIn(
+            'formula_path = Path(formula_dir) / f"{formula_name}.rb"', planner
+        )
         # CodeRabbit PR #179: URL-only formulae (fider) have no explicit
         # version line, so default_version must also derive the version
         # from the GitHub tag in the formula URL (leading v stripped for
         # numeric tags) before falling back to the registry.
-        self.assertIn("archive/refs/tags", text)
-        self.assertIn("releases/download", text)
-        self.assertIn("^v", text)
+        self.assertIn("archive/refs/tags", planner)
+        self.assertIn("releases/download", planner)
+        self.assertIn("^v", planner)
         autobump = (REPO_ROOT / ".github" / "workflows" / "autobump.yml").read_text(
             encoding="utf-8"
         )

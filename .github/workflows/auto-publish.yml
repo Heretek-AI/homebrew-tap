@@ -5,8 +5,9 @@ name: brew auto-publish
 #   unless the PR deliberately carries the `autobump` label.
 # - Same-repo pull requests carrying the `autobump` label are published
 #   automatically once ALL triggered CI/builder workflows for the PR's head SHA
-#   have succeeded AND only safe paths (`Formula/`, `Casks/`,
-#   `.github/upstream-pins.json`, `README.md`) were modified.
+#   (including the standalone-package shadow build) have succeeded AND only
+#   safe paths (`Formula/`, `Casks/`, `.github/upstream-pins.json`,
+#   `README.md`) were modified.
 # - When a builder fails on an `autobump` PR, the PR is labelled
 #   `autobump-failed` and annotated with the failing workflow link so broken
 #   upstreams are immediately visible without blocking other formulae.
@@ -17,6 +18,7 @@ on:
       - "Lint and Test"
       - "Build Hosted Bottles"
       - "Build ROCm Bottles"
+      - "Build Standalone Packages"
     types: [completed]
 
 permissions: {}
@@ -140,7 +142,7 @@ jobs:
             gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
               --jq '
                 .workflow_runs
-                | map(select(.name == "Lint and Test" or .name == "Build Hosted Bottles" or .name == "Build ROCm Bottles"))
+                | map(select(.name == "Lint and Test" or .name == "Build Hosted Bottles" or .name == "Build ROCm Bottles" or .name == "Build Standalone Packages"))
                 | group_by(.name)
                 | map(sort_by(.run_attempt) | last)
                 | map("\(.name)|\(.status)|\(.conclusion // "pending")")
