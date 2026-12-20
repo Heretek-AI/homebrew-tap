@@ -1,9 +1,9 @@
 class Lampa < Formula
   desc "Movie and TV catalog web client for online streaming (static frontend)"
   homepage "https://github.com/yumata/lampa"
-  url "https://github.com/yumata/lampa/archive/a299315ae0c738e86c22c4b394dbddd7418cc699.tar.gz"
-  version "3.5.3.20261213070401-gita299315"
-  sha256 "74e8d41f75fd00525dcff8c95a616b9e497952307a26c1bfc79ab2f87a42cbaf"
+  url "https://github.com/yumata/lampa/archive/69f89dd63d72247291479a82135aad1ccdb70cf9.tar.gz"
+  version "3.5.3.20261218140741-git69f89dd"
+  sha256 "8314d5798e1b1f438f8f4122ce90427148207ef9719d0ca05b0a7f1f63ece30f"
   license "GPL-2.0-only"
 
   livecheck do
