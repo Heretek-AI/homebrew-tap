@@ -11604,14 +11604,26 @@ class TestWorkflow(unittest.TestCase):
         )
         self.assertIn('has("x86_64_linux")', portable_branch)
         self.assertIn('|| has_linux_bottle="false"', portable_branch)
-        self.assertIn(
-            'brew install --force-bottle "heretek-ai/tap/${formula_name}"',
+        arms = re.search(
+            r'(?ms)^          if \[ "\$\{has_linux_bottle\}" = "true" \]; then\n'
+            r"(?P<bottle>.*?)^          else\n"
+            r"(?P<source>.*?)^          fi\n",
             portable_branch,
         )
-        self.assertIn('if [ "${has_linux_bottle}" = "true" ]; then', portable_branch)
+        self.assertIsNotNone(arms)
+        bottle_arm = arms.group("bottle")
+        source_arm = arms.group("source")
+        self.assertIn(
+            'brew install --force-bottle "heretek-ai/tap/${formula_name}" || \\',
+            bottle_arm,
+        )
         self.assertIn(
             'brew install --build-bottle "heretek-ai/tap/${formula_name}"',
-            portable_branch,
+            bottle_arm,
+        )
+        self.assertEqual(
+            source_arm.strip(),
+            'brew install --build-bottle "heretek-ai/tap/${formula_name}"',
         )
         self.assertNotIn("--build-from-source --build-bottle", composite)
         stripped = portable_branch.replace(
@@ -11621,7 +11633,7 @@ class TestWorkflow(unittest.TestCase):
         )
         self.assertNotRegex(
             stripped,
-            r'brew install\s+"heretek-ai/tap/\$\{formula_name\}"',
+            r'brew install\s+"?heretek-ai/tap/\$\{formula_name\}"?',
         )
         self.assertIn(
             'brew install "heretek-ai/tap/${formula_name}" || \\',
