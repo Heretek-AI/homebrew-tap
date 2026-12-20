@@ -301,10 +301,14 @@ if [ -f "${PACKAGES_JSON}" ]; then
       [ -n "${arg}" ] && probe_args+=("${arg}")
     done < <(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.args // [] | .[]' "${PACKAGES_JSON}")
 
+    probe_stderr="${DL_DIR}/boot_probe.stderr"
     probe_rc=0
-    probe_output="$(env "${env_args[@]}" "${probe_target}" "${probe_args[@]+"${probe_args[@]}"}" 2>&1)" || probe_rc=$?
+    probe_output="$(env "${env_args[@]}" "${probe_target}" "${probe_args[@]+"${probe_args[@]}"}" 2>"${probe_stderr}")" || probe_rc=$?
     if [ -n "${probe_output}" ]; then
       printf '%s\n' "${probe_output}"
+    fi
+    if [ -s "${probe_stderr}" ]; then
+      cat "${probe_stderr}" >&2
     fi
     if [ "${probe_rc}" -ne 0 ]; then
       echo "ERROR: boot_probe ${probe_bin} failed (exit ${probe_rc})" >&2
