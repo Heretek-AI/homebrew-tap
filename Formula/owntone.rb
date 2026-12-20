@@ -38,7 +38,8 @@ class Owntone < Formula
   depends_on :linux
   depends_on "protobuf-c"
   depends_on "sqlite"
-  depends_on "zlib"
+  depends_on "util-linux"
+  depends_on "zlib-ng-compat"
 
   deny_network_access!
 

@@ -638,7 +638,8 @@
         "libxml2",
         "protobuf-c",
         "sqlite",
-        "zlib"
+        "util-linux",
+        "zlib-ng-compat"
       ]
     },
     "cloudflare-mesh": {
