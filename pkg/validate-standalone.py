@@ -102,7 +102,7 @@ OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:$")
 # Precomputed curve25519 lookup tables embedded in executable sections by
 # aws-lc/OpenSSL assembly are data, not instructions; `objdump -d` decodes
 # their bytes as code when it prints the local label.
-CPUID_DATA_SYMBOL_RE = re.compile(r"^L(?:curve25519|edwards25519)_.*gtable$")
+CPUID_DATA_SYMBOL_RE = re.compile(r"^L?(?:curve25519|edwards25519)_.*gtable$")
 OBJDUMP_INSN_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s+(.*)$")
 OBJDUMP_ANNOTATION_RE = re.compile(r"<[^>]*>|#.*")
 # NOTE: keep functions small and linear. Extracting helpers instead of
