@@ -1,9 +1,9 @@
 class JellyfinVue < Formula
   desc "Alternative browser-based web client for Jellyfin (Vue.js)"
   homepage "https://github.com/jellyfin/jellyfin-vue"
-  url "https://github.com/jellyfin/jellyfin-vue/archive/112c143f91b7c65c2d9425e4d3292cd46bb458f9.tar.gz"
-  version "0.3.1.20261202000227-git112c143"
-  sha256 "2ec0cc03e309c6ba60a6496ca5d26c2610a7a314cda2e8b3fa1d1db875f1755d"
+  url "https://github.com/jellyfin/jellyfin-vue/archive/19b1eefe465230e43d898d1b3914aea6eee6150f.tar.gz"
+  version "0.3.1.20261217084542-git19b1eef"
+  sha256 "978a345015954f26062f5d746b43f03ca2dbde11a90473df3303918fa85ac0ce"
   license "GPL-3.0-only"
 
   livecheck do
