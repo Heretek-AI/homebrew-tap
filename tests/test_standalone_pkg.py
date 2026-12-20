@@ -11566,9 +11566,10 @@ class TestWorkflow(unittest.TestCase):
             self.assertIn("GOAMD64=v1", text)
             self.assertIn('CGO_CFLAGS="-march=x86-64 -mtune=generic"', text)
         self.assertIn(
-            'brew install --build-from-source --build-bottle "heretek-ai/tap/${formula_name}"',
+            'brew install --build-bottle "heretek-ai/tap/${formula_name}"',
             composite,
         )
+        self.assertNotIn("--build-from-source --build-bottle", composite)
         self.assertIn("--allow-avx512", composite)
         self.assertIn("--allow-avx2", composite)
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -11578,6 +11579,74 @@ class TestWorkflow(unittest.TestCase):
         )
         self.assertIn("--allow-avx512", workflow)
         self.assertIn("--allow-avx2", workflow)
+
+    def test_composite_checks_linux_bottle_before_source_fallback(self):
+        # Homebrew's plain `brew install` falls back to a native-arch source
+        # build (build_bottle=false) when no x86_64_linux bottle exists, which
+        # emitted AVX-512 instructions on GitHub runners. Non-AVX-512 packages
+        # must probe bottle metadata and force either --force-bottle or a
+        # --build-bottle source build, never a bare install. Homebrew treats
+        # --build-bottle as implying build-from-source and rejects combining
+        # it with --build-from-source.
+        composite = (
+            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+        ).read_text(encoding="utf-8")
+        match = re.search(
+            r'(?ms)^        if \[ "\$\{allow_avx512\}" != "true" \]; then\n'
+            r"(.*?)^        else\n",
+            composite,
+        )
+        self.assertIsNotNone(match)
+        portable_branch = match.group(1)
+        self.assertIn(
+            'has_linux_bottle="$(brew info --json=v2 "heretek-ai/tap/${formula_name}"',
+            portable_branch,
+        )
+        self.assertIn('has("x86_64_linux")', portable_branch)
+        self.assertIn('|| has_linux_bottle="false"', portable_branch)
+        arms = re.search(
+            r'(?ms)^          if \[ "\$\{has_linux_bottle\}" = "true" \]; then\n'
+            r"(?P<bottle>.*?)^          else\n"
+            r"(?P<source>.*?)^          fi\n",
+            portable_branch,
+        )
+        self.assertIsNotNone(arms)
+        bottle_arm = arms.group("bottle")
+        source_arm = arms.group("source")
+        self.assertIn(
+            'brew install --force-bottle "heretek-ai/tap/${formula_name}" || \\',
+            bottle_arm,
+        )
+        self.assertIn(
+            'brew install --build-bottle "heretek-ai/tap/${formula_name}"',
+            bottle_arm,
+        )
+        self.assertEqual(
+            source_arm.strip(),
+            'brew install --build-bottle "heretek-ai/tap/${formula_name}"',
+        )
+        self.assertNotIn("--build-from-source --build-bottle", composite)
+        stripped = portable_branch.replace(
+            'brew install --force-bottle "heretek-ai/tap/${formula_name}"', ""
+        ).replace(
+            'brew install --build-bottle "heretek-ai/tap/${formula_name}"', ""
+        )
+        self.assertNotRegex(
+            stripped,
+            r'brew install\s+"?heretek-ai/tap/\$\{formula_name\}"?',
+        )
+        self.assertIn(
+            'brew install "heretek-ai/tap/${formula_name}" || \\',
+            composite.split("else\n", 1)[-1],
+        )
+        lab_script = (
+            REPO_ROOT / "scripts" / "lab_formula_test.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            'brew install --build-bottle "heretek-ai/tap/${FORMULA}"',
+            lab_script,
+        )
+        self.assertNotIn("--build-from-source --build-bottle", lab_script)
 
 
 class TestShadowPublish(unittest.TestCase):
