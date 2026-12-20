@@ -15,7 +15,6 @@ import json
 import os
 import re
 import stat
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -579,6 +578,8 @@ def is_xiph_tarball_url(url: str) -> bool:
 
 
 _REVISION_LINE_RE = re.compile(r"^\s*revision\s+\d+[ \t]*\r?\n", re.MULTILINE)
+_VERSION_LINE_RE = re.compile(r'^\s*version\s+"([^"]+)"', re.MULTILINE)
+_VERSION_ATTR_RE = re.compile(r'version\s+"[^"]+"')
 _PRERELEASE_SUFFIX_RE = re.compile(
     r"(?:(?<=\d)|[-._])(?:rc|alpha|beta|pre)(?:[-._]?\d+)?$",
     re.IGNORECASE,
@@ -604,8 +605,8 @@ def _strip_stale_revision_if_advanced(before: str, after: str) -> str:
     """Strip ``revision N`` only when an upstream URL or version changed."""
     before_urls = re.findall(r'^\s*url\s+"([^"]+)"', before, re.MULTILINE)
     after_urls = re.findall(r'^\s*url\s+"([^"]+)"', after, re.MULTILINE)
-    before_ver = re.search(r'^\s*version\s+"([^"]+)"', before, re.MULTILINE)
-    after_ver = re.search(r'^\s*version\s+"([^"]+)"', after, re.MULTILINE)
+    before_ver = _VERSION_LINE_RE.search(before)
+    after_ver = _VERSION_LINE_RE.search(after)
     if before_urls != after_urls or (
         (before_ver.group(1) if before_ver else None)
         != (after_ver.group(1) if after_ver else None)
@@ -722,6 +723,7 @@ def update_builder_formula_content(
     dry_run: bool = False,
     asset_rules: Dict[str, Tuple[str, ...]] = None,
     errors: Optional[list] = None,
+    failed_assets: Optional[set] = None,
 ) -> bool:
     if not os.path.exists(formula_path):
         msg = f"Formula not found: {formula_path}"
@@ -734,12 +736,14 @@ def update_builder_formula_content(
 
     rules = asset_rules or get_asset_rules(formula_path)
     matched_count = 0
+    unreplaced: list[str] = []
 
     def url_replacer(match: re.Match) -> str:
         nonlocal matched_count
         old_filename = match.group("filename")
         matched_name, sha = find_matching_asset(old_filename, asset_shas, rules)
         if not matched_name:
+            unreplaced.append(old_filename)
             print(f"[*] No matching asset for {old_filename}; keeping existing URL")
             return match.group(0)
 
@@ -757,13 +761,25 @@ def update_builder_formula_content(
 
     updated_content = _RELEASE_URL_PAIR_RE.sub(url_replacer, content)
 
+    failed_hits = _has_failed_referenced_asset(
+        unreplaced, failed_assets or set(), role_function=asset_role
+    )
+    if failed_hits or (matched_count > 0 and unreplaced):
+        missing = failed_hits or unreplaced
+        msg = (
+            f"Unreplaced builder release asset(s) for {formula_path} at {release_tag}: "
+            f"{', '.join(missing)}"
+        )
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
+        return False
+
     if matched_count == 0:
         print(f"[*] No matching assets for {formula_path}; version left unchanged")
         return False
 
     version = _release_version(release_tag)
-    updated_content = re.sub(
-        r'version\s+"[^"]+"',
+    updated_content = _VERSION_ATTR_RE.sub(
         f'version "{version}"',
         updated_content,
         count=1,
@@ -850,8 +866,7 @@ def _replace_release_assets_for_repo(
         # URL: a bare URL+sha rewrite would leave the formula claiming
         # the old version while serving the new asset). Versionless
         # formulae stay versionless; unmatched content is untouched.
-        updated, _ = re.subn(
-            r'version\s+"[^"]+"',
+        updated, _ = _VERSION_ATTR_RE.subn(
             f'version "{_release_version(tag_name)}"',
             updated,
             count=1,
@@ -1834,7 +1849,7 @@ def _validated_bundle_livecheck_url(url: str) -> Optional[str]:
 
 def _formula_current_version(content: str) -> Optional[str]:
     """Explicit ``version`` line wins; otherwise derive from the first URL."""
-    explicit = re.search(r'^\s*version\s+"([^"]+)"', content, re.MULTILINE)
+    explicit = _VERSION_LINE_RE.search(content)
     if explicit:
         return explicit.group(1)
     url_match = re.search(r'^\s*url\s+"([^"]+)"', content, re.MULTILINE)
@@ -2369,8 +2384,7 @@ def update_upstream_commit_formula(
         count=1,
     )
 
-    content = re.sub(
-        r'version\s+"[^"]+"',
+    content = _VERSION_ATTR_RE.sub(
         f'version "{new_version}"',
         content,
         count=1,
@@ -2400,6 +2414,33 @@ def update_upstream_commit_formula(
         return False
 
 
+def _rolling_release_asset_map(
+    rel: dict, token: Optional[str], failed_assets: set[str]
+) -> Dict[str, Tuple[str, str]]:
+    asset_map: Dict[str, Tuple[str, str]] = {}
+    for asset in rel.get("assets", []):
+        name = asset.get("name", "")
+        role = sd_asset_role(name)
+        if not role or role in asset_map:
+            continue
+        digest = asset.get("digest")
+        if digest and digest.startswith("sha256:"):
+            asset_map[role] = (name, digest.split("sha256:", 1)[1])
+            continue
+        print(f"[*] Downloading {name} to compute SHA256...")
+        try:
+            sha = download_and_compute_sha256(
+                asset.get("browser_download_url"), token
+            )
+        except Exception as ex:
+            print(f"[-] Error downloading {name}: {ex}")
+            if name:
+                failed_assets.add(name)
+            continue
+        asset_map[role] = (name, sha)
+    return asset_map
+
+
 def update_rolling_release_formula(
     formula_path: str,
     repo: str,
@@ -2427,38 +2468,23 @@ def update_rolling_release_formula(
     version_match = re.search(r"master-(\d+)", tag_name)
     version_str = version_match.group(1) if version_match else tag_name
 
-    asset_map: Dict[str, Tuple[str, str]] = {}
-    for asset in rel.get("assets", []):
-        name = asset.get("name", "")
-        role = sd_asset_role(name)
-        if not role or role in asset_map:
-            continue
-
-        digest = asset.get("digest")
-        if digest and digest.startswith("sha256:"):
-            sha = digest.split("sha256:", 1)[1]
-        else:
-            print(f"[*] Downloading {name} to compute SHA256...")
-            try:
-                sha = download_and_compute_sha256(
-                    asset.get("browser_download_url"), token
-                )
-            except Exception as ex:
-                print(f"[-] Error downloading {name}: {ex}")
-                continue
-        asset_map[role] = (name, sha)
+    failed_assets: set[str] = set()
+    asset_map = _rolling_release_asset_map(rel, token, failed_assets)
 
     with open(formula_path, "r", encoding="utf-8") as f:
         content = f.read()
 
     matched_count = 0
+    unreplaced: list[str] = []
 
     def url_replacer(match: re.Match) -> str:
         nonlocal matched_count
-        role = sd_asset_role(match.group("filename"))
+        old_filename = match.group("filename")
+        role = sd_asset_role(old_filename)
         if role is None or role not in asset_map:
+            unreplaced.append(old_filename)
             print(
-                f"[*] No matching asset for {match.group('filename')}; keeping existing URL"
+                f"[*] No matching asset for {old_filename}; keeping existing URL"
             )
             return match.group(0)
 
@@ -2472,12 +2498,24 @@ def update_rolling_release_formula(
 
     updated_content = _RELEASE_URL_PAIR_RE.sub(url_replacer, content)
 
+    failed_hits = _has_failed_referenced_asset(
+        unreplaced, failed_assets, role_function=sd_asset_role
+    )
+    if failed_hits or (matched_count > 0 and unreplaced):
+        missing = failed_hits or unreplaced
+        msg = (
+            f"Unreplaced rolling release asset(s) for {formula_path} at {tag_name}: "
+            f"{', '.join(missing)}"
+        )
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
+        return False
+
     if matched_count == 0:
         print(f"[*] No matching assets for {formula_path}; version left unchanged")
         return False
 
-    updated_content = re.sub(
-        r'version\s+"[^"]+"',
+    updated_content = _VERSION_ATTR_RE.sub(
         f'version "{version_str}"',
         updated_content,
         count=1,
@@ -2691,7 +2729,7 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
         return
     with open(formula_file, "r", encoding="utf-8") as f:
         content = f.read()
-    match = re.search(r'^\s*version\s+"([^"]+)"', content, re.MULTILINE)
+    match = _VERSION_LINE_RE.search(content)
     version = match.group(1) if match else _url_derived_version(content)
     if not version:
         return
@@ -2714,11 +2752,12 @@ def _allowed_output_roots() -> list[str]:
     roots = [
         os.path.realpath(os.getcwd()),
         os.path.realpath(os.path.join(os.path.dirname(__file__), "..")),
-        os.path.realpath(tempfile.gettempdir()),
     ]
-    tmpdir = os.environ.get("TMPDIR")
-    if tmpdir:
-        roots.append(os.path.realpath(tmpdir))
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if runner_temp:
+        runner_real = os.path.realpath(runner_temp)
+        if runner_real not in ("/tmp", "/var/tmp"):
+            roots.append(runner_real)
     return list(dict.fromkeys(roots))
 
 
@@ -2890,13 +2929,17 @@ def main():
                         f"[+] Found builder release: {tag_name} ({release.get('name', '')})"
                     )
                     try:
+                        failed_assets: set[str] = set()
                         changed = update_builder_formula_content(
                             formula_path,
                             tag_name,
-                            _release_asset_shas(release, args.token),
+                            _release_asset_shas(
+                                release, args.token, failed_assets=failed_assets
+                            ),
                             repo_name=release_repo,
                             dry_run=args.dry_run,
                             errors=target_errors,
+                            failed_assets=failed_assets,
                         )
                     except Exception as e:
                         msg = f"Failed to update builder formula {formula_file}: {e}"

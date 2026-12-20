@@ -9,6 +9,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -3320,33 +3321,38 @@ end
                     )
                 return {"tag_name": "v1.1.0", "prerelease": False, "assets": []}
 
-            with (
-                patch.object(update_formulae, "CONFIG", fake_cfg),
-                patch(
-                    "update_formulae.get_latest_release",
-                    side_effect=fake_get_latest_release,
-                ),
-                patch(
-                    "update_formulae.download_and_compute_sha256",
-                    return_value="a" * 64,
-                ),
-                patch.object(
-                    sys,
-                    "argv",
-                    [
-                        "update_formulae.py",
-                        "--repo",
-                        "all",
-                        "--formula-dir",
-                        str(formula_dir),
-                        "--output-json",
-                        str(output_json),
-                        "--errors-json",
-                        str(errors_json),
-                    ],
-                ),
-            ):
-                update_formulae.main()
+            old_cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with (
+                    patch.object(update_formulae, "CONFIG", fake_cfg),
+                    patch(
+                        "update_formulae.get_latest_release",
+                        side_effect=fake_get_latest_release,
+                    ),
+                    patch(
+                        "update_formulae.download_and_compute_sha256",
+                        return_value="a" * 64,
+                    ),
+                    patch.object(
+                        sys,
+                        "argv",
+                        [
+                            "update_formulae.py",
+                            "--repo",
+                            "all",
+                            "--formula-dir",
+                            str(formula_dir),
+                            "--output-json",
+                            str(output_json),
+                            "--errors-json",
+                            str(errors_json),
+                        ],
+                    ),
+                ):
+                    update_formulae.main()
+            finally:
+                os.chdir(old_cwd)
 
             updated = json.loads(output_json.read_text(encoding="utf-8"))
             errors = json.loads(errors_json.read_text(encoding="utf-8"))
@@ -3449,6 +3455,74 @@ end
             self.assertEqual(len(errors), 1)
             self.assertIn("macos-arm-build-results.zip", errors[0])
             self.assertEqual(formula_file.read_text(encoding="utf-8"), stump_formula)
+
+    def test_builder_and_rolling_fail_closed_on_partial_referenced_assets(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            builder_file = self._write_formula(
+                tmpdir, "rocmfpx.rb", SAMPLE_ROCMFPX_FORMULA
+            )
+            builder_errors = []
+            changed = update_formulae.update_builder_formula_content(
+                str(builder_file),
+                "b1137",
+                {
+                    "rocmfpx-b1137-ubuntu-rocm-gfx1151-x64.zip": "e" * 64,
+                    "rocmfpx-b1137-ubuntu-rocm-multiarch-x64.zip": "f" * 64,
+                },
+                repo_name="Heretek-AI/homebrew-tap",
+                dry_run=False,
+                errors=builder_errors,
+                failed_assets={"rocmfpx-b1137-ubuntu-rocm-gfx1150-x64.zip"},
+            )
+            self.assertFalse(changed)
+            self.assertEqual(len(builder_errors), 1)
+            self.assertIn("rocmfpx-b1136-ubuntu-rocm-gfx1150-x64.zip", builder_errors[0])
+            self.assertEqual(
+                builder_file.read_text(encoding="utf-8"), SAMPLE_ROCMFPX_FORMULA
+            )
+
+            sd_file = self._write_formula(
+                tmpdir, "stable-diffusion-cpp.rb", SAMPLE_SD_FORMULA
+            )
+            sd_errors = []
+            fake_release = {
+                "tag_name": "master-1141-e637c7b",
+                "assets": [
+                    {
+                        "name": "sd-master-e637c7b-bin-Darwin-macOS-26.7.2-arm64.zip",
+                        "digest": "sha256:" + "1" * 64,
+                    },
+                    {
+                        "name": "sd-master-e637c7b-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip",
+                        "digest": "sha256:" + "2" * 64,
+                    },
+                    {
+                        "name": "sd-master-e637c7b-bin-Linux-Ubuntu-26.04-x86_64.zip",
+                        "digest": "sha256:" + "3" * 64,
+                    },
+                    {
+                        "name": "sd-master-e637c7b-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip",
+                        "browser_download_url": "https://example.com/vulkan.zip",
+                    },
+                ],
+            }
+            with (
+                patch("update_formulae.get_latest_release", return_value=fake_release),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    side_effect=RuntimeError("vulkan download failed"),
+                ),
+            ):
+                changed = update_formulae.update_rolling_release_formula(
+                    str(sd_file),
+                    "leejet/stable-diffusion.cpp",
+                    dry_run=False,
+                    errors=sd_errors,
+                )
+            self.assertFalse(changed)
+            self.assertEqual(len(sd_errors), 1)
+            self.assertIn("vulkan", sd_errors[0])
+            self.assertEqual(sd_file.read_text(encoding="utf-8"), SAMPLE_SD_FORMULA)
 
 
 if __name__ == "__main__":

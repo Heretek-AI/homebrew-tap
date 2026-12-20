@@ -102,8 +102,9 @@ jobs:
           TAG: ${{ env.TAG }}
           MAX_PRS: ${{ env.MAX_PRS }}
         run: |
-          errors_file="/tmp/autobump-errors.json"
-          updates_file="/tmp/updated-formulae.json"
+          errors_file="${RUNNER_TEMP}/autobump-errors.json"
+          updates_file="${RUNNER_TEMP}/updated-formulae.json"
+          formula_error_file="${RUNNER_TEMP}/formula-error.json"
 
           python3 scripts/update_formulae.py \
             --repo "${TARGET}" \
@@ -161,21 +162,21 @@ jobs:
                 --repo "${target}" \
                 --tag "${TAG}" \
                 --sync-pins \
-                --errors-json /tmp/formula-error.json; then
+                --errors-json "${formula_error_file}"; then
                 record_failure "${target}" "${formula}" "Re-applying update on ${branch} exited non-zero"
                 git checkout -- .
                 git checkout main
                 continue
               fi
 
-              if [[ -s /tmp/formula-error.json ]] && python3 - /tmp/formula-error.json <<'PY'
+              if [[ -s "${formula_error_file}" ]] && python3 - "${formula_error_file}" <<'PY'
           import json, sys
           from pathlib import Path
           items = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           sys.exit(0 if items else 1)
           PY
               then
-                err_msg="$(python3 - /tmp/formula-error.json <<'PY'
+                err_msg="$(python3 - "${formula_error_file}" <<'PY'
           import json, sys
           from pathlib import Path
           items = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
