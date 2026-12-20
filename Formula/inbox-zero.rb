@@ -1,8 +1,8 @@
 class InboxZero < Formula
   desc "AI email assistant for Gmail and Outlook (Inbox Zero)"
   homepage "https://github.com/elie222/inbox-zero"
-  url "https://github.com/elie222/inbox-zero/archive/refs/tags/v2.30.0.tar.gz"
-  sha256 "6b5388fb32476c7f1b5ba9afc8a54b81819e6310391af4773f3778ac18a97f5a"
+  url "https://github.com/elie222/inbox-zero/archive/refs/tags/desktop-v0.1.32.tar.gz"
+  sha256 "60b2b9d541fcce51c5cdd86854492444bbbf696cb56728244c7e97d6091327d1"
   license all_of: ["AGPL-3.0-only", :cannot_represent]
 
   livecheck do
