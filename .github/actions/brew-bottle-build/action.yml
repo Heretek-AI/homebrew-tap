@@ -202,12 +202,16 @@ runs:
         if [[ "${BACKEND}" == "linux" ]]; then
           allow_avx512="false"
           if [[ -f "${TAP_DIR}/pkg/packages.json" ]]; then
-            allow_avx512="$(ruby -rjson -e '
-              d = JSON.parse(File.read(ARGV[0]))["packages"] || {}
-              names = ARGV[1].to_s.split(",").map(&:strip).reject(&:empty?)
-              opt_in = !names.empty? && names.all? { |n| (e = d[n]) && (e["allow_avx512"] || e["rocm_coinstall"]) }
-              puts(opt_in ? "true" : "false")
-            ' "${TAP_DIR}/pkg/packages.json" "${TESTING_FORMULAE}")"
+            if command -v python3 >/dev/null 2>&1; then
+              allow_avx512="$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")).get("packages", {}); names = [n.strip() for n in sys.argv[2].split(",") if n.strip()]; print("true" if (names and all(bool((d.get(n) or {}).get("allow_avx512") or (d.get(n) or {}).get("rocm_coinstall")) for n in names)) else "false")' "${TAP_DIR}/pkg/packages.json" "${TESTING_FORMULAE}")"
+            else
+              allow_avx512="$(brew ruby -rjson -e '
+                d = JSON.parse(File.read(ARGV[0]))["packages"] || {}
+                names = ARGV[1].to_s.split(",").map(&:strip).reject(&:empty?)
+                opt_in = !names.empty? && names.all? { |n| (e = d[n]) && (e["allow_avx512"] || e["rocm_coinstall"]) }
+                puts(opt_in ? "true" : "false")
+              ' "${TAP_DIR}/pkg/packages.json" "${TESTING_FORMULAE}")"
+            fi
           fi
           if [[ "${allow_avx512}" != "true" ]]; then
             export HOMEBREW_OPTFLAGS="-march=x86-64 -mtune=generic"

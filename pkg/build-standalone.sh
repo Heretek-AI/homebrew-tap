@@ -4999,6 +4999,30 @@ fi
 python3 "$GENERATE_MANIFEST" "${GEN_ARGS[@]}"
 
 VALIDATE_ARGS=(--dir "$OUT_DIR" --package "$PACKAGE" --version "$VERSION" --arch "$ARCH")
+if [[ -f "$PKG_DIR/packages.json" ]]; then
+  if ((ALLOW_AVX512 == 0)); then
+    pkg_avx512="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")).get("packages", {})
+e = d.get(sys.argv[2]) or {}
+print("1" if (e.get("allow_avx512") or e.get("rocm_coinstall")) else "0")
+' "$PKG_DIR/packages.json" "$PACKAGE" 2>/dev/null || printf '0')"
+    if [[ "$pkg_avx512" == "1" ]]; then
+      ALLOW_AVX512=1
+    fi
+  fi
+  if ((ALLOW_AVX2 == 0)); then
+    pkg_avx2="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")).get("packages", {})
+e = d.get(sys.argv[2]) or {}
+print("1" if e.get("allow_avx2") else "0")
+' "$PKG_DIR/packages.json" "$PACKAGE" 2>/dev/null || printf '0')"
+    if [[ "$pkg_avx2" == "1" ]]; then
+      ALLOW_AVX2=1
+    fi
+  fi
+fi
 if ((DRY_RUN || SCRIPT_ONLY)); then
   # Explicit script-only option (Thread 10): real builds of script-only
   # packages (e.g. kyojin) pass --allow-no-elf, while ELF RPATH and
