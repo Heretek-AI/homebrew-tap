@@ -404,7 +404,7 @@
     "crucible": {
       "formula": "crucible",
       "repo": "jaedync/crucible-strix-halo",
-      "version": "0.44.32.20261216101800-git9dfc8dc",
+      "version": "0.44.32.20261220120856-git700d9f1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",

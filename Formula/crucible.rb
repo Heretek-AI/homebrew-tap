@@ -1,9 +1,9 @@
 class Crucible < Formula
   desc "Native C++/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo"
   homepage "https://github.com/jaedync/crucible-strix-halo"
-  url "https://github.com/jaedync/crucible-strix-halo/archive/9dfc8dc7debf950ebaa06aa4653cc9f94b174d65.tar.gz"
-  version "0.44.32.20261216101800-git9dfc8dc"
-  sha256 "612f87dca9261626ba294c2beafdf45ce60c161ca0b65cceb22892424bbbf07d"
+  url "https://github.com/jaedync/crucible-strix-halo/archive/700d9f11574eb91c62dc5016c0b16e6a63d14ca1.tar.gz"
+  version "0.44.32.20261220120856-git700d9f1"
+  sha256 "0084e8a4fc6d0165d3963393da3557cfd13411c17c35352277787d260c3b30ea"
   license "Apache-2.0"
   head "https://github.com/jaedync/crucible-strix-halo.git", branch: "main"
 
