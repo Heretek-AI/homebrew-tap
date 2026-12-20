@@ -4,6 +4,7 @@ class Lemmy < Formula
   url "https://github.com/LemmyNet/lemmy/archive/refs/tags/0.19.22.tar.gz"
   sha256 "7bbceeb998f8e865b14bc15ea7fc266ca7c6c3b94f3028430eaba3a38c997067"
   license "AGPL-3.0-or-later"
+  revision 1
 
   livecheck do
     url :stable

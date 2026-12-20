@@ -4,6 +4,7 @@ class Gerbera < Formula
   url "https://github.com/gerbera/gerbera/archive/refs/tags/v3.3.0.tar.gz"
   sha256 "79db1b4d9fcfafe5cb6a30eb29174f912f1b2c04a644bd5fe5075bccad10eb97"
   license "GPL-2.0-only"
+  revision 1
 
   livecheck do
     url :stable

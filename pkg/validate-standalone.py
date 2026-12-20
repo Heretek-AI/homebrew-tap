@@ -27,6 +27,7 @@ Exit 0 = valid; non-zero = at least one check failed (all failures printed).
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -64,6 +65,32 @@ SYSTEM_INTERP_PATTERNS = (
     re.compile(r"^/lib64/ld-linux.*\.so(?:\.\d+)*$"),
 )
 DEFAULT_ARCH = "linux-x86_64"
+CPUID_DISPATCH_LIB_PATTERNS = (
+    "libcrypto*.so*",
+    "libssl*.so*",
+    "libz-ng*.so*",
+    "libz.so*.zlib-ng*",
+    "libx265*.so*",
+    "libdav1d*.so*",
+    "libaom*.so*",
+    "libav*.so*",
+    "libswscale*.so*",
+    "libmythav*.so*",
+    "libmythswscale*.so*",
+)
+AVX512_INSN_RE = re.compile(
+    r"\b(?:zmm\d+|"
+    r"k(?:mov|and|andn|or|xor|xnor|not|add|shiftl|shiftr|test|ortest)[bwdq]|"
+    r"vpternlog[dq]|vpermi2[bwdq]|vpmovm2[bwdq]|vpmov[bwdq]2m|"
+    r"vcompress(?:ps|pd)|vpcompress[bwdq]|vpexpand[bwdq]|vpmullq)\b|\{%?k[0-7]\}"
+)
+CPUID_FUNC_SYMBOL_RE = re.compile(
+    r"^(?:aws_lc_|ossl_|curve25519_|edwards25519_|"
+    r"iv_len_12_init_IV|skip_iv_len_12_init_IV|.*_avx512)"
+)
+OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:$")
+OBJDUMP_INSN_RE = re.compile(r"^\s*[0-9a-fA-F]+:\s+(.*)$")
+OBJDUMP_ANNOTATION_RE = re.compile(r"<[^>]*>|#.*")
 # NOTE: keep functions small and linear. Extracting helpers instead of
 # raising the complexity ceiling is what keeps the S3776 cognitive-complexity
 # metric at or below the configured threshold of 15.
@@ -553,8 +580,146 @@ def check_elf_rpath(path: Path, rel: str, errors: list[str]) -> None:
         errors.append(f"{rel}: RUNPATH/RPATH lacks $ORIGIN: {rpath!r}")
 
 
+def is_cpuid_dispatched_lib(rel: str) -> bool:
+    """True for shared libs under lib/ known to use runtime CPUID dispatch."""
+    parts = PurePosixPath(rel).parts
+    if len(parts) < 2 or parts[0] != "lib":
+        return False
+    name = parts[-1]
+    return any(fnmatch.fnmatch(name, pat) for pat in CPUID_DISPATCH_LIB_PATTERNS)
+
+
+def is_prebuilt_vendor_elf(rel: str) -> bool:
+    """True for prebuilt PyPI/npm vendor trees outside our compiler flags."""
+    parts = PurePosixPath(rel).parts
+    return "site-packages" in parts or "node_modules" in parts
+
+
+def is_go_binary(path: Path) -> bool:
+    """True when ELF section headers show a Go binary (.note.go.buildid + .gopclntab)."""
+    result = subprocess.run(
+        ["readelf", "-S", "--wide", "--", str(path)],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    if result.returncode != 0:
+        return False
+    return ".note.go.buildid" in result.stdout and ".gopclntab" in result.stdout
+
+
+def check_elf_notes_isa(
+    path: Path,
+    rel: str,
+    errors: list[str],
+    allow_avx2: bool,
+    *,
+    check_used: bool = True,
+) -> None:
+    """Fail when readelf -n reports x86-64-v4, or x86-64-v3 without allow_avx2."""
+    result = subprocess.run(
+        ["readelf", "-n", "--", str(path)],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    if result.returncode != 0:
+        errors.append(f"{rel}: readelf -n failed (exit {result.returncode})")
+        return
+    for line in result.stdout.splitlines():
+        if "x86 ISA needed:" not in line and (
+            not check_used or "x86 ISA used:" not in line
+        ):
+            continue
+        if "x86-64-v4" in line:
+            errors.append(f"{rel}: ELF requires x86-64-v4 ISA ({line.strip()})")
+        elif "x86-64-v3" in line and not allow_avx2:
+            errors.append(f"{rel}: ELF requires x86-64-v3 ISA ({line.strip()})")
+
+
+def _scan_objdump_avx512(stdout: str) -> tuple[int, str]:
+    hits = 0
+    first_sample = ""
+    cur_func = ""
+    for line in stdout.splitlines():
+        func_match = OBJDUMP_FUNC_RE.match(line)
+        if func_match:
+            cur_func = func_match.group(1)
+            continue
+        if cur_func and CPUID_FUNC_SYMBOL_RE.match(cur_func):
+            continue
+        insn_match = OBJDUMP_INSN_RE.match(line)
+        if not insn_match:
+            continue
+        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(1))
+        if AVX512_INSN_RE.search(cleaned):
+            hits += 1
+            first_sample = first_sample or line.strip()
+    return hits, first_sample
+
+
+def check_elf_objdump_avx512(
+    path: Path,
+    rel: str,
+    errors: list[str],
+    *,
+    resolved_rel: str | None = None,
+) -> None:
+    """Fail when objdump -d finds non-CPUID AVX-512 instructions."""
+    classify_rel = resolved_rel or rel
+    if is_go_binary(path) or is_prebuilt_vendor_elf(classify_rel):
+        return
+    if shutil.which("objdump") is None:
+        errors.append(f"{rel}: objdump not found on PATH")
+        return
+    result = subprocess.run(
+        ["objdump", "-d", "--no-show-raw-insn", "--", str(path)],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    if result.returncode != 0:
+        errors.append(f"{rel}: objdump -d failed (exit {result.returncode})")
+        return
+    hits, first_sample = _scan_objdump_avx512(result.stdout)
+    if hits:
+        errors.append(
+            f"{rel}: ELF contains non-portable AVX-512 instruction(s) "
+            f"({hits} hit(s), e.g. {first_sample})"
+        )
+
+
+def check_elf_isa(
+    path: Path,
+    rel: str,
+    errors: list[str],
+    allow_avx512: bool,
+    allow_avx2: bool = False,
+    *,
+    resolved_rel: str | None = None,
+) -> None:
+    """Verify ELF binary does not require non-portable x86-64 ISA extensions."""
+    if allow_avx512:
+        return
+    classify_rel = resolved_rel or rel
+    dispatched = is_cpuid_dispatched_lib(classify_rel)
+    check_elf_notes_isa(path, rel, errors, allow_avx2, check_used=not dispatched)
+    if dispatched:
+        return
+    check_elf_objdump_avx512(path, rel, errors, resolved_rel=classify_rel)
+
+
 def validate_one_binary(
-    rel: str, extract_dir: Path, errors: list[str], host_dirs: list[Path]
+    rel: str,
+    extract_dir: Path,
+    errors: list[str],
+    host_dirs: list[Path],
+    *,
+    allow_avx512: bool = False,
+    allow_avx2: bool = False,
 ) -> bool:
     """Validate one listed binary; return True if an ELF was checked."""
     target = resolve_under(extract_dir, rel)
@@ -564,20 +729,24 @@ def validate_one_binary(
     if not target.exists():
         errors.append(f"manifest binary missing from extracted tarball: {rel}")
         return False
+    base = extract_dir.resolve()
     # Resolve symlinks in-package and inspect their ELF targets (Thread 13).
-    if target.is_symlink():
-        resolved = target.resolve()
-        if extract_dir.resolve() not in resolved.parents:
-            errors.append(f"{rel}: symlink target escapes the extracted package: {resolved}")
-            return False
-        target = resolved
+    resolved = target.resolve()
+    if base not in resolved.parents:
+        errors.append(f"{rel}: symlink target escapes the extracted package: {resolved}")
+        return False
+    target = resolved
     if not is_elf(target):
         # Shell wrappers (e.g. kyojin) are scripts, not ELF; their
         # relocatability does not depend on RPATH.
         return False
+    resolved_rel = target.relative_to(base).as_posix()
     check_elf_rpath(target, rel, errors)
     check_elf_interp(target, rel, errors)
     check_needed(target, rel, extract_dir, errors, host_dirs)
+    check_elf_isa(
+        target, rel, errors, allow_avx512, allow_avx2, resolved_rel=resolved_rel
+    )
     return True
 
 
@@ -593,7 +762,13 @@ def listed_targets(extract_dir: Path, binaries: list) -> set[Path]:
 
 
 def scan_all_elfs(
-    extract_dir: Path, errors: list[str], host_dirs: list[Path], skip: set[Path]
+    extract_dir: Path,
+    errors: list[str],
+    host_dirs: list[Path],
+    skip: set[Path],
+    *,
+    allow_avx512: bool = False,
+    allow_avx2: bool = False,
 ) -> int:
     """Validate every ELF in the extracted tree (ETCv5).
 
@@ -623,12 +798,19 @@ def scan_all_elfs(
         check_elf_rpath(target, rel, errors)
         check_elf_interp(target, rel, errors)
         check_needed(target, rel, extract_dir, errors, host_dirs)
+        check_elf_isa(target, rel, errors, allow_avx512, allow_avx2)
         checked += 1
     return checked
 
 
 def validate_binaries(
-    extract_dir: Path, entry: dict, errors: list[str], allow_no_elf: bool
+    extract_dir: Path,
+    entry: dict,
+    errors: list[str],
+    allow_no_elf: bool,
+    *,
+    allow_avx512: bool = False,
+    allow_avx2: bool = False,
 ) -> None:
     binaries = entry.get("binaries") or []
     if not isinstance(binaries, list):
@@ -640,9 +822,23 @@ def validate_binaries(
         if not is_valid_binary_rel(rel):
             errors.append(f"manifest.json: invalid binary path {rel!r}")
             continue
-        if validate_one_binary(rel, extract_dir, errors, host_dirs):
+        if validate_one_binary(
+            rel,
+            extract_dir,
+            errors,
+            host_dirs,
+            allow_avx512=allow_avx512,
+            allow_avx2=allow_avx2,
+        ):
             checked += 1
-    scanned = scan_all_elfs(extract_dir, errors, host_dirs, listed_targets(extract_dir, binaries))
+    scanned = scan_all_elfs(
+        extract_dir,
+        errors,
+        host_dirs,
+        listed_targets(extract_dir, binaries),
+        allow_avx512=allow_avx512,
+        allow_avx2=allow_avx2,
+    )
     if checked == 0 and scanned == 0 and not allow_no_elf and binaries:
         errors.append("no ELF binaries were checked; pass --allow-no-elf for script-only packages")
 
@@ -662,6 +858,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-no-elf",
         action="store_true",
         help="accept packages whose binaries are all scripts (no ELF checked)",
+    )
+    parser.add_argument(
+        "--allow-avx512",
+        action="store_true",
+        help="allow AVX-512 / x86-64-v4 instructions in ELF binaries",
+    )
+    parser.add_argument(
+        "--allow-avx2",
+        action="store_true",
+        help="allow x86-64-v3 (AVX2) ISA property in ELF binaries",
     )
     return parser
 
@@ -690,6 +896,13 @@ def main(argv: list[str] | None = None) -> int:
     if shutil.which("readelf") is None and not args.allow_no_elf:
         print("validate-standalone: error: readelf not found on PATH", file=sys.stderr)
         return 2
+    if (
+        shutil.which("objdump") is None
+        and not args.allow_no_elf
+        and not args.allow_avx512
+    ):
+        print("validate-standalone: error: objdump not found on PATH", file=sys.stderr)
+        return 2
     release_dir = Path(args.dir)
     manifest_path = Path(args.manifest) if args.manifest else release_dir / "manifest.json"
     sums_path = Path(args.sums) if args.sums else release_dir / "SHA256SUMS"
@@ -714,7 +927,14 @@ def main(argv: list[str] | None = None) -> int:
     tarball = resolve_under(release_dir, str(entry.get("filename", "")))
     extract_dir = Path(args.extract_dir) if args.extract_dir else release_dir / "extracted"
     if tarball is not None and extract(tarball, extract_dir, errors):
-        validate_binaries(extract_dir, entry, errors, args.allow_no_elf)
+        validate_binaries(
+            extract_dir,
+            entry,
+            errors,
+            args.allow_no_elf,
+            allow_avx512=args.allow_avx512,
+            allow_avx2=args.allow_avx2,
+        )
     if errors:
         return fail(errors)
     print(f"OK: {manifest_path} ({entry.get('filename')})")

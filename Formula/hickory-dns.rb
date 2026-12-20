@@ -4,6 +4,7 @@ class HickoryDns < Formula
   url "https://github.com/hickory-dns/hickory-dns/archive/refs/tags/v0.26.4.tar.gz"
   sha256 "deb0bb4ef15a373b517a235170796e1c876a9d1f4b12a122588b1baf02c00ba5"
   license any_of: ["MIT", "Apache-2.0"]
+  revision 1
 
   livecheck do
     url :stable

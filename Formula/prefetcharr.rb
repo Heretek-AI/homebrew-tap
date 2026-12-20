@@ -4,6 +4,7 @@ class Prefetcharr < Formula
   url "https://github.com/p-hueber/prefetcharr/archive/refs/tags/v1.7.1.tar.gz"
   sha256 "89b45e3025bca437f015e6f1685391c19cd320ec926db0cf7979123ff6eac6d3"
   license any_of: ["MIT", "Apache-2.0"]
+  revision 1
 
   # Upstream tags v1.x releases without publishing GitHub releases for
   # them (the last GitHub release is 0.10.0 from 2025-02, and the tag

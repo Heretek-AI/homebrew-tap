@@ -4,6 +4,7 @@ class DistributedLlama < Formula
   url "https://github.com/b4rtaz/distributed-llama/archive/refs/tags/v0.17.1.tar.gz"
   sha256 "4f37f917e8525ccbe404010a29c4897db4a5a520d838b36c0ef16eb2963bb094"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable

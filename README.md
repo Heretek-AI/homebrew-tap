@@ -120,7 +120,7 @@ Run `brew info heretek-ai/tap/<formula>` for per-package caveats, environment fi
 | [`moodle`](#moodle) | [moodle.org](https://moodle.org/) | Open-source learning management system (Moodle LMS) | Linux + macOS, CPU |
 | [`musicbrainz-server`](#musicbrainz-server) | [metabrainz/musicbrainz-server](https://github.com/metabrainz/musicbrainz-server) | Web frontend and API for the MusicBrainz Database (Docker Compose wrapper) | Linux, CPU |
 | [`mybibliotheca`](#mybibliotheca) | [pickles4evaaaa/mybibliotheca](https://github.com/pickles4evaaaa/mybibliotheca) | Self-hosted personal library and reading tracker | Linux + macOS, CPU |
-| [`mythtv`](#mythtv) | [mythtv.org](https://www.mythtv.org/) | Open source digital video recorder (headless backend, setup and services API) | Linux, CPU |
+| [`mythtv`](#mythtv) | [MythTV/mythtv](https://github.com/MythTV/mythtv) | Open source digital video recorder (headless backend, setup and services API) | Linux, CPU |
 | [`nib`](#nib) | [Chromadera/nib](https://github.com/Chromadera/nib) | C++17 HIP inference engine for Inkling 2 Mini on AMD RDNA3 | Linux x86_64, ROCm |
 | [`notifuse`](#notifuse) | [notifuse.com](https://www.notifuse.com) | Self-hosted newsletter, email marketing and transactional email platform | Linux + macOS, CPU |
 | [`nutify`](#nutify) | [DartSteven/Nutify](https://github.com/DartSteven/Nutify) | Web-based UPS monitoring dashboard built on Network UPS Tools | Linux, CPU |

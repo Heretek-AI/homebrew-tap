@@ -48,6 +48,8 @@ def standalone_packages():
 CC = shutil.which("gcc") or shutil.which("cc")
 PATCHELF = shutil.which("patchelf")
 READELF = shutil.which("readelf")
+OBJDUMP = shutil.which("objdump")
+OBJCOPY = shutil.which("objcopy")
 ZSTD = shutil.which("zstd")
 TAR = shutil.which("tar")
 
@@ -132,6 +134,38 @@ def run_icecast_build(input_dir: Path, out: Path, *, timeout: int | None = None)
     )
 
 
+_HOST_CRT_INJECTS_V3: bool | None = None
+
+
+def host_crt_injects_v3() -> bool:
+    """True when host Scrt1.o injects x86-64-v3 even for -march=x86-64 links (Ubuntu 26.04)."""
+    global _HOST_CRT_INJECTS_V3
+    if _HOST_CRT_INJECTS_V3 is not None:
+        return _HOST_CRT_INJECTS_V3
+    if not (CC and READELF):
+        _HOST_CRT_INJECTS_V3 = False
+        return False
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        src = tmp / "probe.c"
+        exe = tmp / "probe"
+        src.write_text("int main(void){return 0;}\n", encoding="utf-8")
+        res = run([CC, "-O2", "-march=x86-64", "-mtune=generic", "-o", str(exe), str(src)])
+        if res.returncode != 0:
+            _HOST_CRT_INJECTS_V3 = False
+            return False
+        notes = run([READELF, "-n", "--", str(exe)])
+        _HOST_CRT_INJECTS_V3 = "x86-64-v3" in notes.stdout
+        return _HOST_CRT_INJECTS_V3
+
+
+def strip_host_crt_v3_note(path: Path) -> None:
+    """Remove host CRT x86-64-v3 property note from baseline test fixtures on Ubuntu 26.04."""
+    if OBJCOPY and host_crt_injects_v3():
+        res = run([OBJCOPY, "--remove-section=.note.gnu.property", str(path)])
+        assert res.returncode == 0, res.stderr
+
+
 def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     """Compile bin/heretek-demo + lib/libdemo.so with the given RUNPATH."""
     prefix = tmp / "prefix"
@@ -139,28 +173,36 @@ def compile_fixture(tmp: Path, *, rpath: str) -> Path:
     (prefix / "lib").mkdir(parents=True)
     (tmp / "main.c").write_text(MAIN_C, encoding="utf-8")
     (tmp / "lib.c").write_text(LIB_C, encoding="utf-8")
+    demo = prefix / "bin" / "heretek-demo"
     exe = run(
         [
             CC,
+            "-march=x86-64",
+            "-mtune=generic",
             f"-Wl,-rpath,{rpath}",
             "-o",
-            str(prefix / "bin" / "heretek-demo"),
+            str(demo),
             str(tmp / "main.c"),
         ]
     )
     assert exe.returncode == 0, exe.stderr
+    strip_host_crt_v3_note(demo)
+    lib_path = prefix / "lib" / "libdemo.so"
     lib = run(
         [
             CC,
             "-shared",
             "-fPIC",
+            "-march=x86-64",
+            "-mtune=generic",
             f"-Wl,-rpath,{rpath}",
             "-o",
-            str(prefix / "lib" / "libdemo.so"),
+            str(lib_path),
             str(tmp / "lib.c"),
         ]
     )
     assert lib.returncode == 0, lib.stderr
+    strip_host_crt_v3_note(lib_path)
     return prefix
 
 
@@ -202,7 +244,15 @@ def homebrew_interp_prefix(tmp: Path, interp: str | None = None) -> Path:
     (prefix / "bin").mkdir(parents=True)
     (prefix / "lib").mkdir(parents=True)
     demo = prefix / "bin" / "heretek-demo"
-    shutil.copy(Path("/bin/true"), demo)
+    if CC:
+        src = tmp / "interp-fixture.c"
+        src.write_text("int main(void){return 0;}\n", encoding="utf-8")
+        comp = run([CC, "-O2", "-march=x86-64", "-mtune=generic", "-o", str(demo), str(src)])
+        assert comp.returncode == 0, comp.stderr
+        strip_host_crt_v3_note(demo)
+    else:
+        shutil.copy(Path("/bin/true"), demo)
+        strip_host_crt_v3_note(demo)
     demo.chmod(0o755)
     fake_loader = (
         interp if interp is not None else "/home/" + "linuxbrew/.linuxbrew/lib/ld.so"
@@ -300,10 +350,10 @@ def write_minimal_static_elf(path: Path, interp: str | bytes | None) -> None:
     path.write_bytes(headers + interp_bytes)
 
 
-def pack(prefix: Path, dest: Path) -> Path:
+def pack(prefix: Path, dest: Path, dirs: tuple[str, ...] = ("bin", "lib")) -> Path:
     # Pack via a file (not stdout text) so binary tar bytes survive intact.
     tar_path = dest.with_suffix(".tar")
-    packed = run([TAR, "-C", str(prefix), "-cf", str(tar_path), "bin", "lib"])
+    packed = run([TAR, "-C", str(prefix), "-cf", str(tar_path), *dirs])
     assert packed.returncode == 0, packed.stderr
     zstd = run([ZSTD, "-q", "-T0", "-19", "-o", str(dest), str(tar_path)])
     assert zstd.returncode == 0, zstd.stderr
@@ -418,11 +468,13 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIn("Email verification is not available in this revision", formula)
         self.assertNotIn("point it at a real SMTP server to use it", formula)
         # The standalone registry version must match the formula's
-        # explicit version at the pin.
+        # explicit version (plus any revision suffix) at the pin.
         data = json.loads(PACKAGES_JSON.read_text(encoding="utf-8"))
         match = re.search(r'(?m)^\s*version\s+"([^"]+)"', formula)
         self.assertIsNotNone(match)
-        self.assertEqual(data["packages"]["mcaptcha"]["version"], match.group(1))
+        rev_match = re.search(r'(?m)^\s*revision\s+(\d+)\b', formula)
+        expected_version = f"{match.group(1)}_{rev_match.group(1)}" if rev_match else match.group(1)
+        self.assertEqual(data["packages"]["mcaptcha"]["version"], expected_version)
 
     def test_cal_com_standalone_registration_and_default_version(self):
         # Regression (cal-com standalone dispatch run 49660818311): PR #171
@@ -698,7 +750,9 @@ class TestPackagesJson(unittest.TestCase):
         spec.loader.exec_module(module)
         derived = module._url_derived_version(formula)
         self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
+        rev_match = re.search(r'(?m)^\s*revision\s+(\d+)\b', formula)
+        expected = f"{derived}_{rev_match.group(1)}" if rev_match else derived
+        self.assertEqual(entry["version"], expected)
         self.assertEqual(entry["binaries"], ["bin/fider", "libexec/fider-app/fider"])
         self.assertIn("fider migrate", entry["note"])
         self.assertIn("PORT=18026", entry["note"])
@@ -910,7 +964,9 @@ class TestPackagesJson(unittest.TestCase):
         spec.loader.exec_module(module)
         derived = module._url_derived_version(formula)
         self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
+        rev_match = re.search(r'(?m)^\s*revision\s+(\d+)\b', formula)
+        expected = f"{derived}_{rev_match.group(1)}" if rev_match else derived
+        self.assertEqual(entry["version"], expected)
         # The keg validation spec already names the compiled binary;
         # the standalone registration must list that same command.
         specs = json.loads(
@@ -1002,9 +1058,11 @@ class TestPackagesJson(unittest.TestCase):
         spec.loader.exec_module(module)
         derived = module._url_derived_version(formula)
         self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
+        rev_match = re.search(r'(?m)^\s*revision\s+(\d+)\b', formula)
+        expected = f"{derived}_{rev_match.group(1)}" if rev_match else derived
+        self.assertEqual(entry["version"], expected)
         self.assertIn(f"/tags/v{derived}.tar.gz", formula)
-        self.assertEqual(entry["version"], derived)
+        self.assertEqual(entry["version"], expected)
         ports = json.loads(
             (REPO_ROOT / "scripts" / "port_registry.json").read_text(encoding="utf-8")
         )
@@ -1596,7 +1654,9 @@ class TestPackagesJson(unittest.TestCase):
         spec.loader.exec_module(module)
         derived = module._url_derived_version(formula)
         self.assertIsNotNone(derived)
-        self.assertEqual(entry["version"], derived)
+        rev_match = re.search(r'(?m)^\s*revision\s+(\d+)\b', formula)
+        expected = f"{derived}_{rev_match.group(1)}" if rev_match else derived
+        self.assertEqual(entry["version"], expected)
         self.assertEqual(entry["binaries"], ["bin/keila"])
         self.assertIn("Keila.ReleaseTasks.migrate()", entry["note"])
         self.assertIn("PORT=18040", entry["note"])
@@ -2374,7 +2434,7 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertNotIn("rocm_version", entry)
         self.assertIn("icecast-2.5.0.tar.gz", formula)
-        self.assertEqual(entry["version"], "2.5.0")
+        self.assertEqual(entry["version"], "2.5.0_1")
         self.assertIn("18034", formula)
         self.assertIn("ICECAST_CONFIG", formula)
         self.assertIn("generated source/relay/admin passwords", entry["note"])
@@ -3682,7 +3742,8 @@ class TestPackagesJson(unittest.TestCase):
         )
         self.assertEqual(entry["formula"], "distributed-llama")
         self.assertEqual(entry["repo"], "b4rtaz/distributed-llama")
-        self.assertEqual(entry["version"], "0.17.1")
+        self.assertEqual(entry["version"], "0.17.1_1")
+        self.assertTrue(entry.get("allow_avx2"))
         self.assertEqual(
             entry["binaries"],
             ["bin/distributed-llama", "bin/dllama", "bin/dllama-api"],
@@ -3999,7 +4060,9 @@ class TestPackagesJson(unittest.TestCase):
         expected_tag = url_pin.group(1)
         expected_version = expected_tag.lstrip("v")
         self.assertTrue(expected_version, "mythtv formula tag has no version")
-        self.assertEqual(entry["version"], expected_version)
+        rev_match = re.search(r'(?m)^\s*revision\s+(\d+)\b', formula)
+        expected_pkg_ver = f"{expected_version}_{rev_match.group(1)}" if rev_match else expected_version
+        self.assertEqual(entry["version"], expected_pkg_ver)
         self.assertIn("/tags/" + expected_tag + ".tar.gz", formula)
         # The version is derived from the pinned source URL's tag; an
         # explicit `version` line is redundant and rejected by
@@ -6279,7 +6342,7 @@ class TestPackagesJson(unittest.TestCase):
         formula = (REPO_ROOT / "Formula" / "readur.rb").read_text(encoding="utf-8")
         self.assertEqual(entry["formula"], "readur")
         self.assertEqual(entry["repo"], "readur/readur")
-        self.assertEqual(entry["version"], "3.1.6")
+        self.assertEqual(entry["version"], "3.1.6_1")
         self.assertEqual(entry["arch"], "linux-x86_64")
         self.assertEqual(entry["rpath_mode"], "origin")
         self.assertEqual(entry["binaries"], ["bin/readur", "libexec/readur-bin"])
@@ -8140,7 +8203,7 @@ class TestPackagesJson(unittest.TestCase):
         entry = data["packages"]["gerbera"]
         self.assertEqual(entry["formula"], "gerbera")
         self.assertEqual(entry["repo"], "gerbera/gerbera")
-        self.assertEqual(entry["version"], "3.3.0")
+        self.assertEqual(entry["version"], "3.3.0_1")
         self.assertEqual(entry["arch"], "linux-x86_64")
         self.assertEqual(entry["rpath_mode"], "origin")
         self.assertEqual(entry["binaries"], ["bin/gerbera", "libexec/gerbera.real"])
@@ -9169,7 +9232,7 @@ class TestPackagesJson(unittest.TestCase):
         formula = (REPO_ROOT / "Formula" / "owntone.rb").read_text(encoding="utf-8")
         self.assertEqual(entry["formula"], "owntone")
         self.assertEqual(entry["repo"], "owntone/owntone-server")
-        self.assertEqual(entry["version"], "29.4")
+        self.assertEqual(entry["version"], "29.4_1")
         self.assertEqual(entry["binaries"], ["bin/owntone", "libexec/owntone.real"])
         self.assertEqual(entry["libraries"], [])
         self.assertNotIn("rocm_version", entry)
@@ -9838,6 +9901,649 @@ class TestValidateStandalone(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
             self.assertNotIn("UnicodeDecodeError", result.stderr)
 
+    def test_avx512_elf_rejected_unless_allow_avx512(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            src = tmp / "avx512.c"
+            src.write_text(
+                "#include <immintrin.h>\n"
+                "int main(void) {\n"
+                "  volatile __m512i a = _mm512_setzero_si512();\n"
+                "  volatile __m512i b = _mm512_add_epi64(a, a);\n"
+                "  return (int)_mm_cvtsi128_si32(_mm512_castsi512_si128(b));\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-mavx512f",
+                    "-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",
+                    str(prefix / "bin" / "heretek-demo"),
+                    str(src),
+                ]
+            )
+            if comp.returncode != 0:
+                self.skipTest(f"compiler lacks -mavx512f support: {comp.stderr}")
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            rejected = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(rejected.returncode, 0, rejected.stdout)
+            self.assertIn("AVX-512", rejected.stderr)
+            allowed = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--allow-avx512",
+                ]
+            )
+            self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_avx2_v3_elf_rejected_unless_allow_avx2(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            src = tmp / "avx2.c"
+            src.write_text(
+                "#include <immintrin.h>\n"
+                "int main(void) {\n"
+                "  volatile __m256i a = _mm256_setzero_si256();\n"
+                "  volatile __m256i b = _mm256_add_epi64(a, a);\n"
+                "  return (int)_mm256_extract_epi32(b, 0);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            demo = prefix / "bin" / "heretek-demo"
+            comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64-v3",
+                    "-Wl,-z,x86-64-v3",
+                    "-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",
+                    str(demo),
+                    str(src),
+                ]
+            )
+            if comp.returncode != 0:
+                self.skipTest(f"compiler lacks -march=x86-64-v3: {comp.stderr}")
+            notes = run([READELF, "-n", "--", str(demo)])
+            if not any(
+                "x86 ISA needed:" in line and "x86-64-v3" in line
+                for line in notes.stdout.splitlines()
+            ):
+                self.skipTest("host toolchain did not emit x86-64-v3 x86 ISA needed note")
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            rejected = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(rejected.returncode, 0, rejected.stdout)
+            self.assertIn("x86-64-v3", rejected.stderr)
+            allowed = run(
+                [
+                    sys.executable,
+                    str(VALIDATE),
+                    "--dir",
+                    str(release),
+                    "--allow-avx2",
+                ]
+            )
+            self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_cpuid_dispatched_lib_with_avx512_allowed(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            (tmp / "main.c").write_text("int main(void){return 0;}\n", encoding="utf-8")
+            (tmp / "lib.c").write_text(
+                "#include <immintrin.h>\n"
+                "int helper(void) {\n"
+                "  volatile __m512i a = _mm512_setzero_si512();\n"
+                "  return (int)_mm_cvtsi128_si32(_mm512_castsi512_si128(a));\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            exe = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",
+                    str(prefix / "bin" / "heretek-demo"),
+                    str(tmp / "main.c"),
+                ]
+            )
+            self.assertEqual(exe.returncode, 0, exe.stderr)
+            strip_host_crt_v3_note(prefix / "bin" / "heretek-demo")
+            lib = run(
+                [
+                    CC,
+                    "-O2",
+                    "-shared",
+                    "-fPIC",
+                    "-mavx512f",
+                    "-Wl,-rpath,$ORIGIN",
+                    "-o",
+                    str(prefix / "lib" / "libcrypto.so.3"),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            if lib.returncode != 0:
+                self.skipTest(f"compiler lacks -mavx512f support: {lib.stderr}")
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release, binaries="bin/heretek-demo,lib/libcrypto.so.3")
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_avx512_masked_ymm_elf_rejected(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            src = tmp / "masked_ymm.c"
+            src.write_text(
+                "int main(void) {\n"
+                '  __asm__ volatile("kxorw %k1, %k1, %k1\\n\\tvaddps %ymm0, %ymm1, %ymm2{%k1}");\n'
+                "  return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            demo = prefix / "bin" / "heretek-demo"
+            comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",
+                    str(demo),
+                    str(src),
+                ]
+            )
+            if comp.returncode != 0:
+                self.skipTest(f"assembler lacks masked YMM AVX-512VL support: {comp.stderr}")
+            strip_host_crt_v3_note(demo)
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            rejected = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(rejected.returncode, 0, rejected.stdout)
+            self.assertIn("AVX-512", rejected.stderr)
+
+    def test_cpuid_dispatched_lib_v3_notes_still_checked(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            (tmp / "main.c").write_text("int main(void){return 0;}\n", encoding="utf-8")
+            (tmp / "lib.c").write_text("int helper(void){return 42;}\n", encoding="utf-8")
+            demo = prefix / "bin" / "heretek-demo"
+            exe = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",
+                    str(demo),
+                    str(tmp / "main.c"),
+                ]
+            )
+            self.assertEqual(exe.returncode, 0, exe.stderr)
+            strip_host_crt_v3_note(demo)
+            lib_path = prefix / "lib" / "libcrypto.so.4"
+            lib = run(
+                [
+                    CC,
+                    "-O2",
+                    "-shared",
+                    "-fPIC",
+                    "-march=x86-64-v3",
+                    "-Wl,-z,x86-64-v3",
+                    "-Wl,-rpath,$ORIGIN",
+                    "-o",
+                    str(lib_path),
+                    str(tmp / "lib.c"),
+                ]
+            )
+            if lib.returncode != 0:
+                self.skipTest(f"compiler lacks -march=x86-64-v3: {lib.stderr}")
+            notes = run([READELF, "-n", "--", str(lib_path)])
+            if not any(
+                "x86 ISA needed:" in line and "x86-64-v3" in line
+                for line in notes.stdout.splitlines()
+            ):
+                self.skipTest("host toolchain did not emit x86-64-v3 x86 ISA needed note on shared lib")
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release, binaries="bin/heretek-demo,lib/libcrypto.so.4")
+            rejected = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertNotEqual(rejected.returncode, 0, rejected.stdout)
+            self.assertIn("x86-64-v3", rejected.stderr)
+            allowed = run(
+                [sys.executable, str(VALIDATE), "--dir", str(release), "--allow-avx2"]
+            )
+            self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_avx512_kxor_and_vpmullq_rejected_while_vpmuludq_passes(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        for label, asm, expect_reject in (
+            ("kxorw", "kxorw %k1, %k1, %k1", True),
+            ("vpmullq", "vpmullq %ymm0, %ymm1, %ymm2", True),
+            ("vpmuludq", "vpmuludq %ymm0, %ymm1, %ymm2", False),
+        ):
+            with self.subTest(insn=label), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                (prefix / "lib").mkdir(parents=True)
+                src = tmp / "insn.c"
+                src.write_text(
+                    "int main(void) {\n"
+                    f'  __asm__ volatile("{asm}");\n'
+                    "  return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                demo = prefix / "bin" / "heretek-demo"
+                comp = run(
+                    [
+                        CC,
+                        "-O2",
+                        "-march=x86-64",
+                        "-mtune=generic",
+                        "-Wl,-rpath,$ORIGIN/../lib",
+                        "-o",
+                        str(demo),
+                        str(src),
+                    ]
+                )
+                if comp.returncode != 0:
+                    self.skipTest(f"assembler lacks {label}: {comp.stderr}")
+                strip_host_crt_v3_note(demo)
+                release = tmp / "release"
+                release.mkdir()
+                tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+                generate(tarball, release)
+                validate_cmd = [sys.executable, str(VALIDATE), "--dir", str(release)]
+                if label == "vpmuludq":
+                    # vpmuludq %ymm is AVX2 (x86-64-v3), legal under --allow-avx2.
+                    validate_cmd.append("--allow-avx2")
+                result = run(validate_cmd)
+                if expect_reject:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("AVX-512", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_isa_used_v4_rejected_for_non_dispatched_and_accepted_for_dispatched_lib(self):
+        import importlib.util
+        from unittest.mock import patch
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        fake_readelf = subprocess.CompletedProcess(
+            ["readelf", "-n"],
+            0,
+            stdout=(
+                "  Properties: x86 ISA needed: x86-64-baseline\n"
+                "\tx86 ISA used: x86-64-baseline, x86-64-v3, x86-64-v4\n"
+            ),
+            stderr="",
+        )
+        fake_objdump = subprocess.CompletedProcess(
+            ["objdump", "-d"], 0, stdout="", stderr=""
+        )
+        fake_sections = subprocess.CompletedProcess(
+            ["readelf", "-S"], 0, stdout="", stderr=""
+        )
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[0] == "readelf" and cmd[1] == "-n":
+                return fake_readelf
+            if cmd[0] == "readelf" and cmd[1] == "-S":
+                return fake_sections
+            return fake_objdump
+
+        with (
+            patch.object(module.subprocess, "run", side_effect=fake_run),
+            patch.object(module.shutil, "which", return_value="/usr/bin/objdump"),
+        ):
+            non_dispatched_errors: list[str] = []
+            module.check_elf_isa(
+                Path("/tmp/bin/tool"), "bin/tool", non_dispatched_errors, False
+            )
+            self.assertTrue(
+                any("x86-64-v4" in err for err in non_dispatched_errors),
+                non_dispatched_errors,
+            )
+
+            dispatched_errors: list[str] = []
+            module.check_elf_isa(
+                Path("/tmp/lib/libcrypto.so.3"),
+                "lib/libcrypto.so.3",
+                dispatched_errors,
+                False,
+            )
+            self.assertEqual(dispatched_errors, [])
+
+    def test_baseline_symbol_named_vpmullq_and_kxorw_not_flagged(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        import importlib.util
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            src = tmp / "sym_names.c"
+            src.write_text(
+                "__attribute__((noinline)) int vpmullq(void) { return 42; }\n"
+                "__attribute__((noinline)) int kxorw(void) { return 1; }\n"
+                "int main(void) { return (vpmullq() + kxorw()) == 43 ? 0 : 1; }\n",
+                encoding="utf-8",
+            )
+            demo = prefix / "bin" / "heretek-demo"
+            comp = run(
+                [
+                    CC,
+                    "-O0",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",
+                    str(demo),
+                    str(src),
+                ]
+            )
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            strip_host_crt_v3_note(demo)
+            disasm = run([OBJDUMP, "-d", "--no-show-raw-insn", "--", str(demo)])
+            self.assertEqual(disasm.returncode, 0, disasm.stderr)
+            self.assertIn("<vpmullq>", disasm.stdout)
+            self.assertIn("<kxorw>", disasm.stdout)
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        # Also verify comment (# ...) and symbol (<...>) annotations are ignored
+        # while actual instructions on the same disassembly lines are still caught.
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        clean_hits, _ = module._scan_objdump_avx512(
+            "0000000000401116 <vpmullq>:\n"
+            "  401125:\tcall   401116 <vpmullq>\n"
+            "  40112a:\tlea    0x2ec0(%rip),%rax # 404000 <kmovw>\n"
+        )
+        self.assertEqual(clean_hits, 0)
+        real_hits, sample = module._scan_objdump_avx512(
+            "0000000000401130 <main>:\n"
+            "  401134:\tvpmullq %ymm0,%ymm1,%ymm2 # real insn\n"
+        )
+        self.assertEqual(real_hits, 1)
+        self.assertIn("vpmullq", sample)
+
+    def test_avx512_unmasked_vcompressps_and_vcompresspd_rejected(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        for label, asm in (
+            ("vcompressps", "vcompressps %ymm0, %ymm1"),
+            ("vcompresspd", "vcompresspd %xmm0, %xmm1"),
+        ):
+            with self.subTest(insn=label), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                (prefix / "lib").mkdir(parents=True)
+                src = tmp / "vcompress.c"
+                src.write_text(
+                    "int main(void) {\n"
+                    f'  __asm__ volatile("{asm}");\n'
+                    "  return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                demo = prefix / "bin" / "heretek-demo"
+                comp = run(
+                    [
+                        CC,
+                        "-O2",
+                        "-march=x86-64",
+                        "-mtune=generic",
+                        "-Wl,-rpath,$ORIGIN/../lib",
+                        "-o",
+                        str(demo),
+                        str(src),
+                    ]
+                )
+                if comp.returncode != 0:
+                    self.skipTest(f"assembler lacks {label}: {comp.stderr}")
+                # Primary gate (with ISA note intact) must reject.
+                release_noted = tmp / "release_noted"
+                release_noted.mkdir()
+                tarball_noted = pack(
+                    prefix, release_noted / "heretek-demo-1.0.0-linux-x86_64.tar.zst"
+                )
+                generate(tarball_noted, release_noted)
+                noted_res = run(
+                    [sys.executable, str(VALIDATE), "--dir", str(release_noted)]
+                )
+                self.assertNotEqual(noted_res.returncode, 0, noted_res.stdout)
+                # Also strip .note.gnu.property to verify objdump fallback catches
+                # unmasked vcompressps/vcompresspd without relying on ISA notes.
+                if OBJCOPY:
+                    stripped = run(
+                        [OBJCOPY, "--remove-section=.note.gnu.property", str(demo)]
+                    )
+                    self.assertEqual(stripped.returncode, 0, stripped.stderr)
+                    release_stripped = tmp / "release_stripped"
+                    release_stripped.mkdir()
+                    tarball_stripped = pack(
+                        prefix,
+                        release_stripped / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                    )
+                    generate(tarball_stripped, release_stripped)
+                    objdump_res = run(
+                        [sys.executable, str(VALIDATE), "--dir", str(release_stripped)]
+                    )
+                    self.assertNotEqual(objdump_res.returncode, 0, objdump_res.stdout)
+                    self.assertIn("AVX-512", objdump_res.stderr)
+
+    def test_vendor_and_dispatched_symlink_alias_classified_by_resolved_target(self):
+        if not (CC and READELF and OBJDUMP and OBJCOPY and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/objcopy/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            vendor_dir = prefix / "libexec" / "node_modules" / "vendor-tool"
+            vendor_dir.mkdir(parents=True)
+            src = tmp / "vendor_kxor.c"
+            src.write_text(
+                "int main(void) {\n"
+                '  __asm__ volatile("kxorw %k1, %k1, %k1");\n'
+                "  return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            vendor_tool = vendor_dir / "tool"
+            comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-Wl,-rpath,$ORIGIN/../../../lib",
+                    "-o",
+                    str(vendor_tool),
+                    str(src),
+                ]
+            )
+            if comp.returncode != 0:
+                self.skipTest(f"assembler lacks kxorw: {comp.stderr}")
+            stripped = run(
+                [OBJCOPY, "--remove-section=.note.gnu.property", str(vendor_tool)]
+            )
+            self.assertEqual(stripped.returncode, 0, stripped.stderr)
+
+            # Canonical vendor entry passes.
+            rel_canon = tmp / "rel_canon"
+            rel_canon.mkdir()
+            tb_canon = pack(
+                prefix,
+                rel_canon / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                ("bin", "lib", "libexec"),
+            )
+            generate(
+                tb_canon,
+                rel_canon,
+                binaries="libexec/node_modules/vendor-tool/tool",
+            )
+            canon_res = run([sys.executable, str(VALIDATE), "--dir", str(rel_canon)])
+            self.assertEqual(canon_res.returncode, 0, canon_res.stderr)
+
+            # Symlink alias bin/tool -> ../libexec/node_modules/vendor-tool/tool
+            # must also receive the vendor exemption (both alone and alongside canonical).
+            (prefix / "bin" / "tool").symlink_to("../libexec/node_modules/vendor-tool/tool")
+            rel_alias = tmp / "rel_alias"
+            rel_alias.mkdir()
+            tb_alias = pack(
+                prefix,
+                rel_alias / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                ("bin", "lib", "libexec"),
+            )
+            for listed in (
+                "bin/tool",
+                "bin/tool,libexec/node_modules/vendor-tool/tool",
+            ):
+                with self.subTest(binaries=listed):
+                    generate(tb_alias, rel_alias, binaries=listed)
+                    alias_res = run(
+                        [sys.executable, str(VALIDATE), "--dir", str(rel_alias)]
+                    )
+                    self.assertEqual(alias_res.returncode, 0, alias_res.stderr)
+
+            # ISA-note checking must stay enabled for the alias and report the
+            # alias path (bin/tool:) in diagnostics.
+            v3_src = tmp / "vendor_v3.c"
+            v3_src.write_text("int main(void){return 0;}\n", encoding="utf-8")
+            v3_comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64-v3",
+                    "-Wl,-z,x86-64-v3",
+                    "-Wl,-rpath,$ORIGIN/../../../lib",
+                    "-o",
+                    str(vendor_tool),
+                    str(v3_src),
+                ]
+            )
+            if v3_comp.returncode == 0:
+                notes = run([READELF, "-n", "--", str(vendor_tool)])
+                if any(
+                    "x86 ISA needed:" in line and "x86-64-v3" in line
+                    for line in notes.stdout.splitlines()
+                ):
+                    rel_v3 = tmp / "rel_v3"
+                    rel_v3.mkdir()
+                    tb_v3 = pack(
+                        prefix,
+                        rel_v3 / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                        ("bin", "lib", "libexec"),
+                    )
+                    generate(tb_v3, rel_v3, binaries="bin/tool")
+                    v3_res = run(
+                        [sys.executable, str(VALIDATE), "--dir", str(rel_v3)]
+                    )
+                    self.assertNotEqual(v3_res.returncode, 0, v3_res.stdout)
+                    self.assertIn("bin/tool:", v3_res.stderr)
+                    self.assertIn("x86-64-v3", v3_res.stderr)
+
+            # Also confirm CPUID-dispatched lib/libcrypto.so.3 classification
+            # applies when invoked through a symlink alias.
+            avx512_lib_src = tmp / "dispatched.c"
+            avx512_lib_src.write_text(
+                "#include <immintrin.h>\n"
+                "int helper(void) {\n"
+                "  volatile __m512i a = _mm512_setzero_si512();\n"
+                "  return (int)_mm_cvtsi128_si32(_mm512_castsi512_si128(a));\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            crypto = prefix / "lib" / "libcrypto.so.3"
+            lib_comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-shared",
+                    "-fPIC",
+                    "-mavx512f",
+                    "-Wl,-rpath,$ORIGIN",
+                    "-o",
+                    str(crypto),
+                    str(avx512_lib_src),
+                ]
+            )
+            if lib_comp.returncode == 0:
+                (prefix / "bin" / "crypto-alias").symlink_to("../lib/libcrypto.so.3")
+                rel_disp = tmp / "rel_disp"
+                rel_disp.mkdir()
+                tb_disp = pack(
+                    prefix,
+                    rel_disp / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                    ("bin", "lib"),
+                )
+                generate(tb_disp, rel_disp, binaries="bin/crypto-alias")
+                disp_res = run(
+                    [sys.executable, str(VALIDATE), "--dir", str(rel_disp)]
+                )
+                self.assertEqual(disp_res.returncode, 0, disp_res.stderr)
+
 
 @unittest.skipUnless(
     CC and PATCHELF and READELF and ZSTD and TAR, "needs gcc/patchelf/readelf/zstd/tar"
@@ -10170,6 +10876,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     f"-Wl,-rpath,{FAKE_RPATH}:$ORIGIN",
                     "-o",
                     str(bundled),
@@ -10177,6 +10885,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(bundled)
             # Extension .so with a bundled-libs RPATH and a DT_NEEDED on
             # the bundled soname, mirroring _multiarray_umath.
             ext_dir = prefix / "libexec" / "site-packages" / "numpy" / "_core"
@@ -10191,6 +10900,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     str(tmp / "ext.c"),
                     f"-L{bundled_dir}",
                     "-Wl,--no-as-needed",
@@ -10201,6 +10912,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(ext)
             before = run([READELF, "-d", str(ext)])
             self.assertIn("libbundled.so", before.stdout)
             self.assertIn("$ORIGIN/../../numpy.libs", before.stdout)
@@ -10306,6 +11018,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     "-Wl,-soname,libsibling.so",
                     "-o",
                     str(sibling),
@@ -10313,6 +11027,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(sibling)
             (tmp / "bundled.c").write_text(
                 "extern int sibling_answer(void);\n"
                 "int bundled_answer(void){return sibling_answer();}\n",
@@ -10324,6 +11039,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     str(tmp / "bundled.c"),
                     f"-L{bundled_dir}",
                     "-Wl,--no-as-needed",
@@ -10333,6 +11050,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(bundled)
             before = run([READELF, "-d", str(bundled)])
             self.assertNotIn("RUNPATH", before.stdout)
             self.assertNotIn("RPATH", before.stdout)
@@ -10829,6 +11547,37 @@ class TestWorkflow(unittest.TestCase):
             'git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json',
             autobump,
         )
+
+    def test_portable_x86_64_baseline_flags_and_ubuntu_24_04(self):
+        hosted = (REPO_ROOT / ".github" / "workflows" / "build-hosted.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("runs-on: ubuntu-latest", hosted)
+        self.assertEqual(hosted.count("runs-on: ubuntu-24.04"), 2)
+        composite = (
+            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+        ).read_text(encoding="utf-8")
+        bottle_action = (
+            REPO_ROOT / ".github" / "actions" / "brew-bottle-build" / "action.yml"
+        ).read_text(encoding="utf-8")
+        for text in (composite, bottle_action):
+            self.assertIn('HOMEBREW_OPTFLAGS="-march=x86-64 -mtune=generic"', text)
+            self.assertIn('RUSTFLAGS="-C target-cpu=x86-64"', text)
+            self.assertIn("GOAMD64=v1", text)
+            self.assertIn('CGO_CFLAGS="-march=x86-64 -mtune=generic"', text)
+        self.assertIn(
+            'brew install --build-from-source --build-bottle "heretek-ai/tap/${formula_name}"',
+            composite,
+        )
+        self.assertIn("--allow-avx512", composite)
+        self.assertIn("--allow-avx2", composite)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            'python3 scripts/plan_standalone_builds.py --resolve-version "${detected}"',
+            workflow,
+        )
+        self.assertIn("--allow-avx512", workflow)
+        self.assertIn("--allow-avx2", workflow)
 
 
 class TestShadowPublish(unittest.TestCase):
@@ -11943,8 +12692,19 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
                         encoding="utf-8",
                     )
                     elf = prefix / "bin" / "YACReaderLibraryServer"
-                    built = run([CC, "-O0", "-o", str(elf), str(tmp / "main.c")])
+                    built = run(
+                        [
+                            CC,
+                            "-O0",
+                            "-march=x86-64",
+                            "-mtune=generic",
+                            "-o",
+                            str(elf),
+                            str(tmp / "main.c"),
+                        ]
+                    )
                     self.assertEqual(built.returncode, 0, built.stderr)
+                    strip_host_crt_v3_note(elf)
                     original_bytes = elf.read_bytes()
                     self.assertIn(datadir.encode(), original_bytes)
                     out = tmp / "out"
@@ -12094,8 +12854,19 @@ class TestScriptOnlyAndTraversal(unittest.TestCase):
             real_dir = tmp / "real"
             real_dir.mkdir()
             real_elf = real_dir / "YACReaderLibraryServer"
-            built = run([CC, "-O0", "-o", str(real_elf), str(tmp / "main.c")])
+            built = run(
+                [
+                    CC,
+                    "-O0",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-o",
+                    str(real_elf),
+                    str(tmp / "main.c"),
+                ]
+            )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(real_elf)
             real_elf.chmod(0o555)
             original_bytes = real_elf.read_bytes()
             (prefix / "bin" / "YACReaderLibraryServer").symlink_to(real_elf)

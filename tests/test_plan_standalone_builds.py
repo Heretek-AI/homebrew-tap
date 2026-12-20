@@ -95,6 +95,108 @@ class PlanStandaloneBuildsTests(unittest.TestCase):
             "1.0.0",
         )
 
+    def test_resolve_version_handles_revision_and_backward_compat(self):
+        rev_url = self.formula_dir / "hickory-dns.rb"
+        rev_url.write_text(
+            'class HickoryDns < Formula\n'
+            '  url "https://github.com/hickory-dns/hickory-dns/archive/refs/tags/v0.26.4.tar.gz"\n'
+            '  revision 1\n'
+            "end\n",
+            encoding="utf-8",
+        )
+        rev_explicit = self.formula_dir / "mcaptcha.rb"
+        rev_explicit.write_text(
+            'class Mcaptcha < Formula\n'
+            '  url "https://github.com/mCaptcha/mCaptcha/archive/abc.tar.gz"\n'
+            '  version "0.1.0.20251007083441-gitb215a41"\n'
+            '  revision 1\n'
+            "end\n",
+            encoding="utf-8",
+        )
+        rocm = self.formula_dir / "rocm-runtime.rb"
+        rocm.write_text(
+            'class RocmRuntime < Formula\n'
+            '  url "https://nightly.repo.amd.com/rocm/core/tarball/therock-10.3.0a20261126.tar.gz"\n'
+            '  revision 1\n'
+            "end\n",
+            encoding="utf-8",
+        )
+        kyojin = self.formula_dir / "kyojin.rb"
+        kyojin.write_text(
+            'class Kyojin < Formula\n'
+            '  url "https://github.com/Yamz-Labs/kyojin/archive/abc.tar.gz"\n'
+            '  version "1.8.7.20261123155549-git116a883"\n'
+            '  revision 1\n'
+            "end\n",
+            encoding="utf-8",
+        )
+        registry = {
+            "hickory-dns": {"formula": "hickory-dns", "version": "0.26.4_1"},
+            "mcaptcha": {
+                "formula": "mcaptcha",
+                "version": "0.1.0.20251007083441-gitb215a41_1",
+            },
+            "rocm-runtime": {
+                "formula": "rocm-runtime",
+                "version": "10.3.0a20261126",
+            },
+            "kyojin": {
+                "formula": "kyojin",
+                "version": "1.8.7.20261123155549-git116a883",
+            },
+        }
+        self.assertEqual(
+            self.planner.resolve_version("hickory-dns", registry, self.formula_dir),
+            "0.26.4_1",
+        )
+        self.assertEqual(
+            self.planner.resolve_version("mcaptcha", registry, self.formula_dir),
+            "0.1.0.20251007083441-gitb215a41_1",
+        )
+        # Backward compatibility: rocm-runtime and kyojin omit _1 in packages.json.
+        self.assertEqual(
+            self.planner.resolve_version("rocm-runtime", registry, self.formula_dir),
+            "10.3.0a20261126",
+        )
+        self.assertEqual(
+            self.planner.resolve_version("kyojin", registry, self.formula_dir),
+            "1.8.7.20261123155549-git116a883",
+        )
+
+    def test_main_resolve_version_prints_revisioned_version(self):
+        pkg_dir = self.root / "pkg"
+        pkg_dir.mkdir()
+        (self.formula_dir / "hickory-dns.rb").write_text(
+            'class HickoryDns < Formula\n'
+            '  url "https://github.com/hickory-dns/hickory-dns/archive/refs/tags/v0.26.4.tar.gz"\n'
+            '  revision 1\n'
+            "end\n",
+            encoding="utf-8",
+        )
+        (pkg_dir / "packages.json").write_text(
+            json.dumps(
+                {
+                    "packages": {
+                        "hickory-dns": {
+                            "formula": "hickory-dns",
+                            "version": "0.26.4_1",
+                        }
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        old_cwd = os.getcwd()
+        os.chdir(self.root)
+        stdout = io.StringIO()
+        try:
+            with redirect_stdout(stdout):
+                code = self.planner.main(["--resolve-version", "hickory-dns"])
+        finally:
+            os.chdir(old_cwd)
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout.getvalue().strip(), "0.26.4_1")
+
     def test_changed_paths_select_only_affected_packages(self):
         old_registry = {
             **self.registry,

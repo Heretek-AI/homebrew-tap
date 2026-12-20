@@ -4,6 +4,7 @@ class Crawlab < Formula
   url "https://github.com/crawlab-team/crawlab/archive/refs/tags/v0.6.4.tar.gz"
   sha256 "1cf5e6333c0bb106c77d3c96028e8833033a48351a245a9a9870d430481c9a5c"
   license "BSD-3-Clause"
+  revision 1
 
   livecheck do
     url :stable
