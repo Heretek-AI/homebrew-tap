@@ -151,20 +151,17 @@ class TestStremioServiceMetadataRegressions(unittest.TestCase):
         self.assertIn("18049", service["notes"])
         self.assertIn("fixed by the formula", service["notes"])
 
-    def test_autobump_release_job_excludes_stremio_service(self) -> None:
-        # brew bump rewrites Formula/stremio-service.rb without syncing
-        # formula_sha256, so the bundle_release formula must be left to the
-        # per-formula syncing updater.
+    def test_autobump_routes_stremio_service_through_unified_updater(self) -> None:
+        # All kept formulae (including bundle_release stremio-service) run
+        # through the unified scripts/update_formulae.py job so --sync-pins
+        # refreshes formula_sha256 and pkg/packages.json alongside Formula/*.rb.
         workflow = yaml.safe_load(AUTOBUMP_WORKFLOW.read_text(encoding="utf-8"))
-        steps = workflow["jobs"]["release-bump"]["steps"]
-        bump_step = next(
-            step for step in steps if step.get("name") == "Bump formulae and casks"
-        )
-        script = bump_step["run"]
-        match = re.search(r"grep -vxE '([^']+)'", script)
-        self.assertIsNotNone(match, "missing release-bump exclusion list")
-        excluded = set(match.group(1).split("|"))
-        self.assertIn("stremio-service", excluded)
+        self.assertNotIn("release-bump", workflow["jobs"])
+        self.assertIn("per-formula-bump", workflow["jobs"])
+        wf_text = AUTOBUMP_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("scripts/update_formulae.py", wf_text)
+        self.assertNotIn("--skip-upstream-releases", wf_text)
+        self.assertNotIn("brew bump --formula", wf_text)
 
 
 if __name__ == "__main__":

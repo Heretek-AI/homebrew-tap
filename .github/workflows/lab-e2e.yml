@@ -477,16 +477,30 @@ jobs:
                 let status = result?.status || 'failed';
                 if (!result && testResult !== 'success') status = 'failed';
                 if (!result && testResult === 'success') status = 'missing';
-                const timing = result?.duration_seconds ? `${result.duration_seconds}s` : '-';
-                lines.push(`| \`${entry.formula_path}\` | ${status} | ${timing} |`);
-                results.push({ entry, result, status, resultAttempt: resultArtifact?.attempt ?? null });
+                const reason = typeof result?.reason === 'string' ? result.reason.trim() : '';
+                const isSkipped = status === 'skipped' || status.startsWith('skipped ');
+                const displayStatus = (status === 'skipped' && reason) ? `skipped (${reason})` : status;
+                const timing = typeof result?.duration_seconds === 'number' ? `${result.duration_seconds}s` : '-';
+                lines.push(`| \`${entry.formula_path}\` | ${displayStatus} | ${timing} |`);
+                results.push({ entry, result, status, displayStatus, isSkipped, resultAttempt: resultArtifact?.attempt ?? null });
               }
               lines.push('');
-              const failed = results.filter((r) => r.status !== 'passed');
+              const skipped = results.filter((r) => r.isSkipped);
+              if (skipped.length) {
+                lines.push('### Skipped checks');
+                for (const { entry, result, displayStatus } of skipped) {
+                  const passedNote = result?.standalone_tested
+                    ? 'style, strict audit, and standalone checks passed'
+                    : 'style and strict audit passed';
+                  lines.push(`- \`${entry.formula_path}\`: ${displayStatus} (${passedNote})`);
+                }
+                lines.push('');
+              }
+              const failed = results.filter((r) => r.status !== 'passed' && !r.isSkipped);
               if (failed.length) {
                 lines.push('### Failure logs');
-                for (const { entry, status, resultAttempt } of failed) {
-                  lines.push(`<details><summary>${entry.formula_path} (${status})</summary>`);
+                for (const { entry, displayStatus, resultAttempt } of failed) {
+                  lines.push(`<details><summary>${entry.formula_path} (${displayStatus})</summary>`);
                   lines.push('');
                   lines.push('```');
                   try {
@@ -520,7 +534,7 @@ jobs:
             let conclusion = 'success';
             if (plan.errors?.length) conclusion = 'failure';
             else if (!plan.entries?.length) conclusion = 'neutral';
-            else if (testResult !== 'success' || results.some((r) => r.status !== 'passed')) conclusion = 'failure';
+            else if (testResult !== 'success' || results.some((r) => r.status !== 'passed' && !r.isSkipped)) conclusion = 'failure';
 
             if (plan.check_sha) {
               try {

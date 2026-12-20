@@ -557,7 +557,7 @@ class TestRepoConsistency(unittest.TestCase):
         text = (WORKFLOWS_DIR / "auto-publish.yml").read_text(encoding="utf-8")
         self.assertNotIn("Casks/*.rb", text)
         self.assertNotIn("cask_only", text)
-        self.assertIn("Formula/*.rb|.github/upstream-pins.json|README.md", text)
+        self.assertIn("Formula/*.rb|.github/upstream-pins.json|pkg/packages.json|README.md", text)
 
         workflow = load_workflow("auto-publish.yml")
         steps = workflow["jobs"]["handle-result"]["steps"]
@@ -604,7 +604,7 @@ class TestRepoConsistency(unittest.TestCase):
                     "      exit 0\n"
                     "      ;;\n"
                     "    allowed)\n"
-                    '      printf "Formula/foo.rb\\n.github/upstream-pins.json\\nREADME.md\\n"\n'
+                    '      printf "Formula/foo.rb\\n.github/upstream-pins.json\\npkg/packages.json\\nREADME.md\\n"\n'
                     "      exit 0\n"
                     "      ;;\n"
                     "    forbidden)\n"

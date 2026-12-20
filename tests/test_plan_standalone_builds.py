@@ -724,7 +724,7 @@ class DailyUpstreamSchedulingTests(unittest.TestCase):
         self.assertIn('cron: "17 6 * * *"', text)
         self.assertNotIn("*/6", text)
         self.assertNotIn("*/12", text)
-        self.assertEqual(text.count("github.event.schedule == '17 6 * * *'"), 2)
+        self.assertEqual(text.count("github.event.schedule == '17 6 * * *'"), 1)
         self.assertIn("MAX_PRS: ${{ inputs.max_prs || '0' }}", text)
         self.assertIn("0 = unlimited", text)
 

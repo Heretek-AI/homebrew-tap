@@ -9,6 +9,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -976,62 +977,45 @@ end
     def test_scheduled_all_targets_keep_misp_for_companion_sync(self):
         # CodeRabbit PR #312: MISP's release update must change the formula,
         # formula_sha256 ledger entry, pkg/packages.json version and tests
-        # together. It stays on the per-formula syncing updater even with
-        # --skip-upstream-releases, and brew bump excludes it.
+        # together. All kept formulae (including misp) now run through the
+        # unified update_formulae.py path in autobump.yml.
         self.assertEqual(update_formulae.CONFIG["misp"]["type"], "upstream_release")
-        targets = update_formulae.select_targets("all", skip_upstream_releases=True)
-        self.assertIn("misp", targets)
+        targets_all = update_formulae.select_targets("all", skip_upstream_releases=False)
+        self.assertIn("misp", targets_all)
+        targets_skip = update_formulae.select_targets("all", skip_upstream_releases=True)
+        self.assertIn("misp", targets_skip)
         workflow = (
             Path(__file__).resolve().parent.parent
             / ".github"
             / "workflows"
             / "autobump.yml"
         ).read_text(encoding="utf-8")
-        match = re.search(r"grep -vxE '([^']+)'", workflow)
-        self.assertIsNotNone(match, "missing release-bump exclusion list")
-        self.assertIn("misp", set(match.group(1).split("|")))
+        self.assertNotIn("release-bump", workflow)
+        self.assertNotIn("brew bump --formula", workflow)
+        self.assertNotIn("--skip-upstream-releases", workflow)
 
-    def test_autobump_formula_filter_pipeline_preserves_nonexcluded_formula(self):
-        # CodeRabbit PR #320: a trailing-space continuation before `| sort`
-        # collapses the grep pipeline into a single-space filename argument
-        # and produces an empty formula list even though the exclusion
-        # membership assertion still passes.
+    def test_autobump_unified_workflow_uses_signoff_errors_json_and_single_alert(self):
+        # Phase 2A: unified autobump.yml removes brew bump, runs
+        # update_formulae.py for all targets with --errors-json, signs off
+        # commits, and tracks failures in a single <!-- autobump-alert --> issue.
         workflow = (
             Path(__file__).resolve().parent.parent
             / ".github"
             / "workflows"
             / "autobump.yml"
         ).read_text(encoding="utf-8")
-        match = re.search(r"(?ms)done < <\(\n(.*?)\n\s*\)\n", workflow)
-        self.assertIsNotNone(match, "missing autobump formula selection pipeline")
-        pipeline = textwrap.dedent(match.group(1))
-        for line in pipeline.splitlines():
-            stripped = line.rstrip()
-            if stripped.endswith("\\"):
-                self.assertFalse(
-                    line.endswith(("\\ ", "\\\t")),
-                    f"trailing whitespace after continuation backslash: {line!r}",
-                )
-        with tempfile.TemporaryDirectory() as tmpdir:
-            formula_dir = Path(tmpdir) / "Formula"
-            formula_dir.mkdir()
-            for name in ("hickory-dns", "tldraw", "gufo", "misp"):
-                (formula_dir / f"{name}.rb").write_text("", encoding="utf-8")
-            script = (
-                "set -euo pipefail\n"
-                f"tap_dir={shlex.quote(str(tmpdir))}\n"
-                "TAP_NAME=heretek-ai/tap\n"
-                + pipeline
-            )
-            result = subprocess.run(
-                ["bash", "-c", script], capture_output=True, text=True, check=False
-            )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        selected = result.stdout.splitlines()
-        self.assertIn("heretek-ai/tap/hickory-dns", selected)
-        self.assertIn("heretek-ai/tap/tldraw", selected)
-        self.assertNotIn("heretek-ai/tap/gufo", selected)
-        self.assertNotIn("heretek-ai/tap/misp", selected)
+        self.assertIn("scripts/update_formulae.py", workflow)
+        self.assertIn("--errors-json", workflow)
+        self.assertIn("git commit --signoff", workflow)
+        self.assertIn('git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json', workflow)
+        self.assertIn("git reset -q", workflow)
+        self.assertIn("gh api --paginate --slurp", workflow)
+        self.assertIn("group: autobump", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
+        self.assertIn('MAX_PRS}" == "0"', workflow)
+        self.assertIn("<!-- autobump-alert -->", workflow)
+        self.assertIn("autobump-failed", workflow)
+        self.assertIn("gh issue close", workflow)
 
     def test_misp_release_update_syncs_formula_pin_and_registry(self):
         # Self-contained fixture pinned below the mocked v3.1.0 release, so
@@ -2984,6 +2968,588 @@ end
             self.assertFalse(changed)
             fetch.assert_not_called()
             self.assertEqual(formula_file.read_text(encoding="utf-8"), formula)
+
+
+class TestPhase2AUnifiedUpdater(unittest.TestCase):
+    def _write_formula(self, tmpdir: str, name: str, content: str) -> Path:
+        formula_file = Path(tmpdir) / name
+        formula_file.write_text(content, encoding="utf-8")
+        return formula_file
+
+    def test_livecheck_skip_honored_on_latest_and_allows_explicit_tag(self):
+        lightrag_formula = """class Lightrag < Formula
+  homepage "https://github.com/HKUDS/LightRAG"
+  url "https://github.com/HKUDS/LightRAG/archive/refs/tags/v1.5.8.tar.gz"
+  sha256 "957cf58a08f321e67900828c8c0b7293829c7db191f0b25c5b8137709e45d8c4"
+  license "MIT"
+
+  livecheck do
+    skip "Tracks pinned stable upstream release; upstream marks release candidates as full GitHub releases"
+  end
+end
+"""
+        new_digest = "a" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "lightrag.rb", lightrag_formula
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v1.5.9rc2", "prerelease": False, "assets": []},
+                ) as mock_rel,
+                patch("update_formulae.download_and_compute_sha256") as mock_dl,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "HKUDS/LightRAG", tag="latest", dry_run=False
+                )
+            self.assertFalse(changed)
+            mock_rel.assert_not_called()
+            mock_dl.assert_not_called()
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), lightrag_formula)
+
+            # Explicit tag dispatch still updates the formula.
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v1.5.9", "prerelease": False, "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_digest,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "HKUDS/LightRAG", tag="v1.5.9", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("/tags/v1.5.9.tar.gz", updated)
+            self.assertIn(f'sha256 "{new_digest}"', updated)
+
+    def test_prerelease_and_rc_tags_skipped_when_tag_is_latest(self):
+        stable_formula = """class Demo < Formula
+  homepage "https://github.com/example/demo"
+  url "https://github.com/example/demo/archive/refs/tags/v1.5.8.tar.gz"
+  sha256 "957cf58a08f321e67900828c8c0b7293829c7db191f0b25c5b8137709e45d8c4"
+  license "MIT"
+end
+"""
+        cases = (
+            ("api-prerelease", {"tag_name": "v1.5.9", "prerelease": True, "assets": []}),
+            ("rc-suffix", {"tag_name": "v1.5.9rc2", "prerelease": False, "assets": []}),
+            ("alpha-suffix", {"tag_name": "v1.5.9-alpha.1", "prerelease": False, "assets": []}),
+            ("beta-suffix", {"tag_name": "v1.5.9-beta2", "prerelease": False, "assets": []}),
+            ("pre-suffix", {"tag_name": "v1.5.9pre1", "prerelease": False, "assets": []}),
+        )
+        for label, payload in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmpdir:
+                formula_file = self._write_formula(tmpdir, "demo.rb", stable_formula)
+                with (
+                    patch("update_formulae.get_latest_release", return_value=payload),
+                    patch("update_formulae.download_and_compute_sha256") as mock_dl,
+                ):
+                    changed = update_formulae.update_upstream_release_formula(
+                        str(formula_file), "example/demo", tag="latest", dry_run=False
+                    )
+                self.assertFalse(changed)
+                mock_dl.assert_not_called()
+                self.assertEqual(
+                    formula_file.read_text(encoding="utf-8"), stable_formula
+                )
+
+    def test_direct_release_download_formulae_skip_tag_archive_fetch(self):
+        cases = (
+            (
+                "airconnect.rb",
+                "philippe44/AirConnect",
+                'class Airconnect < Formula\n'
+                '  url "https://github.com/philippe44/AirConnect/releases/download/1.12.7/AirConnect-1.12.7.zip"\n'
+                f'  sha256 "{"1" * 64}"\n'
+                'end\n',
+                "1.12.8",
+                [{"name": "AirConnect-1.12.8.zip", "digest": "sha256:" + "a" * 64}],
+                "1.12.8/AirConnect-1.12.8.zip",
+                "a" * 64,
+            ),
+            (
+                "libosmos.rb",
+                "mrsirg97-rgb/libosmos",
+                'class Libosmos < Formula\n'
+                '  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.30.0/osmos-0.30.0.tar.gz"\n'
+                f'  sha256 "{"1" * 64}"\n'
+                'end\n',
+                "v0.31.0",
+                [{"name": "osmos-0.31.0.tar.gz", "digest": "sha256:" + "b" * 64}],
+                "v0.31.0/osmos-0.31.0.tar.gz",
+                "b" * 64,
+            ),
+            (
+                "owntone.rb",
+                "owntone/owntone-server",
+                'class Owntone < Formula\n'
+                '  url "https://github.com/owntone/owntone-server/releases/download/29.4/owntone-29.4.tar.xz"\n'
+                f'  sha256 "{"1" * 64}"\n'
+                'end\n',
+                "29.5",
+                [{"name": "owntone-29.5.tar.xz", "digest": "sha256:" + "c" * 64}],
+                "29.5/owntone-29.5.tar.xz",
+                "c" * 64,
+            ),
+            (
+                "rtorrent.rb",
+                "rakshasa/rtorrent",
+                'class Rtorrent < Formula\n'
+                '  url "https://github.com/rakshasa/rtorrent/releases/download/v0.16.29/rtorrent-0.16.29.tar.gz"\n'
+                f'  sha256 "{"1" * 64}"\n'
+                'end\n',
+                "v0.16.30",
+                [{"name": "rtorrent-0.16.30.tar.gz", "digest": "sha256:" + "d" * 64}],
+                "v0.16.30/rtorrent-0.16.30.tar.gz",
+                "d" * 64,
+            ),
+            (
+                "stump.rb",
+                "stumpapp/stump",
+                'class Stump < Formula\n'
+                '  url "https://github.com/stumpapp/stump/releases/download/v0.1.16/linux-build-results.zip"\n'
+                f'  sha256 "{"1" * 64}"\n'
+                '  on_macos do\n'
+                '    url "https://github.com/stumpapp/stump/releases/download/v0.1.16/macos-arm-build-results.zip"\n'
+                f'    sha256 "{"2" * 64}"\n'
+                '  end\n'
+                'end\n',
+                "v0.1.17",
+                [
+                    {"name": "linux-build-results.zip", "digest": "sha256:" + "e" * 64},
+                    {"name": "macos-arm-build-results.zip", "digest": "sha256:" + "f" * 64},
+                ],
+                "v0.1.17/linux-build-results.zip",
+                "e" * 64,
+            ),
+        )
+        for fname, repo, content, new_tag, assets, expected_url_part, expected_sha in cases:
+            with self.subTest(formula=fname), tempfile.TemporaryDirectory() as tmpdir:
+                formula_file = self._write_formula(tmpdir, fname, content)
+                with (
+                    patch(
+                        "update_formulae.get_latest_release",
+                        return_value={"tag_name": new_tag, "prerelease": False, "assets": assets},
+                    ),
+                    patch("update_formulae.download_and_compute_sha256") as mock_dl,
+                ):
+                    changed = update_formulae.update_upstream_release_formula(
+                        str(formula_file), repo, dry_run=False
+                    )
+                self.assertTrue(changed)
+                mock_dl.assert_not_called()
+                updated = formula_file.read_text(encoding="utf-8")
+                self.assertIn(expected_url_part, updated)
+                self.assertIn(f'sha256 "{expected_sha}"', updated)
+
+    def test_pydio_cells_home_vendor_url_update_and_validation(self):
+        self.assertTrue(
+            update_formulae.is_pydio_zip_url(
+                "https://download.pydio.com/pub/cells/release/4.4.20/linux-amd64/pydio-cells-4.4.20-linux-amd64.zip"
+            )
+        )
+        for bad_url in (
+            "https://download.pydio.com@evil.example/pub/cells/release/4.4.20/linux-amd64/pydio-cells-4.4.20-linux-amd64.zip",
+            "https://download.pydio.com.evil.example/pub/cells/release/4.4.20/linux-amd64/pydio-cells-4.4.20-linux-amd64.zip",
+            "http://download.pydio.com/pub/cells/release/4.4.20/linux-amd64/pydio-cells-4.4.20-linux-amd64.zip",
+            "https://download.pydio.com/pub/cells/release/4.4.20/linux-amd64/pydio-cells-4.4.20-linux-amd64.zip?x=1",
+            "https://download.pydio.com/pub/cells/release/4.4.20/../linux-amd64/pydio-cells-4.4.20-linux-amd64.zip",
+        ):
+            self.assertFalse(update_formulae.is_pydio_zip_url(bad_url), bad_url)
+
+        pydio_formula = """class PydioCellsHome < Formula
+  homepage "https://pydio.com/"
+  url "https://download.pydio.com/pub/cells/release/4.4.19/linux-amd64/pydio-cells-4.4.19-linux-amd64.zip"
+  version "4.4.19"
+  sha256 "f40e0672967278ad4de8812ca41e58f75c6f521f83205ab5931fa0f6da98aa2d"
+  license "AGPL-3.0-or-later"
+end
+"""
+        new_sha = "c" * 64
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "pydio-cells-home.rb", pydio_formula
+            )
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v4.4.20", "prerelease": False, "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_sha,
+                ) as mock_dl,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "pydio/cells", dry_run=False
+                )
+            self.assertTrue(changed)
+            mock_dl.assert_called_once_with(
+                "https://download.pydio.com/pub/cells/release/4.4.20/linux-amd64/pydio-cells-4.4.20-linux-amd64.zip"
+            )
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn(
+                'url "https://download.pydio.com/pub/cells/release/4.4.20/linux-amd64/pydio-cells-4.4.20-linux-amd64.zip"',
+                updated,
+            )
+            self.assertIn('version "4.4.20"', updated)
+            self.assertIn(f'sha256 "{new_sha}"', updated)
+            self.assertNotIn("4.4.19", updated)
+
+    def test_revision_stripped_when_version_advances_and_kept_when_unchanged(self):
+        hickory_with_rev = """class HickoryDns < Formula
+  homepage "https://github.com/hickory-dns/hickory-dns"
+  url "https://github.com/hickory-dns/hickory-dns/archive/refs/tags/v0.26.4.tar.gz"
+  sha256 "deb0bb4ef15a373b517a235170796e1c876a9d1f4b12a122588b1baf02c00ba5"
+  license any_of: ["MIT", "Apache-2.0"]
+  revision 1
+end
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "hickory-dns.rb", hickory_with_rev
+            )
+            # No-op release keeps revision 1 intact.
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v0.26.4", "prerelease": False, "assets": []},
+                ),
+                patch("update_formulae.download_and_compute_sha256") as mock_dl,
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "hickory-dns/hickory-dns", dry_run=False
+                )
+            self.assertFalse(changed)
+            mock_dl.assert_not_called()
+            self.assertIn("revision 1", formula_file.read_text(encoding="utf-8"))
+
+            # Advancing to v0.26.5 strips stale revision 1.
+            new_sha = "e" * 64
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={"tag_name": "v0.26.5", "prerelease": False, "assets": []},
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    return_value=new_sha,
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file), "hickory-dns/hickory-dns", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("/tags/v0.26.5.tar.gz", updated)
+            self.assertNotIn("revision 1", updated)
+
+        # Commit formula also strips stale revision when commit advances.
+        commit_with_rev = SAMPLE_COMMIT_FORMULA.replace(
+            '  license "Apache-2.0"\n',
+            '  license "Apache-2.0"\n  revision 2\n',
+        )
+        new_commit = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(
+                tmpdir, "crucible-strix-halo.rb", commit_with_rev
+            )
+            with patch(
+                "update_formulae.get_commit",
+                return_value=_commit_payload(new_commit, "2026-11-26T08:46:36Z"),
+            ):
+                changed = update_formulae.update_upstream_commit_formula(
+                    str(formula_file),
+                    "jaedync/crucible-strix-halo",
+                    commit_sha=new_commit,
+                    sha256_digest="f" * 64,
+                    dry_run=False,
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertNotIn("revision 2", updated)
+
+    def test_cli_errors_json_records_failures_and_updates_healthy_targets(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            formula_dir = tmp / "Formula"
+            formula_dir.mkdir()
+            (formula_dir / "alpha.rb").write_text(
+                'class Alpha < Formula\n'
+                '  url "https://github.com/org/alpha/archive/refs/tags/v1.0.0.tar.gz"\n'
+                f'  sha256 "{"1" * 64}"\n'
+                'end\n',
+                encoding="utf-8",
+            )
+            (formula_dir / "broken.rb").write_text(
+                'class Broken < Formula\n'
+                '  url "https://github.com/org/broken/archive/refs/tags/v1.0.0.tar.gz"\n'
+                f'  sha256 "{"2" * 64}"\n'
+                'end\n',
+                encoding="utf-8",
+            )
+            output_json = tmp / "updated.json"
+            errors_json = tmp / "errors.json"
+            fake_cfg = {
+                "alpha": {
+                    "type": "upstream_release",
+                    "repo": "org/alpha",
+                    "branch": "main",
+                    "formulae": ["alpha.rb"],
+                    "keep_in_all": False,
+                },
+                "broken": {
+                    "type": "upstream_release",
+                    "repo": "org/broken",
+                    "branch": "main",
+                    "formulae": ["broken.rb"],
+                    "keep_in_all": False,
+                },
+            }
+
+            def fake_get_latest_release(repo, token=None, tag="latest"):
+                if repo == "org/broken":
+                    raise urllib.error.HTTPError(
+                        "https://api.github.com/repos/org/broken/releases/latest",
+                        500,
+                        "Internal Server Error",
+                        {},
+                        None,
+                    )
+                return {"tag_name": "v1.1.0", "prerelease": False, "assets": []}
+
+            old_cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with (
+                    patch.object(update_formulae, "CONFIG", fake_cfg),
+                    patch(
+                        "update_formulae.get_latest_release",
+                        side_effect=fake_get_latest_release,
+                    ),
+                    patch(
+                        "update_formulae.download_and_compute_sha256",
+                        return_value="a" * 64,
+                    ),
+                    patch.object(
+                        sys,
+                        "argv",
+                        [
+                            "update_formulae.py",
+                            "--repo",
+                            "all",
+                            "--formula-dir",
+                            str(formula_dir),
+                            "--output-json",
+                            str(output_json),
+                            "--errors-json",
+                            str(errors_json),
+                        ],
+                    ),
+                ):
+                    update_formulae.main()
+            finally:
+                os.chdir(old_cwd)
+
+            updated = json.loads(output_json.read_text(encoding="utf-8"))
+            errors = json.loads(errors_json.read_text(encoding="utf-8"))
+            self.assertEqual([item["target"] for item in updated], ["alpha"])
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(errors[0]["target"], "broken")
+            self.assertEqual(errors[0]["formula"], "broken")
+            self.assertIn("500", errors[0]["error"])
+
+            # Path traversal / outside-root paths are rejected for --errors-json and --output-json.
+            with (
+                patch.object(update_formulae, "CONFIG", {}),
+                patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "update_formulae.py",
+                        "--repo",
+                        "all",
+                        "--errors-json",
+                        "/etc/homebrew-tap-traversal-test.json",
+                    ],
+                ),
+            ):
+                with self.assertRaises(ValueError):
+                    update_formulae.main()
+
+            # Existing and dangling in-root symlinks must be rejected before realpath.
+            os.chdir(tmp)
+            try:
+                real_target = tmp / "real-target.json"
+                real_target.write_text("[]\n", encoding="utf-8")
+                existing_link = tmp / "existing-link.json"
+                existing_link.symlink_to(real_target)
+                dangling_link = tmp / "dangling-link.json"
+                dangling_link.symlink_to(tmp / "does-not-exist.json")
+                sub_dir = tmp / "real-sub"
+                sub_dir.mkdir()
+                dir_link = tmp / "dir-link"
+                dir_link.symlink_to(sub_dir)
+                for bad_link in (
+                    existing_link,
+                    dangling_link,
+                    dir_link / "child.json",
+                ):
+                    with self.subTest(bad_link=bad_link.name):
+                        with self.assertRaises(ValueError):
+                            update_formulae._write_json_file(str(bad_link), [])
+                self.assertEqual(real_target.read_text(encoding="utf-8"), "[]\n")
+            finally:
+                os.chdir(old_cwd)
+
+    def test_checksum_only_change_preserves_revision(self):
+        formula_with_rev = """class Colibri < Formula
+  url "https://github.com/JustVugg/colibri/releases/download/v2.2.0/colibri-v2.2.0-linux-x86_64.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000001"
+  revision 1
+end
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "colibri.rb", formula_with_rev)
+            with patch(
+                "update_formulae.get_latest_release",
+                return_value={
+                    "tag_name": "v2.2.0",
+                    "assets": [
+                        {
+                            "name": "colibri-v2.2.0-linux-x86_64.tar.gz",
+                            "digest": "sha256:" + "a" * 64,
+                        }
+                    ],
+                },
+            ):
+                changed = update_formulae.update_multi_asset_release_formula(
+                    str(formula_file), "JustVugg/colibri", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("revision 1", updated)
+            self.assertIn(f'sha256 "{"a" * 64}"', updated)
+
+    def test_partial_asset_download_failure_fails_closed(self):
+        stump_formula = """class Stump < Formula
+  url "https://github.com/stumpapp/stump/releases/download/v0.1.16/linux-build-results.zip"
+  sha256 "1111111111111111111111111111111111111111111111111111111111111111"
+  on_macos do
+    url "https://github.com/stumpapp/stump/releases/download/v0.1.16/macos-arm-build-results.zip"
+    sha256 "2222222222222222222222222222222222222222222222222222222222222222"
+  end
+end
+"""
+        errors = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "stump.rb", stump_formula)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={
+                        "tag_name": "v0.1.17",
+                        "prerelease": False,
+                        "assets": [
+                            {
+                                "name": "linux-build-results.zip",
+                                "digest": "sha256:" + "a" * 64,
+                            },
+                            {
+                                "name": "macos-arm-build-results.zip",
+                                "browser_download_url": "https://example.com/mac.zip",
+                            },
+                        ],
+                    },
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    side_effect=RuntimeError("download failed"),
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file),
+                    "stumpapp/stump",
+                    dry_run=False,
+                    errors=errors,
+                )
+            self.assertFalse(changed)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("macos-arm-build-results.zip", errors[0])
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), stump_formula)
+
+    def test_builder_and_rolling_fail_closed_on_partial_referenced_assets(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            builder_file = self._write_formula(
+                tmpdir, "rocmfpx.rb", SAMPLE_ROCMFPX_FORMULA
+            )
+            builder_errors = []
+            changed = update_formulae.update_builder_formula_content(
+                str(builder_file),
+                "b1137",
+                {
+                    "rocmfpx-b1137-ubuntu-rocm-gfx1151-x64.zip": "e" * 64,
+                    "rocmfpx-b1137-ubuntu-rocm-multiarch-x64.zip": "f" * 64,
+                },
+                repo_name="Heretek-AI/homebrew-tap",
+                dry_run=False,
+                errors=builder_errors,
+                failed_assets={"rocmfpx-b1137-ubuntu-rocm-gfx1150-x64.zip"},
+            )
+            self.assertFalse(changed)
+            self.assertEqual(len(builder_errors), 1)
+            self.assertIn("rocmfpx-b1136-ubuntu-rocm-gfx1150-x64.zip", builder_errors[0])
+            self.assertEqual(
+                builder_file.read_text(encoding="utf-8"), SAMPLE_ROCMFPX_FORMULA
+            )
+
+            sd_file = self._write_formula(
+                tmpdir, "stable-diffusion-cpp.rb", SAMPLE_SD_FORMULA
+            )
+            sd_errors = []
+            fake_release = {
+                "tag_name": "master-1141-e637c7b",
+                "assets": [
+                    {
+                        "name": "sd-master-e637c7b-bin-Darwin-macOS-26.7.2-arm64.zip",
+                        "digest": "sha256:" + "1" * 64,
+                    },
+                    {
+                        "name": "sd-master-e637c7b-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip",
+                        "digest": "sha256:" + "2" * 64,
+                    },
+                    {
+                        "name": "sd-master-e637c7b-bin-Linux-Ubuntu-26.04-x86_64.zip",
+                        "digest": "sha256:" + "3" * 64,
+                    },
+                    {
+                        "name": "sd-master-e637c7b-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip",
+                        "browser_download_url": "https://example.com/vulkan.zip",
+                    },
+                ],
+            }
+            with (
+                patch("update_formulae.get_latest_release", return_value=fake_release),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    side_effect=RuntimeError("vulkan download failed"),
+                ),
+            ):
+                changed = update_formulae.update_rolling_release_formula(
+                    str(sd_file),
+                    "leejet/stable-diffusion.cpp",
+                    dry_run=False,
+                    errors=sd_errors,
+                )
+            self.assertFalse(changed)
+            self.assertEqual(len(sd_errors), 1)
+            self.assertIn("vulkan", sd_errors[0])
+            self.assertEqual(sd_file.read_text(encoding="utf-8"), SAMPLE_SD_FORMULA)
 
 
 if __name__ == "__main__":
