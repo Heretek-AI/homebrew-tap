@@ -66,8 +66,8 @@ export RUSTFLAGS="${RUSTFLAGS:--C target-cpu=x86-64}"
 export GOAMD64="${GOAMD64:-v1}"
 export CGO_CFLAGS="${CGO_CFLAGS:--march=x86-64 -mtune=generic}"
 
-echo "=== brew install --build-from-source --build-bottle ${FORMULA} ==="
-brew install --build-from-source --build-bottle "heretek-ai/tap/${FORMULA}"
+echo "=== brew install --build-bottle ${FORMULA} ==="
+brew install --build-bottle "heretek-ai/tap/${FORMULA}"
 
 echo "=== brew test ${FORMULA} ==="
 brew test "heretek-ai/tap/${FORMULA}"
