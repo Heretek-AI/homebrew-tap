@@ -315,9 +315,12 @@ if [ -f "${PACKAGES_JSON}" ]; then
       exit "${probe_rc}"
     fi
     expect_ver="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.expect_version // false' "${PACKAGES_JSON}")"
-    if [ "${expect_ver}" = "true" ] && [[ "${probe_output}" != *"${VERSION}"* ]]; then
-      echo "ERROR: boot_probe output did not contain version ${VERSION}" >&2
-      exit 1
+    if [ "${expect_ver}" = "true" ]; then
+      escaped_ver="$(printf '%s' "${VERSION}" | sed 's/[.[\\*^()+?{|$]/\\&/g')"
+      if ! printf '%s\n' "${probe_output}" | grep -Eq "(^|[^0-9A-Za-z.])v?${escaped_ver}([^0-9.]|\$)"; then
+        echo "ERROR: boot_probe output did not contain version ${VERSION}" >&2
+        exit 1
+      fi
     fi
   fi
 fi
