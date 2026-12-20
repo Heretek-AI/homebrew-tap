@@ -2,7 +2,7 @@ class GamehubBacklog < Formula
   desc "Game backlog tracker: track, rate and review your video game library"
   homepage "https://github.com/goncalojbsousa/gamehub-backlog"
   url "https://github.com/goncalojbsousa/gamehub-backlog/archive/196a9b8083a317659982ba17ddd129a28bc5d7b7.tar.gz"
-  version "0.1.0.20260224-git196a9b8083a3"
+  version "0.1.0.20260224.20260224134044-git196a9b8"
   sha256 "93c5bce6a317cb5ac3581c69cbd04f26e54000e405cd9b59cb5b00be6def389b"
   license "MIT"
 
@@ -12,6 +12,8 @@ class GamehubBacklog < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "1581eea537431d309103abe51e4a5c7dc5079871cacf5e513069964ba8c0c90d"
+    sha256 cellar: :any, x86_64_linux: "19098cc7ee4030b636d641c7b6d4aaf3bda94b72caf51082f0049003f1a3b4cb"
   end
 
   # Honest assessment, verified against the pinned commit tarball
