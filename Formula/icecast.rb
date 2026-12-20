@@ -4,6 +4,7 @@ class Icecast < Formula
   url "https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz"
   sha256 "d9aa07c7429aec19d950ff6fd425c371f77158cd34ff220fc191b2c186c67c7a"
   license "GPL-2.0-only"
+  revision 1
 
   livecheck do
     url "https://icecast.org/download/"

@@ -72,8 +72,20 @@ runs:
         fi
 
         formula_name="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
-        brew install "heretek-ai/tap/${formula_name}" || \
-          brew install --build-from-source "heretek-ai/tap/${formula_name}"
+        allow_avx512="$(jq -r --arg pkg "${PACKAGE}" '(.packages[$pkg].allow_avx512 // false) or (.packages[$pkg].rocm_coinstall // false)' pkg/packages.json)"
+        if [ "${allow_avx512}" != "true" ]; then
+          export HOMEBREW_OPTFLAGS="-march=x86-64 -mtune=generic"
+          export CFLAGS="-march=x86-64 -mtune=generic"
+          export CXXFLAGS="-march=x86-64 -mtune=generic"
+          export RUSTFLAGS="-C target-cpu=x86-64"
+          export GOAMD64=v1
+          export CGO_CFLAGS="-march=x86-64 -mtune=generic"
+          brew install "heretek-ai/tap/${formula_name}" || \
+            brew install --build-from-source --build-bottle "heretek-ai/tap/${formula_name}"
+        else
+          brew install "heretek-ai/tap/${formula_name}" || \
+            brew install --build-from-source "heretek-ai/tap/${formula_name}"
+        fi
 
         prefix="$(brew --prefix "heretek-ai/tap/${formula_name}")"
         if [ ! -d "${prefix}/bin" ] && [ ! -d "${prefix}/lib" ]; then
@@ -150,6 +162,14 @@ runs:
         script_only="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].script_only // false' pkg/packages.json)"
         if [ "${script_only}" = "true" ]; then
           extra_args+=(--script-only)
+        fi
+        allow_avx512="$(jq -r --arg pkg "${PACKAGE}" '(.packages[$pkg].allow_avx512 // false) or (.packages[$pkg].rocm_coinstall // false)' pkg/packages.json)"
+        if [ "${allow_avx512}" = "true" ]; then
+          extra_args+=(--allow-avx512)
+        fi
+        allow_avx2="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].allow_avx2 // false' pkg/packages.json)"
+        if [ "${allow_avx2}" = "true" ]; then
+          extra_args+=(--allow-avx2)
         fi
 
         # Declaratively expose brew dep keg lib/ dirs on LD_LIBRARY_PATH during

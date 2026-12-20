@@ -4,6 +4,7 @@ class Keila < Formula
   url "https://github.com/pentacent/keila/archive/refs/tags/v0.40.2.tar.gz"
   sha256 "15de91971e54070dd620176848e6f417f597822c01694df979b5ca00b35dfaf8"
   license "AGPL-3.0-only"
+  revision 1
 
   livecheck do
     url :stable

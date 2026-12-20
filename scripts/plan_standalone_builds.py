@@ -102,6 +102,25 @@ def _formula_file(formula_name: object, formula_dir: str | Path) -> Path | None:
     return resolve_under(Path(formula_dir), f"{formula_name}.rb")
 
 
+def _formula_base_version(text: str) -> str:
+    match = re.search(r'^\s*version\s+"([^"]+)"', text, re.M)
+    if match:
+        return match.group(1)
+    match = re.search(
+        r'^\s*url\s+"https://github\.com/[^/"]+/[^/"]+/'
+        r'(?:archive/refs/tags|releases/download)/([^"/]+)',
+        text,
+        re.M,
+    )
+    if match:
+        tag = re.sub(r"\.(?:tar\.gz|tgz|zip)$", "", match.group(1))
+        if re.match(r"^v\d", tag):
+            tag = tag[1:]
+        if re.match(r"^\d", tag):
+            return tag
+    return ""
+
+
 def resolve_version(
     pkg: str,
     registry: dict,
@@ -112,26 +131,20 @@ def resolve_version(
     if override:
         return override
     entry = registry.get(pkg, {})
+    registry_version = str(entry.get("version") or "")
     formula_name = entry.get("formula") or pkg
     formula_path = _formula_file(formula_name, formula_dir)
     if formula_path is not None and formula_path.is_file():
         text = formula_path.read_text(encoding="utf-8", errors="ignore")
-        match = re.search(r'^\s*version\s+"([^"]+)"', text, re.M)
-        if match:
-            return match.group(1)
-        match = re.search(
-            r'^\s*url\s+"https://github\.com/[^/"]+/[^/"]+/'
-            r'(?:archive/refs/tags|releases/download)/([^"/]+)',
-            text,
-            re.M,
-        )
-        if match:
-            tag = re.sub(r"\.(?:tar\.gz|tgz|zip)$", "", match.group(1))
-            if re.match(r"^v\d", tag):
-                tag = tag[1:]
-            if re.match(r"^\d", tag):
-                return tag
-    return str(entry.get("version") or "")
+        base_version = _formula_base_version(text)
+        if base_version:
+            rev_match = re.search(r"^\s*revision\s+(\d+)\b", text, re.M)
+            if rev_match:
+                revisioned = f"{base_version}_{rev_match.group(1)}"
+                if registry_version == revisioned:
+                    return revisioned
+            return base_version
+    return registry_version
 
 
 def _github_headers() -> dict[str, str]:
@@ -593,6 +606,11 @@ def main(argv: list[str] | None = None) -> int:
         default=_default_rotation_seed(),
     )
     parser.add_argument(
+        "--resolve-version",
+        default="",
+        help="Resolve and print the standalone release version for one registered package",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true", help="Print matrix without writing GITHUB_OUTPUT"
     )
     args = parser.parse_args(argv)
@@ -602,6 +620,19 @@ def main(argv: list[str] | None = None) -> int:
         if formula_dir is None or not formula_dir.is_dir():
             raise ValueError("Formula directory not found inside repository")
         registry = load_registry()
+        if args.resolve_version:
+            pkg = args.resolve_version.strip()
+            if pkg not in registry:
+                raise ValueError(
+                    f"Package '{pkg}' is not registered in {DEFAULT_REGISTRY_PATH}"
+                )
+            version = resolve_version(pkg, registry, formula_dir=formula_dir)
+            if not VERSION_RE.fullmatch(version):
+                raise ValueError(
+                    f"Invalid resolved version '{version}' for package '{pkg}'"
+                )
+            print(version)
+            return 0
         items = plan_event(
             args.event,
             registry,

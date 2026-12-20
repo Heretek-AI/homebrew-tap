@@ -4,6 +4,7 @@ class Mythtv < Formula
   url "https://github.com/MythTV/mythtv/archive/refs/tags/v36.0.tar.gz"
   sha256 "0ff71418a9754e66edfba1eab6796aa62f2f773990840d85cc2f76f93273ca99"
   license "GPL-2.0-only"
+  revision 1
 
   livecheck do
     url :stable

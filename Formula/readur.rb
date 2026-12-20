@@ -4,6 +4,7 @@ class Readur < Formula
   url "https://github.com/readur/readur/archive/refs/tags/v3.1.6.tar.gz"
   sha256 "feda00b8d19434cdedb1e5871ecf93484db92be2ea8bfe16f9fcdfd2990be34a"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable

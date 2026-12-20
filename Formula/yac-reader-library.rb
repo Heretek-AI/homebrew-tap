@@ -4,6 +4,7 @@ class YacReaderLibrary < Formula
   url "https://github.com/YACReader/yacreader/archive/refs/tags/10.5.1.tar.gz"
   sha256 "a1b3982fd60d018f846ddcafe594498c4482a1f34d0519159806096db43196bd"
   license "GPL-3.0-only"
+  revision 1
 
   livecheck do
     url :stable

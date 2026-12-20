@@ -333,17 +333,7 @@ jobs:
             echo "::notice::Shadow-building changed package '${detected}'."
           fi
 
-          formula_name="$(jq -r --arg pkg "${detected}" '.packages[$pkg].formula // $pkg' pkg/packages.json)"
-          version="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' "Formula/${formula_name}.rb" | head -n 1)" || true
-          if [ -z "${version}" ]; then
-            url_tag="$(sed -n 's|^[[:space:]]*url[[:space:]]*"https://github.com/[^/"]*/[^/"]*/\(?:archive/refs/tags\|releases/download\)/\([^"/]*\)".*|\1|p' "Formula/${formula_name}.rb" | head -n 1)" || true
-            url_tag="${url_tag%.tar.gz}"; url_tag="${url_tag%.tgz}"; url_tag="${url_tag%.zip}"
-            case "${url_tag}" in v[0-9]*) url_tag="${url_tag#v}" ;; esac
-            case "${url_tag}" in [0-9]*) version="${url_tag}" ;; esac
-          fi
-          if [ -z "${version}" ]; then
-            version="$(jq -r --arg pkg "${detected}" '.packages[$pkg].version' pkg/packages.json)"
-          fi
+          version="$(python3 scripts/plan_standalone_builds.py --resolve-version "${detected}")"
           {
             echo "package=${detected}"
             echo "version=${version}"
@@ -376,6 +366,14 @@ jobs:
           script_only="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].script_only // false' pkg/packages.json)"
           if [ "${script_only}" = "true" ]; then
             val_args+=(--allow-no-elf)
+          fi
+          allow_avx512="$(jq -r --arg pkg "${PACKAGE}" '(.packages[$pkg].allow_avx512 // false) or (.packages[$pkg].rocm_coinstall // false)' pkg/packages.json)"
+          if [ "${allow_avx512}" = "true" ]; then
+            val_args+=(--allow-avx512)
+          fi
+          allow_avx2="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].allow_avx2 // false' pkg/packages.json)"
+          if [ "${allow_avx2}" = "true" ]; then
+            val_args+=(--allow-avx2)
           fi
           python3 pkg/validate-standalone.py "${val_args[@]}"
 

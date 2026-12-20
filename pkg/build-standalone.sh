@@ -4,7 +4,7 @@
 #   build-standalone.sh --package <name> --version <ver> \
 #       --input-dir <prefix> --out-dir <dir> [--arch linux-x86_64] \
 #       [--rocm-version <ver>] [--dry-run] [--merge-manifest <manifest.json>] \
-#       [--script-only] [--with-rocm-runtime <prefix>]
+#       [--script-only] [--with-rocm-runtime <prefix>] [--allow-avx512] [--allow-avx2]
 #
 # Rewrites every ELF under bin/ to '$ORIGIN/../lib' and every ELF under lib/
 # to '$ORIGIN', packs the prefix with zstd, then generates and validates
@@ -38,7 +38,8 @@ usage() {
 Usage: build-standalone.sh --package <name> --version <ver> \
            --input-dir <prefix> --out-dir <dir> [--arch linux-x86_64] \
            [--rocm-version <ver>] [--dry-run] [--merge-manifest <file>] \
-           [--script-only] [--with-rocm-runtime <prefix>]
+           [--script-only] [--with-rocm-runtime <prefix>] \
+           [--allow-avx512] [--allow-avx2]
 
   --package <name>        Package name (^[a-z0-9][a-z0-9-]*$)
   --version <ver>         Release version, e.g. 0.21.1
@@ -53,6 +54,8 @@ Usage: build-standalone.sh --package <name> --version <ver> \
                           DT_NEEDED resolution stay enabled for any ELF)
   --with-rocm-runtime <p> Co-install <p>/lib (rocm-runtime) into this package
                           so ROCm libraries resolve via $ORIGIN/../lib
+  --allow-avx512          Allow AVX-512 / x86-64-v4 instructions in ELFs
+  --allow-avx2            Allow x86-64-v3 (AVX2) ISA property in ELFs
   -h, --help              Show this help
 EOF
 }
@@ -70,6 +73,8 @@ OUT_DIR=""
 ROCM_VERSION=""
 DRY_RUN=0
 SCRIPT_ONLY=0
+ALLOW_AVX512=0
+ALLOW_AVX2=0
 WITH_ROCM_RUNTIME=""
 MERGE_MANIFEST=""
 
@@ -112,6 +117,12 @@ while (($#)); do
     ;;
   --script-only)
     SCRIPT_ONLY=1; shift
+    ;;
+  --allow-avx512)
+    ALLOW_AVX512=1; shift
+    ;;
+  --allow-avx2)
+    ALLOW_AVX2=1; shift
     ;;
   -h | --help)
     usage; exit 0
@@ -4993,6 +5004,12 @@ if ((DRY_RUN || SCRIPT_ONLY)); then
   # packages (e.g. kyojin) pass --allow-no-elf, while ELF RPATH and
   # DT_NEEDED checks stay enabled for any ELF entries present.
   VALIDATE_ARGS+=(--allow-no-elf)
+fi
+if ((ALLOW_AVX512)); then
+  VALIDATE_ARGS+=(--allow-avx512)
+fi
+if ((ALLOW_AVX2)); then
+  VALIDATE_ARGS+=(--allow-avx2)
 fi
 python3 "$VALIDATE_STANDALONE" "${VALIDATE_ARGS[@]}"
 printf 'done: %s (binaries: %s)\n' "$TARBALL_NAME" "${BINARIES_CSV:-none}"

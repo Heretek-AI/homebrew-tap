@@ -4,6 +4,7 @@ class Owntone < Formula
   url "https://github.com/owntone/owntone-server/releases/download/29.4/owntone-29.4.tar.xz"
   sha256 "124f22ede1ab6c5ee256feb4b3a75443e1c15e447829632befe309db2a3bed8c"
   license "GPL-2.0-or-later"
+  revision 1
 
   livecheck do
     url :stable

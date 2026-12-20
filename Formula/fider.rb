@@ -4,6 +4,7 @@ class Fider < Formula
   url "https://github.com/getfider/fider/archive/refs/tags/v0.42.0.tar.gz"
   sha256 "5eb592703492699c068a20cfe57b46c607b510fdc1783d778c04901a7c3e34b8"
   license "AGPL-3.0-only"
+  revision 1
 
   livecheck do
     url :stable

@@ -80,7 +80,7 @@
     "hickory-dns": {
       "formula": "hickory-dns",
       "repo": "hickory-dns/hickory-dns",
-      "version": "0.26.4",
+      "version": "0.26.4_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -136,7 +136,7 @@
     "crawlab": {
       "formula": "crawlab",
       "repo": "crawlab-team/crawlab",
-      "version": "0.6.4",
+      "version": "0.6.4_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
@@ -149,7 +149,7 @@
     "lemmy": {
       "formula": "lemmy",
       "repo": "LemmyNet/lemmy",
-      "version": "0.19.22",
+      "version": "0.19.22_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -161,7 +161,7 @@
     "mcaptcha": {
       "formula": "mcaptcha",
       "repo": "mCaptcha/mCaptcha",
-      "version": "0.1.0.20251007083441-gitb215a41",
+      "version": "0.1.0.20251007083441-gitb215a41_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -212,7 +212,7 @@
     "fider": {
       "formula": "fider",
       "repo": "getfider/fider",
-      "version": "0.42.0",
+      "version": "0.42.0_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -296,7 +296,7 @@
     "yac-reader-library": {
       "formula": "yac-reader-library",
       "repo": "YACReader/yacreader",
-      "version": "10.5.1",
+      "version": "10.5.1_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -316,7 +316,7 @@
     "prefetcharr": {
       "formula": "prefetcharr",
       "repo": "p-hueber/prefetcharr",
-      "version": "1.7.1",
+      "version": "1.7.1_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -397,7 +397,7 @@
     "icecast": {
       "formula": "icecast",
       "repo": "xiph/icecast-server",
-      "version": "2.5.0",
+      "version": "2.5.0_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -445,7 +445,7 @@
     "keila": {
       "formula": "keila",
       "repo": "pentacent/keila",
-      "version": "0.40.2",
+      "version": "0.40.2_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -613,7 +613,7 @@
     "owntone": {
       "formula": "owntone",
       "repo": "owntone/owntone-server",
-      "version": "29.4",
+      "version": "29.4_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -696,7 +696,7 @@
     "gerbera": {
       "formula": "gerbera",
       "repo": "gerbera/gerbera",
-      "version": "3.3.0",
+      "version": "3.3.0_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -856,7 +856,7 @@
     "distributed-llama": {
       "formula": "distributed-llama",
       "repo": "b4rtaz/distributed-llama",
-      "version": "0.17.1",
+      "version": "0.17.1_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -865,7 +865,8 @@
         "bin/dllama-api"
       ],
       "libraries": [],
-      "note": "Distributed tensor-parallel LLM inference engine (C++11, MIT) built from the pinned v0.17.1 source tarball with upstream Makefile targets dllama and dllama-api (upstream publishes no release binary assets). The formula patches -march=native to the portable x86-64 AVX2 baseline (-mavx2 -mfma -mf16c -mtune=generic), so the host CPU must support AVX2/FMA/F16C. The native ELF binaries link only the host system glibc/libstdc++/libgcc_s/libm (no Homebrew, ROCm or CUDA libraries; no rocm_version). Text launcher bin/distributed-llama defaults to loopback 127.0.0.1:18135 (upstream API default 0.0.0.0:9990) and reads DLLAMA_HOST/PORT/MODE/MODEL/TOKENIZER/NTHREADS/BUFFER_FLOAT_TYPE/MAX_SEQ_LEN/CHAT_TEMPLATE/WORKERS/EXTRA_ARGS/VAR; standalone relocation (relocate_distributed_llama in pkg/build-standalone.sh) rewrites its baked default var root to <package>/var/distributed-llama (DLLAMA_VAR still overrides). Model weights and tokenizers are NOT bundled and upstream publishes no checksums for them: download a Q40 model and matching tokenizer (for example qwen3_0.6b_q40) into <package>/var/distributed-llama/models/<name>/ or set DLLAMA_MODEL/DLLAMA_TOKENIZER. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. The builder inventories and $ORIGIN-rewrites every ELF and the validator scans all extracted ELFs; upstream's experimental Vulkan GPU build (DLLAMA_VULKAN=1) is not packaged, and upstream supports only 1/2/4... 2^n nodes with Q40 weights + q80 sync."
+      "note": "Distributed tensor-parallel LLM inference engine (C++11, MIT) built from the pinned v0.17.1 source tarball with upstream Makefile targets dllama and dllama-api (upstream publishes no release binary assets). The formula patches -march=native to the portable x86-64 AVX2 baseline (-mavx2 -mfma -mf16c -mtune=generic), so the host CPU must support AVX2/FMA/F16C. The native ELF binaries link only the host system glibc/libstdc++/libgcc_s/libm (no Homebrew, ROCm or CUDA libraries; no rocm_version). Text launcher bin/distributed-llama defaults to loopback 127.0.0.1:18135 (upstream API default 0.0.0.0:9990) and reads DLLAMA_HOST/PORT/MODE/MODEL/TOKENIZER/NTHREADS/BUFFER_FLOAT_TYPE/MAX_SEQ_LEN/CHAT_TEMPLATE/WORKERS/EXTRA_ARGS/VAR; standalone relocation (relocate_distributed_llama in pkg/build-standalone.sh) rewrites its baked default var root to <package>/var/distributed-llama (DLLAMA_VAR still overrides). Model weights and tokenizers are NOT bundled and upstream publishes no checksums for them: download a Q40 model and matching tokenizer (for example qwen3_0.6b_q40) into <package>/var/distributed-llama/models/<name>/ or set DLLAMA_MODEL/DLLAMA_TOKENIZER. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. The builder inventories and $ORIGIN-rewrites every ELF and the validator scans all extracted ELFs; upstream's experimental Vulkan GPU build (DLLAMA_VULKAN=1) is not packaged, and upstream supports only 1/2/4... 2^n nodes with Q40 weights + q80 sync.",
+      "allow_avx2": true
     },
     "adsb-feeder-image": {
       "formula": "adsb-feeder-image",
@@ -896,7 +897,7 @@
     "readur": {
       "formula": "readur",
       "repo": "readur/readur",
-      "version": "3.1.6",
+      "version": "3.1.6_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
@@ -980,7 +981,7 @@
     "mythtv": {
       "formula": "mythtv",
       "repo": "MythTV/mythtv",
-      "version": "36.0",
+      "version": "36.0_1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [

@@ -190,6 +190,7 @@ runs:
       shell: bash
       env:
         TAP_DIR: ${{ steps.tap-dir.outputs.path }}
+        BACKEND: ${{ inputs.backend }}
         HOMEBREW_SCCACHE_PATH: ${{ steps.sccache-path.outputs.path }}
         HOMEBREW_DOCKER_REGISTRY_TOKEN: ${{ steps.registry.outputs.token }}
         TESTING_FORMULAE: ${{ inputs.formula }}
@@ -198,6 +199,25 @@ runs:
       run: |
         set -euo pipefail
         cd "${TAP_DIR}"
+        if [[ "${BACKEND}" == "linux" ]]; then
+          allow_avx512="false"
+          if [[ -f "${TAP_DIR}/pkg/packages.json" ]]; then
+            allow_avx512="$(ruby -rjson -e '
+              d = JSON.parse(File.read(ARGV[0]))["packages"] || {}
+              names = ARGV[1].to_s.split(",").map(&:strip).reject(&:empty?)
+              opt_in = !names.empty? && names.all? { |n| (e = d[n]) && (e["allow_avx512"] || e["rocm_coinstall"]) }
+              puts(opt_in ? "true" : "false")
+            ' "${TAP_DIR}/pkg/packages.json" "${TESTING_FORMULAE}")"
+          fi
+          if [[ "${allow_avx512}" != "true" ]]; then
+            export HOMEBREW_OPTFLAGS="-march=x86-64 -mtune=generic"
+            export CFLAGS="-march=x86-64 -mtune=generic"
+            export CXXFLAGS="-march=x86-64 -mtune=generic"
+            export RUSTFLAGS="-C target-cpu=x86-64"
+            export GOAMD64=v1
+            export CGO_CFLAGS="-march=x86-64 -mtune=generic"
+          fi
+        fi
         # Qualify with this tap: an unqualified name that also exists in
         # homebrew/core (hickory-dns) resolves to the core formula under
         # test-bot, silently bottling the wrong recipe (PR #160: the core

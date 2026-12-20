@@ -5,6 +5,7 @@ class Mcaptcha < Formula
   version "0.1.0.20251007083441-gitb215a41"
   sha256 "aacf7b1958191ba89dae882fd8a8400bd3b8e6e99b0fe2a3459728a3bde4b697"
   license "AGPL-3.0-or-later"
+  revision 1
 
   livecheck do
     skip "Tracks upstream master commit"
