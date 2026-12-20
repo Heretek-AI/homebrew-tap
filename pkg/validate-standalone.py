@@ -86,7 +86,8 @@ AVX512_INSN_RE = re.compile(
 )
 CPUID_FUNC_SYMBOL_RE = re.compile(
     r"^(?:aws_lc_|ossl_|curve25519_|edwards25519_|"
-    r"iv_len_12_init_IV|skip_iv_len_12_init_IV|.*_avx512)"
+    r"iv_len_12_init_IV|skip_iv_len_12_init_IV|"
+    r"ChaCha20_16x|poly1305_blocks_vpmadd52(?:_\d+x)?|.*_avx512)"
 )
 OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:$")
 OBJDUMP_INSN_RE = re.compile(r"^\s*[0-9a-fA-F]+:\s+(.*)$")

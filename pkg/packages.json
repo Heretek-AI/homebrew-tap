@@ -413,6 +413,9 @@
         "lib/libssl.so.4",
         "lib/libcrypto.so.4"
       ],
+      "validator_brew_deps": [
+        "libxml2"
+      ],
       "note": "C streaming media server (Ogg/Opus/WebM/MP3) built from the pinned upstream 2.5.0 source tarball (upstream publishes no Linux/macOS binaries; Homebrew core still ships 2.4.4). The self-locating launcher seeds the editable config on first run at <package>/var/icecast/icecast.xml (loopback 127.0.0.1:18034, generated source/relay/admin passwords, mode 600; the pkgshare copy is the pristine password-free sample, and relocation rewrites the baked var/libexec paths). Run ./bin/icecast (foreground; -b daemonizes) and verify with curl http://127.0.0.1:18034/status-json.xsl. Upstream icecast2 refuses to run as root (unless PID 1), so in an LXC/container or root shell create an unprivileged user owning var/icecast + var/log/icecast and launch as that user (e.g. sudo -u icecast ./bin/icecast); the launcher refuses root with this guidance. Public streaming needs an operator bind/port change plus own TLS reverse proxy or port-forward. libigloo.so.0, librhash.so.1, libtheora.so.1, libspeex.so.1, libcrypt.so.2 and the openssl@4 closure libssl.so.4 + libcrypto.so.4 are bundled under lib/ (relocation copies them from the dep kegs); every other DT_NEEDED (libxml2.so.2, libxslt.so.1, libvorbis.so.0, libogg.so.0, libtheora.so.0, libcurl.so.4, libc/libm) must resolve from the host loader path or an operator LD_LIBRARY_PATH pointed at the brewed copies."
     },
     "notifuse": {

@@ -2432,6 +2432,7 @@ class TestPackagesJson(unittest.TestCase):
                 "lib/libcrypto.so.4",
             ],
         )
+        self.assertEqual(entry["validator_brew_deps"], ["libxml2"])
         self.assertNotIn("rocm_version", entry)
         self.assertIn("icecast-2.5.0.tar.gz", formula)
         self.assertEqual(entry["version"], "2.5.0_1")
@@ -10325,6 +10326,36 @@ class TestValidateStandalone(unittest.TestCase):
         )
         self.assertEqual(real_hits, 1)
         self.assertIn("vpmullq", sample)
+
+    def test_objdump_scanner_skips_cpuid_dispatched_openssl_asm_symbols(self):
+        # Statically linked vendored OpenSSL (e.g. mcaptcha's openssl crate)
+        # contains AVX-512 asm routines selected at runtime via OPENSSL_ia32cap
+        # CPUID checks. Some legacy perlasm symbol names (ChaCha20_16x and
+        # poly1305_blocks_vpmadd52*) do not carry the ossl_/_avx512 prefix, so
+        # the scanner must exempt them explicitly without hiding ordinary
+        # functions that unconditionally contain AVX-512 instructions.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        clean_hits, sample = module._scan_objdump_avx512(
+            "0000000000401130 <ChaCha20_16x>:\n"
+            "  401134:\tvbroadcasti32x4 (%r10),%zmm3\n"
+            "0000000000402000 <poly1305_blocks_vpmadd52>:\n"
+            "  402004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
+            "0000000000403000 <poly1305_blocks_vpmadd52_4x>:\n"
+            "  403004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
+            "0000000000404000 <poly1305_blocks_vpmadd52_8x>:\n"
+            "  404004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
+        )
+        self.assertEqual(clean_hits, 0, sample)
+        real_hits, real_sample = module._scan_objdump_avx512(
+            "0000000000405000 <translate>:\n"
+            "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"
+        )
+        self.assertEqual(real_hits, 1)
+        self.assertIn("vbroadcasti32x4", real_sample)
 
     def test_avx512_unmasked_vcompressps_and_vcompresspd_rejected(self):
         if not (CC and READELF and OBJDUMP and ZSTD and TAR):
