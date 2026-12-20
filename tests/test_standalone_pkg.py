@@ -350,10 +350,10 @@ def write_minimal_static_elf(path: Path, interp: str | bytes | None) -> None:
     path.write_bytes(headers + interp_bytes)
 
 
-def pack(prefix: Path, dest: Path) -> Path:
+def pack(prefix: Path, dest: Path, dirs: tuple[str, ...] = ("bin", "lib")) -> Path:
     # Pack via a file (not stdout text) so binary tar bytes survive intact.
     tar_path = dest.with_suffix(".tar")
-    packed = run([TAR, "-C", str(prefix), "-cf", str(tar_path), "bin", "lib"])
+    packed = run([TAR, "-C", str(prefix), "-cf", str(tar_path), *dirs])
     assert packed.returncode == 0, packed.stderr
     zstd = run([ZSTD, "-q", "-T0", "-19", "-o", str(dest), str(tar_path)])
     assert zstd.returncode == 0, zstd.stderr
@@ -10391,6 +10391,158 @@ class TestValidateStandalone(unittest.TestCase):
                     )
                     self.assertNotEqual(objdump_res.returncode, 0, objdump_res.stdout)
                     self.assertIn("AVX-512", objdump_res.stderr)
+
+    def test_vendor_and_dispatched_symlink_alias_classified_by_resolved_target(self):
+        if not (CC and READELF and OBJDUMP and OBJCOPY and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/objcopy/zstd/tar")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            vendor_dir = prefix / "libexec" / "node_modules" / "vendor-tool"
+            vendor_dir.mkdir(parents=True)
+            src = tmp / "vendor_kxor.c"
+            src.write_text(
+                "int main(void) {\n"
+                '  __asm__ volatile("kxorw %k1, %k1, %k1");\n'
+                "  return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            vendor_tool = vendor_dir / "tool"
+            comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-Wl,-rpath,$ORIGIN/../../../lib",
+                    "-o",
+                    str(vendor_tool),
+                    str(src),
+                ]
+            )
+            if comp.returncode != 0:
+                self.skipTest(f"assembler lacks kxorw: {comp.stderr}")
+            stripped = run(
+                [OBJCOPY, "--remove-section=.note.gnu.property", str(vendor_tool)]
+            )
+            self.assertEqual(stripped.returncode, 0, stripped.stderr)
+
+            # Canonical vendor entry passes.
+            rel_canon = tmp / "rel_canon"
+            rel_canon.mkdir()
+            tb_canon = pack(
+                prefix,
+                rel_canon / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                ("bin", "lib", "libexec"),
+            )
+            generate(
+                tb_canon,
+                rel_canon,
+                binaries="libexec/node_modules/vendor-tool/tool",
+            )
+            canon_res = run([sys.executable, str(VALIDATE), "--dir", str(rel_canon)])
+            self.assertEqual(canon_res.returncode, 0, canon_res.stderr)
+
+            # Symlink alias bin/tool -> ../libexec/node_modules/vendor-tool/tool
+            # must also receive the vendor exemption (both alone and alongside canonical).
+            (prefix / "bin" / "tool").symlink_to("../libexec/node_modules/vendor-tool/tool")
+            rel_alias = tmp / "rel_alias"
+            rel_alias.mkdir()
+            tb_alias = pack(
+                prefix,
+                rel_alias / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                ("bin", "lib", "libexec"),
+            )
+            for listed in (
+                "bin/tool",
+                "bin/tool,libexec/node_modules/vendor-tool/tool",
+            ):
+                with self.subTest(binaries=listed):
+                    generate(tb_alias, rel_alias, binaries=listed)
+                    alias_res = run(
+                        [sys.executable, str(VALIDATE), "--dir", str(rel_alias)]
+                    )
+                    self.assertEqual(alias_res.returncode, 0, alias_res.stderr)
+
+            # ISA-note checking must stay enabled for the alias and report the
+            # alias path (bin/tool:) in diagnostics.
+            v3_src = tmp / "vendor_v3.c"
+            v3_src.write_text("int main(void){return 0;}\n", encoding="utf-8")
+            v3_comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-march=x86-64-v3",
+                    "-Wl,-z,x86-64-v3",
+                    "-Wl,-rpath,$ORIGIN/../../../lib",
+                    "-o",
+                    str(vendor_tool),
+                    str(v3_src),
+                ]
+            )
+            if v3_comp.returncode == 0:
+                notes = run([READELF, "-n", "--", str(vendor_tool)])
+                if any(
+                    "x86 ISA needed:" in line and "x86-64-v3" in line
+                    for line in notes.stdout.splitlines()
+                ):
+                    rel_v3 = tmp / "rel_v3"
+                    rel_v3.mkdir()
+                    tb_v3 = pack(
+                        prefix,
+                        rel_v3 / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                        ("bin", "lib", "libexec"),
+                    )
+                    generate(tb_v3, rel_v3, binaries="bin/tool")
+                    v3_res = run(
+                        [sys.executable, str(VALIDATE), "--dir", str(rel_v3)]
+                    )
+                    self.assertNotEqual(v3_res.returncode, 0, v3_res.stdout)
+                    self.assertIn("bin/tool:", v3_res.stderr)
+                    self.assertIn("x86-64-v3", v3_res.stderr)
+
+            # Also confirm CPUID-dispatched lib/libcrypto.so.3 classification
+            # applies when invoked through a symlink alias.
+            avx512_lib_src = tmp / "dispatched.c"
+            avx512_lib_src.write_text(
+                "#include <immintrin.h>\n"
+                "int helper(void) {\n"
+                "  volatile __m512i a = _mm512_setzero_si512();\n"
+                "  return (int)_mm_cvtsi128_si32(_mm512_castsi512_si128(a));\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            crypto = prefix / "lib" / "libcrypto.so.3"
+            lib_comp = run(
+                [
+                    CC,
+                    "-O2",
+                    "-shared",
+                    "-fPIC",
+                    "-mavx512f",
+                    "-Wl,-rpath,$ORIGIN",
+                    "-o",
+                    str(crypto),
+                    str(avx512_lib_src),
+                ]
+            )
+            if lib_comp.returncode == 0:
+                (prefix / "bin" / "crypto-alias").symlink_to("../lib/libcrypto.so.3")
+                rel_disp = tmp / "rel_disp"
+                rel_disp.mkdir()
+                tb_disp = pack(
+                    prefix,
+                    rel_disp / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                    ("bin", "lib"),
+                )
+                generate(tb_disp, rel_disp, binaries="bin/crypto-alias")
+                disp_res = run(
+                    [sys.executable, str(VALIDATE), "--dir", str(rel_disp)]
+                )
+                self.assertEqual(disp_res.returncode, 0, disp_res.stderr)
 
 
 @unittest.skipUnless(

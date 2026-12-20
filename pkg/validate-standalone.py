@@ -660,9 +660,16 @@ def _scan_objdump_avx512(stdout: str) -> tuple[int, str]:
     return hits, first_sample
 
 
-def check_elf_objdump_avx512(path: Path, rel: str, errors: list[str]) -> None:
+def check_elf_objdump_avx512(
+    path: Path,
+    rel: str,
+    errors: list[str],
+    *,
+    resolved_rel: str | None = None,
+) -> None:
     """Fail when objdump -d finds non-CPUID AVX-512 instructions."""
-    if is_go_binary(path) or is_prebuilt_vendor_elf(rel):
+    classify_rel = resolved_rel or rel
+    if is_go_binary(path) or is_prebuilt_vendor_elf(classify_rel):
         return
     if shutil.which("objdump") is None:
         errors.append(f"{rel}: objdump not found on PATH")
@@ -691,15 +698,18 @@ def check_elf_isa(
     errors: list[str],
     allow_avx512: bool,
     allow_avx2: bool = False,
+    *,
+    resolved_rel: str | None = None,
 ) -> None:
     """Verify ELF binary does not require non-portable x86-64 ISA extensions."""
     if allow_avx512:
         return
-    dispatched = is_cpuid_dispatched_lib(rel)
+    classify_rel = resolved_rel or rel
+    dispatched = is_cpuid_dispatched_lib(classify_rel)
     check_elf_notes_isa(path, rel, errors, allow_avx2, check_used=not dispatched)
     if dispatched:
         return
-    check_elf_objdump_avx512(path, rel, errors)
+    check_elf_objdump_avx512(path, rel, errors, resolved_rel=classify_rel)
 
 
 def validate_one_binary(
@@ -719,21 +729,24 @@ def validate_one_binary(
     if not target.exists():
         errors.append(f"manifest binary missing from extracted tarball: {rel}")
         return False
+    base = extract_dir.resolve()
     # Resolve symlinks in-package and inspect their ELF targets (Thread 13).
-    if target.is_symlink():
-        resolved = target.resolve()
-        if extract_dir.resolve() not in resolved.parents:
-            errors.append(f"{rel}: symlink target escapes the extracted package: {resolved}")
-            return False
-        target = resolved
+    resolved = target.resolve()
+    if base not in resolved.parents:
+        errors.append(f"{rel}: symlink target escapes the extracted package: {resolved}")
+        return False
+    target = resolved
     if not is_elf(target):
         # Shell wrappers (e.g. kyojin) are scripts, not ELF; their
         # relocatability does not depend on RPATH.
         return False
+    resolved_rel = target.relative_to(base).as_posix()
     check_elf_rpath(target, rel, errors)
     check_elf_interp(target, rel, errors)
     check_needed(target, rel, extract_dir, errors, host_dirs)
-    check_elf_isa(target, rel, errors, allow_avx512, allow_avx2)
+    check_elf_isa(
+        target, rel, errors, allow_avx512, allow_avx2, resolved_rel=resolved_rel
+    )
     return True
 
 
