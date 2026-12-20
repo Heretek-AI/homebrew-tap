@@ -10357,6 +10357,29 @@ class TestValidateStandalone(unittest.TestCase):
         self.assertEqual(real_hits, 1)
         self.assertIn("vbroadcasti32x4", real_sample)
 
+    def test_objdump_scanner_ignores_undecoded_data_table_bytes(self):
+        # objdump -d also decodes precomputed data tables placed in
+        # executable sections (e.g. aws-lc curve25519 gtable symbols); its
+        # `(bad)` placeholder can carry EVEX-looking mask suffixes. Only
+        # decoded instructions should be scanned.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        clean_hits, sample = module._scan_objdump_avx512(
+            "0000000000584808 <Lcurve25519_x25519base_edwards25519_gtable>:\n"
+            "  584808:\t(bad) {%k7}\n"
+            "  584810:\t(bad) {bad-nf},{%k3}\n"
+        )
+        self.assertEqual(clean_hits, 0, sample)
+        real_hits, real_sample = module._scan_objdump_avx512(
+            "0000000000405000 <translate>:\n"
+            "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"
+        )
+        self.assertEqual(real_hits, 1)
+        self.assertIn("vbroadcasti32x4", real_sample)
+
     def test_avx512_unmasked_vcompressps_and_vcompresspd_rejected(self):
         if not (CC and READELF and OBJDUMP and ZSTD and TAR):
             self.skipTest("needs gcc/readelf/objdump/zstd/tar")

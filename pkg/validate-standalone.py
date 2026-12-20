@@ -654,7 +654,14 @@ def _scan_objdump_avx512(stdout: str) -> tuple[int, str]:
         insn_match = OBJDUMP_INSN_RE.match(line)
         if not insn_match:
             continue
-        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(1))
+        raw_insn = insn_match.group(1)
+        # `objdump -d` also decodes non-code data embedded in executable
+        # sections (e.g. curve25519 precomputed tables in aws-lc); bytes it
+        # cannot decode are printed as `(bad)` and may carry a stray EVEX
+        # mask suffix like `{%k7}`. Those are not executable instructions.
+        if "(bad)" in raw_insn:
+            continue
+        cleaned = OBJDUMP_ANNOTATION_RE.sub("", raw_insn)
         if AVX512_INSN_RE.search(cleaned):
             hits += 1
             first_sample = first_sample or line.strip()
