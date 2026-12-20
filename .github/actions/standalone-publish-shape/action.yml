@@ -80,8 +80,19 @@ runs:
           export RUSTFLAGS="-C target-cpu=x86-64"
           export GOAMD64=v1
           export CGO_CFLAGS="-march=x86-64 -mtune=generic"
-          brew install "heretek-ai/tap/${formula_name}" || \
+          # Plain `brew install` silently falls back to a source build with
+          # build_bottle=false (-march=native / AVX-512) when the formula has
+          # no x86_64_linux bottle, e.g. after a revision bump before
+          # auto-publish commits bottle digests. Select the bottle path only
+          # when a Linux bottle exists; otherwise force a bottle-mode source
+          # build so Homebrew keeps the portable baseline toolchain.
+          has_linux_bottle="$(brew info --json=v2 "heretek-ai/tap/${formula_name}" 2>/dev/null | jq -r '(.formulae[0].bottle.stable.files // {}) | has("x86_64_linux")' 2>/dev/null)" || has_linux_bottle="false"
+          if [ "${has_linux_bottle}" = "true" ]; then
+            brew install --force-bottle "heretek-ai/tap/${formula_name}" || \
+              brew install --build-from-source --build-bottle "heretek-ai/tap/${formula_name}"
+          else
             brew install --build-from-source --build-bottle "heretek-ai/tap/${formula_name}"
+          fi
         else
           brew install "heretek-ai/tap/${formula_name}" || \
             brew install --build-from-source "heretek-ai/tap/${formula_name}"

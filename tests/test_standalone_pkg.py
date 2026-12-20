@@ -11579,6 +11579,52 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("--allow-avx512", workflow)
         self.assertIn("--allow-avx2", workflow)
 
+    def test_composite_checks_linux_bottle_before_source_fallback(self):
+        # Homebrew's plain `brew install` falls back to a native-arch source
+        # build (build_bottle=false) when no x86_64_linux bottle exists, which
+        # emitted AVX-512 instructions on GitHub runners. Non-AVX-512 packages
+        # must probe bottle metadata and force either --force-bottle or a
+        # --build-from-source --build-bottle build, never a bare install.
+        composite = (
+            REPO_ROOT / ".github" / "actions" / "standalone-publish-shape" / "action.yml"
+        ).read_text(encoding="utf-8")
+        match = re.search(
+            r'(?ms)^        if \[ "\$\{allow_avx512\}" != "true" \]; then\n'
+            r"(.*?)^        else\n",
+            composite,
+        )
+        self.assertIsNotNone(match)
+        portable_branch = match.group(1)
+        self.assertIn(
+            'has_linux_bottle="$(brew info --json=v2 "heretek-ai/tap/${formula_name}"',
+            portable_branch,
+        )
+        self.assertIn('has("x86_64_linux")', portable_branch)
+        self.assertIn('|| has_linux_bottle="false"', portable_branch)
+        self.assertIn(
+            'brew install --force-bottle "heretek-ai/tap/${formula_name}"',
+            portable_branch,
+        )
+        self.assertIn('if [ "${has_linux_bottle}" = "true" ]; then', portable_branch)
+        self.assertIn(
+            'brew install --build-from-source --build-bottle "heretek-ai/tap/${formula_name}"',
+            portable_branch,
+        )
+        stripped = portable_branch.replace(
+            'brew install --force-bottle "heretek-ai/tap/${formula_name}"', ""
+        ).replace(
+            'brew install --build-from-source --build-bottle "heretek-ai/tap/${formula_name}"',
+            "",
+        )
+        self.assertNotRegex(
+            stripped,
+            r'brew install\s+"heretek-ai/tap/\$\{formula_name\}"',
+        )
+        self.assertIn(
+            'brew install "heretek-ai/tap/${formula_name}" || \\',
+            composite.split("else\n", 1)[-1],
+        )
+
 
 class TestShadowPublish(unittest.TestCase):
     """D5 Phase 1.1: the PR shadow job runs the publish shape but can
