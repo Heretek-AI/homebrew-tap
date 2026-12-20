@@ -195,8 +195,20 @@ jobs:
               fi
 
               title="chore(${formula}): automated upstream bump"
-              git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json
-              git commit --signoff -m "${title}"
+              if ! git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json; then
+                record_failure "${target}" "${formula}" "git add failed for ${branch}"
+                git reset -q
+                git checkout -- .
+                git checkout main
+                continue
+              fi
+              if ! git commit --signoff -m "${title}"; then
+                record_failure "${target}" "${formula}" "git commit failed for ${branch}"
+                git reset -q
+                git checkout -- .
+                git checkout main
+                continue
+              fi
               if ! git push --force-with-lease origin "${branch}"; then
                 record_failure "${target}" "${formula}" "git push --force-with-lease failed for ${branch}"
                 git checkout main
@@ -258,9 +270,8 @@ jobs:
 
           alert_marker="<!-- autobump-alert -->"
           alert_issue="$(
-            gh issue list --repo "${GH_REPO}" --state open --limit 100 \
-              --json number,body \
-              --jq 'map(select(.body | contains("<!-- autobump-alert -->")))[0].number // empty' || true
+            gh api --paginate "repos/${GH_REPO}/issues?state=open&per_page=100" \
+              --jq 'map(select(.pull_request == null and ((.body // "") | contains("<!-- autobump-alert -->")))) | .[0].number // empty' || true
           )"
 
           if (( ${#failed_formulae[@]} > 0 )); then
@@ -310,7 +321,7 @@ jobs:
                 --body "${alert_body}"
             fi
             exit 1
-          elif [[ "${TARGET}" == "all" && -n "${alert_issue}" ]]; then
+          elif [[ "${TARGET}" == "all" && "${MAX_PRS}" == "0" && -n "${alert_issue}" ]]; then
             gh issue close "${alert_issue}" \
               --repo "${GH_REPO}" \
               --comment "All automated formula bumps succeeded in run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}; closing tracking alert."

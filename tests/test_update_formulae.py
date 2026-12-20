@@ -1007,6 +1007,9 @@ end
         self.assertIn("--errors-json", workflow)
         self.assertIn("git commit --signoff", workflow)
         self.assertIn('git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json', workflow)
+        self.assertIn("git reset -q", workflow)
+        self.assertIn("gh api --paginate", workflow)
+        self.assertIn('MAX_PRS}" == "0"', workflow)
         self.assertIn("<!-- autobump-alert -->", workflow)
         self.assertIn("autobump-failed", workflow)
         self.assertIn("gh issue close", workflow)
@@ -3370,6 +3373,82 @@ end
             ):
                 with self.assertRaises(ValueError):
                     update_formulae.main()
+
+    def test_checksum_only_change_preserves_revision(self):
+        formula_with_rev = """class Colibri < Formula
+  url "https://github.com/JustVugg/colibri/releases/download/v2.2.0/colibri-v2.2.0-linux-x86_64.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000001"
+  revision 1
+end
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "colibri.rb", formula_with_rev)
+            with patch(
+                "update_formulae.get_latest_release",
+                return_value={
+                    "tag_name": "v2.2.0",
+                    "assets": [
+                        {
+                            "name": "colibri-v2.2.0-linux-x86_64.tar.gz",
+                            "digest": "sha256:" + "a" * 64,
+                        }
+                    ],
+                },
+            ):
+                changed = update_formulae.update_multi_asset_release_formula(
+                    str(formula_file), "JustVugg/colibri", dry_run=False
+                )
+            self.assertTrue(changed)
+            updated = formula_file.read_text(encoding="utf-8")
+            self.assertIn("revision 1", updated)
+            self.assertIn(f'sha256 "{"a" * 64}"', updated)
+
+    def test_partial_asset_download_failure_fails_closed(self):
+        stump_formula = """class Stump < Formula
+  url "https://github.com/stumpapp/stump/releases/download/v0.1.16/linux-build-results.zip"
+  sha256 "1111111111111111111111111111111111111111111111111111111111111111"
+  on_macos do
+    url "https://github.com/stumpapp/stump/releases/download/v0.1.16/macos-arm-build-results.zip"
+    sha256 "2222222222222222222222222222222222222222222222222222222222222222"
+  end
+end
+"""
+        errors = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            formula_file = self._write_formula(tmpdir, "stump.rb", stump_formula)
+            with (
+                patch(
+                    "update_formulae.get_latest_release",
+                    return_value={
+                        "tag_name": "v0.1.17",
+                        "prerelease": False,
+                        "assets": [
+                            {
+                                "name": "linux-build-results.zip",
+                                "digest": "sha256:" + "a" * 64,
+                            },
+                            {
+                                "name": "macos-arm-build-results.zip",
+                                "browser_download_url": "https://example.com/mac.zip",
+                            },
+                        ],
+                    },
+                ),
+                patch(
+                    "update_formulae.download_and_compute_sha256",
+                    side_effect=RuntimeError("download failed"),
+                ),
+            ):
+                changed = update_formulae.update_upstream_release_formula(
+                    str(formula_file),
+                    "stumpapp/stump",
+                    dry_run=False,
+                    errors=errors,
+                )
+            self.assertFalse(changed)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("macos-arm-build-results.zip", errors[0])
+            self.assertEqual(formula_file.read_text(encoding="utf-8"), stump_formula)
 
 
 if __name__ == "__main__":

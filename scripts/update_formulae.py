@@ -600,6 +600,20 @@ def _strip_stale_revision(content: str) -> str:
     return _REVISION_LINE_RE.sub("", content)
 
 
+def _strip_stale_revision_if_advanced(before: str, after: str) -> str:
+    """Strip ``revision N`` only when an upstream URL or version changed."""
+    before_urls = re.findall(r'^\s*url\s+"([^"]+)"', before, re.MULTILINE)
+    after_urls = re.findall(r'^\s*url\s+"([^"]+)"', after, re.MULTILINE)
+    before_ver = re.search(r'^\s*version\s+"([^"]+)"', before, re.MULTILINE)
+    after_ver = re.search(r'^\s*version\s+"([^"]+)"', after, re.MULTILINE)
+    if before_urls != after_urls or (
+        (before_ver.group(1) if before_ver else None)
+        != (after_ver.group(1) if after_ver else None)
+    ):
+        return _strip_stale_revision(after)
+    return after
+
+
 def _livecheck_block_end(lines: list[str], start: int) -> int:
     """Return the index after the ``livecheck do ... end`` block starting at *start*."""
     depth = 1
@@ -759,7 +773,7 @@ def update_builder_formula_content(
         print(f"[*] No changes needed for {formula_path}")
         return False
 
-    updated_content = _strip_stale_revision(updated_content)
+    updated_content = _strip_stale_revision_if_advanced(content, updated_content)
 
     if dry_run:
         print(f"[DRY-RUN] Formula {formula_path} has updates for {release_tag}")
@@ -788,6 +802,7 @@ def _replace_release_assets_for_repo(
     repo: str,
     tag_name: str,
     asset_shas: Dict[str, str],
+    unreplaced: Optional[list] = None,
 ) -> Tuple[str, int]:
     """Update all releases/download/<tag>/<asset> + sha256 pairs for *repo*."""
     matched_count = 0
@@ -812,6 +827,8 @@ def _replace_release_assets_for_repo(
         else:
             role = generic_asset_role(old_filename)
             if role not in role_map:
+                if unreplaced is not None:
+                    unreplaced.append(old_filename)
                 return match.group(0)
             new_name, new_sha = role_map[role]
         matched_count += 1
@@ -842,6 +859,23 @@ def _replace_release_assets_for_repo(
     return updated, matched_count
 
 
+def _has_failed_referenced_asset(
+    unreplaced: list[str], failed_assets: set[str], role_function=generic_asset_role
+) -> list[str]:
+    """Return unreplaced filenames whose download failed in *failed_assets*."""
+    if not unreplaced or not failed_assets:
+        return []
+    failed_roles = {
+        role for name in failed_assets if (role := role_function(name))
+    }
+    hits = []
+    for filename in unreplaced:
+        role = role_function(filename)
+        if filename in failed_assets or (role and role in failed_roles):
+            hits.append(filename)
+    return hits
+
+
 def update_multi_asset_release_formula(
     formula_path: str,
     repo: str,
@@ -864,16 +898,23 @@ def update_multi_asset_release_formula(
         _record_error(errors, msg)
         return False
 
-    asset_shas = _release_asset_shas(rel, token)
+    failed_assets: set[str] = set()
+    asset_shas = _release_asset_shas(rel, token, failed_assets=failed_assets)
     with open(formula_path, "r", encoding="utf-8") as f:
         content = f.read()
 
+    unreplaced: list[str] = []
     updated, matched = _replace_release_assets_for_repo(
-        content, repo, tag_name, asset_shas
+        content, repo, tag_name, asset_shas, unreplaced=unreplaced
     )
-    if matched == 0:
-        msg = f"No matching multi-asset URLs for {formula_path}; left unchanged"
-        print(f"[*] {msg}")
+    if matched == 0 or unreplaced:
+        failed_hits = _has_failed_referenced_asset(unreplaced, failed_assets)
+        missing = failed_hits or unreplaced
+        msg = (
+            f"Unreplaced multi-asset release URL(s) for {formula_path} at {tag_name}: "
+            f"{', '.join(missing) if missing else 'no matching assets'}"
+        )
+        print(f"[-] {msg}")
         _record_error(errors, msg)
         return False
 
@@ -881,7 +922,7 @@ def update_multi_asset_release_formula(
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
         return False
 
-    updated = _strip_stale_revision(updated)
+    updated = _strip_stale_revision_if_advanced(content, updated)
 
     if dry_run:
         print(
@@ -1357,20 +1398,27 @@ def update_upstream_release_formula(
     # (e.g. basalt paired asset, or airconnect/libosmos/owntone/rtorrent/stump).
     if has_release_assets:
         if rel.get("assets"):
-            asset_shas = _release_asset_shas(rel, token)
+            failed_assets: set[str] = set()
+            asset_shas = _release_asset_shas(rel, token, failed_assets=failed_assets)
+            unreplaced_assets: list[str] = []
             content, asset_matched = _replace_release_assets_for_repo(
-                content, repo, tag_name, asset_shas
+                content, repo, tag_name, asset_shas, unreplaced=unreplaced_assets
             )
-            if asset_matched > 0:
-                handled = True
-            elif not has_tag_archive:
+            failed_hits = _has_failed_referenced_asset(
+                unreplaced_assets, failed_assets
+            )
+            if failed_hits or (not has_tag_archive and (asset_matched == 0 or unreplaced_assets)):
+                missing = failed_hits or unreplaced_assets
                 msg = (
-                    f"Failed to update {formula_path}: no matching release asset "
-                    f"for {repo} at {tag_name}"
+                    f"Failed to update {formula_path}: unreplaced release asset(s) "
+                    f"for {repo} at {tag_name}: "
+                    f"{', '.join(missing) if missing else 'no matching assets'}"
                 )
                 print(f"[-] {msg}")
                 _record_error(errors, msg)
                 return False
+            if asset_matched > 0:
+                handled = True
         elif not has_tag_archive:
             msg = (
                 f"Failed to update {formula_path}: release {tag_name} for {repo} "
@@ -1497,7 +1545,7 @@ def update_upstream_release_formula(
         content = synced_content
 
     if content != original_content:
-        content = _strip_stale_revision(content)
+        content = _strip_stale_revision_if_advanced(original_content, content)
         if dry_run:
             print(
                 f"[DRY-RUN] Upstream release formula {formula_path} has updates -> tag: {tag_name}, sha256: {sha256_digest}"
@@ -2335,7 +2383,7 @@ def update_upstream_commit_formula(
     )
 
     if content != original_content:
-        content = _strip_stale_revision(content)
+        content = _strip_stale_revision_if_advanced(original_content, content)
         if dry_run:
             print(
                 f"[DRY-RUN] Upstream commit formula {formula_path} has updates -> commit: {commit_sha[:7]} ({commit_date}), sha256: {sha256_digest}"
@@ -2439,7 +2487,7 @@ def update_rolling_release_formula(
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
         return False
 
-    updated_content = _strip_stale_revision(updated_content)
+    updated_content = _strip_stale_revision_if_advanced(content, updated_content)
 
     if dry_run:
         print(f"[DRY-RUN] Rolling release formula {formula_path} -> tag: {tag_name}")
@@ -2484,7 +2532,7 @@ def _resolve_builder_release(cfg, formula_path, token, tag, errors=None):
     return None, None
 
 
-def _release_asset_shas(release, token):
+def _release_asset_shas(release, token, failed_assets=None):
     asset_shas = {}
     for asset in release.get("assets", []):
         name = asset.get("name")
@@ -2501,6 +2549,8 @@ def _release_asset_shas(release, token):
             asset_shas[name] = download_and_compute_sha256(download_url, token)
         except Exception as ex:
             print(f"[-] Error downloading {name}: {ex}")
+            if failed_assets is not None:
+                failed_assets.add(name)
     return asset_shas
 
 
