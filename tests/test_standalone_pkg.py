@@ -10424,6 +10424,7 @@ class TestValidateStandalone(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        table_ranges = [(0x584808, 0x584808 + 0xBD00)]
         for label in (
             "Lcurve25519_x25519base_edwards25519_gtable",
             "curve25519_x25519base_edwards25519_gtable",
@@ -10433,9 +10434,18 @@ class TestValidateStandalone(unittest.TestCase):
                     f"0000000000584808 <{label}>:\n"
                     "  584808:\t(bad) {%k7}\n"
                     "  584810:\t(bad) {bad-nf},{%k3}\n"
-                    "  584820:\tvpackssdw 0x7482c8d0(%r25),%zmm1,%zmm31{%k4}\n"
+                    "  584820:\tvpackssdw 0x7482c8d0(%r25),%zmm1,%zmm31{%k4}\n",
+                    table_ranges,
                 )
                 self.assertEqual(clean_hits, 0, sample)
+                # Unnamed code beyond the bounded table extent is scanned.
+                tail_hits, tail_sample = module._scan_objdump_avx512(
+                    f"0000000000584808 <{label}>:\n"
+                    "  59050c:\tvpackssdw 0x7482c8d0(%r25),%zmm1,%zmm31{%k4}\n",
+                    table_ranges,
+                )
+                self.assertEqual(tail_hits, 1)
+                self.assertIn("59050c", tail_sample)
         annotated_hits, annotated_sample = module._scan_objdump_avx512(
             "0000000000405000 <translate>:\n"
             '  405004:\tvmovdqu64 "table(bad)"(%rip), %zmm0 # 404000 <table(bad)>\n'
