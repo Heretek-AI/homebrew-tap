@@ -5,9 +5,9 @@ class MinecraftServer < Formula
   # (https://piston-meta.mojang.com/v1/packages/67885e848c37bd8162a7589cbe2891d556483556/26.4.json):
   # downloads.server.url, sha1 61082a6d523bb729ae1e775a0c3c74bdee576c27,
   # size 64185881. The sha256 below was computed from that downloaded jar.
-  url "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar"
-  version "26.4"
-  sha256 "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d"
+  url "https://piston-data.mojang.com/v1/objects/20079a472e74225dc17f924ae69eb7710b372f58/server.jar"
+  version "26.4.1"
+  sha256 "ca9ff6a1b27e603d4abb3660eb00884019675471f8cfe99a4f4659d2c79ffa96"
   # Minecraft: Java Edition is proprietary Mojang software distributed
   # under the Minecraft EULA (https://aka.ms/MinecraftEULA), not an open
   # source licence; there is no SPDX identifier to pin, so the formula
