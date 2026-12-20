@@ -48,10 +48,72 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 "https://codeload.github.com/Heretek-AI/homebrew-tap/tar.gz/${TARGET_SHA}" \
             | tar -xz --strip-components=1 -C target || fail_fetch "failed to fetch target snapshot"
 
-      - name: Run formula test in disposable Homebrew container
+      - name: Classify formula and standalone target
+        id: classify
         env:
           FORMULA: ${{ inputs.formula }}
           FORMULA_PATH: ${{ inputs.formula_path }}
+        run: |
+          set -uo pipefail
+          mkdir -p "artifacts/${FORMULA}"
+          RESULT="artifacts/${FORMULA}/result-${FORMULA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+          fail_classify() {
+            jq -n --arg formula "${FORMULA}" --arg formula_path "${FORMULA_PATH}" --arg status failed --argjson exit_code 1 --argjson duration_seconds 0 \
+              '{formula:$formula,formula_path:$formula_path,status:$status,exit_code:$exit_code,duration_seconds:$duration_seconds}' >"${RESULT}" || true
+            echo "::error::$1"
+            exit 1
+          }
+
+          [ -f target/pkg/packages.json ] || fail_classify "target/pkg/packages.json not found"
+
+          PKG_NAME="$(jq -r --arg f "${FORMULA}" '[.packages | to_entries[] | select((.value.formula // .key) == $f) | .key] | .[0] // empty' target/pkg/packages.json)"
+          REGISTERED=false
+          PKG_VERSION=""
+          RELEASE_TAG=""
+          ROCM_COINSTALL=false
+          if [ -n "${PKG_NAME}" ]; then
+            REGISTERED=true
+            ROCM_COINSTALL="$(jq -r --arg pkg "${PKG_NAME}" '.packages[$pkg].rocm_coinstall // false' target/pkg/packages.json)"
+            if command -v python3 >/dev/null 2>&1 && [ -f target/scripts/plan_standalone_builds.py ]; then
+              PKG_VERSION="$(cd target && python3 -c 'import json, sys; sys.path.insert(0, "scripts"); import plan_standalone_builds as psb; reg = json.load(open("pkg/packages.json"))["packages"]; print(psb.resolve_version(sys.argv[1], reg))' "${PKG_NAME}")" || fail_classify "failed to resolve version for ${PKG_NAME}"
+            else
+              PKG_VERSION="$(jq -r --arg pkg "${PKG_NAME}" '.packages[$pkg].version // empty' target/pkg/packages.json)"
+            fi
+            [ -n "${PKG_VERSION}" ] || fail_classify "resolved empty version for ${PKG_NAME}"
+            RELEASE_TAG="${PKG_NAME}-${PKG_VERSION}"
+          fi
+
+          IS_ROCM=false
+          if [ "${ROCM_COINSTALL}" = "true" ]; then
+            IS_ROCM=true
+          elif command -v python3 >/dev/null 2>&1 && [ -f target/scripts/classify_changed_formulae.py ]; then
+            rocm_csv="$(cd target && python3 scripts/classify_changed_formulae.py --runner hosted-rocm --formulae "${FORMULA}" --format csv)" || fail_classify "failed to classify ${FORMULA}"
+            if [[ ",${rocm_csv}," == *",${FORMULA},"* ]]; then
+              IS_ROCM=true
+            fi
+          elif grep -qE 'heretek-ai/tap/rocm-runtime|HOMEBREW_ROCM_PATH|hipcc|CMAKE_HIP_ARCHITECTURES|GGML_HIP=ON|ROCM_PATH' "target/${FORMULA_PATH}"; then
+            IS_ROCM=true
+          fi
+
+          {
+            echo "registered=${REGISTERED}"
+            echo "package=${PKG_NAME}"
+            echo "version=${PKG_VERSION}"
+            echo "release_tag=${RELEASE_TAG}"
+            echo "is_rocm=${IS_ROCM}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "[lab] classify formula=${FORMULA} registered=${REGISTERED} package=${PKG_NAME:-none} version=${PKG_VERSION:-none} is_rocm=${IS_ROCM}"
+
+      - name: Run standalone and formula checks in disposable containers
+        env:
+          FORMULA: ${{ inputs.formula }}
+          FORMULA_PATH: ${{ inputs.formula_path }}
+          REGISTERED: ${{ steps.classify.outputs.registered }}
+          PACKAGE: ${{ steps.classify.outputs.package }}
+          VERSION: ${{ steps.classify.outputs.version }}
+          RELEASE_TAG: ${{ steps.classify.outputs.release_tag }}
+          IS_ROCM: ${{ steps.classify.outputs.is_rocm }}
+          DEBIAN_IMAGE: debian:13-slim
           BREW_IMAGE: ghcr.io/homebrew/brew@sha256:391ef9247c62e4b7704bdff95953e2065604ca984e2ad7c451c265eee0ba8f7a
         run: |
           set -uo pipefail
@@ -59,36 +121,80 @@ jobs:
           LOG="artifacts/${FORMULA}/log-${FORMULA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
           RESULT="artifacts/${FORMULA}/result-${FORMULA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
           START="$(date +%s)"
+          FINAL_STATUS=failed
+          REASON=""
           cleanup() {
             local rc=$?
             local duration=$(( $(date +%s) - START ))
-            local status=failed
-            [ "${rc}" -eq 0 ] && status=passed
-            jq -n --arg formula "${FORMULA}" --arg formula_path "${FORMULA_PATH}" \
-              --arg status "${status}" --argjson exit_code "${rc}" --argjson duration_seconds "${duration}" \
-              '{formula:$formula,formula_path:$formula_path,status:$status,exit_code:$exit_code,duration_seconds:$duration_seconds}' \
+            if [ "${rc}" -ne 0 ]; then
+              FINAL_STATUS=failed
+            fi
+            jq -n \
+              --arg formula "${FORMULA}" \
+              --arg formula_path "${FORMULA_PATH}" \
+              --arg status "${FINAL_STATUS}" \
+              --arg reason "${REASON}" \
+              --argjson is_rocm "${IS_ROCM}" \
+              --argjson standalone_tested "${REGISTERED}" \
+              --argjson exit_code "${rc}" \
+              --argjson duration_seconds "${duration}" \
+              '{formula:$formula,formula_path:$formula_path,status:$status,reason:(if $reason == "" then null else $reason end),is_rocm:$is_rocm,standalone_tested:$standalone_tested,exit_code:$exit_code,duration_seconds:$duration_seconds}' \
               >"${RESULT}" || true
             exit "${rc}"
           }
           trap cleanup EXIT
 
-          echo "[lab] formula=${FORMULA} path=${FORMULA_PATH}"
+          echo "[lab] formula=${FORMULA} path=${FORMULA_PATH} registered=${REGISTERED} is_rocm=${IS_ROCM}" | tee -a "${LOG}"
           if ! docker info >/dev/null 2>&1; then
             echo "::error::Docker is not available on the lab runner" | tee -a "${LOG}"
             exit 1
           fi
 
+          if [ "${REGISTERED}" = "true" ]; then
+            echo "[lab] running standalone test in ${DEBIAN_IMAGE} for ${PACKAGE} ${VERSION} (${RELEASE_TAG})" | tee -a "${LOG}"
+            set +e
+            docker run --rm --memory=4g --memory-swap=4g --cpus=2 --pids-limit=4096 \
+              --workdir /work \
+              -v "${PWD}/target:/work:ro" \
+              -e "PACKAGE=${PACKAGE}" \
+              -e "VERSION=${VERSION}" \
+              -e "RELEASE_TAG=${RELEASE_TAG}" \
+              -e "WORK_DIR=/work" \
+              "${DEBIAN_IMAGE}" \
+              bash /work/scripts/lab_standalone_test.sh 2>&1 | tee -a "${LOG}"
+            standalone_rc=${PIPESTATUS[0]}
+            set -e
+            if [ "${standalone_rc}" -ne 0 ]; then
+              echo "::error::Standalone Debian 13 test failed for ${PACKAGE} ${VERSION} (exit ${standalone_rc})" | tee -a "${LOG}"
+              exit "${standalone_rc}"
+            fi
+          else
+            echo "[lab] ${FORMULA} is not registered in pkg/packages.json; skipping standalone Debian 13 test" | tee -a "${LOG}"
+          fi
+
+          echo "[lab] running Homebrew formula test in ${BREW_IMAGE} (is_rocm=${IS_ROCM})" | tee -a "${LOG}"
           set +e
           docker run --rm --memory=4g --memory-swap=4g --cpus=2 --pids-limit=4096 \
             --workdir /work \
             -v "${PWD}/target:/work:ro" \
-            -e "FORMULA=${FORMULA}" -e "FORMULA_PATH=${FORMULA_PATH}" \
+            -e "FORMULA=${FORMULA}" \
+            -e "FORMULA_PATH=${FORMULA_PATH}" \
+            -e "IS_ROCM=${IS_ROCM}" \
             "${BREW_IMAGE}" \
             bash /work/scripts/lab_formula_test.sh 2>&1 | tee -a "${LOG}"
-          rc=${PIPESTATUS[0]}
+          brew_rc=${PIPESTATUS[0]}
           set -e
-          if [ "${rc}" -ne 0 ]; then
-            exit "${rc}"
+          if [ "${brew_rc}" -ne 0 ]; then
+            echo "::error::Homebrew formula test failed for ${FORMULA} (exit ${brew_rc})" | tee -a "${LOG}"
+            exit "${brew_rc}"
+          fi
+
+          if [ "${IS_ROCM}" = "true" ]; then
+            FINAL_STATUS=skipped
+            REASON="no ROCm GPU on lab VM 140"
+            echo "[lab] ${FORMULA}: skipped (no ROCm GPU on lab VM 140) after passing style, audit, and standalone checks" | tee -a "${LOG}"
+          else
+            FINAL_STATUS=passed
           fi
 
       - name: Upload lab artifacts
