@@ -2761,7 +2761,7 @@ def _write_json_file(raw_path: str, payload: object) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
-    fd = os.open(safe_path, flags, 0o644)
+    fd = os.open(safe_path, flags, 0o600)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
