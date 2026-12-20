@@ -1,8 +1,8 @@
 class StremioService < Formula
   desc "Stremio streaming server (server.js/EngineFS) for Stremio clients"
   homepage "https://github.com/Stremio/server-docker"
-  url "https://dl.strem.io/server/v4.23.0/desktop/server.js"
-  sha256 "0a69dfdac6e08845bac3c33fe89c25f14c8c299d8f2bb2744576495a60dc43e8"
+  url "https://dl.strem.io/server/v4.24.0/desktop/server.js"
+  sha256 "431c914f621ce945dfd5384232cb85705f27e53e7ad931c2e18a967dfcdae52b"
   license "GPL-2.0-only"
 
   livecheck do
