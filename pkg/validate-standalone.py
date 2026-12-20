@@ -82,13 +82,15 @@ AVX512_INSN_RE = re.compile(
     r"\b(?:zmm\d+|"
     r"k(?:mov|and|andn|or|xor|xnor|not|add|shiftl|shiftr|test|ortest)[bwdq]|"
     r"vpternlog[dq]|vpermi2[bwdq]|vpmovm2[bwdq]|vpmov[bwdq]2m|"
-    r"vcompress[ps]|vpcompress[bwdq]|vpexpand[bwdq]|vpmullq)\b|\{%?k[0-7]\}"
+    r"vcompress(?:ps|pd)|vpcompress[bwdq]|vpexpand[bwdq]|vpmullq)\b|\{%?k[0-7]\}"
 )
 CPUID_FUNC_SYMBOL_RE = re.compile(
     r"^(?:aws_lc_|ossl_|curve25519_|edwards25519_|"
     r"iv_len_12_init_IV|skip_iv_len_12_init_IV|.*_avx512)"
 )
 OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:$")
+OBJDUMP_INSN_RE = re.compile(r"^\s*[0-9a-fA-F]+:\s+(.*)$")
+OBJDUMP_ANNOTATION_RE = re.compile(r"<[^>]*>|#.*")
 # NOTE: keep functions small and linear. Extracting helpers instead of
 # raising the complexity ceiling is what keeps the S3776 cognitive-complexity
 # metric at or below the configured threshold of 15.
@@ -637,6 +639,27 @@ def check_elf_notes_isa(
             errors.append(f"{rel}: ELF requires x86-64-v3 ISA ({line.strip()})")
 
 
+def _scan_objdump_avx512(stdout: str) -> tuple[int, str]:
+    hits = 0
+    first_sample = ""
+    cur_func = ""
+    for line in stdout.splitlines():
+        func_match = OBJDUMP_FUNC_RE.match(line)
+        if func_match:
+            cur_func = func_match.group(1)
+            continue
+        if cur_func and CPUID_FUNC_SYMBOL_RE.match(cur_func):
+            continue
+        insn_match = OBJDUMP_INSN_RE.match(line)
+        if not insn_match:
+            continue
+        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(1))
+        if AVX512_INSN_RE.search(cleaned):
+            hits += 1
+            first_sample = first_sample or line.strip()
+    return hits, first_sample
+
+
 def check_elf_objdump_avx512(path: Path, rel: str, errors: list[str]) -> None:
     """Fail when objdump -d finds non-CPUID AVX-512 instructions."""
     if is_go_binary(path) or is_prebuilt_vendor_elf(rel):
@@ -654,20 +677,7 @@ def check_elf_objdump_avx512(path: Path, rel: str, errors: list[str]) -> None:
     if result.returncode != 0:
         errors.append(f"{rel}: objdump -d failed (exit {result.returncode})")
         return
-    hits = 0
-    first_sample = ""
-    cur_func = ""
-    for line in result.stdout.splitlines():
-        func_match = OBJDUMP_FUNC_RE.match(line)
-        if func_match:
-            cur_func = func_match.group(1)
-            continue
-        if cur_func and CPUID_FUNC_SYMBOL_RE.match(cur_func):
-            continue
-        if AVX512_INSN_RE.search(line):
-            hits += 1
-            if not first_sample:
-                first_sample = line.strip()
+    hits, first_sample = _scan_objdump_avx512(result.stdout)
     if hits:
         errors.append(
             f"{rel}: ELF contains non-portable AVX-512 instruction(s) "

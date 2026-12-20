@@ -10265,6 +10265,133 @@ class TestValidateStandalone(unittest.TestCase):
             )
             self.assertEqual(dispatched_errors, [])
 
+    def test_baseline_symbol_named_vpmullq_and_kxorw_not_flagged(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        import importlib.util
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            prefix = tmp / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "lib").mkdir(parents=True)
+            src = tmp / "sym_names.c"
+            src.write_text(
+                "__attribute__((noinline)) int vpmullq(void) { return 42; }\n"
+                "__attribute__((noinline)) int kxorw(void) { return 1; }\n"
+                "int main(void) { return (vpmullq() + kxorw()) == 43 ? 0 : 1; }\n",
+                encoding="utf-8",
+            )
+            demo = prefix / "bin" / "heretek-demo"
+            comp = run(
+                [
+                    CC,
+                    "-O0",
+                    "-march=x86-64",
+                    "-mtune=generic",
+                    "-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",
+                    str(demo),
+                    str(src),
+                ]
+            )
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            strip_host_crt_v3_note(demo)
+            disasm = run([OBJDUMP, "-d", "--no-show-raw-insn", "--", str(demo)])
+            self.assertEqual(disasm.returncode, 0, disasm.stderr)
+            self.assertIn("<vpmullq>", disasm.stdout)
+            self.assertIn("<kxorw>", disasm.stdout)
+            release = tmp / "release"
+            release.mkdir()
+            tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+            generate(tarball, release)
+            result = run([sys.executable, str(VALIDATE), "--dir", str(release)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        # Also verify comment (# ...) and symbol (<...>) annotations are ignored
+        # while actual instructions on the same disassembly lines are still caught.
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        clean_hits, _ = module._scan_objdump_avx512(
+            "0000000000401116 <vpmullq>:\n"
+            "  401125:\tcall   401116 <vpmullq>\n"
+            "  40112a:\tlea    0x2ec0(%rip),%rax # 404000 <kmovw>\n"
+        )
+        self.assertEqual(clean_hits, 0)
+        real_hits, sample = module._scan_objdump_avx512(
+            "0000000000401130 <main>:\n"
+            "  401134:\tvpmullq %ymm0,%ymm1,%ymm2 # real insn\n"
+        )
+        self.assertEqual(real_hits, 1)
+        self.assertIn("vpmullq", sample)
+
+    def test_avx512_unmasked_vcompressps_and_vcompresspd_rejected(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        for label, asm in (
+            ("vcompressps", "vcompressps %ymm0, %ymm1"),
+            ("vcompresspd", "vcompresspd %xmm0, %xmm1"),
+        ):
+            with self.subTest(insn=label), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                (prefix / "lib").mkdir(parents=True)
+                src = tmp / "vcompress.c"
+                src.write_text(
+                    "int main(void) {\n"
+                    f'  __asm__ volatile("{asm}");\n'
+                    "  return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                demo = prefix / "bin" / "heretek-demo"
+                comp = run(
+                    [
+                        CC,
+                        "-O2",
+                        "-march=x86-64",
+                        "-mtune=generic",
+                        "-Wl,-rpath,$ORIGIN/../lib",
+                        "-o",
+                        str(demo),
+                        str(src),
+                    ]
+                )
+                if comp.returncode != 0:
+                    self.skipTest(f"assembler lacks {label}: {comp.stderr}")
+                # Primary gate (with ISA note intact) must reject.
+                release_noted = tmp / "release_noted"
+                release_noted.mkdir()
+                tarball_noted = pack(
+                    prefix, release_noted / "heretek-demo-1.0.0-linux-x86_64.tar.zst"
+                )
+                generate(tarball_noted, release_noted)
+                noted_res = run(
+                    [sys.executable, str(VALIDATE), "--dir", str(release_noted)]
+                )
+                self.assertNotEqual(noted_res.returncode, 0, noted_res.stdout)
+                # Also strip .note.gnu.property to verify objdump fallback catches
+                # unmasked vcompressps/vcompresspd without relying on ISA notes.
+                if OBJCOPY:
+                    stripped = run(
+                        [OBJCOPY, "--remove-section=.note.gnu.property", str(demo)]
+                    )
+                    self.assertEqual(stripped.returncode, 0, stripped.stderr)
+                    release_stripped = tmp / "release_stripped"
+                    release_stripped.mkdir()
+                    tarball_stripped = pack(
+                        prefix,
+                        release_stripped / "heretek-demo-1.0.0-linux-x86_64.tar.zst",
+                    )
+                    generate(tarball_stripped, release_stripped)
+                    objdump_res = run(
+                        [sys.executable, str(VALIDATE), "--dir", str(release_stripped)]
+                    )
+                    self.assertNotEqual(objdump_res.returncode, 0, objdump_res.stdout)
+                    self.assertIn("AVX-512", objdump_res.stderr)
+
 
 @unittest.skipUnless(
     CC and PATCHELF and READELF and ZSTD and TAR, "needs gcc/patchelf/readelf/zstd/tar"
