@@ -10350,6 +10350,16 @@ class TestValidateStandalone(unittest.TestCase):
             "  404004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
         )
         self.assertEqual(clean_hits, 0, sample)
+        for shared_prefix in (
+            "ChaCha20_16x_fallback",
+            "poly1305_blocks_vpmadd52_foo",
+        ):
+            with self.subTest(symbol=shared_prefix):
+                hits, _ = module._scan_objdump_avx512(
+                    f"0000000000405000 <{shared_prefix}>:\n"
+                    "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"
+                )
+                self.assertEqual(hits, 1)
         real_hits, real_sample = module._scan_objdump_avx512(
             "0000000000405000 <translate>:\n"
             "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"
@@ -10373,6 +10383,12 @@ class TestValidateStandalone(unittest.TestCase):
             "  584810:\t(bad) {bad-nf},{%k3}\n"
         )
         self.assertEqual(clean_hits, 0, sample)
+        annotated_hits, annotated_sample = module._scan_objdump_avx512(
+            "0000000000405000 <translate>:\n"
+            '  405004:\tvmovdqu64 "table(bad)"(%rip), %zmm0 # 404000 <table(bad)>\n'
+        )
+        self.assertEqual(annotated_hits, 1)
+        self.assertIn("vmovdqu64", annotated_sample)
         real_hits, real_sample = module._scan_objdump_avx512(
             "0000000000405000 <translate>:\n"
             "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"

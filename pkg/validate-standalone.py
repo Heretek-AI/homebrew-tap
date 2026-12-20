@@ -86,8 +86,8 @@ AVX512_INSN_RE = re.compile(
 )
 CPUID_FUNC_SYMBOL_RE = re.compile(
     r"^(?:aws_lc_|ossl_|curve25519_|edwards25519_|"
-    r"iv_len_12_init_IV|skip_iv_len_12_init_IV|"
-    r"ChaCha20_16x|poly1305_blocks_vpmadd52(?:_\d+x)?|.*_avx512)"
+    r"iv_len_12_init_IV$|skip_iv_len_12_init_IV$|"
+    r"ChaCha20_16x$|poly1305_blocks_vpmadd52(?:_\d+x)?$|.*_avx512$)"
 )
 OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:$")
 OBJDUMP_INSN_RE = re.compile(r"^\s*[0-9a-fA-F]+:\s+(.*)$")
@@ -654,14 +654,15 @@ def _scan_objdump_avx512(stdout: str) -> tuple[int, str]:
         insn_match = OBJDUMP_INSN_RE.match(line)
         if not insn_match:
             continue
-        raw_insn = insn_match.group(1)
+        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(1)).strip()
         # `objdump -d` also decodes non-code data embedded in executable
         # sections (e.g. curve25519 precomputed tables in aws-lc); bytes it
-        # cannot decode are printed as `(bad)` and may carry a stray EVEX
-        # mask suffix like `{%k7}`. Those are not executable instructions.
-        if "(bad)" in raw_insn:
+        # cannot decode are printed with a `(bad)` mnemonic and may carry a
+        # stray EVEX mask suffix like `{%k7}`. Skip only that undecoded
+        # mnemonic, after stripping symbol/comment annotations so a decoded
+        # instruction referencing a `(bad)` symbol is still scanned.
+        if cleaned.startswith("(bad)"):
             continue
-        cleaned = OBJDUMP_ANNOTATION_RE.sub("", raw_insn)
         if AVX512_INSN_RE.search(cleaned):
             hits += 1
             first_sample = first_sample or line.strip()
