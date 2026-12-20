@@ -1,8 +1,8 @@
 class BlueskyPds < Formula
   desc "Self-hosted Bluesky Personal Data Server (AT Protocol PDS)"
   homepage "https://github.com/bluesky-social/pds"
-  url "https://github.com/bluesky-social/pds/archive/refs/tags/v0.4.5069.tar.gz"
-  sha256 "1f79dd67e421255801615bbfc2211425e0d1fefb8160cd4afc1e24cfbfb8aa54"
+  url "https://github.com/bluesky-social/pds/archive/refs/tags/v0.4.7001.tar.gz"
+  sha256 "10427800a307dcab17bc899562c543c4bb71fc501f585c3dffbb51f056876b37"
   license "MIT"
 
   livecheck do
