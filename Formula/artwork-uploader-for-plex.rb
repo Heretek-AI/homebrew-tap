@@ -1,8 +1,8 @@
 class ArtworkUploaderForPlex < Formula
   desc "Custom artwork uploader for Plex from ThePosterDB and MediUX"
   homepage "https://github.com/mscodemonkey/artwork-uploader-plex"
-  url "https://github.com/mscodemonkey/artwork-uploader-plex/releases/download/v1.7.0/artwork-uploader-plex-1.7.0-source.tar.gz"
-  sha256 "ae47145f9bb4484c41a229ba4948c045d38f86bce35cee2bf9f8f242a44038b6"
+  url "https://github.com/mscodemonkey/artwork-uploader-plex/releases/download/v1.7.1/artwork-uploader-plex-1.7.1-source.tar.gz"
+  sha256 "68e6cc4b62fa1736974f1d70aee143435359ae5e6a4c695b612c0a9e8c0dbf5b"
   # Upstream's core/__version__.py declares MIT, but the repository ships
   # no LICENSE file anywhere in the source asset, so there is no license
   # text to pin an SPDX identifier to (overtalkerr precedent). Revisit when
