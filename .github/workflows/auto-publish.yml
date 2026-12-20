@@ -6,7 +6,7 @@ name: brew auto-publish
 # - Same-repo pull requests carrying the `autobump` label are published
 #   automatically once ALL triggered CI/builder workflows for the PR's head SHA
 #   (including the standalone-package shadow build) have succeeded AND only
-#   safe paths (`Formula/`, `.github/upstream-pins.json`, `README.md`) were
+#   safe paths (`Formula/`, `.github/upstream-pins.json`, `pkg/packages.json`, `README.md`) were
 #   modified.
 # - When a builder fails on an `autobump` PR, the PR is labelled
 #   `autobump-failed` and annotated with the failing workflow link so broken
@@ -100,7 +100,7 @@ jobs:
 
           for file in "${changed_files[@]}"; do
             case "${file}" in
-              Formula/*.rb|.github/upstream-pins.json|README.md)
+              Formula/*.rb|.github/upstream-pins.json|pkg/packages.json|README.md)
                 ;;
               *)
                 echo "::warning::PR #${PR_NUMBER} modifies non-bump path '${file}'; refusing to auto-publish."
