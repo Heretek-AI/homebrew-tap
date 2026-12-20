@@ -250,8 +250,8 @@ declare -A checked_resolved=()
 while IFS= read -r rel; do
   [ -n "${rel}" ] || continue
   candidate="${INSTALL_DIR}/${rel}"
-  if [ ! -e "${candidate}" ]; then
-    echo "ERROR: manifest binary missing from extracted package: ${rel}" >&2
+  if [ ! -f "${candidate}" ]; then
+    echo "ERROR: manifest binary missing or not a regular file in extracted package: ${rel}" >&2
     exit 1
   fi
   resolved="$(check_safe_under_install_dir "${candidate}")"
@@ -263,7 +263,11 @@ done < <(jq -r --arg ver "${VERSION}" --arg arch "${ARCH}" '.releases[$ver][$arc
 
 shopt -s nullglob
 for candidate in "${INSTALL_DIR}"/bin/*; do
-  [ -e "${candidate}" ] || continue
+  if [ -L "${candidate}" ] && [ ! -e "${candidate}" ]; then
+    echo "ERROR: broken symlink in ${INSTALL_DIR}/bin: ${candidate}" >&2
+    exit 1
+  fi
+  [ -f "${candidate}" ] || continue
   resolved="$(check_safe_under_install_dir "${candidate}")"
   if [ -z "${checked_resolved[${resolved}]+x}" ]; then
     checked_resolved["${resolved}"]=1
@@ -297,8 +301,15 @@ if [ -f "${PACKAGES_JSON}" ]; then
       [ -n "${arg}" ] && probe_args+=("${arg}")
     done < <(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.args // [] | .[]' "${PACKAGES_JSON}")
 
-    probe_output="$(env "${env_args[@]}" "${probe_target}" "${probe_args[@]+"${probe_args[@]}"}")"
-    printf '%s\n' "${probe_output}"
+    probe_rc=0
+    probe_output="$(env "${env_args[@]}" "${probe_target}" "${probe_args[@]+"${probe_args[@]}"}" 2>&1)" || probe_rc=$?
+    if [ -n "${probe_output}" ]; then
+      printf '%s\n' "${probe_output}"
+    fi
+    if [ "${probe_rc}" -ne 0 ]; then
+      echo "ERROR: boot_probe ${probe_bin} failed (exit ${probe_rc})" >&2
+      exit "${probe_rc}"
+    fi
     expect_ver="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.expect_version // false' "${PACKAGES_JSON}")"
     if [ "${expect_ver}" = "true" ] && [[ "${probe_output}" != *"${VERSION}"* ]]; then
       echo "ERROR: boot_probe output did not contain version ${VERSION}" >&2

@@ -150,6 +150,23 @@ jobs:
             exit 1
           fi
 
+          echo "[lab] running Homebrew formula test in ${BREW_IMAGE} (is_rocm=${IS_ROCM})" | tee -a "${LOG}"
+          set +e
+          docker run --rm --memory=4g --memory-swap=4g --cpus=2 --pids-limit=4096 \
+            --workdir /work \
+            -v "${PWD}/target:/work:ro" \
+            -e "FORMULA=${FORMULA}" \
+            -e "FORMULA_PATH=${FORMULA_PATH}" \
+            -e "IS_ROCM=${IS_ROCM}" \
+            "${BREW_IMAGE}" \
+            bash /work/scripts/lab_formula_test.sh 2>&1 | tee -a "${LOG}"
+          brew_rc=${PIPESTATUS[0]}
+          set -e
+          if [ "${brew_rc}" -ne 0 ]; then
+            echo "::error::Homebrew formula test failed for ${FORMULA} (exit ${brew_rc})" | tee -a "${LOG}"
+          fi
+
+          standalone_rc=0
           if [ "${REGISTERED}" = "true" ]; then
             echo "[lab] running standalone test in ${DEBIAN_IMAGE} for ${PACKAGE} ${VERSION} (${RELEASE_TAG})" | tee -a "${LOG}"
             set +e
@@ -166,33 +183,26 @@ jobs:
             set -e
             if [ "${standalone_rc}" -ne 0 ]; then
               echo "::error::Standalone Debian 13 test failed for ${PACKAGE} ${VERSION} (exit ${standalone_rc})" | tee -a "${LOG}"
-              exit "${standalone_rc}"
             fi
           else
             echo "[lab] ${FORMULA} is not registered in pkg/packages.json; skipping standalone Debian 13 test" | tee -a "${LOG}"
           fi
 
-          echo "[lab] running Homebrew formula test in ${BREW_IMAGE} (is_rocm=${IS_ROCM})" | tee -a "${LOG}"
-          set +e
-          docker run --rm --memory=4g --memory-swap=4g --cpus=2 --pids-limit=4096 \
-            --workdir /work \
-            -v "${PWD}/target:/work:ro" \
-            -e "FORMULA=${FORMULA}" \
-            -e "FORMULA_PATH=${FORMULA_PATH}" \
-            -e "IS_ROCM=${IS_ROCM}" \
-            "${BREW_IMAGE}" \
-            bash /work/scripts/lab_formula_test.sh 2>&1 | tee -a "${LOG}"
-          brew_rc=${PIPESTATUS[0]}
-          set -e
           if [ "${brew_rc}" -ne 0 ]; then
-            echo "::error::Homebrew formula test failed for ${FORMULA} (exit ${brew_rc})" | tee -a "${LOG}"
             exit "${brew_rc}"
+          fi
+          if [ "${standalone_rc}" -ne 0 ]; then
+            exit "${standalone_rc}"
           fi
 
           if [ "${IS_ROCM}" = "true" ]; then
             FINAL_STATUS=skipped
             REASON="no ROCm GPU on lab VM 140"
-            echo "[lab] ${FORMULA}: skipped (no ROCm GPU on lab VM 140) after passing style, audit, and standalone checks" | tee -a "${LOG}"
+            if [ "${REGISTERED}" = "true" ]; then
+              echo "[lab] ${FORMULA}: skipped (no ROCm GPU on lab VM 140) after passing style, audit, and standalone checks" | tee -a "${LOG}"
+            else
+              echo "[lab] ${FORMULA}: skipped (no ROCm GPU on lab VM 140) after passing style and audit checks" | tee -a "${LOG}"
+            fi
           else
             FINAL_STATUS=passed
           fi

@@ -488,8 +488,11 @@ jobs:
               const skipped = results.filter((r) => r.isSkipped);
               if (skipped.length) {
                 lines.push('### Skipped checks');
-                for (const { entry, displayStatus } of skipped) {
-                  lines.push(`- \`${entry.formula_path}\`: ${displayStatus} (style, strict audit, and standalone checks passed)`);
+                for (const { entry, result, displayStatus } of skipped) {
+                  const passedNote = result?.standalone_tested
+                    ? 'style, strict audit, and standalone checks passed'
+                    : 'style and strict audit passed';
+                  lines.push(`- \`${entry.formula_path}\`: ${displayStatus} (${passedNote})`);
                 }
                 lines.push('');
               }
