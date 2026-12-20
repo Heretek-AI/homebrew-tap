@@ -1015,6 +1015,7 @@
         "mesa",
         "openssl@4",
         "sound-touch",
+        "systemd",
         "taglib",
         "vulkan-loader",
         "xz",

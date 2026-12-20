@@ -1,6 +1,6 @@
 class Mythtv < Formula
   desc "Open source digital video recorder (headless backend, setup and services API)"
-  homepage "https://www.mythtv.org/"
+  homepage "https://github.com/MythTV/mythtv"
   url "https://github.com/MythTV/mythtv/archive/refs/tags/v36.0.tar.gz"
   sha256 "0ff71418a9754e66edfba1eab6796aa62f2f773990840d85cc2f76f93273ca99"
   license "GPL-2.0-only"
@@ -106,6 +106,7 @@ class Mythtv < Formula
   depends_on "qt-mariadb"
   depends_on "qtbase"
   depends_on "sound-touch"
+  depends_on "systemd"
   depends_on "taglib"
   depends_on "vulkan-loader"
   depends_on "x264"
@@ -160,6 +161,15 @@ class Mythtv < Formula
     inreplace "mythtv/libs/libmythbase/CMakeLists.txt",
               "  BYPRODUCTS version.h)",
               "  BYPRODUCTS version.h)\nadd_dependencies(mythbase update_version_h)"
+
+    # MythTV's embedded FFmpeg superbuild passes CMAKE_C_COMPILER /
+    # CMAKE_CXX_COMPILER to FFmpeg configure --cc/--cxx, which embeds
+    # Homebrew's superenv shim paths in FFMPEG_CONFIGURATION inside
+    # libmythav* / libmythsw*. Pass compiler basenames instead so superenv
+    # shims still resolve via PATH without recording shim paths in ELFs.
+    inreplace "cmake/embeddedlibs/FindOrBuildFFmpeg.cmake",
+              "      \"--cc=${CMAKE_C_COMPILER}\"\n      \"--cxx=${CMAKE_CXX_COMPILER}\")",
+              "      \"--cc=#{File.basename(ENV.cc)}\"\n      \"--cxx=#{File.basename(ENV.cxx)}\")"
 
     # The superbuild's CMDLINE_ARGS does not forward BUILD_TESTING to the
     # mythtv subproject (include(CTest) recreates the option as ON), so
