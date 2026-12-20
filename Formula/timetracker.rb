@@ -3,8 +3,8 @@ class Timetracker < Formula
 
   desc "Self-hosted time tracking, invoicing and Peppol e-invoicing web app"
   homepage "https://github.com/DRYTRIX/TimeTracker"
-  url "https://github.com/DRYTRIX/TimeTracker/archive/refs/tags/v5.24.0.tar.gz"
-  sha256 "bcaf328493abc1dd4299018da67bdd27016acd81d90d318ff1063e4923049f9a"
+  url "https://github.com/DRYTRIX/TimeTracker/archive/refs/tags/v5.25.0.tar.gz"
+  sha256 "bfb4b6c4f3b20d4c20c40591f0fe6248cf92a1f66bb4d6f48488b8e04cc4caa2"
   license "GPL-3.0-only"
 
   livecheck do
