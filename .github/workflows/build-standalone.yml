@@ -403,9 +403,12 @@ jobs:
           probe_output="$(env "${env_args[@]}" "${smoke_dir}/${probe_bin}" "${probe_args[@]}")"
           printf '%s\n' "${probe_output}"
           expect_ver="$(jq -r --arg pkg "${PACKAGE}" '.packages[$pkg].boot_probe.expect_version // false' pkg/packages.json)"
-          if [ "${expect_ver}" = "true" ] && [[ "${probe_output}" != *"${VERSION}"* ]]; then
-            echo "::error::boot_probe output did not contain version ${VERSION}."
-            exit 1
+          if [ "${expect_ver}" = "true" ]; then
+            escaped_ver="$(printf '%s' "${VERSION}" | sed 's/[.[\\^$*+?(){}|]/\\&/g')"
+            if ! printf '%s\n' "${probe_output}" | grep -qE "(^|[^0-9A-Za-z.])v?${escaped_ver}([^0-9.]|$)"; then
+              echo "::error::boot_probe output did not contain version ${VERSION}."
+              exit 1
+            fi
           fi
 
       - name: Upload shadow artifacts (debugging only, never released)

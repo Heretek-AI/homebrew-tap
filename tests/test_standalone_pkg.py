@@ -10160,6 +10160,111 @@ class TestValidateStandalone(unittest.TestCase):
             )
             self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
+    def test_avx512_kxor_and_vpmullq_rejected_while_vpmuludq_passes(self):
+        if not (CC and READELF and OBJDUMP and ZSTD and TAR):
+            self.skipTest("needs gcc/readelf/objdump/zstd/tar")
+        for label, asm, expect_reject in (
+            ("kxorw", "kxorw %k1, %k1, %k1", True),
+            ("vpmullq", "vpmullq %ymm0, %ymm1, %ymm2", True),
+            ("vpmuludq", "vpmuludq %ymm0, %ymm1, %ymm2", False),
+        ):
+            with self.subTest(insn=label), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                prefix = tmp / "prefix"
+                (prefix / "bin").mkdir(parents=True)
+                (prefix / "lib").mkdir(parents=True)
+                src = tmp / "insn.c"
+                src.write_text(
+                    "int main(void) {\n"
+                    f'  __asm__ volatile("{asm}");\n'
+                    "  return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                demo = prefix / "bin" / "heretek-demo"
+                comp = run(
+                    [
+                        CC,
+                        "-O2",
+                        "-march=x86-64",
+                        "-mtune=generic",
+                        "-Wl,-rpath,$ORIGIN/../lib",
+                        "-o",
+                        str(demo),
+                        str(src),
+                    ]
+                )
+                if comp.returncode != 0:
+                    self.skipTest(f"assembler lacks {label}: {comp.stderr}")
+                strip_host_crt_v3_note(demo)
+                release = tmp / "release"
+                release.mkdir()
+                tarball = pack(prefix, release / "heretek-demo-1.0.0-linux-x86_64.tar.zst")
+                generate(tarball, release)
+                validate_cmd = [sys.executable, str(VALIDATE), "--dir", str(release)]
+                if label == "vpmuludq":
+                    # vpmuludq %ymm is AVX2 (x86-64-v3), legal under --allow-avx2.
+                    validate_cmd.append("--allow-avx2")
+                result = run(validate_cmd)
+                if expect_reject:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("AVX-512", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_isa_used_v4_rejected_for_non_dispatched_and_accepted_for_dispatched_lib(self):
+        import importlib.util
+        from unittest.mock import patch
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        fake_readelf = subprocess.CompletedProcess(
+            ["readelf", "-n"],
+            0,
+            stdout=(
+                "  Properties: x86 ISA needed: x86-64-baseline\n"
+                "\tx86 ISA used: x86-64-baseline, x86-64-v3, x86-64-v4\n"
+            ),
+            stderr="",
+        )
+        fake_objdump = subprocess.CompletedProcess(
+            ["objdump", "-d"], 0, stdout="", stderr=""
+        )
+        fake_sections = subprocess.CompletedProcess(
+            ["readelf", "-S"], 0, stdout="", stderr=""
+        )
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[0] == "readelf" and cmd[1] == "-n":
+                return fake_readelf
+            if cmd[0] == "readelf" and cmd[1] == "-S":
+                return fake_sections
+            return fake_objdump
+
+        with (
+            patch.object(module.subprocess, "run", side_effect=fake_run),
+            patch.object(module.shutil, "which", return_value="/usr/bin/objdump"),
+        ):
+            non_dispatched_errors: list[str] = []
+            module.check_elf_isa(
+                Path("/tmp/bin/tool"), "bin/tool", non_dispatched_errors, False
+            )
+            self.assertTrue(
+                any("x86-64-v4" in err for err in non_dispatched_errors),
+                non_dispatched_errors,
+            )
+
+            dispatched_errors: list[str] = []
+            module.check_elf_isa(
+                Path("/tmp/lib/libcrypto.so.3"),
+                "lib/libcrypto.so.3",
+                dispatched_errors,
+                False,
+            )
+            self.assertEqual(dispatched_errors, [])
+
 
 @unittest.skipUnless(
     CC and PATCHELF and READELF and ZSTD and TAR, "needs gcc/patchelf/readelf/zstd/tar"
@@ -10492,6 +10597,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     f"-Wl,-rpath,{FAKE_RPATH}:$ORIGIN",
                     "-o",
                     str(bundled),
@@ -10499,6 +10606,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(bundled)
             # Extension .so with a bundled-libs RPATH and a DT_NEEDED on
             # the bundled soname, mirroring _multiarray_umath.
             ext_dir = prefix / "libexec" / "site-packages" / "numpy" / "_core"
@@ -10513,6 +10621,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     str(tmp / "ext.c"),
                     f"-L{bundled_dir}",
                     "-Wl,--no-as-needed",
@@ -10523,6 +10633,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(ext)
             before = run([READELF, "-d", str(ext)])
             self.assertIn("libbundled.so", before.stdout)
             self.assertIn("$ORIGIN/../../numpy.libs", before.stdout)
@@ -10628,6 +10739,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     "-Wl,-soname,libsibling.so",
                     "-o",
                     str(sibling),
@@ -10635,6 +10748,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(sibling)
             (tmp / "bundled.c").write_text(
                 "extern int sibling_answer(void);\n"
                 "int bundled_answer(void){return sibling_answer();}\n",
@@ -10646,6 +10760,8 @@ class TestBuildStandalone(unittest.TestCase):
                     CC,
                     "-shared",
                     "-fPIC",
+                    "-march=x86-64",
+                    "-mtune=generic",
                     str(tmp / "bundled.c"),
                     f"-L{bundled_dir}",
                     "-Wl,--no-as-needed",
@@ -10655,6 +10771,7 @@ class TestBuildStandalone(unittest.TestCase):
                 ]
             )
             self.assertEqual(built.returncode, 0, built.stderr)
+            strip_host_crt_v3_note(bundled)
             before = run([READELF, "-d", str(bundled)])
             self.assertNotIn("RUNPATH", before.stdout)
             self.assertNotIn("RPATH", before.stdout)

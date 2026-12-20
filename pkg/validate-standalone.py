@@ -79,9 +79,10 @@ CPUID_DISPATCH_LIB_PATTERNS = (
     "libmythswscale*.so*",
 )
 AVX512_INSN_RE = re.compile(
-    r"\b(?:zmm\d+|kmov[bwdq]|vpternlog[dq]|vpermi2[bwdq]|"
-    r"vpmovm2[bwdq]|vpmov[bwdq]2m|vcompress[ps]|vpcompress[bwdq]|"
-    r"vpexpand[bwdq])\b|\{%?k[0-7]\}"
+    r"\b(?:zmm\d+|"
+    r"k(?:mov|and|andn|or|xor|xnor|not|add|shiftl|shiftr|test|ortest)[bwdq]|"
+    r"vpternlog[dq]|vpermi2[bwdq]|vpmovm2[bwdq]|vpmov[bwdq]2m|"
+    r"vcompress[ps]|vpcompress[bwdq]|vpexpand[bwdq]|vpmullq)\b|\{%?k[0-7]\}"
 )
 CPUID_FUNC_SYMBOL_RE = re.compile(
     r"^(?:aws_lc_|ossl_|curve25519_|edwards25519_|"
@@ -607,7 +608,12 @@ def is_go_binary(path: Path) -> bool:
 
 
 def check_elf_notes_isa(
-    path: Path, rel: str, errors: list[str], allow_avx2: bool
+    path: Path,
+    rel: str,
+    errors: list[str],
+    allow_avx2: bool,
+    *,
+    check_used: bool = True,
 ) -> None:
     """Fail when readelf -n reports x86-64-v4, or x86-64-v3 without allow_avx2."""
     result = subprocess.run(
@@ -621,7 +627,9 @@ def check_elf_notes_isa(
         errors.append(f"{rel}: readelf -n failed (exit {result.returncode})")
         return
     for line in result.stdout.splitlines():
-        if "x86 ISA needed:" not in line:
+        if "x86 ISA needed:" not in line and (
+            not check_used or "x86 ISA used:" not in line
+        ):
             continue
         if "x86-64-v4" in line:
             errors.append(f"{rel}: ELF requires x86-64-v4 ISA ({line.strip()})")
@@ -677,8 +685,9 @@ def check_elf_isa(
     """Verify ELF binary does not require non-portable x86-64 ISA extensions."""
     if allow_avx512:
         return
-    check_elf_notes_isa(path, rel, errors, allow_avx2)
-    if is_cpuid_dispatched_lib(rel):
+    dispatched = is_cpuid_dispatched_lib(rel)
+    check_elf_notes_isa(path, rel, errors, allow_avx2, check_used=not dispatched)
+    if dispatched:
         return
     check_elf_objdump_avx512(path, rel, errors)
 
