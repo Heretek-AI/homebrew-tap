@@ -1,8 +1,8 @@
 class M3uEditor < Formula
   desc "Self-hosted IPTV playlist and EPG editor (M3U Editor)"
   homepage "https://github.com/m3ue/m3u-editor"
-  url "https://github.com/m3ue/m3u-editor/archive/refs/tags/v0.14.9.tar.gz"
-  sha256 "82449c1b36d1fd8421453417d8d9a2b41df1eb9023db5d23471ce6c772df2ca2"
+  url "https://github.com/m3ue/m3u-editor/archive/refs/tags/v0.14.10.tar.gz"
+  sha256 "77ef750509da556cad8dd88affd1dae79a7b943c882ae3f743e57157d1a087f7"
   license any_of: ["CC-BY-NC-SA-4.0", "MIT"]
 
   livecheck do
