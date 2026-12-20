@@ -576,6 +576,86 @@ def is_xiph_tarball_url(url: str) -> bool:
     )
 
 
+_REVISION_LINE_RE = re.compile(r"^\s*revision\s+\d+[ \t]*\r?\n", re.MULTILINE)
+_PRERELEASE_SUFFIX_RE = re.compile(
+    r"(?:(?<=\d)|[-._])(?:rc|alpha|beta|pre)(?:[-._]?\d+)?$",
+    re.IGNORECASE,
+)
+
+_PYDIO_HOST = "download.pydio.com"
+_PYDIO_ZIP_PATH_RE = re.compile(
+    r"^/pub/cells/release/([0-9]+(?:\.[0-9]+)+)/linux-amd64/pydio-cells-\1-linux-amd64\.zip$"
+)
+
+
+def _record_error(errors: Optional[list], message: str) -> None:
+    if errors is not None:
+        errors.append(message)
+
+
+def _strip_stale_revision(content: str) -> str:
+    """Remove any stale ``revision N`` line when advancing upstream version/URL."""
+    return _REVISION_LINE_RE.sub("", content)
+
+
+def _has_livecheck_skip(content: str) -> bool:
+    """Return True when a ``livecheck do ... end`` block contains ``skip``."""
+    in_livecheck = False
+    depth = 0
+    for raw_line in content.splitlines():
+        code = raw_line.split("#", 1)[0].strip()
+        if not code:
+            continue
+        if not in_livecheck:
+            if code == "livecheck do" or code.startswith("livecheck do "):
+                in_livecheck = True
+                depth = 1
+            continue
+        if re.match(r"^(?:skip\b|skip\s*\()", code):
+            return True
+        if re.search(r"\bdo\b(?:\s*\|[^|]*\|)?\s*$", code):
+            depth += 1
+        elif code == "end":
+            depth -= 1
+            if depth <= 0:
+                in_livecheck = False
+    return False
+
+
+def is_pydio_zip_url(url: str) -> bool:
+    """Return True only for an exact-host download.pydio.com Cells zip URL."""
+    if not url or any(ch.isspace() for ch in url) or "\\" in url:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+        username = parsed.username
+        password = parsed.password
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname == _PYDIO_HOST
+        and parsed.netloc == _PYDIO_HOST
+        and username is None
+        and password is None
+        and port is None
+        and not parsed.query
+        and not parsed.fragment
+        and _PYDIO_ZIP_PATH_RE.match(parsed.path) is not None
+        and ".." not in parsed.path.split("/")
+    )
+
+
+def _formula_pydio_zip_url(content: str) -> Optional[str]:
+    """Return the formula's first url that is an exact-host download.pydio.com zip."""
+    for match in _FORMULA_URL_RE.finditer(content):
+        candidate = match.group(1)
+        if is_pydio_zip_url(candidate):
+            return candidate
+    return None
+
+
 def _formula_xiph_tarball_url(content: str) -> Optional[str]:
     """Return the formula's first url that is an exact-host Xiph tarball."""
     for match in _FORMULA_URL_RE.finditer(content):
@@ -614,9 +694,12 @@ def update_builder_formula_content(
     repo_name: str = None,
     dry_run: bool = False,
     asset_rules: Dict[str, Tuple[str, ...]] = None,
+    errors: Optional[list] = None,
 ) -> bool:
     if not os.path.exists(formula_path):
-        print(f"[-] Formula not found: {formula_path}")
+        msg = f"Formula not found: {formula_path}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     with open(formula_path, "r", encoding="utf-8") as f:
@@ -662,6 +745,8 @@ def update_builder_formula_content(
     if updated_content == content:
         print(f"[*] No changes needed for {formula_path}")
         return False
+
+    updated_content = _strip_stale_revision(updated_content)
 
     if dry_run:
         print(f"[DRY-RUN] Formula {formula_path} has updates for {release_tag}")
@@ -750,15 +835,20 @@ def update_multi_asset_release_formula(
     token: str = None,
     tag: str = "latest",
     dry_run: bool = False,
+    errors: Optional[list] = None,
 ) -> bool:
     if not os.path.exists(formula_path):
-        print(f"[-] Formula not found: {formula_path}")
+        msg = f"Formula not found: {formula_path}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     rel = get_latest_release(repo, token, tag)
     tag_name = rel.get("tag_name", "")
     if not tag_name:
-        print(f"[-] No release tag found for {repo}")
+        msg = f"No release tag found for {repo}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     asset_shas = _release_asset_shas(rel, token)
@@ -769,12 +859,16 @@ def update_multi_asset_release_formula(
         content, repo, tag_name, asset_shas
     )
     if matched == 0:
-        print(f"[*] No matching multi-asset URLs for {formula_path}; left unchanged")
+        msg = f"No matching multi-asset URLs for {formula_path}; left unchanged"
+        print(f"[*] {msg}")
+        _record_error(errors, msg)
         return False
 
     if updated == content:
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
         return False
+
+    updated = _strip_stale_revision(updated)
 
     if dry_run:
         print(
@@ -1060,9 +1154,26 @@ def update_upstream_release_formula(
     token: str = None,
     tag: str = "latest",
     dry_run: bool = False,
+    errors: Optional[list] = None,
 ) -> bool:
     if not os.path.exists(formula_path):
-        print(f"[-] Formula not found: {formula_path}")
+        msg = f"Formula not found: {formula_path}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
+        return False
+
+    with open(formula_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    is_latest_query = not tag or tag == "latest"
+    if (
+        is_latest_query
+        and _has_livecheck_skip(content)
+        and os.path.basename(formula_path) not in STABLE_TAG_ONLY_FORMULAE
+    ):
+        print(
+            f"[*] Skipping {formula_path}: livecheck block has skip directive"
+        )
         return False
 
     try:
@@ -1077,24 +1188,38 @@ def update_upstream_release_formula(
         # no change. Explicit tags keep strict Release semantics.
         tag_name = resolve_tag_release(repo, token, tag)
         if not tag_name:
-            print(f"[-] No release or tag found for {repo}")
+            msg = f"No release or tag found for {repo}"
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
             return False
         rel = {"tag_name": tag_name, "assets": []}
     else:
         tag_name = rel.get("tag_name", "")
     if not tag_name:
-        print(f"[-] No release tag found for {repo}")
+        msg = f"No release tag found for {repo}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
-    with open(formula_path, "r", encoding="utf-8") as f:
-        content = f.read()
+    current_version = _url_derived_version(content) or _formula_current_version(content)
+    has_pre_suffix = bool(
+        current_version and _PRERELEASE_SUFFIX_RE.search(current_version)
+    )
+    if is_latest_query and (
+        rel.get("prerelease") is True
+        or (_PRERELEASE_SUFFIX_RE.search(tag_name) and not has_pre_suffix)
+    ):
+        print(
+            f"[*] Skipping {formula_path}: release {tag_name} is a prerelease/RC "
+            f"and formula tracks stable releases ({current_version or 'unknown'})"
+        )
+        return False
 
     # Guard against stale-release downgrades: an upstream that stops
     # publishing GitHub releases while continuing to tag (prefetcharr:
     # releases end at 0.10.0, tags continue at v1.7.1) would otherwise
     # make /releases/latest rewrite a newer tag pin backwards. Skip
     # when the release version does not advance the formula version.
-    current_version = _url_derived_version(content)
     current_tuple = _dotted_version_tuple(current_version) if current_version else None
     release_tuple = _dotted_version_tuple(_release_version(tag_name))
     if (
@@ -1117,92 +1242,130 @@ def update_upstream_release_formula(
         )
         return False
 
-    tarball_url = f"https://github.com/{repo}/archive/refs/tags/{tag_name}.tar.gz"
-    print(f"[*] Computing SHA256 for upstream release {tag_name} ({tarball_url})...")
-    sha256_digest = download_and_compute_sha256(tarball_url, token)
-
     original_content = content
-
-    # Replace the tag-archive URL together with the sha256 that immediately
-    # follows it. Rewriting the first sha256 in the file independently would
-    # corrupt formulae whose first checksum belongs to a different URL (e.g.
-    # gufo-ds41, whose main archive is pinned to a commit while the tag archive
-    # belongs to a resource block).
-    url_and_sha = re.compile(
-        r'(url\s+")https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
-    )
-    content, replacements = url_and_sha.subn(
-        lambda m: f"{m.group(1)}{tarball_url}{m.group(2)}{sha256_digest}{m.group(3)}",
-        content,
-        count=1,
-    )
-
-    if not replacements:
-        # Phanpy carries an explicit version line between the tag-archive
-        # url and its sha256 (Homebrew cannot derive a sane version from
-        # the 2026.11.30.<short> tag), which breaks the immediate-pair
-        # match above. Rewrite url, version and sha256 together.
-        url_version_sha = re.compile(
-            r'(url\s+")https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+'
-            r'("\s*\n\s*version\s+")[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
+    has_tag_archive = bool(
+        re.search(
+            r'url\s+"https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+"',
+            content,
         )
-        new_version = _release_version(tag_name)
-        content, replacements = url_version_sha.subn(
-            lambda m: (
-                f"{m.group(1)}{tarball_url}{m.group(2)}{new_version}"
-                f"{m.group(3)}{sha256_digest}{m.group(4)}"
-            ),
+    )
+    has_release_assets = f"https://github.com/{repo}/releases/download/" in content
+    existing_xiph_url = _formula_xiph_tarball_url(content)
+    existing_pydio_url = _formula_pydio_zip_url(content)
+
+    replacements = 0
+    sha256_digest = ""
+    handled = False
+
+    if has_tag_archive or (
+        not has_release_assets
+        and existing_xiph_url is None
+        and existing_pydio_url is None
+    ):
+        tarball_url = f"https://github.com/{repo}/archive/refs/tags/{tag_name}.tar.gz"
+        print(
+            f"[*] Computing SHA256 for upstream release {tag_name} ({tarball_url})..."
+        )
+        sha256_digest = download_and_compute_sha256(tarball_url, token)
+
+        # Replace the tag-archive URL together with the sha256 that immediately
+        # follows it. Rewriting the first sha256 in the file independently would
+        # corrupt formulae whose first checksum belongs to a different URL (e.g.
+        # gufo-ds41, whose main archive is pinned to a commit while the tag archive
+        # belongs to a resource block).
+        url_and_sha = re.compile(
+            r'(url\s+")https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
+        )
+        content, replacements = url_and_sha.subn(
+            lambda m: f"{m.group(1)}{tarball_url}{m.group(2)}{sha256_digest}{m.group(3)}",
             content,
             count=1,
         )
 
-    if replacements:
-        # Phanpy bakes the release commit identity (the tarball has no
-        # .git for vite.config.js to read): advance PHANPY_COMMIT_HASH
-        # (preserving the existing short-hash length) and
-        # PHANPY_COMMIT_TIME to the tagged commit so the bump does not
-        # ship the previous release's identity.
-        hash_match = re.search(r'ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*"([^"]+)"', content)
-        if hash_match:
-            commit_data = get_commit(repo, tag_name, token)
-            commit_sha = commit_data.get("sha", "")
-            if commit_sha:
-                short_sha = commit_sha[: len(hash_match.group(1))]
-                content = re.sub(
-                    r'(ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*")[^"]+(")',
-                    lambda m: f"{m.group(1)}{short_sha}{m.group(2)}",
-                    content,
-                    count=1,
-                )
-                raw_date = (
-                    commit_data.get("commit", {}).get("committer", {}).get("date", "")
-                )
-                date_match = re.match(
-                    r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})",
-                    raw_date,
-                )
-                if date_match:
-                    iso_time = "{}-{}-{}T{}:{}:{}Z".format(*date_match.groups())
+        if not replacements:
+            # Phanpy carries an explicit version line between the tag-archive
+            # url and its sha256 (Homebrew cannot derive a sane version from
+            # the 2026.11.30.<short> tag), which breaks the immediate-pair
+            # match above. Rewrite url, version and sha256 together.
+            url_version_sha = re.compile(
+                r'(url\s+")https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+'
+                r'("\s*\n\s*version\s+")[^"]+("\s*\n\s*sha256\s+")[a-fA-F0-9]+(")'
+            )
+            new_version = _release_version(tag_name)
+            content, replacements = url_version_sha.subn(
+                lambda m: (
+                    f"{m.group(1)}{tarball_url}{m.group(2)}{new_version}"
+                    f"{m.group(3)}{sha256_digest}{m.group(4)}"
+                ),
+                content,
+                count=1,
+            )
+
+        if replacements:
+            handled = True
+            # Phanpy bakes the release commit identity (the tarball has no
+            # .git for vite.config.js to read): advance PHANPY_COMMIT_HASH
+            # (preserving the existing short-hash length) and
+            # PHANPY_COMMIT_TIME to the tagged commit so the bump does not
+            # ship the previous release's identity.
+            hash_match = re.search(
+                r'ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*"([^"]+)"', content
+            )
+            if hash_match:
+                commit_data = get_commit(repo, tag_name, token)
+                commit_sha = commit_data.get("sha", "")
+                if commit_sha:
+                    short_sha = commit_sha[: len(hash_match.group(1))]
                     content = re.sub(
-                        r'(ENV\["PHANPY_COMMIT_TIME"\]\s*=\s*")[^"]+(")',
-                        lambda m: f"{m.group(1)}{iso_time}{m.group(2)}",
+                        r'(ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*")[^"]+(")',
+                        lambda m: f"{m.group(1)}{short_sha}{m.group(2)}",
                         content,
                         count=1,
                     )
+                    raw_date = (
+                        commit_data.get("commit", {})
+                        .get("committer", {})
+                        .get("date", "")
+                    )
+                    date_match = re.match(
+                        r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})",
+                        raw_date,
+                    )
+                    if date_match:
+                        iso_time = "{}-{}-{}T{}:{}:{}Z".format(*date_match.groups())
+                        content = re.sub(
+                            r'(ENV\["PHANPY_COMMIT_TIME"\]\s*=\s*")[^"]+(")',
+                            lambda m: f"{m.group(1)}{iso_time}{m.group(2)}",
+                            content,
+                            count=1,
+                        )
 
-    # Also update any paired GitHub release binary assets for the same repo
-    # (e.g. basalt, which uses a tag archive on arm64 and a release asset on x64).
-    if f"https://github.com/{repo}/releases/download/" in content and rel.get("assets"):
-        asset_shas = _release_asset_shas(rel, token)
-        content, _ = _replace_release_assets_for_repo(
-            content, repo, tag_name, asset_shas
-        )
-
-    # Parsed once here so both Xiph gates below share the same
-    # exact-host verdict (CodeQL py/incomplete-url-substring-sanitization:
-    # a substring check would let an attacker's host smuggle the Xiph
-    # prefix through in its path or userinfo).
-    existing_xiph_url = _formula_xiph_tarball_url(content)
+    # Update paired or direct GitHub release binary/tarball assets for this repo
+    # (e.g. basalt paired asset, or airconnect/libosmos/owntone/rtorrent/stump).
+    if has_release_assets:
+        if rel.get("assets"):
+            asset_shas = _release_asset_shas(rel, token)
+            content, asset_matched = _replace_release_assets_for_repo(
+                content, repo, tag_name, asset_shas
+            )
+            if asset_matched > 0:
+                handled = True
+            elif not has_tag_archive:
+                msg = (
+                    f"Failed to update {formula_path}: no matching release asset "
+                    f"for {repo} at {tag_name}"
+                )
+                print(f"[-] {msg}")
+                _record_error(errors, msg)
+                return False
+        elif not has_tag_archive:
+            msg = (
+                f"Failed to update {formula_path}: release {tag_name} for {repo} "
+                "has no assets"
+            )
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
+            return False
 
     # Xiph.org source tarballs (e.g. icecast: downloads.xiph.org) are
     # not GitHub archives, so neither rewrite above matches them. The
@@ -1221,11 +1384,13 @@ def update_upstream_release_formula(
         # a query/fragment would otherwise bend the download target
         # away from the real Xiph host/path.
         if not is_xiph_tarball_url(xiph_url):
-            print(
-                f"[-] Refusing to follow Xiph tarball URL derived from "
+            msg = (
+                f"Refusing to follow Xiph tarball URL derived from "
                 f"tag {tag_name!r}: {xiph_url!r} is not an exact-host "
                 "downloads.xiph.org tarball URL"
             )
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
             return False
         print(f"[*] Computing SHA256 for Xiph tarball {xiph_url}...")
         xiph_sha256 = download_and_compute_sha256(xiph_url)
@@ -1251,23 +1416,75 @@ def update_upstream_release_formula(
         # replacement slot. _xreplacements counts actual rewrites.
         content, _ = xiph_and_sha.subn(_xiph_replacer, content)
         if _xreplacements == 0:
-            print(
-                f"[-] Failed to update Xiph source URL in {formula_path}: "
+            msg = (
+                f"Failed to update Xiph source URL in {formula_path}: "
                 "no downloads.xiph.org url+sha256 pair matched"
             )
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
             return False
+        sha256_digest = xiph_sha256
+        handled = True
+
+    # Pydio Cells Home (download.pydio.com): GitHub releases carry no assets;
+    # resolve <ver> from the upstream release tag, validate exact-host URL,
+    # download & hash the zip, and rewrite url, version, and sha256 atomically.
+    if not replacements and existing_pydio_url is not None:
+        ver = _release_version(tag_name)
+        if _dotted_version_tuple(ver) is None:
+            msg = (
+                f"Failed to update {formula_path}: release tag {tag_name!r} "
+                "did not yield a dotted numeric version for download.pydio.com"
+            )
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
+            return False
+        pydio_url = (
+            f"https://{_PYDIO_HOST}/pub/cells/release/{ver}/linux-amd64/"
+            f"pydio-cells-{ver}-linux-amd64.zip"
+        )
+        if not is_pydio_zip_url(pydio_url):
+            msg = (
+                f"Refusing to follow Pydio zip URL derived from "
+                f"tag {tag_name!r}: {pydio_url!r} is not an exact-host "
+                "download.pydio.com zip URL"
+            )
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
+            return False
+        print(f"[*] Computing SHA256 for Pydio Cells zip {pydio_url}...")
+        pydio_sha256 = download_and_compute_sha256(pydio_url)
+        lines = content.splitlines(keepends=True)
+        pair = _bundle_url_sha_pair(lines, is_pydio_zip_url)
+        if pair is None:
+            msg = (
+                f"Failed to update Pydio source URL in {formula_path}: "
+                "no download.pydio.com url/sha256 pair matched"
+            )
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
+            return False
+        url_index, sha_index = pair
+        content = _rewrite_bundle_url_pair(
+            content, url_index, sha_index, pydio_url, ver, pydio_sha256
+        )
+        sha256_digest = pydio_sha256
+        handled = True
 
     if os.path.basename(formula_path) == "misp.rb" and content != original_content:
         synced_content = _sync_misp_resources(content, repo, tag_name, token)
         if synced_content is None:
-            print(
-                f"[-] Failed to synchronize MISP submodule resources for "
+            msg = (
+                f"Failed to synchronize MISP submodule resources for "
                 f"{formula_path} at {tag_name}; formula left unchanged"
             )
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
             return False
         content = synced_content
 
     if content != original_content:
+        content = _strip_stale_revision(content)
         if dry_run:
             print(
                 f"[DRY-RUN] Upstream release formula {formula_path} has updates -> tag: {tag_name}, sha256: {sha256_digest}"
@@ -1277,17 +1494,17 @@ def update_upstream_release_formula(
                 f.write(content)
             print(f"[OK] Updated {formula_path} to {tag_name}")
         return True
-    elif not replacements and existing_xiph_url is None:
-        # Neither the GitHub tag-archive nor a Xiph tarball URL was
-        # matched: this formula's source URL was never checked, so
-        # reporting "already at <tag>" would be a false clean result.
-        # Fail explicitly instead (a targeted `--repo` update must
-        # either refresh these URLs or error).
-        print(
-            f"[-] Failed to update {formula_path}: no GitHub tag-archive "
+    elif not handled:
+        # Neither the GitHub tag-archive, release-asset, Xiph, nor Pydio URL
+        # matched: this formula's source URL was never checked, so reporting
+        # "already at <tag>" would be a false clean result. Fail explicitly.
+        msg = (
+            f"Failed to update {formula_path}: no GitHub tag-archive "
             f"or downloads.xiph.org source URL matched release {tag_name}; "
             "the formula URL was not checked"
         )
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
     else:
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
@@ -1349,6 +1566,7 @@ def update_release_lock_formula(
     token: str = None,
     tag: str = "latest",
     dry_run: bool = False,
+    errors: Optional[list] = None,
 ) -> bool:
     """Bump a source-extension formula and its flake.lock-pinned Gufo commit.
 
@@ -1360,15 +1578,21 @@ def update_release_lock_formula(
     refresh the Gufo commit pin.
     """
     if not os.path.exists(formula_path):
-        print(f"[-] Formula not found: {formula_path}")
+        msg = f"Formula not found: {formula_path}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
     rel = get_latest_release(repo, token, tag)
     tag_name = rel.get("tag_name", "")
     if not tag_name:
-        print(f"[-] No release tag found for {repo}")
+        msg = f"No release tag found for {repo}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
     if not _RELEASE_LOCK_TAG_RE.match(tag_name):
-        print(f"[-] Refusing unsafe release tag {tag_name!r} for {repo}")
+        msg = f"Refusing unsafe release tag {tag_name!r} for {repo}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     with open(formula_path, "r", encoding="utf-8") as f:
@@ -1377,10 +1601,12 @@ def update_release_lock_formula(
     resource_match = resource_re.search(content)
     main_match = main_re.search(content)
     if resource_match is None or main_match is None:
-        print(
-            f"[-] Failed to update {formula_path}: expected release-lock "
+        msg = (
+            f"Failed to update {formula_path}: expected release-lock "
             "resource and gufo commit archive anchors were not found"
         )
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     current_tag = resource_match.group(2)
@@ -1403,12 +1629,16 @@ def update_release_lock_formula(
     try:
         flake_text = fetch_raw_text(flake_url, token)
     except Exception as e:
-        print(f"[-] Failed to fetch {flake_url}: {e}")
+        msg = f"Failed to fetch {flake_url}: {e}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
     try:
         new_rev = parse_flake_lock_gufo_revision(flake_text)
     except ValueError as e:
-        print(f"[-] Failed to parse flake.lock from {repo}@{tag_name}: {e}")
+        msg = f"Failed to parse flake.lock from {repo}@{tag_name}: {e}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     if tag_name == current_tag and new_rev == current_rev:
@@ -1423,7 +1653,9 @@ def update_release_lock_formula(
         print(f"[*] Computing SHA256 for {ext_url}...")
         ext_sha = download_and_compute_sha256(ext_url, token)
     except Exception as e:
-        print(f"[-] Failed to download release-lock archives: {e}")
+        msg = f"Failed to download release-lock archives: {e}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     formula_version = f"{new_version}-gufo{new_rev[:7]}"
@@ -1443,6 +1675,7 @@ def update_release_lock_formula(
     if updated == content:
         print(f"[*] No changes needed for {formula_path}")
         return False
+    updated = _strip_stale_revision(updated)
     if dry_run:
         print(
             f"[DRY-RUN] Release-lock formula {formula_path} -> tag: {tag_name}, "
@@ -1813,13 +2046,16 @@ def _update_mojang_bundle_formula(
     tag: str,
     dry_run: bool,
     formula_path: str,
+    errors: Optional[list] = None,
 ) -> bool:
     """Update a Mojang server.jar formula via piston-meta release metadata."""
     manifest = _fetch_mojang_manifest(content, formula_path)
     if manifest is None:
+        _record_error(errors, f"Failed to fetch Mojang manifest for {formula_path}")
         return False
     latest_version = _select_mojang_release(manifest, tag, formula_path)
     if latest_version is None:
+        _record_error(errors, f"Failed to select Mojang release for {formula_path}")
         return False
     current_tuple = _dotted_version_tuple(current_version)
     latest_tuple = _dotted_version_tuple(latest_version)
@@ -1837,16 +2073,19 @@ def _update_mojang_bundle_formula(
         manifest, latest_version, formula_path
     )
     if resolved_artifact is None:
+        _record_error(errors, f"Failed to resolve Mojang server artifact for {formula_path}")
         return False
     artifact_url, expected_sha1, expected_size = resolved_artifact
     if (
         _rewrite_mojang_bundle_pair(content, artifact_url, latest_version, "0" * 64)
         is None
     ):
-        print(
-            f"[-] Failed to update {formula_path}: Mojang server.jar "
+        msg = (
+            f"Failed to update {formula_path}: Mojang server.jar "
             "url/sha256 pair was not found"
         )
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
     print(
         f"[*] Computing SHA256 for Mojang server release {latest_version} "
@@ -1859,7 +2098,9 @@ def _update_mojang_bundle_formula(
             expected_size=expected_size,
         )
     except Exception as ex:
-        print(f"[-] Error downloading {artifact_url}: {ex}")
+        msg = f"Error downloading {artifact_url}: {ex}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
     updated = _rewrite_mojang_bundle_pair(
         content, artifact_url, latest_version, sha256_digest
@@ -1867,6 +2108,7 @@ def _update_mojang_bundle_formula(
     if updated is None or updated == content:
         print(f"[*] No changes needed for {formula_path} (already at {latest_version})")
         return False
+    updated = _strip_stale_revision(updated)
     if dry_run:
         print(
             f"[DRY-RUN] Mojang bundle formula {formula_path} has updates -> "
@@ -1883,6 +2125,7 @@ def update_bundle_release_formula(
     tag: str = "latest",
     dry_run: bool = False,
     base_dir: str = None,
+    errors: Optional[list] = None,
 ) -> bool:
     """Update a direct-bundle formula (e.g. stremio-service's server.js).
 
@@ -1900,29 +2143,41 @@ def update_bundle_release_formula(
     ``--formula-dir``); paths escaping it are refused.
     """
     if not base_dir:
-        print("[-] Bundle update requires a base directory; leaving unchanged")
+        msg = "Bundle update requires a base directory; leaving unchanged"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
     resolved_path = _resolve_contained(formula_path, Path(base_dir).resolve())
     if resolved_path is None or not resolved_path.is_file():
-        print(f"[-] Formula not found under {base_dir}: {formula_path}")
+        msg = f"Formula not found under {base_dir}: {formula_path}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     content = resolved_path.read_text(encoding="utf-8")
     current_version = _formula_current_version(content)
     if not current_version:
-        print(
-            f"[-] Cannot derive current version for {formula_path}; leaving unchanged"
-        )
+        msg = f"Cannot derive current version for {formula_path}; leaving unchanged"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     if _is_mojang_bundle_formula(content):
         return _update_mojang_bundle_formula(
-            resolved_path, content, current_version, tag, dry_run, formula_path
+            resolved_path,
+            content,
+            current_version,
+            tag,
+            dry_run,
+            formula_path,
+            errors=errors,
         )
 
     latest_version = _bundle_latest_version(content, tag, formula_path)
     if not latest_version:
-        print(f"[-] No bundle version found for {formula_path}; leaving unchanged")
+        msg = f"No bundle version found for {formula_path}; leaving unchanged"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     current_tuple = _dotted_version_tuple(current_version)
@@ -1940,9 +2195,9 @@ def update_bundle_release_formula(
 
     pair = _rewrite_bundle_pair(content, current_version, latest_version, "0" * 64)
     if pair is None:
-        print(
-            f"[*] No bundle URL containing {current_version} in {formula_path}; left unchanged"
-        )
+        msg = f"No bundle URL containing {current_version} in {formula_path}; left unchanged"
+        print(f"[*] {msg}")
+        _record_error(errors, msg)
         return False
     new_url = pair[0]
 
@@ -1950,7 +2205,9 @@ def update_bundle_release_formula(
     try:
         sha256_digest = download_and_compute_sha256(new_url)
     except Exception as ex:
-        print(f"[-] Error downloading {new_url}: {ex}")
+        msg = f"Error downloading {new_url}: {ex}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     _, updated = _rewrite_bundle_pair(
@@ -1959,6 +2216,8 @@ def update_bundle_release_formula(
     if updated == content:
         print(f"[*] No changes needed for {formula_path} (already at {latest_version})")
         return False
+
+    updated = _strip_stale_revision(updated)
 
     if dry_run:
         print(
@@ -1978,9 +2237,12 @@ def update_upstream_commit_formula(
     commit_sha: str = None,
     sha256_digest: str = None,
     dry_run: bool = False,
+    errors: Optional[list] = None,
 ) -> bool:
     if not os.path.exists(formula_path):
-        print(f"[-] Formula not found: {formula_path}")
+        msg = f"Formula not found: {formula_path}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     with open(formula_path, "r", encoding="utf-8") as f:
@@ -2014,7 +2276,9 @@ def update_upstream_commit_formula(
         commit_sha = commit_data.get("sha", "")
 
     if not commit_sha:
-        print(f"[-] No commit SHA found for {repo}/{branch}")
+        msg = f"No commit SHA found for {repo}/{branch}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     commit_timestamp = _commit_timestamp(commit_data)
@@ -2058,6 +2322,7 @@ def update_upstream_commit_formula(
     )
 
     if content != original_content:
+        content = _strip_stale_revision(content)
         if dry_run:
             print(
                 f"[DRY-RUN] Upstream commit formula {formula_path} has updates -> commit: {commit_sha[:7]} ({commit_date}), sha256: {sha256_digest}"
@@ -2080,15 +2345,20 @@ def update_rolling_release_formula(
     token: str = None,
     tag: str = "latest",
     dry_run: bool = False,
+    errors: Optional[list] = None,
 ) -> bool:
     if not os.path.exists(formula_path):
-        print(f"[-] Formula not found: {formula_path}")
+        msg = f"Formula not found: {formula_path}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     rel = get_latest_release(repo, token, tag)
     tag_name = rel.get("tag_name", "")
     if not tag_name:
-        print(f"[-] No release tag found for {repo}")
+        msg = f"No release tag found for {repo}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return False
 
     print(f"[+] Found rolling release: {tag_name} ({rel.get('name', '')})")
@@ -2156,6 +2426,8 @@ def update_rolling_release_formula(
         print(f"[*] No changes needed for {formula_path} (already at {tag_name})")
         return False
 
+    updated_content = _strip_stale_revision(updated_content)
+
     if dry_run:
         print(f"[DRY-RUN] Rolling release formula {formula_path} -> tag: {tag_name}")
     else:
@@ -2169,14 +2441,16 @@ def update_rolling_release_formula(
 update_formula_content = update_builder_formula_content
 
 
-def _resolve_builder_release(cfg, formula_path, token, tag):
+def _resolve_builder_release(cfg, formula_path, token, tag, errors=None):
     repo = cfg["repo"]
 
     if tag == "latest":
         try:
             release = find_latest_release_with_assets(repo, formula_path, token)
         except Exception as e:
-            print(f"[-] Failed to fetch release for {repo}: {e}")
+            msg = f"Failed to fetch release for {repo}: {e}"
+            print(f"[-] {msg}")
+            _record_error(errors, msg)
             return None, None
 
         if release:
@@ -2186,7 +2460,9 @@ def _resolve_builder_release(cfg, formula_path, token, tag):
     try:
         release = get_latest_release(repo, token, tag)
     except Exception as e:
-        print(f"[-] Failed to fetch release for {repo}: {e}")
+        msg = f"Failed to fetch release for {repo}: {e}"
+        print(f"[-] {msg}")
+        _record_error(errors, msg)
         return None, None
 
     if release:
@@ -2432,6 +2708,11 @@ def main():
         default=None,
         help="Optional path to write structured JSON list of updated targets",
     )
+    parser.add_argument(
+        "--errors-json",
+        default=None,
+        help="Optional path to write structured JSON list of failed targets",
+    )
 
     args = parser.parse_args()
 
@@ -2449,6 +2730,7 @@ def main():
     )
     updated_targets = []
     updated_records = []
+    error_records = []
 
     for target in targets:
         if args.max_updates and len(updated_targets) >= args.max_updates:
@@ -2465,49 +2747,63 @@ def main():
         for formula_file in formula_files:
             formula_path = os.path.join(args.formula_dir, formula_file)
             changed = False
+            target_errors = []
 
             if target_type == "builder":
                 release, release_repo = _resolve_builder_release(
-                    cfg, formula_path, args.token, args.tag
+                    cfg, formula_path, args.token, args.tag, errors=target_errors
                 )
                 if not release:
-                    print(f"[*] No release with matching assets for {formula_file}")
-                    continue
-
-                tag_name = release.get("tag_name", "")
-                print(
-                    f"[+] Found builder release: {tag_name} ({release.get('name', '')})"
-                )
-                try:
-                    changed = update_builder_formula_content(
-                        formula_path,
-                        tag_name,
-                        _release_asset_shas(release, args.token),
-                        repo_name=release_repo,
-                        dry_run=args.dry_run,
+                    if not target_errors:
+                        print(f"[*] No release with matching assets for {formula_file}")
+                else:
+                    tag_name = release.get("tag_name", "")
+                    print(
+                        f"[+] Found builder release: {tag_name} ({release.get('name', '')})"
                     )
-                except Exception as e:
-                    print(f"[-] Failed to update builder formula {formula_file}: {e}")
+                    try:
+                        changed = update_builder_formula_content(
+                            formula_path,
+                            tag_name,
+                            _release_asset_shas(release, args.token),
+                            repo_name=release_repo,
+                            dry_run=args.dry_run,
+                            errors=target_errors,
+                        )
+                    except Exception as e:
+                        msg = f"Failed to update builder formula {formula_file}: {e}"
+                        print(f"[-] {msg}")
+                        target_errors.append(msg)
 
             elif target_type == "upstream_release":
                 try:
                     changed = update_upstream_release_formula(
-                        formula_path, repo_name, args.token, args.tag, args.dry_run
+                        formula_path,
+                        repo_name,
+                        args.token,
+                        args.tag,
+                        args.dry_run,
+                        errors=target_errors,
                     )
                 except Exception as e:
-                    print(
-                        f"[-] Failed to update upstream release formula {formula_file}: {e}"
-                    )
+                    msg = f"Failed to update upstream release formula {formula_file}: {e}"
+                    print(f"[-] {msg}")
+                    target_errors.append(msg)
 
             elif target_type == "release_lock":
                 try:
                     changed = update_release_lock_formula(
-                        formula_path, repo_name, args.token, args.tag, args.dry_run
+                        formula_path,
+                        repo_name,
+                        args.token,
+                        args.tag,
+                        args.dry_run,
+                        errors=target_errors,
                     )
                 except Exception as e:
-                    print(
-                        f"[-] Failed to update release-lock formula {formula_file}: {e}"
-                    )
+                    msg = f"Failed to update release-lock formula {formula_file}: {e}"
+                    print(f"[-] {msg}")
+                    target_errors.append(msg)
 
             elif target_type == "bundle_release":
                 try:
@@ -2516,31 +2812,42 @@ def main():
                         tag=args.tag,
                         dry_run=args.dry_run,
                         base_dir=args.formula_dir,
+                        errors=target_errors,
                     )
                 except Exception as e:
-                    print(
-                        f"[-] Failed to update bundle release formula {formula_file}: {e}"
-                    )
+                    msg = f"Failed to update bundle release formula {formula_file}: {e}"
+                    print(f"[-] {msg}")
+                    target_errors.append(msg)
 
             elif target_type == "multi_asset_release":
                 try:
                     changed = update_multi_asset_release_formula(
-                        formula_path, repo_name, args.token, args.tag, args.dry_run
+                        formula_path,
+                        repo_name,
+                        args.token,
+                        args.tag,
+                        args.dry_run,
+                        errors=target_errors,
                     )
                 except Exception as e:
-                    print(
-                        f"[-] Failed to update multi-asset release formula {formula_file}: {e}"
-                    )
+                    msg = f"Failed to update multi-asset release formula {formula_file}: {e}"
+                    print(f"[-] {msg}")
+                    target_errors.append(msg)
 
             elif target_type == "rolling_release":
                 try:
                     changed = update_rolling_release_formula(
-                        formula_path, repo_name, args.token, args.tag, args.dry_run
+                        formula_path,
+                        repo_name,
+                        args.token,
+                        args.tag,
+                        args.dry_run,
+                        errors=target_errors,
                     )
                 except Exception as e:
-                    print(
-                        f"[-] Failed to update rolling release formula {formula_file}: {e}"
-                    )
+                    msg = f"Failed to update rolling release formula {formula_file}: {e}"
+                    print(f"[-] {msg}")
+                    target_errors.append(msg)
 
             elif target_type == "upstream_commit":
                 branch = cfg.get("branch", "main")
@@ -2553,11 +2860,12 @@ def main():
                         commit_sha=args.commit,
                         sha256_digest=args.sha256,
                         dry_run=args.dry_run,
+                        errors=target_errors,
                     )
                 except Exception as e:
-                    print(
-                        f"[-] Failed to update upstream commit formula {formula_file}: {e}"
-                    )
+                    msg = f"Failed to update upstream commit formula {formula_file}: {e}"
+                    print(f"[-] {msg}")
+                    target_errors.append(msg)
 
             elif target_type == "runtime":
                 print(
@@ -2566,9 +2874,14 @@ def main():
 
             if changed:
                 if args.sync_pins and not args.dry_run:
-                    sync_pin_entry(ledger_path, target, formula_path)
-                    sync_packages_entry(packages_path, formula_path)
-                if target not in updated_targets:
+                    try:
+                        sync_pin_entry(ledger_path, target, formula_path)
+                        sync_packages_entry(packages_path, formula_path)
+                    except Exception as e:
+                        msg = f"Failed to sync metadata for {formula_file}: {e}"
+                        print(f"[-] {msg}")
+                        target_errors.append(msg)
+                if not target_errors and target not in updated_targets:
                     updated_targets.append(target)
                     updated_records.append(
                         {
@@ -2579,19 +2892,41 @@ def main():
                         }
                     )
 
+            if target_errors:
+                error_records.append(
+                    {
+                        "target": target,
+                        "formula": os.path.splitext(formula_file)[0],
+                        "repo": repo_name,
+                        "type": target_type,
+                        "error": "; ".join(target_errors),
+                    }
+                )
+
     if args.output_json:
         with open(args.output_json, "w", encoding="utf-8") as f:
             json.dump(updated_records, f, indent=2)
+            f.write("\n")
+
+    if args.errors_json:
+        with open(args.errors_json, "w", encoding="utf-8") as f:
+            json.dump(error_records, f, indent=2)
             f.write("\n")
 
     if "GITHUB_OUTPUT" in os.environ and os.path.exists(os.environ["GITHUB_OUTPUT"]):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
             f.write(f"updated_targets={','.join(updated_targets)}\n")
             f.write(f"has_updates={'true' if updated_targets else 'false'}\n")
+            f.write(f"has_errors={'true' if error_records else 'false'}\n")
     print(
         f"\n[*] Summary: {len(updated_targets)} formula(e) updated: "
         f"{', '.join(updated_targets) if updated_targets else 'none'}"
     )
+    if error_records:
+        print(
+            f"[*] Errors: {len(error_records)} target(s) failed: "
+            f"{', '.join(rec['target'] for rec in error_records)}"
+        )
 
 
 if __name__ == "__main__":
