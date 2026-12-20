@@ -1,8 +1,8 @@
 class Farmos < Formula
   desc "Web-based farm management, planning, and record keeping application"
   homepage "https://farmos.org"
-  url "https://github.com/farmOS/farmOS/releases/download/3.5.13/farmOS-3.5.13.tar.gz"
-  sha256 "5a549db3212af88a8ecf71bf607d309f74278a87a5264d19347ce67d8dc05ef9"
+  url "https://github.com/farmOS/farmOS/releases/download/4.1.1/farmOS-4.1.1.tar.gz"
+  sha256 "5e0629d334b6b17118a664c2da611c8e7d3e3aff70ebdd3e1882f96a50e6d67b"
   license "GPL-2.0-or-later"
 
   livecheck do
