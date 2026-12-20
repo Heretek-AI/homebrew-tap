@@ -89,7 +89,7 @@ class Phanpy < Formula
       PHANPY_DEV
     ].each { |key| ENV.delete(key) }
     ENV["PHANPY_CLIENT_NAME"] = "Phanpy"
-    ENV["PHANPY_COMMIT_HASH"] = "d173716"
+    ENV["PHANPY_COMMIT_HASH"] = "077942f"
     ENV["PHANPY_COMMIT_TIME"] = "2026-11-30T09:38:05Z"
     # npm fetch hardening (tap standard, see CONTRIBUTING.md) is applied
     # to the `npm ci` below.
