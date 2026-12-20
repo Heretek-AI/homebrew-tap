@@ -16,6 +16,8 @@ class ArtworkUploaderForPlex < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "a0dd56d0d98a89013b58fe9c2f5abeb0cd224990a97b73fdaf64b86d5ef278c9"
+    sha256 cellar: :any, x86_64_linux: "60b4683858ec04468afee9ade3946e0176bae8c67e2581e5b5b55f78459fc108"
   end
 
   depends_on "patchelf" => :build
