@@ -692,12 +692,16 @@ def readelf_exempt_ranges(path: Path) -> list[tuple[int, int]]:
     for ndx, addr, size, typ, name in entries:
         if typ == "FUNC" and size > 0 and is_cpuid_dispatched_symbol(name):
             ranges.append((addr, addr + size))
-        elif typ == "NOTYPE" and size == 0 and CPUID_DATA_SYMBOL_RE.match(name):
-            # Bounded precomputed table: end at the next symbol in the same
-            # section. A label with no following symbol gets no exemption.
-            following = [a for a in section_addrs.get(ndx, []) if a > addr]
-            if following:
-                ranges.append((addr, min(following)))
+        elif CPUID_DATA_SYMBOL_RE.match(name):
+            if size > 0:
+                ranges.append((addr, addr + size))
+            elif typ == "NOTYPE":
+                # Zero-size table label: end at the next symbol in the same
+                # section; a lone label with no following symbol gets no
+                # exemption.
+                following = [a for a in section_addrs.get(ndx, []) if a > addr]
+                if following:
+                    ranges.append((addr, min(following)))
     return _merge_ranges(ranges)
 
 

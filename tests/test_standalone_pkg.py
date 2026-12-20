@@ -10414,6 +10414,39 @@ class TestValidateStandalone(unittest.TestCase):
             with self.subTest(symbol=symbol):
                 self.assertFalse(module.is_cpuid_dispatched_symbol(symbol))
 
+    def test_readelf_exempt_ranges_uses_positive_table_size(self):
+        if not CC:
+            self.skipTest("needs a C compiler")
+        import importlib.util
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            asm = tmp / "table.s"
+            asm.write_text(
+                ".text\n"
+                ".globl curve25519_x25519base_edwards25519_gtable\n"
+                ".type curve25519_x25519base_edwards25519_gtable, @object\n"
+                "curve25519_x25519base_edwards25519_gtable:\n"
+                ".byte 0x62,0xf1,0x7d,0x48,0xef,0xc0\n"
+                ".size curve25519_x25519base_edwards25519_gtable, 6\n"
+                ".globl main\n"
+                ".type main, @function\n"
+                "main:\n"
+                "xor %eax,%eax\n"
+                "ret\n"
+                ".size main, .-main\n",
+                encoding="utf-8",
+            )
+            exe = tmp / "table"
+            comp = run([CC, str(asm), "-o", str(exe)])
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            ranges = module.readelf_exempt_ranges(exe)
+            self.assertEqual(len(ranges), 1, ranges)
+            self.assertEqual(ranges[0][1] - ranges[0][0], 6, ranges)
+
     def test_objdump_scanner_ignores_undecoded_data_table_bytes(self):
         # objdump -d also decodes precomputed data tables placed in
         # executable sections (e.g. aws-lc curve25519 gtable symbols); its
