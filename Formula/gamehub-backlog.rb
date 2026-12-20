@@ -2,7 +2,7 @@ class GamehubBacklog < Formula
   desc "Game backlog tracker: track, rate and review your video game library"
   homepage "https://github.com/goncalojbsousa/gamehub-backlog"
   url "https://github.com/goncalojbsousa/gamehub-backlog/archive/196a9b8083a317659982ba17ddd129a28bc5d7b7.tar.gz"
-  version "0.1.0.20260224-git196a9b8083a3"
+  version "0.1.0.20260224.20260224134044-git196a9b8"
   sha256 "93c5bce6a317cb5ac3581c69cbd04f26e54000e405cd9b59cb5b00be6def389b"
   license "MIT"
 
