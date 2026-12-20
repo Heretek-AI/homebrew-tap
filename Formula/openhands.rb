@@ -1,8 +1,8 @@
 class Openhands < Formula
   desc "Self-hosted control center for AI coding agents and automations (Agent Canvas)"
   homepage "https://github.com/OpenHands/OpenHands"
-  url "https://github.com/OpenHands/OpenHands/archive/refs/tags/v1.54.0.tar.gz"
-  sha256 "7f19d1dbcacce48cfdf9be482722ccc3d23ad4ac1b1e8e7a748930c7b0679e38"
+  url "https://github.com/OpenHands/OpenHands/archive/refs/tags/v1.57.0.tar.gz"
+  sha256 "d3a673515a354bd0a91462aa64e8262eb86714378aedd26b8451048f4970bc64"
   license "MIT"
 
   livecheck do
