@@ -1009,7 +1009,9 @@ end
         self.assertIn("git commit --signoff", workflow)
         self.assertIn('git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json', workflow)
         self.assertIn("git reset -q", workflow)
-        self.assertIn("gh api --paginate", workflow)
+        self.assertIn("gh api --paginate --slurp", workflow)
+        self.assertIn("group: autobump", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn('MAX_PRS}" == "0"', workflow)
         self.assertIn("<!-- autobump-alert -->", workflow)
         self.assertIn("autobump-failed", workflow)
@@ -3379,6 +3381,31 @@ end
             ):
                 with self.assertRaises(ValueError):
                     update_formulae.main()
+
+            # Existing and dangling in-root symlinks must be rejected before realpath.
+            os.chdir(tmp)
+            try:
+                real_target = tmp / "real-target.json"
+                real_target.write_text("[]\n", encoding="utf-8")
+                existing_link = tmp / "existing-link.json"
+                existing_link.symlink_to(real_target)
+                dangling_link = tmp / "dangling-link.json"
+                dangling_link.symlink_to(tmp / "does-not-exist.json")
+                sub_dir = tmp / "real-sub"
+                sub_dir.mkdir()
+                dir_link = tmp / "dir-link"
+                dir_link.symlink_to(sub_dir)
+                for bad_link in (
+                    existing_link,
+                    dangling_link,
+                    dir_link / "child.json",
+                ):
+                    with self.subTest(bad_link=bad_link.name):
+                        with self.assertRaises(ValueError):
+                            update_formulae._write_json_file(str(bad_link), [])
+                self.assertEqual(real_target.read_text(encoding="utf-8"), "[]\n")
+            finally:
+                os.chdir(old_cwd)
 
     def test_checksum_only_change_preserves_revision(self):
         formula_with_rev = """class Colibri < Formula

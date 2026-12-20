@@ -2748,21 +2748,28 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
         f.write("\n")
 
 
-def _allowed_output_roots() -> list[str]:
-    roots = [
-        os.path.realpath(os.getcwd()),
-        os.path.realpath(os.path.join(os.path.dirname(__file__), "..")),
+def _allowed_output_root_pairs() -> list[tuple[str, str]]:
+    candidates = [
+        os.getcwd(),
+        os.path.join(os.path.dirname(__file__), ".."),
     ]
     runner_temp = os.environ.get("RUNNER_TEMP")
-    if runner_temp:
-        runner_real = os.path.realpath(runner_temp)
-        if runner_real not in ("/tmp", "/var/tmp"):
-            roots.append(runner_real)
-    return list(dict.fromkeys(roots))
+    if runner_temp and os.path.realpath(runner_temp) not in ("/tmp", "/var/tmp"):
+        candidates.append(runner_temp)
+    pairs: list[tuple[str, str]] = []
+    seen_real: set[str] = set()
+    for base in candidates:
+        raw_base = os.path.abspath(base)
+        real_base = os.path.realpath(base)
+        if real_base in seen_real:
+            continue
+        seen_real.add(real_base)
+        pairs.append((raw_base, real_base))
+    return pairs
 
 
-def _has_symlink_component(root_real: str, rel_parts: tuple[str, ...]) -> bool:
-    cur = root_real
+def _has_symlink_component(base_dir: str, rel_parts: tuple[str, ...]) -> bool:
+    cur = base_dir
     for part in rel_parts:
         cur = os.path.join(cur, part)
         try:
@@ -2774,24 +2781,56 @@ def _has_symlink_component(root_real: str, rel_parts: tuple[str, ...]) -> bool:
     return False
 
 
+def _check_raw_symlinks_against_base(abs_raw: str, base: str, raw_path: str) -> None:
+    try:
+        common = os.path.commonpath([abs_raw, base])
+    except ValueError:
+        return
+    if common != base or abs_raw == base:
+        return
+    rel_parts = Path(os.path.relpath(abs_raw, base)).parts
+    if not rel_parts or rel_parts == (".",) or ".." in rel_parts:
+        return
+    if _has_symlink_component(base, rel_parts):
+        raise ValueError(f"Refusing symlink in output path: {raw_path}")
+
+
+def _reject_raw_symlinks(
+    abs_raw: str, root_pairs: list[tuple[str, str]], raw_path: str
+) -> None:
+    for raw_base, real_base in root_pairs:
+        _check_raw_symlinks_against_base(abs_raw, raw_base, raw_path)
+        _check_raw_symlinks_against_base(abs_raw, real_base, raw_path)
+
+
+def _resolve_under_root(
+    candidate_real: str, root_real: str, raw_path: str
+) -> Optional[str]:
+    try:
+        common = os.path.commonpath([candidate_real, root_real])
+    except ValueError:
+        return None
+    if common != root_real or candidate_real == root_real:
+        return None
+    rel_parts = Path(os.path.relpath(candidate_real, root_real)).parts
+    if not rel_parts or rel_parts == (".",) or ".." in rel_parts:
+        return None
+    if _has_symlink_component(root_real, rel_parts):
+        raise ValueError(f"Refusing symlink in output path: {raw_path}")
+    return candidate_real
+
+
 def _resolve_safe_output_path(raw_path: str) -> str:
     if not raw_path or "\x00" in raw_path:
         raise ValueError(f"Invalid output path: {raw_path!r}")
+    root_pairs = _allowed_output_root_pairs()
+    _reject_raw_symlinks(os.path.abspath(raw_path), root_pairs, raw_path)
+
     candidate_real = os.path.realpath(raw_path)
-    for root_real in _allowed_output_roots():
-        try:
-            common = os.path.commonpath([candidate_real, root_real])
-        except ValueError:
-            continue
-        if common != root_real or candidate_real == root_real:
-            continue
-        rel = os.path.relpath(candidate_real, root_real)
-        rel_parts = Path(rel).parts
-        if not rel_parts or rel_parts == (".",) or ".." in rel_parts:
-            continue
-        if _has_symlink_component(root_real, rel_parts):
-            raise ValueError(f"Refusing symlink in output path: {raw_path}")
-        return candidate_real
+    for _, root_real in root_pairs:
+        resolved = _resolve_under_root(candidate_real, root_real, raw_path)
+        if resolved is not None:
+            return resolved
     raise ValueError(f"Refusing output path outside allowed roots: {raw_path}")
 
 

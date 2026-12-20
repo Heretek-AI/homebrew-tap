@@ -28,6 +28,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: autobump
+  cancel-in-progress: false
+
 defaults:
   run:
     shell: bash -xeuo pipefail {0}
@@ -271,8 +275,8 @@ jobs:
 
           alert_marker="<!-- autobump-alert -->"
           alert_issue="$(
-            gh api --paginate "repos/${GH_REPO}/issues?state=open&per_page=100" \
-              --jq 'map(select(.pull_request == null and ((.body // "") | contains("<!-- autobump-alert -->")))) | .[0].number // empty' || true
+            gh api --paginate --slurp "repos/${GH_REPO}/issues?state=open&per_page=100" \
+              --jq '[.[][] | select(.pull_request == null and ((.body // "") | contains("<!-- autobump-alert -->")))][0].number // empty' || true
           )"
 
           if (( ${#failed_formulae[@]} > 0 )); then
