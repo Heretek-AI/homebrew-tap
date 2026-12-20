@@ -13,6 +13,9 @@ class Phanpy < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "c5e82d8a1a8f3987b22dbf9d99099c775d2b2ace8eaab74f1ef8f6b7b90f7fe3"
+    sha256 cellar: :any_skip_relocation, x86_64_linux: "ea3aa6bd10c509155a14b545f713729bb68611ed2af535cb8c51bf55b0e32039"
   end
 
   depends_on "node@24" => :build
