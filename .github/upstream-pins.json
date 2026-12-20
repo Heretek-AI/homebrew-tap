@@ -3146,7 +3146,7 @@
       "branch": "main",
       "track": "commit",
       "timeout_minutes": 180,
-      "formula_sha256": "c97ef4d222535b1f723c87e26ea32986b8122b4a0e2f0fe16f4e9d51dfee7054",
+      "formula_sha256": "d72a4b99b7e03457c24ae0dab1ece78fba3cba1b70d1b5b600be779cfb3c22d0",
       "variants": {
         "cpu": {
           "status": "enabled",

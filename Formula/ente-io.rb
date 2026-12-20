@@ -1,9 +1,9 @@
 class EnteIo < Formula
   desc "End-to-end encrypted photo storage and 2FA platform (self-hosted)"
   homepage "https://github.com/ente-io/ente"
-  url "https://github.com/ente-io/ente/archive/65a5ee938a5c790647458f9a883c1048d3b3daee.tar.gz"
-  version "0.0.0.20261216161326-git65a5ee9"
-  sha256 "891d6e00137e634b41a8a90d15563d83f1c4ec679d6e2e0a79a6f7c353081a22"
+  url "https://github.com/ente-io/ente/archive/c6fa1324da92856e318c9edb3b0fb5c5464bc43f.tar.gz"
+  version "0.0.0.20261219230910-gitc6fa132"
+  sha256 "e1d69e5ea3d9e08025a7cfb6d352ec272da3aa7fe632a419703eca366a077a5b"
   license "AGPL-3.0-only"
 
   livecheck do
