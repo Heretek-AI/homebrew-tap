@@ -1,9 +1,9 @@
 class MermaidLiveEditor < Formula
   desc "Edit, preview and share Mermaid diagrams in the browser (Live Editor)"
   homepage "https://github.com/mermaid-js/mermaid-live-editor"
-  url "https://github.com/mermaid-js/mermaid-live-editor/archive/af207152c5c6f8e4dbaf113adc25b0bc3f9d6114.tar.gz"
-  version "2.0.67.20261216012040-gitaf20715"
-  sha256 "dce35a97b4f8b40b6061a529bf7968feccfdd38bad8d9b97ae357d98b2d68090"
+  url "https://github.com/mermaid-js/mermaid-live-editor/archive/06eddc2f2b595a3cb524a3a957c1b478a8e440c8.tar.gz"
+  version "2.0.67.20261217082754-git06eddc2"
+  sha256 "466dac18aa6622d579d077200bea8604200ee435a15a3bc61fdd349982587972"
   license "MIT"
 
   livecheck do
