@@ -1,8 +1,8 @@
 class Wygiwyh < Formula
   desc "Self-hosted personal finance tracker with a no-budget approach"
   homepage "https://github.com/eitchtee/WYGIWYH"
-  url "https://github.com/eitchtee/WYGIWYH/archive/refs/tags/0.28.0.tar.gz"
-  sha256 "fa87096ade77ad07770a8bbdda9b211c5d4664957c53d7dc1a53e90fc427ac0f"
+  url "https://github.com/eitchtee/WYGIWYH/archive/refs/tags/0.29.0.tar.gz"
+  sha256 "3788bd104d0e1e488a8de673f1d65b1eaad52646bcb8d6bee1a48c4dde86d613"
   license "AGPL-3.0-only"
 
   livecheck do
