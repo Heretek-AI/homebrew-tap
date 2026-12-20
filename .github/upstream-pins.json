@@ -2156,7 +2156,7 @@
       "repo": "Mojang/minecraft-server",
       "track": "bundle_release",
       "timeout_minutes": 60,
-      "formula_sha256": "e42a170f6596938c35101689f5be4ed5ff9a4ff776dca7a87105846a1130c818",
+      "formula_sha256": "6717b5cf3cec6aa76de2ecc8c47e911fd51882a973542b89f47843a24add24ea",
       "variants": {
         "cpu": {
           "status": "enabled",

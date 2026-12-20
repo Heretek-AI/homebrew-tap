@@ -526,7 +526,7 @@
     "minecraft-server": {
       "formula": "minecraft-server",
       "repo": "Mojang/minecraft-server",
-      "version": "26.4",
+      "version": "26.4.1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
