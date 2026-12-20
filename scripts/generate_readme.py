@@ -502,8 +502,8 @@ def port_registry_table(registry: dict) -> str:
         # zinc is the documented exception: upstream always binds 0.0.0.0 and
         # exposes no --host flag, so the registry records that in its notes.
         # A per-service "host" overrides the registry-wide bind host for
-        # services that must be addressed by name (peergos: an IP-literal
-        # listen host breaks its web UI, so it binds localhost).
+        # services that must be addressed by name (an IP-literal listen
+        # host can break the web UI, so the service binds localhost).
         host = (
             "0.0.0.0"
             if re.search(r"always binds\s+0\.0\.0\.0", notes)

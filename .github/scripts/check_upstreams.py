@@ -168,13 +168,13 @@ def _validated_bundle_livecheck_url(url):
 def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
     """Latest ``v<version>`` from a bundle formula's livecheck listing.
 
-    Bundle formulae (track ``bundle_release``, e.g. stremio-service)
-    pin a vendor-hosted artifact rather than a GitHub release, so
-    their newest version is read from the formula's own ``livecheck``
-    URL (the Docker Hub tags API ``brew bump`` uses) instead of the
-    GitHub releases API. The ``v`` prefix matches the
-    ``last_built_commit`` convention release-tracked packages use.
-    No token is sent to the third-party listing host.
+    Bundle formulae (track ``bundle_release``) pin a vendor-hosted
+    artifact rather than a GitHub release, so their newest version is
+    read from the formula's own ``livecheck`` URL (the Docker Hub tags
+    API ``brew bump`` uses) instead of the GitHub releases API. The
+    ``v`` prefix matches the ``last_built_commit`` convention
+    release-tracked packages use. No token is sent to the third-party
+    listing host.
     """
     formula_path = Path(repo_root) / "Formula" / f"{formula_name}.rb"
     try:
@@ -200,8 +200,8 @@ def fetch_latest_bundle_version(formula_name, repo_root, retries=3):
             ]
             version = _latest_dotted_version(names)
             if version is None:
-                # Mojang piston-meta version manifest (used by
-                # minecraft-server): {"latest": {"release": "26.4", ...}}.
+                # Mojang piston-meta version manifest:
+                # {"latest": {"release": "26.4", ...}}.
                 latest = data.get("latest")
                 if isinstance(latest, dict):
                     match = re.match(

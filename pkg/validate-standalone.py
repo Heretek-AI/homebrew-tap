@@ -459,9 +459,10 @@ def host_library_dirs() -> list[Path]:
     # on x86_64 hosts (the loader itself lives there as
     # ld-linux-x86-64.so.2 on Fedora/RHEL, already allowlisted as a
     # system interp above; they are distinct directories from /lib on
-    # Debian/Ubuntu) and some prebuilt addons/wheels (better-sqlite3's
-    # linux-x64.node, openregex's wheels) DT_NEEDED that soname, which
-    # only resolves when the 64-bit loader dirs are searched.
+    # Debian/Ubuntu) and some prebuilt addons/wheels (e.g.
+    # better-sqlite3's linux-x64.node, bundled Python wheels) DT_NEEDED
+    # that soname, which only resolves when the 64-bit loader dirs are
+    # searched.
     dirs.extend([Path("/lib"), Path("/usr/lib"), Path("/lib64"), Path("/usr/lib64"), Path("/lib/x86_64-linux-gnu"), Path("/usr/lib/x86_64-linux-gnu")])
     return dirs
 

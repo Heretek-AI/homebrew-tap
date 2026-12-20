@@ -25,50 +25,33 @@ import re
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
-SCRIPT_ONLY_PACKAGES = {
-    "adsb-feeder-image", "alexandrie", "apache-superset", "artlite",
-    "artwork-uploader-for-plex", "bigbluebutton", "bluesky-pds", "cal-com",
-    "claper", "cloudflare-mesh", "dasharr", "deepdetect", "diskover-ce",
-    "ente-io", "farmos", "gamevault", "get-iplayer", "glass-keep", "grimmory",
-    "huly", "hypermind", "inbox-zero", "invokeai", "janitorr", "jellyfin-vue",
-    "jellyplex-watched", "keila", "koha", "koito", "kyojin", "lampa",
-    "librebooking", "linuxgsm", "m3u-editor", "mantisbt", "mermaid-live-editor",
-    "minecraft-server", "misp", "moodle", "musicbrainz-server", "nutify",
-    "ocs-inventory-ng", "opencti", "openhands", "openregex", "ory-dockertest",
-    "peergos", "phanpy", "pipped", "plausible", "proxmenux", "psono",
-    "sillytavern", "surfsense", "thirteen-footladder", "tldraw", "vert",
-    "web-opendronemap", "whishper", "whisper-asr-webservice", "wygiwyh",
-    "xwiki",
-}
+# Phase 3B scope gate: script_only is allowlisted for the three kept
+# AI/Elixir packages only; web/interpreted apps use native ProxmoxVE installers.
+SCRIPT_ONLY_PACKAGES = {"artlite", "keila", "kyojin"}
 
 ROCM_COINSTALL_PACKAGES = {"libosmos", "gufo", "crucible"}
 
 OPENSSL4 = "openssl@4"
 
 STAGE_BREW_LIBS = {
+    "gufo": ["icu4c@79", "opus"],
     "keila": [OPENSSL4, "ncurses", "zlib-ng-compat"],
 }
 
 VALIDATOR_BREW_DEPS = {
-    "claper": [OPENSSL4, "ncurses", "zlib-ng-compat"],
-    "koito": ["vips", "glib"],
     "mythtv": [
         "qtbase", "qt-mariadb", "mariadb-connector-c", "exiv2", "fontconfig",
         "freetype", "gnutls", "lame", "libass", "libbluray", "libsamplerate",
         "libxml2", "libudfread", "libzip", "mesa", OPENSSL4, "sound-touch",
-        "taglib", "vulkan-loader", "xz", "zlib-ng-compat", "aom", "bzip2",
+        "systemd", "taglib", "vulkan-loader", "xz", "zlib-ng-compat", "aom", "bzip2",
         "dav1d", "x264", "x265",
     ],
-    "ocs-inventory-ng": ["openldap", "cyrus-sasl"],
-    "opencti": ["python@3.13"],
     "owntone": [
         "avahi", "confuse", "curl", "ffmpeg@7", "json-c", "libevent",
         "libgcrypt", "libgpg-error", "libplist", "libsodium", "libunistring",
-        "libwebsockets", "libxml2", "protobuf-c", "sqlite", "zlib",
+        "libwebsockets", "libxml2", "protobuf-c", "sqlite", "util-linux", "zlib-ng-compat",
     ],
-    "plausible": [OPENSSL4, "ncurses", "zlib-ng-compat"],
     "readur": ["openssl@3", "tesseract", "leptonica"],
-    "surfsense": ["openssl@3", "vulkan-loader"],
     "yac-reader-library": ["qtbase", "qt5compat", "poppler-qt6", "mesa", "libarchive"],
 }
 
@@ -78,12 +61,6 @@ SKIP_SHADOW_REASON = {
 
 BOOT_PROBES = {
     "stump": {"bin": "bin/stump_server", "args": ["--version"], "expect_version": True},
-    "deepdetect": {
-        "bin": "bin/deepdetect",
-        "args": ["--version"],
-        "env": {"DEEPDETECT_NO_BOOTSTRAP": "1"},
-        "expect_version": True,
-    },
 }
 
 

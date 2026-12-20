@@ -23,9 +23,8 @@ WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 # group 1. The patterns cover every shape present in this tap:
 #   * service env vars / flags:  PORT: "18026", --port 18001, -port 18023,
 #     127.0.0.1:18011, PBW_LISTEN_PORT=... style env assignments
-#   * shipped config templates:  port = 18018 (mcaptcha), port: 18036 (lemmy),
-#     listen_port = 18053 (hickory), SERVER_PORT = 18039 (nutify),
-#     bindaddress = "127.0.0.1:18044" (kanidm), SERVER_PORT:-18024 (gamevault)
+#   * shipped config templates:  port = 18018 (mcaptcha), port: 18136 (lemmy),
+#     listen_port = 18053 (hickory), bindaddress = "127.0.0.1:18044" (kanidm)
 def _load_yaml(path: Path):
     # Imported lazily so test_standalone_pkg can load the stdlib-only port
     # scanner helpers without requiring PyYAML in build-standalone.yml.
@@ -74,9 +73,8 @@ def load_workflow(name: str) -> dict:
 #   * service flags:  --port 18001, -port 18023, positional 127.0.0.1:18011
 #   * service env:    PORT: "18026", PBW_LISTEN_PORT=..., STUMP_PORT=...
 #   * config files:   port = 18018 (mcaptcha), port = 18036 (lemmy),
-#     listen_port = 18053 (hickory), SERVER_PORT = 18039 (nutify),
-#     bindaddress = "127.0.0.1:18044" (kanidm)
-#   * launcher default: ${SERVER_PORT:-18024} (gamevault)
+#     listen_port = 18053 (hickory), bindaddress = "127.0.0.1:18044" (kanidm)
+#   * launcher default: ${PORT:-18026} (fider)
 PORT_VALUE_PATTERNS = (
     re.compile(r'--port["\s,]*"?(\d{4,5})'),
     re.compile(r'(?<![\w-])-port["\s,]*"?(\d{4,5})'),
@@ -98,9 +96,9 @@ def load_reserved_range(path: Path = PORTS_PATH) -> tuple[int, int]:
 
 RESERVED_RANGE = load_reserved_range()
 # A token is an internal backend port when BACKEND appears in its own
-# identifier (OPENREGEX_BACKEND_PORT), in the env key directly attached to
+# identifier (APP_BACKEND_PORT), in the env key directly attached to
 # the value, or in the sentence immediately introducing `127.0.0.1:<port>`
-# (openregex caveats: "internal loopback port 127.0.0.1:18022").
+# (caveats: "internal loopback port 127.0.0.1:<port>").
 BACKEND_PORT_RE = re.compile(r"BACKEND|\binternal\b[^.]*?$", re.IGNORECASE)
 
 
@@ -119,12 +117,12 @@ def formula_declared_ports(source: str) -> set[int]:
             for match in pattern.finditer(line):
                 # Skip matches that belong to a *_BACKEND_PORT declaration:
                 # BACKEND in the identifier attached to this value, which
-                # for `OPENREGEX_BACKEND_PORT: "18022"` is the text just
-                # before the port, and for the caveat sentence is the
+                # for `APP_BACKEND_PORT: "18022"` is the text just before
+                # the port, and for the caveat sentence is the
                 # "internal ... 127.0.0.1:<port>" phrasing on the same line.
                 prefix = line[max(0, match.start() - 48) : match.start()]
                 # The identifier attached to this value: for
-                # `OPENREGEX_BACKEND_PORT: "18022"` it is in *beginning*
+                # `APP_BACKEND_PORT: "18022"` it is in *beginning*
                 # of the match itself (the env pattern consumes it), so
                 # check the matched text as well as the prefix.
                 attached = match.group(0)
@@ -358,10 +356,10 @@ class TestRepoConsistency(unittest.TestCase):
 
     def test_every_npm_install_carries_fetch_hardening(self) -> None:
         # Tap standard (D3): every npm ci/install serializes fetches with
-        # --maxsockets 1 and retries with backoff. Dasharr run 49695650278
-        # failed all three attempts on registry egress with the default 15
-        # sockets; fider carried the precedent alone. Mitigation, not a
-        # cure for runner DNS/outages — see CONTRIBUTING.md.
+        # --maxsockets 1 and retries with backoff. An earlier run failed
+        # all three attempts on registry egress with the default 15
+        # sockets; that failure is the precedent.
+        # Mitigation, not a cure for runner DNS/outages — see CONTRIBUTING.md.
         checked = 0
         for name in self.formulae:
             source = (FORMULA_DIR / f"{name}.rb").read_text(encoding="utf-8")
@@ -557,7 +555,9 @@ class TestRepoConsistency(unittest.TestCase):
         text = (WORKFLOWS_DIR / "auto-publish.yml").read_text(encoding="utf-8")
         self.assertNotIn("Casks/*.rb", text)
         self.assertNotIn("cask_only", text)
-        self.assertIn("Formula/*.rb|.github/upstream-pins.json|pkg/packages.json|README.md", text)
+        self.assertIn(
+            "Formula/*.rb|.github/upstream-pins.json|pkg/packages.json|README.md", text
+        )
 
         workflow = load_workflow("auto-publish.yml")
         steps = workflow["jobs"]["handle-result"]["steps"]
@@ -584,15 +584,15 @@ class TestRepoConsistency(unittest.TestCase):
                     'args="$*"\n'
                     'if [[ "$args" == *"issues/1/labels"* ]]; then\n'
                     '  printf "autobump\\n"\n'
-                    '  exit 0\n'
+                    "  exit 0\n"
                     "fi\n"
                     'if [[ "$args" == *".user.type"* ]]; then\n'
                     '  printf "Bot\\n"\n'
-                    '  exit 0\n'
+                    "  exit 0\n"
                     "fi\n"
                     'if [[ "$args" == *".head.repo.full_name"* ]]; then\n'
                     '  printf "Heretek-AI/homebrew-tap\\n"\n'
-                    '  exit 0\n'
+                    "  exit 0\n"
                     "fi\n"
                     'if [[ "$args" == *"pulls/1/files"* ]]; then\n'
                     f'  case "{files_mode}" in\n'
