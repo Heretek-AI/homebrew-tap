@@ -564,7 +564,7 @@
     "artwork-uploader-for-plex": {
       "formula": "artwork-uploader-for-plex",
       "repo": "mscodemonkey/artwork-uploader-plex",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [

@@ -2232,7 +2232,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "f352d2899291b0212051b5541455943bd57e5bfc70ef3a5d35acc1b38bc5dcb5",
+      "formula_sha256": "5799072208a40fd3f796429302a5cb0e8db46ce0d1b20700ab478a55597b1ddd",
       "variants": {
         "cpu": {
           "status": "enabled",

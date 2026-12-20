@@ -1,8 +1,8 @@
 class ArtworkUploaderForPlex < Formula
   desc "Custom artwork uploader for Plex from ThePosterDB and MediUX"
   homepage "https://github.com/mscodemonkey/artwork-uploader-plex"
-  url "https://github.com/mscodemonkey/artwork-uploader-plex/releases/download/v1.7.0/artwork-uploader-plex-1.7.0-source.tar.gz"
-  sha256 "ae47145f9bb4484c41a229ba4948c045d38f86bce35cee2bf9f8f242a44038b6"
+  url "https://github.com/mscodemonkey/artwork-uploader-plex/releases/download/v1.7.1/artwork-uploader-plex-1.7.1-source.tar.gz"
+  sha256 "68e6cc4b62fa1736974f1d70aee143435359ae5e6a4c695b612c0a9e8c0dbf5b"
   # Upstream's core/__version__.py declares MIT, but the repository ships
   # no LICENSE file anywhere in the source asset, so there is no license
   # text to pin an SPDX identifier to (overtalkerr precedent). Revisit when
@@ -16,6 +16,8 @@ class ArtworkUploaderForPlex < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "a0dd56d0d98a89013b58fe9c2f5abeb0cd224990a97b73fdaf64b86d5ef278c9"
+    sha256 cellar: :any, x86_64_linux: "60b4683858ec04468afee9ade3946e0176bae8c67e2581e5b5b55f78459fc108"
   end
 
   depends_on "patchelf" => :build
