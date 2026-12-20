@@ -1,8 +1,8 @@
 class Invokeai < Formula
   desc "Creative engine for image and video generation (InvokeAI)"
   homepage "https://github.com/invoke-ai/InvokeAI"
-  url "https://github.com/invoke-ai/InvokeAI/archive/refs/tags/v7.0.0.tar.gz"
-  sha256 "28a30e4e4683bc8b6d01d2f56efa75a02d88e112384ef12d941943b156889133"
+  url "https://github.com/invoke-ai/InvokeAI/archive/refs/tags/v7.0.1.tar.gz"
+  sha256 "18abb0226566ca89761ccd2e02adea6d4e24a9e54caa45a74b46228f2f9fd84a"
   license "Apache-2.0"
 
   livecheck do

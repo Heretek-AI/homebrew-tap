@@ -3830,7 +3830,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "52f7e95e03d62ed34a4c1f16a1e1e2ff7dc4f36729212e1296fbf4dc81a5dac2",
+      "formula_sha256": "53bbef92156ec041a1712290b021ecae0f3da239bec68301af71877b46857ef5",
       "variants": {
         "cpu": {
           "status": "enabled",
