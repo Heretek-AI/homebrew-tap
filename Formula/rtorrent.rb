@@ -1,8 +1,8 @@
 class Rtorrent < Formula
   desc "Ncurses BitTorrent client based on libtorrent-rakshasa"
   homepage "https://github.com/rakshasa/rtorrent"
-  url "https://github.com/rakshasa/rtorrent/releases/download/v0.16.29/rtorrent-0.16.29.tar.gz"
-  sha256 "baaa11030634bae737659f0ba55b62cba19e9cb3da48654b45eb295e14ea5d51"
+  url "https://github.com/rakshasa/rtorrent/releases/download/v0.16.30/rtorrent-0.16.30.tar.gz"
+  sha256 "26223bba538b55247bc8110c0e3a14db19534b5209024586bcae033dadeeb6fc"
   license "GPL-2.0-or-later"
 
   livecheck do
@@ -12,6 +12,8 @@ class Rtorrent < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "1676bd0c24546df08127495f3d312d792c0da98fa2d4697d8058a297e9ab48c0"
+    sha256 cellar: :any, x86_64_linux: "7c3e774bc6e7c5c39e394978e75820f83c6e70fd3a13873dcdf6dd1bc3b1d616"
   end
 
   depends_on "autoconf" => :build
