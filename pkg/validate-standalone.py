@@ -27,6 +27,7 @@ Exit 0 = valid; non-zero = at least one check failed (all failures printed).
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import fnmatch
 import hashlib
 import json
@@ -89,8 +90,20 @@ CPUID_FUNC_SYMBOL_RE = re.compile(
     r"iv_len_12_init_IV$|skip_iv_len_12_init_IV$|"
     r"ChaCha20_16x$|poly1305_blocks_vpmadd52(?:_\d+x)?$|.*_avx512$)"
 )
+# Rust crates that select AVX-512 backends at runtime via CPUID detection:
+# RustCrypto aes x86_vaes512, crc-fast avx512* arch/fusion/process_blocks,
+# and crc32fast's specialized AVX-512 pclmulqdq path. Match version-
+# independent legacy/v0 mangling path segments (the crate hash varies).
+CPUID_RUST_DISPATCH_RE = re.compile(
+    r"(?:8crc_fast.*avx512|9crc32fast.*avx512|3aes8backends11x86_vaes512)",
+    re.IGNORECASE,
+)
 OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:$")
-OBJDUMP_INSN_RE = re.compile(r"^\s*[0-9a-fA-F]+:\s+(.*)$")
+# Precomputed curve25519 lookup tables embedded in executable sections by
+# aws-lc/OpenSSL assembly are data, not instructions; `objdump -d` decodes
+# their bytes as code when it prints the local label.
+CPUID_DATA_SYMBOL_RE = re.compile(r"^L(?:curve25519|edwards25519)_.*gtable$")
+OBJDUMP_INSN_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s+(.*)$")
 OBJDUMP_ANNOTATION_RE = re.compile(r"<[^>]*>|#.*")
 # NOTE: keep functions small and linear. Extracting helpers instead of
 # raising the complexity ceiling is what keeps the S3776 cognitive-complexity
@@ -640,21 +653,91 @@ def check_elf_notes_isa(
             errors.append(f"{rel}: ELF requires x86-64-v3 ISA ({line.strip()})")
 
 
-def _scan_objdump_avx512(stdout: str) -> tuple[int, str]:
+def readelf_cpuid_function_ranges(path: Path) -> list[tuple[int, int]]:
+    """Return address ranges of FUNC symbols exempted as CPUID-dispatched."""
+    result = subprocess.run(
+        ["readelf", "--wide", "-s", "--", str(path)],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    ranges: list[tuple[int, int]] = []
+    for line in result.stdout.splitlines():
+        cols = line.split()
+        if len(cols) < 8 or cols[3] != "FUNC":
+            continue
+        name = cols[7].split("@", 1)[0]
+        if not is_cpuid_dispatched_symbol(name):
+            continue
+        try:
+            start = int(cols[1], 16)
+            size = int(cols[2], 0)
+        except ValueError:
+            continue
+        if size > 0:
+            ranges.append((start, start + size))
+    return ranges
+
+
+def _merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1]:
+            if end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _in_ranges(
+    addr: int, ranges: list[tuple[int, int]], starts: list[int] | None = None
+) -> bool:
+    if not ranges:
+        return False
+    if starts is None:
+        starts = [start for start, _ in ranges]
+    idx = bisect_right(starts, addr) - 1
+    return idx >= 0 and addr < ranges[idx][1]
+
+
+def is_cpuid_dispatched_symbol(name: str) -> bool:
+    return bool(
+        CPUID_FUNC_SYMBOL_RE.match(name) or CPUID_RUST_DISPATCH_RE.search(name)
+    )
+
+
+def _scan_objdump_avx512(
+    stdout: str,
+    cpuid_ranges: list[tuple[int, int]] | None = None,
+) -> tuple[int, str]:
     hits = 0
     first_sample = ""
     cur_func = ""
+    active_ranges = _merge_ranges(cpuid_ranges) if cpuid_ranges is not None else None
+    range_starts = (
+        [start for start, _ in active_ranges] if active_ranges is not None else []
+    )
     for line in stdout.splitlines():
         func_match = OBJDUMP_FUNC_RE.match(line)
         if func_match:
             cur_func = func_match.group(1)
             continue
-        if cur_func and CPUID_FUNC_SYMBOL_RE.match(cur_func):
-            continue
         insn_match = OBJDUMP_INSN_RE.match(line)
         if not insn_match:
             continue
-        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(1)).strip()
+        addr = int(insn_match.group(1), 16)
+        if cur_func and CPUID_DATA_SYMBOL_RE.match(cur_func):
+            continue
+        if active_ranges is not None:
+            if _in_ranges(addr, active_ranges, range_starts):
+                continue
+        elif cur_func and is_cpuid_dispatched_symbol(cur_func):
+            continue
+        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(2)).strip()
         # `objdump -d` also decodes non-code data embedded in executable
         # sections (e.g. curve25519 precomputed tables in aws-lc); bytes it
         # cannot decode are printed with a `(bad)` mnemonic and may carry a
@@ -693,7 +776,9 @@ def check_elf_objdump_avx512(
     if result.returncode != 0:
         errors.append(f"{rel}: objdump -d failed (exit {result.returncode})")
         return
-    hits, first_sample = _scan_objdump_avx512(result.stdout)
+    hits, first_sample = _scan_objdump_avx512(
+        result.stdout, readelf_cpuid_function_ranges(path)
+    )
     if hits:
         errors.append(
             f"{rel}: ELF contains non-portable AVX-512 instruction(s) "

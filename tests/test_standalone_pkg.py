@@ -10339,6 +10339,12 @@ class TestValidateStandalone(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        ranges = [
+            (0x401130, 0x401180),
+            (0x402000, 0x402100),
+            (0x403000, 0x403200),
+            (0x404000, 0x404200),
+        ]
         clean_hits, sample = module._scan_objdump_avx512(
             "0000000000401130 <ChaCha20_16x>:\n"
             "  401134:\tvbroadcasti32x4 (%r10),%zmm3\n"
@@ -10347,7 +10353,8 @@ class TestValidateStandalone(unittest.TestCase):
             "0000000000403000 <poly1305_blocks_vpmadd52_4x>:\n"
             "  403004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
             "0000000000404000 <poly1305_blocks_vpmadd52_8x>:\n"
-            "  404004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
+            "  404004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n",
+            ranges,
         )
         self.assertEqual(clean_hits, 0, sample)
         for shared_prefix in (
@@ -10357,15 +10364,55 @@ class TestValidateStandalone(unittest.TestCase):
             with self.subTest(symbol=shared_prefix):
                 hits, _ = module._scan_objdump_avx512(
                     f"0000000000405000 <{shared_prefix}>:\n"
-                    "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"
+                    "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n",
+                    ranges,
                 )
                 self.assertEqual(hits, 1)
+        # Code emitted under an exempt symbol header but outside its declared
+        # FUNC address range (unnamed tail code) must still be scanned.
+        tail_hits, tail_sample = module._scan_objdump_avx512(
+            "0000000000401130 <ChaCha20_16x>:\n"
+            "  401134:\tvbroadcasti32x4 (%r10),%zmm3\n"
+            "  401184:\tvbroadcasti32x4 (%r10),%zmm4\n",
+            ranges,
+        )
+        self.assertEqual(tail_hits, 1)
+        self.assertIn("401184", tail_sample)
         real_hits, real_sample = module._scan_objdump_avx512(
             "0000000000405000 <translate>:\n"
-            "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"
+            "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n",
+            ranges,
         )
         self.assertEqual(real_hits, 1)
         self.assertIn("vbroadcasti32x4", real_sample)
+
+    def test_cpuid_dispatched_symbol_exemptions_cover_runtime_rust_backends(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for symbol in (
+            "aws_lc_0_44_0_aes_gcm_encrypt_avx512",
+            "ossl_aes_gcm_encrypt_avx512",
+            "iv_len_12_init_IV",
+            "ChaCha20_16x",
+            "poly1305_blocks_vpmadd52_4x",
+            "_RINvMs1_NtNtNtCs4phNCSARiHY_8crc_fast4arch6x86_6417avx512_vpclmulqdqNtB6_25X86_64Avx512VpclmulqdqOps14process_blocksNtBc_7structs7Width16E",
+            "_RNvNtCs4phNCSARiHY_8crc_fast4arch31update_x86_64_avx512_vpclmulqdq",
+            "_RNvNtNtCsjsV4nrBB0j9_9crc32fast11specialized9pclmulqdq16calculate_avx512",
+            "_RINvMNtNtCs1KyT4Kw3YFx_3aes8backends11x86_vaes512INtB3_3AesKjf_E7encrypt",
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertTrue(module.is_cpuid_dispatched_symbol(symbol))
+        for symbol in (
+            "ChaCha20_16x_fallback",
+            "poly1305_blocks_vpmadd52_foo",
+            "_RNvNtCs4phNCSARiHY_8crc_fast4arch27update_x86_64_avx2_pclmulqdq",
+            "translate",
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertFalse(module.is_cpuid_dispatched_symbol(symbol))
 
     def test_objdump_scanner_ignores_undecoded_data_table_bytes(self):
         # objdump -d also decodes precomputed data tables placed in
@@ -10381,6 +10428,7 @@ class TestValidateStandalone(unittest.TestCase):
             "0000000000584808 <Lcurve25519_x25519base_edwards25519_gtable>:\n"
             "  584808:\t(bad) {%k7}\n"
             "  584810:\t(bad) {bad-nf},{%k3}\n"
+            "  584820:\tvpackssdw 0x7482c8d0(%r25),%zmm1,%zmm31{%k4}\n"
         )
         self.assertEqual(clean_hits, 0, sample)
         annotated_hits, annotated_sample = module._scan_objdump_avx512(
