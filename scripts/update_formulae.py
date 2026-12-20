@@ -14,6 +14,8 @@ import hashlib
 import json
 import os
 import re
+import stat
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -584,7 +586,7 @@ _PRERELEASE_SUFFIX_RE = re.compile(
 
 _PYDIO_HOST = "download.pydio.com"
 _PYDIO_ZIP_PATH_RE = re.compile(
-    r"^/pub/cells/release/([0-9]+(?:\.[0-9]+)+)/linux-amd64/pydio-cells-\1-linux-amd64\.zip$"
+    r"^/pub/cells/release/(\d+(?:\.\d+)+)/linux-amd64/pydio-cells-\1-linux-amd64\.zip$"
 )
 
 
@@ -598,27 +600,38 @@ def _strip_stale_revision(content: str) -> str:
     return _REVISION_LINE_RE.sub("", content)
 
 
-def _has_livecheck_skip(content: str) -> bool:
-    """Return True when a ``livecheck do ... end`` block contains ``skip``."""
-    in_livecheck = False
-    depth = 0
-    for raw_line in content.splitlines():
-        code = raw_line.split("#", 1)[0].strip()
+def _livecheck_block_end(lines: list[str], start: int) -> int:
+    """Return the index after the ``livecheck do ... end`` block starting at *start*."""
+    depth = 1
+    for idx in range(start + 1, len(lines)):
+        code = lines[idx].split("#", 1)[0].strip()
         if not code:
             continue
-        if not in_livecheck:
-            if code == "livecheck do" or code.startswith("livecheck do "):
-                in_livecheck = True
-                depth = 1
-            continue
-        if re.match(r"^(?:skip\b|skip\s*\()", code):
-            return True
         if re.search(r"\bdo\b(?:\s*\|[^|]*\|)?\s*$", code):
             depth += 1
         elif code == "end":
             depth -= 1
-            if depth <= 0:
-                in_livecheck = False
+            if depth == 0:
+                return idx + 1
+    return len(lines)
+
+
+def _has_livecheck_skip(content: str) -> bool:
+    """Return True when a ``livecheck do ... end`` block contains ``skip``."""
+    lines = content.splitlines()
+    idx = 0
+    while idx < len(lines):
+        code = lines[idx].split("#", 1)[0].strip()
+        if code != "livecheck do" and not code.startswith("livecheck do "):
+            idx += 1
+            continue
+        end = _livecheck_block_end(lines, idx)
+        if any(
+            re.match(r"^(?:skip\b|skip\s*\()", line.split("#", 1)[0].strip())
+            for line in lines[idx + 1 : end]
+        ):
+            return True
+        idx = end
     return False
 
 
@@ -2647,6 +2660,71 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
         f.write("\n")
 
 
+def _allowed_output_roots() -> list[str]:
+    roots = [
+        os.path.realpath(os.getcwd()),
+        os.path.realpath(os.path.join(os.path.dirname(__file__), "..")),
+        os.path.realpath(tempfile.gettempdir()),
+    ]
+    tmpdir = os.environ.get("TMPDIR")
+    if tmpdir:
+        roots.append(os.path.realpath(tmpdir))
+    return list(dict.fromkeys(roots))
+
+
+def _has_symlink_component(root_real: str, rel_parts: tuple[str, ...]) -> bool:
+    cur = root_real
+    for part in rel_parts:
+        cur = os.path.join(cur, part)
+        try:
+            st = os.lstat(cur)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            return True
+    return False
+
+
+def _resolve_safe_output_path(raw_path: str) -> str:
+    if not raw_path or "\x00" in raw_path:
+        raise ValueError(f"Invalid output path: {raw_path!r}")
+    candidate_real = os.path.realpath(raw_path)
+    for root_real in _allowed_output_roots():
+        try:
+            common = os.path.commonpath([candidate_real, root_real])
+        except ValueError:
+            continue
+        if common != root_real or candidate_real == root_real:
+            continue
+        rel = os.path.relpath(candidate_real, root_real)
+        rel_parts = Path(rel).parts
+        if not rel_parts or rel_parts == (".",) or ".." in rel_parts:
+            continue
+        if _has_symlink_component(root_real, rel_parts):
+            raise ValueError(f"Refusing symlink in output path: {raw_path}")
+        return candidate_real
+    raise ValueError(f"Refusing output path outside allowed roots: {raw_path}")
+
+
+def _write_json_file(raw_path: str, payload: object) -> None:
+    safe_path = _resolve_safe_output_path(raw_path)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(safe_path, flags, 0o644)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"Refusing non-regular output file: {raw_path}")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            fd = -1
+            json.dump(payload, f, indent=2)
+            f.write("\n")
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Update Homebrew Tap Formulae with new releases and commits"
@@ -2904,14 +2982,10 @@ def main():
                 )
 
     if args.output_json:
-        with open(args.output_json, "w", encoding="utf-8") as f:
-            json.dump(updated_records, f, indent=2)
-            f.write("\n")
+        _write_json_file(args.output_json, updated_records)
 
     if args.errors_json:
-        with open(args.errors_json, "w", encoding="utf-8") as f:
-            json.dump(error_records, f, indent=2)
-            f.write("\n")
+        _write_json_file(args.errors_json, error_records)
 
     if "GITHUB_OUTPUT" in os.environ and os.path.exists(os.environ["GITHUB_OUTPUT"]):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:

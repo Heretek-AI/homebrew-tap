@@ -3353,6 +3353,24 @@ end
             self.assertEqual(errors[0]["formula"], "broken")
             self.assertIn("500", errors[0]["error"])
 
+            # Path traversal / outside-root paths are rejected for --errors-json and --output-json.
+            with (
+                patch.object(update_formulae, "CONFIG", {}),
+                patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "update_formulae.py",
+                        "--repo",
+                        "all",
+                        "--errors-json",
+                        "/etc/homebrew-tap-traversal-test.json",
+                    ],
+                ),
+            ):
+                with self.assertRaises(ValueError):
+                    update_formulae.main()
+
 
 if __name__ == "__main__":
     unittest.main()
