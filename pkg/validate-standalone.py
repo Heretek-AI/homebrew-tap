@@ -27,6 +27,7 @@ Exit 0 = valid; non-zero = at least one check failed (all failures printed).
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import fnmatch
 import hashlib
 import json
@@ -86,10 +87,22 @@ AVX512_INSN_RE = re.compile(
 )
 CPUID_FUNC_SYMBOL_RE = re.compile(
     r"^(?:aws_lc_|ossl_|curve25519_|edwards25519_|"
-    r"iv_len_12_init_IV|skip_iv_len_12_init_IV|.*_avx512)"
+    r"iv_len_12_init_IV$|skip_iv_len_12_init_IV$|"
+    r"ChaCha20_16x$|poly1305_blocks_vpmadd52(?:_\d+x)?$|.*_avx512$)"
 )
-OBJDUMP_FUNC_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:$")
-OBJDUMP_INSN_RE = re.compile(r"^\s*[0-9a-fA-F]+:\s+(.*)$")
+# Rust crates that select AVX-512 backends at runtime via CPUID detection:
+# RustCrypto aes x86_vaes512, crc-fast avx512* arch/fusion/process_blocks,
+# and crc32fast's specialized AVX-512 pclmulqdq path. Match version-
+# independent legacy/v0 mangling path segments (the crate hash varies).
+CPUID_RUST_DISPATCH_RE = re.compile(
+    r"(?:8crc_fast.*avx512|9crc32fast.*avx512|3aes8backends11x86_vaes512)",
+    re.IGNORECASE,
+)
+# Precomputed curve25519 lookup tables embedded in executable sections by
+# aws-lc/OpenSSL assembly are data, not instructions; `objdump -d` decodes
+# their bytes as code when it prints the local label.
+CPUID_DATA_SYMBOL_RE = re.compile(r"^L?(?:curve25519|edwards25519)_.*gtable$")
+OBJDUMP_INSN_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s+(.*)$")
 OBJDUMP_ANNOTATION_RE = re.compile(r"<[^>]*>|#.*")
 # NOTE: keep functions small and linear. Extracting helpers instead of
 # raising the complexity ceiling is what keeps the S3776 cognitive-complexity
@@ -639,21 +652,102 @@ def check_elf_notes_isa(
             errors.append(f"{rel}: ELF requires x86-64-v3 ISA ({line.strip()})")
 
 
-def _scan_objdump_avx512(stdout: str) -> tuple[int, str]:
+def _merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1]:
+            if end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def readelf_exempt_ranges(path: Path) -> list[tuple[int, int]]:
+    """Return address ranges of CPUID-dispatched funcs and data tables."""
+    result = subprocess.run(
+        ["readelf", "--wide", "-s", "--", str(path)],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    entries: list[tuple[str, int, int, str, str]] = []
+    section_addrs: dict[str, list[int]] = {}
+    for line in result.stdout.splitlines():
+        cols = line.split()
+        if len(cols) < 8:
+            continue
+        try:
+            addr = int(cols[1], 16)
+            size = int(cols[2], 0)
+        except ValueError:
+            continue
+        ndx, typ, name = cols[6], cols[3], cols[7].split("@", 1)[0]
+        entries.append((ndx, addr, size, typ, name))
+        section_addrs.setdefault(ndx, []).append(addr)
+    ranges: list[tuple[int, int]] = []
+    for ndx, addr, size, typ, name in entries:
+        if typ == "FUNC" and size > 0 and is_cpuid_dispatched_symbol(name):
+            ranges.append((addr, addr + size))
+        elif CPUID_DATA_SYMBOL_RE.match(name):
+            if size > 0:
+                ranges.append((addr, addr + size))
+            elif typ == "NOTYPE":
+                # Zero-size table label: end at the next symbol in the same
+                # section; a lone label with no following symbol gets no
+                # exemption.
+                following = [a for a in section_addrs.get(ndx, []) if a > addr]
+                if following:
+                    ranges.append((addr, min(following)))
+    return _merge_ranges(ranges)
+
+
+def _in_ranges(
+    addr: int, ranges: list[tuple[int, int]], starts: list[int] | None = None
+) -> bool:
+    if not ranges:
+        return False
+    if starts is None:
+        starts = [start for start, _ in ranges]
+    idx = bisect_right(starts, addr) - 1
+    return idx >= 0 and addr < ranges[idx][1]
+
+
+def is_cpuid_dispatched_symbol(name: str) -> bool:
+    return bool(
+        CPUID_FUNC_SYMBOL_RE.match(name) or CPUID_RUST_DISPATCH_RE.search(name)
+    )
+
+
+def _scan_objdump_avx512(
+    stdout: str,
+    exempt_ranges: list[tuple[int, int]] | None = None,
+) -> tuple[int, str]:
     hits = 0
     first_sample = ""
-    cur_func = ""
+    active_ranges = (
+        _merge_ranges(exempt_ranges) if exempt_ranges is not None else []
+    )
+    range_starts = [start for start, _ in active_ranges]
     for line in stdout.splitlines():
-        func_match = OBJDUMP_FUNC_RE.match(line)
-        if func_match:
-            cur_func = func_match.group(1)
-            continue
-        if cur_func and CPUID_FUNC_SYMBOL_RE.match(cur_func):
-            continue
         insn_match = OBJDUMP_INSN_RE.match(line)
         if not insn_match:
             continue
-        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(1))
+        addr = int(insn_match.group(1), 16)
+        if _in_ranges(addr, active_ranges, range_starts):
+            continue
+        cleaned = OBJDUMP_ANNOTATION_RE.sub("", insn_match.group(2)).strip()
+        # `objdump -d` also decodes non-code data embedded in executable
+        # sections (e.g. curve25519 precomputed tables in aws-lc); bytes it
+        # cannot decode are printed with a `(bad)` mnemonic and may carry a
+        # stray EVEX mask suffix like `{%k7}`. Skip only that undecoded
+        # mnemonic, after stripping symbol/comment annotations so a decoded
+        # instruction referencing a `(bad)` symbol is still scanned.
+        if cleaned.startswith("(bad)"):
+            continue
         if AVX512_INSN_RE.search(cleaned):
             hits += 1
             first_sample = first_sample or line.strip()
@@ -684,7 +778,9 @@ def check_elf_objdump_avx512(
     if result.returncode != 0:
         errors.append(f"{rel}: objdump -d failed (exit {result.returncode})")
         return
-    hits, first_sample = _scan_objdump_avx512(result.stdout)
+    hits, first_sample = _scan_objdump_avx512(
+        result.stdout, readelf_exempt_ranges(path)
+    )
     if hits:
         errors.append(
             f"{rel}: ELF contains non-portable AVX-512 instruction(s) "

@@ -2432,6 +2432,7 @@ class TestPackagesJson(unittest.TestCase):
                 "lib/libcrypto.so.4",
             ],
         )
+        self.assertEqual(entry["validator_brew_deps"], ["libxml2"])
         self.assertNotIn("rocm_version", entry)
         self.assertIn("icecast-2.5.0.tar.gz", formula)
         self.assertEqual(entry["version"], "2.5.0_1")
@@ -10325,6 +10326,171 @@ class TestValidateStandalone(unittest.TestCase):
         )
         self.assertEqual(real_hits, 1)
         self.assertIn("vpmullq", sample)
+
+    def test_objdump_scanner_skips_cpuid_dispatched_openssl_asm_symbols(self):
+        # Statically linked vendored OpenSSL (e.g. mcaptcha's openssl crate)
+        # contains AVX-512 asm routines selected at runtime via OPENSSL_ia32cap
+        # CPUID checks. Some legacy perlasm symbol names (ChaCha20_16x and
+        # poly1305_blocks_vpmadd52*) do not carry the ossl_/_avx512 prefix, so
+        # the scanner must exempt them explicitly without hiding ordinary
+        # functions that unconditionally contain AVX-512 instructions.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        ranges = [
+            (0x401130, 0x401180),
+            (0x402000, 0x402100),
+            (0x403000, 0x403200),
+            (0x404000, 0x404200),
+        ]
+        clean_hits, sample = module._scan_objdump_avx512(
+            "0000000000401130 <ChaCha20_16x>:\n"
+            "  401134:\tvbroadcasti32x4 (%r10),%zmm3\n"
+            "0000000000402000 <poly1305_blocks_vpmadd52>:\n"
+            "  402004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
+            "0000000000403000 <poly1305_blocks_vpmadd52_4x>:\n"
+            "  403004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n"
+            "0000000000404000 <poly1305_blocks_vpmadd52_8x>:\n"
+            "  404004:\tvpmadd52huq %zmm1,%zmm2,%zmm3\n",
+            ranges,
+        )
+        self.assertEqual(clean_hits, 0, sample)
+        for shared_prefix in (
+            "ChaCha20_16x_fallback",
+            "poly1305_blocks_vpmadd52_foo",
+        ):
+            with self.subTest(symbol=shared_prefix):
+                hits, _ = module._scan_objdump_avx512(
+                    f"0000000000405000 <{shared_prefix}>:\n"
+                    "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n",
+                    ranges,
+                )
+                self.assertEqual(hits, 1)
+        # Code emitted under an exempt symbol header but outside its declared
+        # FUNC address range (unnamed tail code) must still be scanned.
+        tail_hits, tail_sample = module._scan_objdump_avx512(
+            "0000000000401130 <ChaCha20_16x>:\n"
+            "  401134:\tvbroadcasti32x4 (%r10),%zmm3\n"
+            "  401184:\tvbroadcasti32x4 (%r10),%zmm4\n",
+            ranges,
+        )
+        self.assertEqual(tail_hits, 1)
+        self.assertIn("401184", tail_sample)
+        real_hits, real_sample = module._scan_objdump_avx512(
+            "0000000000405000 <translate>:\n"
+            "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n",
+            ranges,
+        )
+        self.assertEqual(real_hits, 1)
+        self.assertIn("vbroadcasti32x4", real_sample)
+
+    def test_cpuid_dispatched_symbol_exemptions_cover_runtime_rust_backends(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for symbol in (
+            "aws_lc_0_44_0_aes_gcm_encrypt_avx512",
+            "ossl_aes_gcm_encrypt_avx512",
+            "iv_len_12_init_IV",
+            "ChaCha20_16x",
+            "poly1305_blocks_vpmadd52_4x",
+            "_RINvMs1_NtNtNtCs4phNCSARiHY_8crc_fast4arch6x86_6417avx512_vpclmulqdqNtB6_25X86_64Avx512VpclmulqdqOps14process_blocksNtBc_7structs7Width16E",
+            "_RNvNtCs4phNCSARiHY_8crc_fast4arch31update_x86_64_avx512_vpclmulqdq",
+            "_RNvNtNtCsjsV4nrBB0j9_9crc32fast11specialized9pclmulqdq16calculate_avx512",
+            "_RINvMNtNtCs1KyT4Kw3YFx_3aes8backends11x86_vaes512INtB3_3AesKjf_E7encrypt",
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertTrue(module.is_cpuid_dispatched_symbol(symbol))
+        for symbol in (
+            "ChaCha20_16x_fallback",
+            "poly1305_blocks_vpmadd52_foo",
+            "_RNvNtCs4phNCSARiHY_8crc_fast4arch27update_x86_64_avx2_pclmulqdq",
+            "translate",
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertFalse(module.is_cpuid_dispatched_symbol(symbol))
+
+    def test_readelf_exempt_ranges_uses_positive_table_size(self):
+        if not CC:
+            self.skipTest("needs a C compiler")
+        import importlib.util
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            asm = tmp / "table.s"
+            asm.write_text(
+                ".text\n"
+                ".globl curve25519_x25519base_edwards25519_gtable\n"
+                ".type curve25519_x25519base_edwards25519_gtable, @object\n"
+                "curve25519_x25519base_edwards25519_gtable:\n"
+                ".byte 0x62,0xf1,0x7d,0x48,0xef,0xc0\n"
+                ".size curve25519_x25519base_edwards25519_gtable, 6\n"
+                ".globl main\n"
+                ".type main, @function\n"
+                "main:\n"
+                "xor %eax,%eax\n"
+                "ret\n"
+                ".size main, .-main\n",
+                encoding="utf-8",
+            )
+            exe = tmp / "table"
+            comp = run([CC, str(asm), "-o", str(exe)])
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            ranges = module.readelf_exempt_ranges(exe)
+            self.assertEqual(len(ranges), 1, ranges)
+            self.assertEqual(ranges[0][1] - ranges[0][0], 6, ranges)
+
+    def test_objdump_scanner_ignores_undecoded_data_table_bytes(self):
+        # objdump -d also decodes precomputed data tables placed in
+        # executable sections (e.g. aws-lc curve25519 gtable symbols); its
+        # `(bad)` placeholder can carry EVEX-looking mask suffixes. Only
+        # decoded instructions should be scanned.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("validate_standalone", VALIDATE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        table_ranges = [(0x584808, 0x584808 + 0xBD00)]
+        for label in (
+            "Lcurve25519_x25519base_edwards25519_gtable",
+            "curve25519_x25519base_edwards25519_gtable",
+        ):
+            with self.subTest(label=label):
+                clean_hits, sample = module._scan_objdump_avx512(
+                    f"0000000000584808 <{label}>:\n"
+                    "  584808:\t(bad) {%k7}\n"
+                    "  584810:\t(bad) {bad-nf},{%k3}\n"
+                    "  584820:\tvpackssdw 0x7482c8d0(%r25),%zmm1,%zmm31{%k4}\n",
+                    table_ranges,
+                )
+                self.assertEqual(clean_hits, 0, sample)
+                # Unnamed code beyond the bounded table extent is scanned.
+                tail_hits, tail_sample = module._scan_objdump_avx512(
+                    f"0000000000584808 <{label}>:\n"
+                    "  59050c:\tvpackssdw 0x7482c8d0(%r25),%zmm1,%zmm31{%k4}\n",
+                    table_ranges,
+                )
+                self.assertEqual(tail_hits, 1)
+                self.assertIn("59050c", tail_sample)
+        annotated_hits, annotated_sample = module._scan_objdump_avx512(
+            "0000000000405000 <translate>:\n"
+            '  405004:\tvmovdqu64 "table(bad)"(%rip), %zmm0 # 404000 <table(bad)>\n'
+        )
+        self.assertEqual(annotated_hits, 1)
+        self.assertIn("vmovdqu64", annotated_sample)
+        real_hits, real_sample = module._scan_objdump_avx512(
+            "0000000000405000 <translate>:\n"
+            "  405004:\tvbroadcasti32x4 (%r10),%zmm3\n"
+        )
+        self.assertEqual(real_hits, 1)
+        self.assertIn("vbroadcasti32x4", real_sample)
 
     def test_avx512_unmasked_vcompressps_and_vcompresspd_rejected(self):
         if not (CC and READELF and OBJDUMP and ZSTD and TAR):
