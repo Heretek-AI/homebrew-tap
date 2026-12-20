@@ -23,6 +23,8 @@ class MinecraftServer < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "71a5bedf76f830d3b5d936d2c91ae033f835ba1d92f9320cb5664685859283c5"
+    sha256 cellar: :any_skip_relocation, x86_64_linux: "b622871fd471481c55adeaf6da2e3e320b48305da68f8dc930fa87e64e737370"
   end
 
   # Mojang publishes no source repository or GitHub releases for the
