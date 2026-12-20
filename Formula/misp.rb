@@ -1,8 +1,8 @@
 class Misp < Formula
   desc "Threat intelligence sharing platform (malware information sharing)"
   homepage "https://www.misp-project.org/"
-  url "https://github.com/MISP/MISP/archive/refs/tags/v3.0.0.tar.gz"
-  sha256 "d10e1418062ba657f8f0cef419106fba4a1da518b26aa128844348035ea53421"
+  url "https://github.com/MISP/MISP/archive/refs/tags/v3.0.1.tar.gz"
+  sha256 "5bd69da5591aa613530277617b1645e0abedc33ffdf67815d1650e1145127669"
   license "AGPL-3.0-only"
 
   livecheck do
@@ -32,8 +32,8 @@ class Misp < Formula
   # warninglists, galaxies, objects and Python STIX scripts are shipped
   # data/code used by the app).
   resource "pymisp" do
-    url "https://github.com/MISP/PyMISP/archive/b3081cd2d47948279e04ce3361572acf3ee4e23e.tar.gz"
-    sha256 "55ed50fde8b65635ae273d23c218965a29d8713a0cf132ba11b0e380e6e27785"
+    url "https://github.com/MISP/PyMISP/archive/84951ff837eb2ac9dfc103ffcae87f8f7278bf4a.tar.gz"
+    sha256 "2f75d64a234fc6187e89f1ca05e6008ecc90f91fe684f80dddb0e33c5c56d524"
   end
 
   resource "cakephp" do
@@ -52,8 +52,8 @@ class Misp < Formula
   end
 
   resource "misp-galaxy" do
-    url "https://github.com/MISP/misp-galaxy/archive/7cf7ff8390d4675c5ca91972127ec3eafa4f393a.tar.gz"
-    sha256 "0649be394450b46d89a4427a094047858fc1ac7fa67607e5b23ee2da1b49a970"
+    url "https://github.com/MISP/misp-galaxy/archive/ecbf77af121cb1e039a2d1f604f547afaf33ff93.tar.gz"
+    sha256 "8754a12d647177265df180006c38e2ed8d5594bdd88250d7b4e1514eb472e993"
   end
 
   resource "misp-iconify" do
@@ -62,8 +62,8 @@ class Misp < Formula
   end
 
   resource "misp-objects" do
-    url "https://github.com/MISP/misp-objects/archive/478075d8a79fa9e0b01f79a1835a64f2461fa866.tar.gz"
-    sha256 "fec269c22d05fc78f5e2b63c4480a8be830572d65c65e049299f7397f75d46b7"
+    url "https://github.com/MISP/misp-objects/archive/a9487ab0f956e8b0f699daa5145b9739fefc6059.tar.gz"
+    sha256 "2ed1985f5f44d9252acf3a755f6bfc34a2d9dd1b49d75128814e51d2315d72f7"
   end
 
   resource "misp-workflow-blueprints" do
@@ -87,8 +87,8 @@ class Misp < Formula
   end
 
   resource "misp-stix" do
-    url "https://github.com/misp/misp-stix/archive/97d606edbc9600686261ce05554e61e62902b1ac.tar.gz"
-    sha256 "9b4dfcdc04468cd35d9bd009b55dcd474779f0d9a65ade334f18d7a5fcfdc99e"
+    url "https://github.com/misp/misp-stix/archive/de87f4ae3551d43860625a642c731de52aa8ff82.tar.gz"
+    sha256 "7e87a14c3027d7378badd6586d2065022fdcc561b95795664ca53f6e4ac37a1f"
   end
 
   resource "mixbox" do
@@ -112,13 +112,13 @@ class Misp < Formula
   end
 
   resource "taxonomies" do
-    url "https://github.com/MISP/misp-taxonomies/archive/bd9d844796c13a12397e645156aeb55e2f1e6192.tar.gz"
-    sha256 "60973d59d4193bd5ee5af9e9057ab409f4382daa075e224db8cf14722c2fddff"
+    url "https://github.com/MISP/misp-taxonomies/archive/c80331c511e32c08c136f4e06b4df755a42178cf.tar.gz"
+    sha256 "3e16ffd6b1f7ebed998b72506bc20c8121b5de4d36391c1c3d07caea6dea0864"
   end
 
   resource "warninglists" do
-    url "https://github.com/MISP/misp-warninglists/archive/dad10826584678b0dd2a0cef2717f07a8137be32.tar.gz"
-    sha256 "d09bf50035f70b13eb1e785fe9c6fd831853498a8e9f29c3dcddf07fc20fd0c3"
+    url "https://github.com/MISP/misp-warninglists/archive/bef9bd812251ef20246b3550b52aa9aa35299a0a.tar.gz"
+    sha256 "67ab9fe97a7c16f31e163b5a9bf7a967dc3606035ae1c14edaaa53c73a96533d"
   end
 
   # Submodule path -> resource name mapping for the v3.0.0 tree.
