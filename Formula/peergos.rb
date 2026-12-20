@@ -1,8 +1,8 @@
 class Peergos < Formula
   desc "Peer-to-peer encrypted file storage server and social network"
   homepage "https://peergos.org/"
-  url "https://github.com/Peergos/web-ui/releases/download/v1.46.0/Peergos.jar"
-  sha256 "35be6854eac1282b9e057967b45c6eff44ddeb1e1ec0cd508fc566e49efe5bb4"
+  url "https://github.com/Peergos/web-ui/releases/download/v1.49.0/Peergos.jar"
+  sha256 "4547cf19472982423c988477b0a322f3c4cf8d5e2c597f0c9acb100eb04dd736"
   license "AGPL-3.0-or-later"
 
   livecheck do
