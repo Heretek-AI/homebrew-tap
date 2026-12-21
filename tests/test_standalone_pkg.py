@@ -1051,7 +1051,7 @@ class TestPackagesJson(unittest.TestCase):
         formula = (REPO_ROOT / "Formula" / "artlite.rb").read_text(encoding="utf-8")
         self.assertEqual(entry["formula"], "artlite")
         self.assertEqual(entry["repo"], "artlite-project/artlite")
-        self.assertEqual(entry["version"], "0.1.0.20261216150617-git865b3b1")
+        self.assertEqual(entry["version"], "0.1.0.20261219074115-gitc39d48c")
         self.assertEqual(
             entry["binaries"],
             [
