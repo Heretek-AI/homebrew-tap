@@ -26,7 +26,7 @@
     "libosmos": {
       "formula": "libosmos",
       "repo": "mrsirg97-rgb/libosmos",
-      "version": "0.30.0",
+      "version": "0.34.1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
@@ -38,7 +38,8 @@
         "lib/libosmos.a"
       ],
       "note": "Build-manifest records the shared rocm-runtime link; standalone binaries use $ORIGIN/../lib RPATH.",
-      "rocm_coinstall": true
+      "rocm_coinstall": true,
+      "skip_shadow_reason": "Requires host ROCm 10.2+ SDK (hipcc/hip_runtime.h), unavailable on ubuntu-latest"
     },
     "gufo": {
       "formula": "gufo",
