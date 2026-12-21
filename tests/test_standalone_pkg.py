@@ -1795,7 +1795,7 @@ class TestPackagesJson(unittest.TestCase):
             formula,
         )
         self.assertIn(
-            'sha256 "feda00b8d19434cdedb1e5871ecf93484db92be2ea8bfe16f9fcdfd2990be34a"',
+            'sha256 "3951abacc2c659fddeff0a931628998cd4a5dbc49cd3ba4746d8e0bae6f2b714"',
             formula,
         )
         self.assertIn('license "MIT"', formula)
