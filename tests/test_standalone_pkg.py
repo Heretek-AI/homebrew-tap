@@ -1774,7 +1774,7 @@ class TestPackagesJson(unittest.TestCase):
         formula = (REPO_ROOT / "Formula" / "readur.rb").read_text(encoding="utf-8")
         self.assertEqual(entry["formula"], "readur")
         self.assertEqual(entry["repo"], "readur/readur")
-        self.assertEqual(entry["version"], "3.1.6_1")
+        self.assertEqual(entry["version"], "3.1.7")
         self.assertEqual(entry["arch"], "linux-x86_64")
         self.assertEqual(entry["rpath_mode"], "origin")
         self.assertEqual(entry["binaries"], ["bin/readur", "libexec/readur-bin"])
