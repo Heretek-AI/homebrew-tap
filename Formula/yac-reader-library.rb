@@ -1,10 +1,9 @@
 class YacReaderLibrary < Formula
   desc "Headless YACReader comic library server"
   homepage "https://github.com/YACReader/yacreader"
-  url "https://github.com/YACReader/yacreader/archive/refs/tags/10.5.1.tar.gz"
-  sha256 "a1b3982fd60d018f846ddcafe594498c4482a1f34d0519159806096db43196bd"
+  url "https://github.com/YACReader/yacreader/archive/refs/tags/10.6.0.tar.gz"
+  sha256 "7ec55bb41869de15ed5ef83856d8c8cefcd317691a27f3601fe0d050b77499e0"
   license "GPL-3.0-only"
-  revision 1
 
   livecheck do
     url :stable
@@ -13,6 +12,8 @@ class YacReaderLibrary < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    manifest_sha256 "d812b8cc251559a976ece728b3b0cd930cb3644fae44f2a588189b8a1ea97bcf"
+    sha256 x86_64_linux: "b80a8002f3cf99c7e9a808daec2cfda4a43ce41804cc03032b3c15de45b644e7"
   end
 
   depends_on "cmake" => :build
