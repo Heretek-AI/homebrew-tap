@@ -13,6 +13,9 @@ class Artlite < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "eb6de897957add641eb440f8348268c8a106aa0533a458815c546fff2f7c77e6"
+    sha256 cellar: :any_skip_relocation, x86_64_linux: "c50d26834632de8126b86dd942c50ea2896c43239b3feaefcfc81235b857ed88"
   end
 
   # The keg holds only text: upstream source, shell wrappers and metadata.
