@@ -1762,7 +1762,7 @@ class TestPackagesJson(unittest.TestCase):
 
     def test_readur_standalone_registration_and_relocation(self):
         # Readur combines a Rust/Axum server (libexec/readur-bin, built
-        # with cargo from the pinned v3.1.6 source tarball) with a Vite
+        # with cargo from the pinned v3.1.7 source tarball) with a Vite
         # frontend built by npm and staged under libexec/frontend/dist.
         # The launcher bin/readur is a self-locating script, so the
         # standalone package pins the launcher plus the ELF, carries no
@@ -1791,7 +1791,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(pins["packages"]["readur"]["branch"], "main")
         # Source tarball pin, build recipe and runtime dependencies.
         self.assertIn(
-            "https://github.com/readur/readur/archive/refs/tags/v3.1.6.tar.gz",
+            "https://github.com/readur/readur/archive/refs/tags/v3.1.7.tar.gz",
             formula,
         )
         self.assertIn(
