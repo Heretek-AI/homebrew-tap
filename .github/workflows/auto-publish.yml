@@ -100,7 +100,7 @@ jobs:
 
           for file in "${changed_files[@]}"; do
             case "${file}" in
-              Formula/*.rb|.github/upstream-pins.json|pkg/packages.json|README.md)
+              Formula/*.rb|.github/upstream-pins.json|pkg/packages.json|README.md|tests/test_standalone_pkg.py)
                 ;;
               *)
                 echo "::warning::PR #${PR_NUMBER} modifies non-bump path '${file}'; refusing to auto-publish."

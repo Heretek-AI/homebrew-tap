@@ -388,7 +388,7 @@
     "artlite": {
       "formula": "artlite",
       "repo": "artlite-project/artlite",
-      "version": "0.1.0.20261216150617-git865b3b1",
+      "version": "0.1.0.20261219074115-gitc39d48c",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [

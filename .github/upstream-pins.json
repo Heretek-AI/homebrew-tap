@@ -1244,7 +1244,7 @@
       "repo": "artlite-project/artlite",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "49098f160c9b747a642a3d88137484f293a22fa999ce6ff87bd021c09f522187",
+      "formula_sha256": "86230062da1e43fef70b2c2c846a02769c24610a1ac03af1b30d891904c7b600",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -1253,7 +1253,7 @@
           "runner": "hosted-linux",
           "bottle_tag": "x86_64_linux",
           "hw_validate": false,
-          "last_built_commit": "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
+          "last_built_commit": "c39d48c0a9cb8b107a060b29b98de989c3b7c6cc",
           "last_rocm_stamp": null,
           "last_success_at": null
         },
