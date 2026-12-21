@@ -2,14 +2,14 @@
 """
 update_formulae.py: Automated updater for Heretek-AI Homebrew Tap Formulae.
 Supports:
-1. Multi-asset BUILDER releases (CachyLLama, ROCmFPX, Ember, etc.)
-2. Upstream GitHub Releases with semantic tags (Shimmy, etc.)
-3. Upstream rolling branch commits (Prima.cpp, etc.)
-4. Direct vendor bundles versioned in the URL (stremio-service server.js)
+1. Multi-asset BUILDER releases (tag-derived asset families)
+2. Upstream GitHub Releases with semantic tags
+3. Upstream rolling branch commits
+4. Release-locked multi-file pins
+5. Direct vendor bundles versioned in the URL
 """
 
 import argparse
-import base64
 import hashlib
 import json
 import os
@@ -38,7 +38,7 @@ def load_config_from_ledger():
             for name, pdata in packages.items():
                 # Packages with "autoupdate": false are still tracked by
                 # check_upstreams.py but opt out of this generic updater
-                # (e.g. tryton: a commit-tracked PyPI sdist cannot be
+                # (for example, commit-tracked PyPI sdists cannot be
                 # rewritten by the GitHub commit-archive updater).
                 if pdata.get("autoupdate") is False:
                     continue
@@ -149,12 +149,10 @@ def select_targets(
 ) -> list[str]:
     """Resolve the target list from a repo/formula key and CLI filters.
 
-    ``--skip-upstream-releases`` only skips ``upstream_release`` formulae
-    that ``brew bump`` handles on its own. Bundle formulae (``bundle_release``)
-    and companion-synced releases (``COMPANION_SYNCED_RELEASE_FORMULAE``)
-    stay in the per-formula updater so their ``--sync-pins`` step refreshes
-    ``formula_sha256`` and ``pkg/packages.json`` alongside the rewritten
-    formula.
+    ``--skip-upstream-releases`` skips ordinary ``upstream_release``
+    formulae. Bundle and keep-in-all formulae stay in the per-formula
+    updater so their ``--sync-pins`` step refreshes ``formula_sha256``
+    and ``pkg/packages.json`` alongside the rewritten formula.
     """
     targets = list(CONFIG.keys()) if repo == "all" else [repo]
     if repo == "all":
@@ -167,7 +165,6 @@ def select_targets(
             for target in targets
             if CONFIG[target]["type"] != "upstream_release"
             or CONFIG[target].get("keep_in_all")
-            or target in COMPANION_SYNCED_RELEASE_FORMULAE
         ]
     return targets
 
@@ -180,24 +177,6 @@ ASSET_RULES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         "excludes": ("-q38rocm", "-kairic-edge", "-promptforge"),
     },
 }
-
-# Formulae pinned to stable X.Y.Z release tags only. Their livecheck
-# blocks skip upstream "latest" because upstream publishes beta tags
-# as ordinary releases (GitHub's /releases/latest follows them and
-# the prerelease flag is not set), so a dispatched release update
-# must refuse non-stable tags instead of rewriting the formula URL
-# and SHA-256 to a beta the formula deliberately excludes.
-STABLE_TAG_ONLY_FORMULAE = {"taggarr.rb"}
-_STABLE_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+$")
-
-# Release-track formulae whose formula URL/checksum bump must ride with
-# companion metadata in the same PR (MISP pins its standalone registry
-# version and formula_sha256 ledger entry). They stay on the per-formula
-# updater even when scheduled --skip-upstream-releases hands ordinary
-# release formulae to `brew bump`, because brew bump rewrites only
-# Formula/*.rb and the Lint and Test pin_sync test rejects a stale
-# formula_sha256.
-COMPANION_SYNCED_RELEASE_FORMULAE = {"misp"}
 
 _ARCHIVE_SUFFIX_RE = re.compile(r"\.(?:zip|tar\.gz|tar\.xz|tgz)$", re.IGNORECASE)
 _RELEASE_TAG_PATTERNS = (
@@ -235,11 +214,6 @@ _RELEASE_URL_PAIR_RE = re.compile(
 
 def get_asset_rules(formula_path: str) -> Dict[str, Tuple[str, ...]]:
     return ASSET_RULES.get(os.path.basename(formula_path), {})
-
-
-def is_stable_release_tag(tag_name: Optional[str]) -> bool:
-    """True only for plain stable X.Y.Z tags (optional leading v)."""
-    return bool(_STABLE_TAG_RE.match(tag_name or ""))
 
 
 def is_asset_allowed(asset_name: str, rules: Dict[str, Tuple[str, ...]]) -> bool:
@@ -326,15 +300,15 @@ def find_matching_asset(
 
 
 def _release_version(release_tag: str) -> str:
-    # MusicBrainz tags use a "v-YYYY-MM-DD.N" prefix (e.g.
-    # v-2026-12-03.0), so strip the hyphen along with the leading v
-    # instead of leaving a version that starts with "-".
+    # Some upstream tags use a "v-" prefix (e.g. v-2026-12-03.0), so strip
+    # the hyphen along with the leading v instead of leaving a version
+    # that starts with "-".
     if release_tag.startswith("v-"):
         version = release_tag[2:]
     else:
         version = release_tag.lstrip("v")
     version = version.removeprefix("llama-ai-")
-    # MantisBT tags are release-<version> (e.g. release-2.29.0) with no
+    # Tags may carry a "release-" prefix (e.g. release-2.29.0) with no
     # GitHub Release objects; brew and sync_packages_entry derive the
     # version from the tag, so the prefix must strip here.
     version = version.removeprefix("release-")
@@ -804,8 +778,8 @@ def generic_asset_role(filename: str) -> str:
     """Normalize a GitHub release asset filename into a version-independent role."""
     name = _ARCHIVE_SUFFIX_RE.sub("", filename)
     # Strip semver-like tokens such as v0.4.8, 0.7.5, 2.2.0, including a
-    # trailing numeric build number (iTop ships iTop-3.3.0-1-21956.zip and
-    # iTop-3.3.0-2-21957.zip: without the build-number strip the roles
+    # trailing numeric build number (e.g. App-3.3.0-1-21956.zip and
+    # App-3.3.0-2-21957.zip: without the build-number strip the roles
     # differ and the targeted updater keeps the stale URL).
     name = re.sub(
         r"(?:^|-)v?\d+\.\d+(?:\.\d+)*(?:-[0-9a-zA-Z.]+)?(?:-\d+)?(?=-|$)", "", name
@@ -862,10 +836,10 @@ def _replace_release_assets_for_repo(
     updated = _RELEASE_URL_PAIR_RE.sub(replacer, content)
     if matched_count > 0:
         # Advance an existing explicit version line to the release
-        # version (iTop pins version "3.3.0-1" next to its release-asset
-        # URL: a bare URL+sha rewrite would leave the formula claiming
-        # the old version while serving the new asset). Versionless
-        # formulae stay versionless; unmatched content is untouched.
+        # version (a formula pinning version "3.3.0-1" next to its
+        # release-asset URL would otherwise keep claiming the old version
+        # while serving the new asset). Versionless formulae stay
+        # versionless; unmatched content is untouched.
         updated, _ = _VERSION_ATTR_RE.subn(
             f'version "{_release_version(tag_name)}"',
             updated,
@@ -948,198 +922,6 @@ def update_multi_asset_release_formula(
             f.write(updated)
         print(f"[OK] Updated {formula_path} to {tag_name} ({matched} assets)")
     return True
-
-
-_MISP_SUBMODULE_MAP_RE = re.compile(r"SUBMODULES\s*=\s*\{(.*?)\}\.freeze", re.DOTALL)
-_MISP_SUBMODULE_LINE_RE = re.compile(r'"([^"]+)"\s*=>\s*"([^"]+)"')
-_MISP_RESOURCE_PAIR_RE = re.compile(
-    r'(resource\s+"(?P<name>[^"]+)"\s+do\n'
-    r'[ \t]*url\s+")(?P<url>[^"]+)("\n'
-    r'[ \t]*sha256\s+")(?P<sha>[0-9a-fA-F]{64})(")'
-)
-_SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-
-
-def _parse_gitmodules(text: str) -> Dict[str, str]:
-    """Map submodule path -> declared URL from a .gitmodules file."""
-    entries: Dict[str, str] = {}
-    current: Optional[Dict[str, str]] = None
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith(("#", ";")):
-            continue
-        if re.match(r'^\[submodule\s+"[^"]+"\]$', line):
-            current = {}
-            continue
-        if line.startswith("["):
-            current = None
-            continue
-        if current is None or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        current[key.strip().lower()] = value.strip()
-        if "path" in current and "url" in current:
-            entries[current["path"]] = current["url"]
-    return entries
-
-
-def _github_slug_from_submodule_url(url: str) -> Optional[str]:
-    """Return owner/repo for a GitHub submodule URL, or None."""
-    candidate = (url or "").strip()
-    if candidate.startswith("git@github.com:"):
-        candidate = candidate[len("git@github.com:") :]
-    else:
-        try:
-            parsed = urllib.parse.urlparse(candidate)
-        except ValueError:
-            return None
-        if parsed.scheme not in ("https", "http") or parsed.hostname != "github.com":
-            return None
-        if parsed.username is not None or parsed.password is not None:
-            return None
-        candidate = parsed.path.lstrip("/")
-    if candidate.endswith(".git"):
-        candidate = candidate[:-4]
-    candidate = candidate.rstrip("/")
-    parts = candidate.split("/")
-    if len(parts) != 2:
-        return None
-    if any(
-        not re.fullmatch(r"[A-Za-z0-9_.-]+", part) or part in (".", "..")
-        for part in parts
-    ):
-        return None
-    return f"{parts[0]}/{parts[1]}"
-
-
-def _fetch_misp_submodule_state(
-    repo: str, tag_name: str, token: Optional[str]
-) -> Tuple[Dict[str, str], Dict[str, str]]:
-    """Fetch submodule URLs and gitlink commits for *tag_name*."""
-    encoded_ref = urllib.parse.quote(tag_name, safe="")
-    contents = fetch_json(
-        f"{GITHUB_API_BASE}/{repo}/contents/.gitmodules?ref={encoded_ref}", token
-    )
-    if not isinstance(contents, dict) or contents.get("encoding") != "base64":
-        raise ValueError(".gitmodules response is not base64 content")
-    raw_content = contents.get("content")
-    if not isinstance(raw_content, str) or not raw_content:
-        raise ValueError(".gitmodules response has no content")
-    gitmodules_text = base64.b64decode(raw_content).decode("utf-8")
-    submodule_repos = _parse_gitmodules(gitmodules_text)
-    if not submodule_repos:
-        raise ValueError(".gitmodules declares no submodules")
-
-    tree = fetch_json(
-        f"{GITHUB_API_BASE}/{repo}/git/trees/{encoded_ref}?recursive=1", token
-    )
-    if not isinstance(tree, dict) or not isinstance(tree.get("tree"), list):
-        raise ValueError("git tree response has no entries")
-    gitlinks: Dict[str, str] = {}
-    for entry in tree["tree"]:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("mode") == "160000" and entry.get("type") == "commit":
-            path = entry.get("path")
-            sha = entry.get("sha")
-            if isinstance(path, str) and isinstance(sha, str) and _SHA40_RE.match(sha):
-                gitlinks[path] = sha
-    return submodule_repos, gitlinks
-
-
-def _sync_misp_resources(
-    content: str, repo: str, tag_name: str, token: Optional[str] = None
-) -> Optional[str]:
-    """Refresh MISP resource pins from the selected release's gitlinks.
-
-    The MISP formula declares the main tag tarball plus one commit-archive
-    resource per git submodule. When a release advances the submodule
-    gitlinks, every changed resource URL and its checksum must move with
-    the main archive; otherwise installation stages stale submodule trees
-    beside the new application. Returns None (caller fails closed without
-    saving) when the release state is incomplete or ambiguous.
-    """
-    map_match = _MISP_SUBMODULE_MAP_RE.search(content)
-    if map_match is None:
-        print("[-] MISP formula has no SUBMODULES mapping")
-        return None
-    path_to_resource = dict(_MISP_SUBMODULE_LINE_RE.findall(map_match.group(1)))
-    if not path_to_resource:
-        print("[-] MISP formula SUBMODULES mapping is empty")
-        return None
-
-    resource_matches = {
-        match.group("name"): match for match in _MISP_RESOURCE_PAIR_RE.finditer(content)
-    }
-    missing_resources = sorted(set(path_to_resource.values()) - set(resource_matches))
-    if missing_resources:
-        print(
-            "[-] MISP formula is missing resource block(s): "
-            + ", ".join(missing_resources)
-        )
-        return None
-
-    try:
-        submodule_repos, gitlinks = _fetch_misp_submodule_state(repo, tag_name, token)
-    except Exception as ex:
-        print(f"[-] Failed to fetch MISP submodule state for {tag_name}: {ex}")
-        return None
-
-    missing_paths = sorted(set(path_to_resource) - set(gitlinks))
-    if missing_paths:
-        print(
-            f"[-] MISP release {tag_name} has no gitlink for: "
-            + ", ".join(missing_paths)
-        )
-        return None
-    unmapped_paths = sorted(set(gitlinks) - set(path_to_resource))
-    if unmapped_paths:
-        print(
-            f"[-] MISP release {tag_name} adds submodule path(s) without a "
-            "formula resource mapping: " + ", ".join(unmapped_paths)
-        )
-        return None
-    missing_urls = sorted(set(path_to_resource) - set(submodule_repos))
-    if missing_urls:
-        print(
-            f"[-] MISP release {tag_name} .gitmodules has no URL for: "
-            + ", ".join(missing_urls)
-        )
-        return None
-
-    replacements: Dict[str, str] = {}
-    for path, resource_name in path_to_resource.items():
-        slug = _github_slug_from_submodule_url(submodule_repos[path])
-        if slug is None:
-            print(
-                f"[-] MISP submodule {path} URL is not a GitHub repository: "
-                f"{submodule_repos[path]!r}"
-            )
-            return None
-        new_url = f"https://github.com/{slug}/archive/{gitlinks[path]}.tar.gz"
-        match = resource_matches[resource_name]
-        if match.group("url") == new_url:
-            continue
-        try:
-            resource_sha256 = download_and_compute_sha256(new_url, token)
-        except Exception as ex:
-            print(f"[-] Failed to compute MISP resource SHA256 for {new_url}: {ex}")
-            return None
-        if not re.fullmatch(r"[0-9a-fA-F]{64}", resource_sha256 or ""):
-            print(f"[-] Invalid MISP resource SHA256 for {new_url}")
-            return None
-        replacements[resource_name] = (
-            f"{match.group(1)}{new_url}{match.group(4)}"
-            f"{resource_sha256}{match.group(6)}"
-        )
-
-    if not replacements:
-        return content
-
-    def _replace(match: re.Match) -> str:
-        return replacements.get(match.group("name"), match.group(0))
-
-    return _MISP_RESOURCE_PAIR_RE.sub(_replace, content)
 
 
 def _is_not_found(exc: Exception) -> bool:
@@ -1235,11 +1017,7 @@ def update_upstream_release_formula(
         content = f.read()
 
     is_latest_query = not tag or tag == "latest"
-    if (
-        is_latest_query
-        and _has_livecheck_skip(content)
-        and os.path.basename(formula_path) not in STABLE_TAG_ONLY_FORMULAE
-    ):
+    if is_latest_query and _has_livecheck_skip(content):
         print(
             f"[*] Skipping {formula_path}: livecheck block has skip directive"
         )
@@ -1250,11 +1028,11 @@ def update_upstream_release_formula(
     except Exception as e:
         if not _is_not_found(e) or (tag and tag != "latest"):
             raise
-        # Tag-only upstreams (e.g. mantisbt/mantisbt: release-* tags,
-        # no GitHub Release objects) make /releases/latest 404 while
-        # tags keep advancing. Resolve via the tags API (same data
-        # source the formula livecheck tracks) instead of recording
-        # no change. Explicit tags keep strict Release semantics.
+        # Tag-only upstreams (release-* tags with no GitHub Release
+        # objects) make /releases/latest 404 while tags keep advancing.
+        # Resolve via the tags API (same data source the formula
+        # livecheck tracks) instead of recording no change. Explicit
+        # tags keep strict Release semantics.
         tag_name = resolve_tag_release(repo, token, tag)
         if not tag_name:
             msg = f"No release or tag found for {repo}"
@@ -1302,15 +1080,6 @@ def update_upstream_release_formula(
         )
         return False
 
-    if os.path.basename(
-        formula_path
-    ) in STABLE_TAG_ONLY_FORMULAE and not is_stable_release_tag(tag_name):
-        print(
-            f"[*] Skipping {formula_path}: {tag_name} is not a stable "
-            "X.Y.Z release tag; this formula tracks stable tags only"
-        )
-        return False
-
     original_content = content
     has_tag_archive = bool(
         re.search(
@@ -1352,9 +1121,9 @@ def update_upstream_release_formula(
         )
 
         if not replacements:
-            # Phanpy carries an explicit version line between the tag-archive
-            # url and its sha256 (Homebrew cannot derive a sane version from
-            # the 2026.11.30.<short> tag), which breaks the immediate-pair
+            # A formula may carry an explicit version line between the
+            # tag-archive url and its sha256 (for non-semver tags Homebrew
+            # cannot derive a sane version), which breaks the immediate-pair
             # match above. Rewrite url, version and sha256 together.
             url_version_sha = re.compile(
                 r'(url\s+")https://github\.com/[^/]+/[^/]+/archive/refs/tags/[^"]+'
@@ -1372,42 +1141,6 @@ def update_upstream_release_formula(
 
         if replacements:
             handled = True
-            # Phanpy bakes the release commit identity (the tarball has no
-            # .git for vite.config.js to read): advance PHANPY_COMMIT_HASH
-            # (preserving the existing short-hash length) and
-            # PHANPY_COMMIT_TIME to the tagged commit so the bump does not
-            # ship the previous release's identity.
-            hash_match = re.search(
-                r'ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*"([^"]+)"', content
-            )
-            if hash_match:
-                commit_data = get_commit(repo, tag_name, token)
-                commit_sha = commit_data.get("sha", "")
-                if commit_sha:
-                    short_sha = commit_sha[: len(hash_match.group(1))]
-                    content = re.sub(
-                        r'(ENV\["PHANPY_COMMIT_HASH"\]\s*=\s*")[^"]+(")',
-                        lambda m: f"{m.group(1)}{short_sha}{m.group(2)}",
-                        content,
-                        count=1,
-                    )
-                    raw_date = (
-                        commit_data.get("commit", {})
-                        .get("committer", {})
-                        .get("date", "")
-                    )
-                    date_match = re.match(
-                        r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})",
-                        raw_date,
-                    )
-                    if date_match:
-                        iso_time = "{}-{}-{}T{}:{}:{}Z".format(*date_match.groups())
-                        content = re.sub(
-                            r'(ENV\["PHANPY_COMMIT_TIME"\]\s*=\s*")[^"]+(")',
-                            lambda m: f"{m.group(1)}{iso_time}{m.group(2)}",
-                            content,
-                            count=1,
-                        )
 
     # Update paired or direct GitHub release binary/tarball assets for this repo
     # (e.g. basalt paired asset, or airconnect/libosmos/owntone/rtorrent/stump).
@@ -1546,18 +1279,6 @@ def update_upstream_release_formula(
         )
         sha256_digest = pydio_sha256
         handled = True
-
-    if os.path.basename(formula_path) == "misp.rb" and content != original_content:
-        synced_content = _sync_misp_resources(content, repo, tag_name, token)
-        if synced_content is None:
-            msg = (
-                f"Failed to synchronize MISP submodule resources for "
-                f"{formula_path} at {tag_name}; formula left unchanged"
-            )
-            print(f"[-] {msg}")
-            _record_error(errors, msg)
-            return False
-        content = synced_content
 
     if content != original_content:
         content = _strip_stale_revision_if_advanced(original_content, content)
@@ -1782,8 +1503,8 @@ def _bundle_version_from_livecheck_json(data) -> Optional[str]:
     Supports the two shapes bundle formulae declare in their ``livecheck``
     block: the Docker Hub tags API (``results[].name``, e.g. ``v4.23.0``)
     and Mojang's piston-meta version manifest (``latest.release``, e.g.
-    ``26.4`` for minecraft-server). A leading ``v`` is stripped and
-    non-version tags (``latest``) are ignored.
+    ``26.4``). A leading ``v`` is stripped and non-version tags
+    (``latest``) are ignored.
     """
     if not isinstance(data, dict):
         return None
@@ -2203,12 +1924,12 @@ def update_bundle_release_formula(
     base_dir: str = None,
     errors: Optional[list] = None,
 ) -> bool:
-    """Update a direct-bundle formula (e.g. stremio-service's server.js).
+    """Update a direct-bundle formula.
 
-    Bundle formulae pin a prebuilt artifact published on a vendor host
-    (``dl.strem.io/server/v<version>/desktop/server.js``), not a GitHub
-    tag archive or release asset, so the GitHub release updater cannot
-    rewrite their ``url``/``sha256`` pair. The newest version comes
+    Bundle formulae pin a prebuilt artifact published on a vendor host,
+    not a GitHub tag archive or release asset, so the GitHub release
+    updater cannot rewrite their ``url``/``sha256`` pair. The newest
+    version comes
     from the formula's own ``livecheck`` URL (the same source
     ``brew bump`` uses); the bundle URL is produced by substituting
     the new version into the pinned URL, and its sha256 is computed
@@ -2664,10 +2385,10 @@ _GITHUB_TAG_URL_RES = (
 def _url_derived_version(content: str) -> Optional[str]:
     """Derive a version from the release tag in a formula's URL, or None.
 
-    URL-only formulae (e.g. fider's tag-archive URL, peergos's
-    release-asset jar URL, icecast's Xiph tarball URL) have no explicit
-    ``version`` line and the updater rewrites only that URL and its
-    sha256, so the embedded release is the updater's selection. A
+    URL-only formulae (e.g. fider's tag-archive URL or icecast's Xiph
+    tarball URL) have no explicit ``version`` line and the updater
+    rewrites only that URL and its sha256, so the embedded release is
+    the updater's selection. A
     leading ``v`` is stripped (via ``_release_version``); tags that do
     not start with a digit after stripping are not guessed at. Xiph
     candidates must additionally pass ``is_xiph_tarball_url`` (exact
@@ -2701,9 +2422,8 @@ def sync_packages_entry(packages_path: str, formula_path: str) -> None:
 
     An explicit ``version "..."`` line wins; URL-only formulae fall back
     to the version derived from the GitHub tag in their URL (see
-    ``_url_derived_version``; this covers both fider's tag-archive URL
-    and peergos's release-asset URL). Formulae whose version cannot
-    be derived either way leave the registry entry unchanged.
+    ``_url_derived_version``). Formulae whose version cannot be derived
+    either way leave the registry entry unchanged.
     Keeps the standalone registry in step with formula bumps so a
     default standalone dispatch does not read a stale version (and
     then rejects the keg installed from the bumped formula).
@@ -2894,8 +2614,8 @@ def main():
         "--skip-upstream-releases",
         action="store_true",
         help=(
-            "Skip upstream release-tag formulae handled by brew bump "
-            "(bundle and companion-synced formulae stay on the syncing updater)"
+            "Skip ordinary upstream release-tag formulae "
+            "(bundle and keep-in-all formulae stay on the syncing updater)"
         ),
     )
     parser.add_argument(

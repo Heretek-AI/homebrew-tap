@@ -132,16 +132,16 @@ def test_latest_dotted_version_picks_newest_tag():
 
 
 def test_fetch_latest_bundle_version_reads_formula_livecheck(tmp_path, monkeypatch):
-    # Regression for stremio-service (track bundle_release): the change
-    # gate must resolve the newest bundle version from the formula's
-    # livecheck listing (Docker Hub tags), not a GitHub release/commit.
+    # Regression for bundle_release formulae: the change gate must resolve
+    # the newest bundle version from the formula's livecheck listing
+    # (Docker Hub tags), not a GitHub release/commit.
     module = _load_check_upstreams()
     formula_dir = tmp_path / "Formula"
     formula_dir.mkdir()
-    (formula_dir / "stremio-service.rb").write_text(
-        'class StremioService < Formula\n'
+    (formula_dir / "bundle-app.rb").write_text(
+        'class BundleApp < Formula\n'
         '  livecheck do\n'
-        '    url "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"\n'
+        '    url "https://hub.docker.com/v2/repositories/example/bundle-app/tags?page_size=100"\n'
         '  end\n'
         'end\n',
         encoding="utf-8",
@@ -166,11 +166,11 @@ def test_fetch_latest_bundle_version_reads_formula_livecheck(tmp_path, monkeypat
         return FakeResponse()
 
     monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
-    target, err = module.fetch_latest_bundle_version("stremio-service", tmp_path)
+    target, err = module.fetch_latest_bundle_version("bundle-app", tmp_path)
     assert err is None
     assert target == "v4.24.0"
     assert seen_urls == [
-        "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+        "https://hub.docker.com/v2/repositories/example/bundle-app/tags?page_size=100"
     ]
 
 
@@ -180,8 +180,8 @@ def test_fetch_latest_bundle_version_rejects_unlisted_livecheck_host(tmp_path, m
     module = _load_check_upstreams()
     formula_dir = tmp_path / "Formula"
     formula_dir.mkdir()
-    (formula_dir / "stremio-service.rb").write_text(
-        'class StremioService < Formula\n'
+    (formula_dir / "bundle-app.rb").write_text(
+        'class BundleApp < Formula\n'
         '  livecheck do\n'
         '    url "https://example.com/tags.json"\n'
         '  end\n'
@@ -193,6 +193,6 @@ def test_fetch_latest_bundle_version_rejects_unlisted_livecheck_host(tmp_path, m
         raise AssertionError("urlopen must not be called for unlisted hosts")
 
     monkeypatch.setattr(module.urllib.request, "urlopen", fail_urlopen)
-    target, err = module.fetch_latest_bundle_version("stremio-service", tmp_path)
+    target, err = module.fetch_latest_bundle_version("bundle-app", tmp_path)
     assert target is None
     assert "not allowlisted" in err

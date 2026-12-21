@@ -182,18 +182,18 @@ class TestGenerateReadmeTapPath(unittest.TestCase):
         self.assertIn("HERETEK_TAP_PATH:-", text)
 
     def test_port_registry_table_honours_per_service_host(self) -> None:
-        # Peergos regression (PR #178): the service binds the localhost
-        # name (an IP-literal listen host breaks its web UI), so its
-        # generated endpoint must use localhost while other services
-        # keep the registry-wide bind host and the documented
-        # always-binds-0.0.0.0 exception still wins.
+        # Per-service host override regression (PR #178): a service may
+        # bind the localhost name (an IP-literal listen host can break
+        # its web UI), so its generated endpoint must use localhost while
+        # other services keep the registry-wide bind host and the
+        # documented always-binds-0.0.0.0 exception still wins.
         table = generate_readme.port_registry_table(
             {
                 "bind_host": "127.0.0.1",
                 "services": {
-                    "peergos": {
+                    "named-service": {
                         "port": 18023,
-                        "executable": "peergos daemon",
+                        "executable": "named-service daemon",
                         "host": "localhost",
                         "notes": "Set with -listen-host localhost.",
                     },

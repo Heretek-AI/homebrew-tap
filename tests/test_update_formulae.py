@@ -5,7 +5,6 @@
 Unit tests for update_formulae.py on the latest-main formula set.
 """
 
-import base64
 import hashlib
 import io
 import json
@@ -100,42 +99,23 @@ end
 """
 
 
-SAMPLE_TAGGARR_FORMULA = """class Taggarr < Formula
-  desc "Scan media libraries and tag shows by dub language in Sonarr"
-  homepage "https://github.com/BassHous3/taggarr"
-  url "https://github.com/BassHous3/taggarr/archive/refs/tags/0.4.23.tar.gz"
-  sha256 "c5d7c1159d679f437b54f86463d2f451131db67d2901ae8fb386758f392e2573"
-  license "GPL-3.0-only"
-
-  livecheck do
-    skip "Tracks the latest stable X.Y.Z tag; upstream 0.6.1b is a beta UI release"
-  end
-end
-"""
-
-
-SAMPLE_PHANPY_FORMULA = """class Phanpy < Formula
-  desc "Minimalistic opinionated Mastodon web client (PWA)"
-  homepage "https://phanpy.social"
-  url "https://github.com/cheeaun/phanpy/archive/refs/tags/2026.11.30.d173716.tar.gz"
+SAMPLE_VERSIONED_FORMULA = """class VersionedApp < Formula
+  desc "Versioned fixture application with an explicit version line"
+  homepage "https://example.org/versioned-app"
+  url "https://github.com/example/versioned-app/archive/refs/tags/2026.11.30.d173716.tar.gz"
   version "2026.11.30.d173716"
   sha256 "fa3c0722ec91446f649a1c4a8003d01ab027aaebafea7630adec451b164cfe96"
   license "MIT"
-
-  def install
-    ENV["PHANPY_COMMIT_HASH"] = "d173716"
-    ENV["PHANPY_COMMIT_TIME"] = "2026-11-30T09:38:05Z"
-  end
 end
 """
 
-SAMPLE_MUSICBRAINZ_FORMULA = """class MusicbrainzServer < Formula
-  desc "Web frontend and API for the MusicBrainz Database (Docker Compose wrapper)"
-  homepage "https://github.com/metabrainz/musicbrainz-server"
-  url "https://github.com/metabrainz/musicbrainz-docker/archive/refs/tags/v-2025-11-01.0.tar.gz"
+SAMPLE_V_DASH_TAG_FORMULA = """class VDashTagApp < Formula
+  desc "Fixture application whose tags use a v- prefix"
+  homepage "https://example.org/v-dash-tag"
+  url "https://github.com/example/v-dash-tag/archive/refs/tags/v-2025-11-01.0.tar.gz"
   version "2025-11-01.0"
   sha256 "1111111111111111111111111111111111111111111111111111111111111111"
-  license "GPL-2.0-or-later"
+  license "MIT"
 end
 """
 
@@ -158,22 +138,22 @@ end
 """
 
 
-SAMPLE_BUNDLE_FORMULA = """class StremioService < Formula
-  desc "Stremio streaming server (server.js/EngineFS) for Stremio clients"
-  homepage "https://github.com/Stremio/server-docker"
-  url "https://dl.strem.io/server/v4.23.0/desktop/server.js"
+SAMPLE_BUNDLE_FORMULA = """class BundleApp < Formula
+  desc "Direct vendor bundle fixture application"
+  homepage "https://example.org/bundle-app"
+  url "https://downloads.example.org/server/v4.23.0/desktop/server.js"
   sha256 "0a69dfdac6e08845bac3c33fe89c25f14c8c299d8f2bb2744576495a60dc43e8"
   license "GPL-2.0-only"
 
   livecheck do
-    url "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+    url "https://hub.docker.com/v2/repositories/example/bundle-app/tags?page_size=100"
     regex(/^v?(\\d+(?:\\.\\d+)+)$/i)
   end
 end
 """
 
-SAMPLE_MOJANG_FORMULA = """class MinecraftServer < Formula
-  desc "Official Minecraft: Java Edition multiplayer server"
+SAMPLE_MOJANG_FORMULA = """class MojangServer < Formula
+  desc "Mojang-hosted Java server fixture"
   homepage "https://www.minecraft.net/en-us/download/server"
   url "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar"
   version "26.4"
@@ -189,43 +169,12 @@ end
 """
 
 
-SAMPLE_MANTISBT_FORMULA = """class Mantisbt < Formula
-  desc "PHP-based bug tracker with MySQL, MariaDB or PostgreSQL database"
-  homepage "https://mantisbt.org"
-  url "https://github.com/mantisbt/mantisbt/archive/refs/tags/release-2.29.0.tar.gz"
+SAMPLE_RELEASE_PREFIX_FORMULA = """class ReleasePrefixApp < Formula
+  desc "Fixture application whose tags use a release- prefix"
+  homepage "https://example.org/release-prefix"
+  url "https://github.com/example/release-prefix/archive/refs/tags/release-2.29.0.tar.gz"
   sha256 "add7abd6322914832c5b3c0f534c42078663e54594f994f8d6c7594f6d627cb2"
   license "GPL-2.0-or-later"
-end
-"""
-
-
-MISP_OLD_CAKEPHP_GITLINK = "aa9da1e7068a3b57bf252ab77147377b8e6b90f9"
-MISP_OLD_TAXONOMIES_GITLINK = "bd9d844796c13a12397e645156aeb55e2f1e6192"
-MISP_MAIN_SHA256 = "a" * 64
-MISP_OLD_CAKEPHP_SHA256 = "b" * 64
-MISP_OLD_TAXONOMIES_SHA256 = "c" * 64
-
-SAMPLE_MISP_FORMULA = f"""class Misp < Formula
-  desc "Threat intelligence sharing platform"
-  homepage "https://www.misp-project.org/"
-  url "https://github.com/MISP/MISP/archive/refs/tags/v3.0.0.tar.gz"
-  sha256 "{MISP_MAIN_SHA256}"
-  license "AGPL-3.0-only"
-
-  resource "cakephp" do
-    url "https://github.com/MISP/sachertortephp/archive/{MISP_OLD_CAKEPHP_GITLINK}.tar.gz"
-    sha256 "{MISP_OLD_CAKEPHP_SHA256}"
-  end
-
-  resource "taxonomies" do
-    url "https://github.com/MISP/misp-taxonomies/archive/{MISP_OLD_TAXONOMIES_GITLINK}.tar.gz"
-    sha256 "{MISP_OLD_TAXONOMIES_SHA256}"
-  end
-
-  SUBMODULES = {{
-    "app/Lib/cakephp"        => "cakephp",
-    "app/files/taxonomies"   => "taxonomies",
-  }}.freeze
 end
 """
 
@@ -455,27 +404,27 @@ class TestUpdateFormulae(unittest.TestCase):
             sd_asset_role("sd-master-6b3edaa-bin-Darwin-macOS-26.7.2-arm64.zip"),
         )
 
-    def test_generic_asset_role_strips_itop_build_number(self):
+    def test_generic_asset_role_strips_build_number(self):
         self.assertEqual(
-            generic_asset_role("iTop-3.3.0-1-21956.zip"),
-            generic_asset_role("iTop-3.3.0-2-21957.zip"),
+            generic_asset_role("demo-3.3.0-1-21956.zip"),
+            generic_asset_role("demo-3.3.0-2-21957.zip"),
         )
 
-    def test_replace_release_assets_matches_itop_build_change(self):
+    def test_replace_release_assets_matches_build_change(self):
         content = (
-            '  url "https://github.com/Combodo/iTop/releases/download/'
-            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+            '  url "https://github.com/example/demo/releases/download/'
+            '3.3.0-1/demo-3.3.0-1-21956.zip"\n'
             '  version "3.3.0-1"\n'
             f'  sha256 "{"a" * 64}"\n'
         )
         updated, matched = update_formulae._replace_release_assets_for_repo(
             content,
-            "Combodo/iTop",
+            "example/demo",
             "3.3.0-2",
-            {"iTop-3.3.0-2-21957.zip": "b" * 64},
+            {"demo-3.3.0-2-21957.zip": "b" * 64},
         )
         self.assertEqual(matched, 1)
-        self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+        self.assertIn("releases/download/3.3.0-2/demo-3.3.0-2-21957.zip", updated)
         self.assertIn(f'sha256 "{"b" * 64}"', updated)
         # The matched replacement must also advance the pinned explicit
         # version: URL+sha alone would leave version "3.3.0-1" claiming
@@ -485,18 +434,18 @@ class TestUpdateFormulae(unittest.TestCase):
 
     def test_replace_release_assets_preserves_versionless_formula(self):
         content = (
-            '  url "https://github.com/Combodo/iTop/releases/download/'
-            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+            '  url "https://github.com/example/demo/releases/download/'
+            '3.3.0-1/demo-3.3.0-1-21956.zip"\n'
             f'  sha256 "{"a" * 64}"\n'
         )
         updated, matched = update_formulae._replace_release_assets_for_repo(
             content,
-            "Combodo/iTop",
+            "example/demo",
             "3.3.0-2",
-            {"iTop-3.3.0-2-21957.zip": "b" * 64},
+            {"demo-3.3.0-2-21957.zip": "b" * 64},
         )
         self.assertEqual(matched, 1)
-        self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+        self.assertIn("releases/download/3.3.0-2/demo-3.3.0-2-21957.zip", updated)
         self.assertNotIn("version ", updated)
 
     def test_find_matching_asset_respects_rules(self):
@@ -612,9 +561,9 @@ end
         # explicit version line to the release version, a versioned
         # multi-asset formula must end up on the new tag too — not keep
         # serving the new assets while claiming the old version.
-        sample_itop = (
-            '  url "https://github.com/Combodo/iTop/releases/download/'
-            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+        sample_demo = (
+            '  url "https://github.com/example/demo/releases/download/'
+            '3.3.0-1/demo-3.3.0-1-21956.zip"\n'
             '  version "3.3.0-1"\n'
             f'  sha256 "{"a" * 64}"\n'
         )
@@ -622,23 +571,23 @@ end
             "tag_name": "3.3.0-2",
             "assets": [
                 {
-                    "name": "iTop-3.3.0-2-21957.zip",
-                    "browser_download_url": "https://github.com/Combodo/iTop/releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip",
+                    "name": "demo-3.3.0-2-21957.zip",
+                    "browser_download_url": "https://github.com/example/demo/releases/download/3.3.0-2/demo-3.3.0-2-21957.zip",
                     "digest": "sha256:" + "b" * 64,
                 },
             ],
         }
         with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(tmpdir, "itop.rb", sample_itop)
+            formula_file = self._write_formula(tmpdir, "demo.rb", sample_demo)
             with patch("update_formulae.get_latest_release", return_value=fake_release):
                 changed = update_formulae.update_multi_asset_release_formula(
                     str(formula_file),
-                    "Combodo/iTop",
+                    "example/demo",
                     dry_run=False,
                 )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
-            self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+            self.assertIn("releases/download/3.3.0-2/demo-3.3.0-2-21957.zip", updated)
             self.assertIn(f'sha256 "{"b" * 64}"', updated)
             self.assertIn('version "3.3.0-2"', updated)
             self.assertNotIn('version "3.3.0-1"', updated)
@@ -649,9 +598,9 @@ end
         # _replace_release_assets_for_repo, so a versioned formula whose
         # only change is a release asset must still advance its explicit
         # version line to the matched release (here 3.3.0-1 -> 3.3.0-2).
-        sample_itop = (
-            '  url "https://github.com/Combodo/iTop/releases/download/'
-            '3.3.0-1/iTop-3.3.0-1-21956.zip"\n'
+        sample_demo = (
+            '  url "https://github.com/example/demo/releases/download/'
+            '3.3.0-1/demo-3.3.0-1-21956.zip"\n'
             '  version "3.3.0-1"\n'
             f'  sha256 "{"a" * 64}"\n'
         )
@@ -660,14 +609,14 @@ end
             "name": "3.3.0-2",
             "assets": [
                 {
-                    "name": "iTop-3.3.0-2-21957.zip",
-                    "browser_download_url": "https://github.com/Combodo/iTop/releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip",
+                    "name": "demo-3.3.0-2-21957.zip",
+                    "browser_download_url": "https://github.com/example/demo/releases/download/3.3.0-2/demo-3.3.0-2-21957.zip",
                     "digest": "sha256:" + "b" * 64,
                 },
             ],
         }
         with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(tmpdir, "itop.rb", sample_itop)
+            formula_file = self._write_formula(tmpdir, "demo.rb", sample_demo)
             with (
                 patch("update_formulae.get_latest_release", return_value=fake_release),
                 patch(
@@ -677,35 +626,34 @@ end
             ):
                 changed = update_formulae.update_upstream_release_formula(
                     str(formula_file),
-                    "Combodo/iTop",
+                    "example/demo",
                     dry_run=False,
                 )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
-            self.assertIn("releases/download/3.3.0-2/iTop-3.3.0-2-21957.zip", updated)
+            self.assertIn("releases/download/3.3.0-2/demo-3.3.0-2-21957.zip", updated)
             self.assertIn(f'sha256 "{"b" * 64}"', updated)
             self.assertIn('version "3.3.0-2"', updated)
             self.assertNotIn('version "3.3.0-1"', updated)
 
-    def test_update_upstream_release_formula_phanpy_version_between_url_and_sha(self):
-        # CodeRabbit PR #198: phanpy carries an explicit version line
-        # between url and sha256 (Homebrew cannot derive a sane
-        # version from the 2026.11.30.<short> tag), so the
-        # url+sha256-immediately-after match missed it and the
-        # updater reported "already at <tag>". The complete pin must
-        # advance: version, URL, checksum, the baked
-        # PHANPY_COMMIT_HASH/TIME identity, and (via sync_pin_entry,
-        # as main() does) the formula_sha256 ledger entry.
+    def test_update_upstream_release_formula_explicit_version_between_url_and_sha(self):
+        # A formula may carry an explicit version line between url and
+        # sha256 (Homebrew cannot derive a sane version from a non-semver
+        # tag), so the url+sha256-immediately-after match misses it and
+        # the updater reports "already at <tag>". The complete pin must
+        # advance: version, URL, checksum, and (via sync_pin_entry, as
+        # main() does) the formula_sha256 ledger entry.
         new_tag = "2026.12.01.abcdef1"
-        new_sha = "abcdef1234567890abcdef1234567890abcdef12"
         new_digest = "b" * 64
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "phanpy.rb", SAMPLE_PHANPY_FORMULA
+                tmpdir, "versioned-app.rb", SAMPLE_VERSIONED_FORMULA
             )
             pins = Path(tmpdir) / "upstream-pins.json"
             pins.write_text(
-                json.dumps({"packages": {"phanpy": {"formula_sha256": "0" * 64}}}),
+                json.dumps(
+                    {"packages": {"versioned-app": {"formula_sha256": "0" * 64}}}
+                ),
                 encoding="utf-8",
             )
             with (
@@ -717,35 +665,31 @@ end
                     "update_formulae.download_and_compute_sha256",
                     return_value=new_digest,
                 ),
-                patch(
-                    "update_formulae.get_commit",
-                    return_value=_commit_payload(new_sha, "2026-12-01T10:11:12Z"),
-                ),
             ):
                 changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "cheeaun/phanpy", dry_run=False
+                    str(formula_file), "example/versioned-app", dry_run=False
                 )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
             self.assertIn(f"/tags/{new_tag}.tar.gz", updated)
             self.assertIn(f'version "{new_tag}"', updated)
             self.assertIn(f'sha256 "{new_digest}"', updated)
-            self.assertIn('ENV["PHANPY_COMMIT_HASH"] = "abcdef1"', updated)
-            self.assertIn('ENV["PHANPY_COMMIT_TIME"] = "2026-12-01T10:11:12Z"', updated)
             self.assertNotIn("2026.11.30.d173716", updated)
             self.assertNotIn("d173716", updated)
-            update_formulae.sync_pin_entry(str(pins), "phanpy", str(formula_file))
+            update_formulae.sync_pin_entry(
+                str(pins), "versioned-app", str(formula_file)
+            )
             ledger = json.loads(pins.read_text(encoding="utf-8"))
             self.assertEqual(
-                ledger["packages"]["phanpy"]["formula_sha256"],
+                ledger["packages"]["versioned-app"]["formula_sha256"],
                 hashlib.sha256(formula_file.read_bytes()).hexdigest(),
             )
             self.assertNotEqual(
-                ledger["packages"]["phanpy"]["formula_sha256"], "0" * 64
+                ledger["packages"]["versioned-app"]["formula_sha256"], "0" * 64
             )
 
-    def test_release_version_normalizes_musicbrainz_v_dash_prefix(self):
-        # CodeRabbit PR #278: MusicBrainz tags use v-YYYY-MM-DD.N; the
+    def test_release_version_normalizes_v_dash_prefix(self):
+        # CodeRabbit PR #278: some upstream tags use v-YYYY-MM-DD.N; the
         # old lstrip("v") left a leading hyphen ("-2026-12-03.0"), which
         # the formula version rewrite then wrote into Formula/*.rb.
         self.assertEqual(
@@ -755,22 +699,23 @@ end
         self.assertEqual(
             update_formulae._release_version("v-2026-12-03.0"),
             update_formulae._url_derived_version(
-                SAMPLE_MUSICBRAINZ_FORMULA.replace(
-                    "2025-11-01.0", "2026-12-03.0"
-                )
+                SAMPLE_V_DASH_TAG_FORMULA.replace("2025-11-01.0", "2026-12-03.0")
             ),
         )
 
-    def test_update_upstream_release_formula_musicbrainz_v_dash_tag(self):
+    def test_update_upstream_release_formula_v_dash_tag(self):
         # Both a targeted tag dispatch (--tag v-2026-12-03.0) and the
         # generic latest-release path must advance the url, explicit
         # version and sha256 without ever writing a leading "-".
         new_tag = "v-2026-12-03.0"
         new_digest = "c" * 64
         for dispatch_tag in ("latest", new_tag):
-            with self.subTest(tag=dispatch_tag), tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                self.subTest(tag=dispatch_tag),
+                tempfile.TemporaryDirectory() as tmpdir,
+            ):
                 formula_file = self._write_formula(
-                    tmpdir, "musicbrainz-server.rb", SAMPLE_MUSICBRAINZ_FORMULA
+                    tmpdir, "v-dash-tag.rb", SAMPLE_V_DASH_TAG_FORMULA
                 )
                 with (
                     patch(
@@ -784,7 +729,7 @@ end
                 ):
                     changed = update_formulae.update_upstream_release_formula(
                         str(formula_file),
-                        "metabrainz/musicbrainz-docker",
+                        "example/v-dash-tag",
                         tag=dispatch_tag,
                         dry_run=False,
                     )
@@ -897,93 +842,27 @@ end
                 ],
             )
 
-    def test_stable_release_tag_accepts_only_plain_xyz_tags(self):
-        self.assertTrue(update_formulae.is_stable_release_tag("0.4.23"))
-        self.assertTrue(update_formulae.is_stable_release_tag("v0.4.23"))
-        self.assertFalse(update_formulae.is_stable_release_tag("0.6.1b"))
-        self.assertFalse(update_formulae.is_stable_release_tag("0.6.1-beta"))
-        self.assertFalse(update_formulae.is_stable_release_tag(""))
-
-    def test_update_upstream_release_rejects_taggarr_beta_tag(self):
-        # CodeRabbit PR #208: a dispatched taggarr update fetched
-        # releases/latest (0.6.1b, a beta published as an ordinary
-        # release with prerelease=False) and rewrote the formula URL
-        # and SHA-256 to it. The stable-only guard must refuse before
-        # any download or rewrite.
-        with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(
-                tmpdir, "taggarr.rb", SAMPLE_TAGGARR_FORMULA
-            )
-            original = formula_file.read_text(encoding="utf-8")
-
-            with (
-                patch(
-                    "update_formulae.get_latest_release",
-                    return_value={"tag_name": "0.6.1b", "assets": []},
-                ),
-                patch("update_formulae.download_and_compute_sha256") as download,
-            ):
-                changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "BassHous3/taggarr", dry_run=False
-                )
-
-            self.assertFalse(changed)
-            download.assert_not_called()
-            self.assertEqual(formula_file.read_text(encoding="utf-8"), original)
-
-    def test_update_upstream_release_allows_taggarr_stable_tag(self):
-        new_digest = "d" * 64
-        with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(
-                tmpdir, "taggarr.rb", SAMPLE_TAGGARR_FORMULA
-            )
-
-            with (
-                patch(
-                    "update_formulae.get_latest_release",
-                    return_value={"tag_name": "0.4.24", "assets": []},
-                ),
-                patch(
-                    "update_formulae.download_and_compute_sha256",
-                    return_value=new_digest,
-                ),
-            ):
-                changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "BassHous3/taggarr", dry_run=False
-                )
-
-            self.assertTrue(changed)
-            updated = formula_file.read_text(encoding="utf-8")
-            self.assertIn("/tags/0.4.24.tar.gz", updated)
-            self.assertIn(f'sha256 "{new_digest}"', updated)
-            self.assertNotIn("0.4.23.tar.gz", updated)
-
-    def test_stremio_service_pins_track_selects_bundle_strategy(self):
-        # The ledger track must resolve to the bundle updater, not the
-        # GitHub release updater (which cannot rewrite dl.strem.io URLs).
+    def test_ledger_track_mapping_for_kept_formulae(self):
+        # Live ledger tracks resolve to the expected updater strategies.
+        self.assertEqual(update_formulae.CONFIG["gufo"]["type"], "upstream_release")
+        self.assertEqual(update_formulae.CONFIG["gufo-ds41"]["type"], "release_lock")
         self.assertEqual(
-            update_formulae.CONFIG["stremio-service"]["type"], "bundle_release"
+            update_formulae.CONFIG["hipfire"]["type"], "multi_asset_release"
         )
+        self.assertEqual(update_formulae.CONFIG["crucible"]["type"], "upstream_commit")
+        self.assertEqual(update_formulae.CONFIG["rocm-runtime"]["type"], "runtime")
 
-    def test_scheduled_all_targets_keep_bundle_release_for_pin_sync(self):
-        # --skip-upstream-releases only hands upstream_release formulae to
-        # brew bump; bundle_release must stay on the per-formula updater so
-        # --sync-pins refreshes formula_sha256 after a bundle bump.
+    def test_scheduled_all_targets_keep_lock_and_keep_in_all_for_pin_sync(self):
+        # --skip-upstream-releases excludes ordinary upstream_release
+        # formulae while keep-in-all and release-lock targets stay on the
+        # syncing per-formula updater.
         targets = update_formulae.select_targets("all", skip_upstream_releases=True)
-        self.assertIn("stremio-service", targets)
-        self.assertNotIn("hickory-dns", targets)  # upstream_release
-        self.assertNotIn("rocm-runtime", targets)  # runtime
+        self.assertIn("gufo", targets)
+        self.assertIn("gufo-ds41", targets)
+        self.assertNotIn("hickory-dns", targets)
+        self.assertNotIn("rocm-runtime", targets)
 
-    def test_scheduled_all_targets_keep_misp_for_companion_sync(self):
-        # CodeRabbit PR #312: MISP's release update must change the formula,
-        # formula_sha256 ledger entry, pkg/packages.json version and tests
-        # together. All kept formulae (including misp) now run through the
-        # unified update_formulae.py path in autobump.yml.
-        self.assertEqual(update_formulae.CONFIG["misp"]["type"], "upstream_release")
-        targets_all = update_formulae.select_targets("all", skip_upstream_releases=False)
-        self.assertIn("misp", targets_all)
-        targets_skip = update_formulae.select_targets("all", skip_upstream_releases=True)
-        self.assertIn("misp", targets_skip)
+    def test_autobump_workflow_has_no_brew_bump_and_no_skip_flag(self):
         workflow = (
             Path(__file__).resolve().parent.parent
             / ".github"
@@ -1007,7 +886,10 @@ end
         self.assertIn("scripts/update_formulae.py", workflow)
         self.assertIn("--errors-json", workflow)
         self.assertIn("git commit --signoff", workflow)
-        self.assertIn('git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json', workflow)
+        self.assertIn(
+            'git add -- "Formula/${formula}.rb" .github/upstream-pins.json pkg/packages.json',
+            workflow,
+        )
         self.assertIn("git reset -q", workflow)
         self.assertIn("gh api --paginate --slurp", workflow)
         self.assertIn("group: autobump", workflow)
@@ -1016,189 +898,6 @@ end
         self.assertIn("<!-- autobump-alert -->", workflow)
         self.assertIn("autobump-failed", workflow)
         self.assertIn("gh issue close", workflow)
-
-    def test_misp_release_update_syncs_formula_pin_and_registry(self):
-        # Self-contained fixture pinned below the mocked v3.1.0 release, so
-        # future bumps of Formula/misp.rb cannot make this test stop advancing.
-        new_digest = "d" * 64
-        new_cakephp_gitlink = "1234567890abcdef1234567890abcdef12345678"
-        new_cakephp_digest = "e" * 64
-        gitmodules_text = (
-            '[submodule "app/Lib/cakephp"]\n'
-            "\tpath = app/Lib/cakephp\n"
-            "\turl = https://github.com/MISP/sachertortephp.git\n"
-            "\tbranch = main\n"
-            '[submodule "app/files/taxonomies"]\n'
-            "\tpath = app/files/taxonomies\n"
-            "\turl = https://github.com/MISP/misp-taxonomies.git\n"
-            "\tbranch = main\n"
-        )
-        gitmodules_payload = {
-            "encoding": "base64",
-            "content": base64.b64encode(gitmodules_text.encode("utf-8")).decode(
-                "ascii"
-            ),
-        }
-        tree_payload = {
-            "sha": "f" * 40,
-            "truncated": False,
-            "tree": [
-                {
-                    "path": "app/Lib/cakephp",
-                    "mode": "160000",
-                    "type": "commit",
-                    "sha": new_cakephp_gitlink,
-                },
-                {
-                    "path": "app/files/taxonomies",
-                    "mode": "160000",
-                    "type": "commit",
-                    "sha": MISP_OLD_TAXONOMIES_GITLINK,
-                },
-            ],
-        }
-
-        def fake_fetch(url, token=None):
-            if url.endswith("/contents/.gitmodules?ref=v3.1.0"):
-                return gitmodules_payload
-            if url.endswith("/git/trees/v3.1.0?recursive=1"):
-                return tree_payload
-            raise AssertionError(f"unexpected fetch: {url}")
-
-        def fake_sha(url, token=None):
-            if url == "https://github.com/MISP/MISP/archive/refs/tags/v3.1.0.tar.gz":
-                return new_digest
-            if url == (
-                "https://github.com/MISP/sachertortephp/archive/"
-                f"{new_cakephp_gitlink}.tar.gz"
-            ):
-                return new_cakephp_digest
-            raise AssertionError(f"unexpected digest URL: {url}")
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            root = Path(tmpdir)
-            (root / "Formula").mkdir()
-            (root / "pkg").mkdir()
-            (root / ".github").mkdir()
-            formula_file = root / "Formula" / "misp.rb"
-            formula_file.write_text(SAMPLE_MISP_FORMULA, encoding="utf-8")
-            pins = root / ".github" / "upstream-pins.json"
-            pins.write_text(
-                json.dumps({"packages": {"misp": {"formula_sha256": "0" * 64}}}),
-                encoding="utf-8",
-            )
-            packages = root / "pkg" / "packages.json"
-            packages.write_text(
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "packages": {"misp": {"formula": "misp", "version": "3.0.0"}},
-                    },
-                    indent=2,
-                )
-                + "\n",
-                encoding="utf-8",
-            )
-            with (
-                patch(
-                    "update_formulae.get_latest_release",
-                    return_value={"tag_name": "v3.1.0", "assets": []},
-                ),
-                patch("update_formulae.fetch_json", side_effect=fake_fetch),
-                patch(
-                    "update_formulae.download_and_compute_sha256",
-                    side_effect=fake_sha,
-                ),
-            ):
-                changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "MISP/MISP", dry_run=False
-                )
-            self.assertTrue(changed)
-            updated = formula_file.read_text(encoding="utf-8")
-            self.assertIn(
-                "https://github.com/MISP/MISP/archive/refs/tags/v3.1.0.tar.gz",
-                updated,
-            )
-            self.assertIn(f'sha256 "{new_digest}"', updated)
-            self.assertIn(
-                "https://github.com/MISP/sachertortephp/archive/"
-                f"{new_cakephp_gitlink}.tar.gz",
-                updated,
-            )
-            self.assertIn(f'sha256 "{new_cakephp_digest}"', updated)
-            self.assertNotIn(MISP_OLD_CAKEPHP_GITLINK, updated)
-            self.assertNotIn(MISP_OLD_CAKEPHP_SHA256, updated)
-            self.assertIn(MISP_OLD_TAXONOMIES_GITLINK, updated)
-            self.assertIn(MISP_OLD_TAXONOMIES_SHA256, updated)
-            self.assertEqual(update_formulae._url_derived_version(updated), "3.1.0")
-            update_formulae.sync_pin_entry(str(pins), "misp", str(formula_file))
-            update_formulae.sync_packages_entry(str(packages), str(formula_file))
-            ledger = json.loads(pins.read_text(encoding="utf-8"))
-            self.assertEqual(
-                ledger["packages"]["misp"]["formula_sha256"],
-                hashlib.sha256(formula_file.read_bytes()).hexdigest(),
-            )
-            registry = json.loads(packages.read_text(encoding="utf-8"))
-            self.assertEqual(registry["packages"]["misp"]["version"], "3.1.0")
-
-    def test_misp_release_update_fails_closed_when_gitlink_missing(self):
-        # A partial release tree must never save only the main archive bump
-        # with stale submodule resources.
-        new_digest = "d" * 64
-        gitmodules_text = (
-            '[submodule "app/Lib/cakephp"]\n'
-            "\tpath = app/Lib/cakephp\n"
-            "\turl = https://github.com/MISP/sachertortephp.git\n"
-            '[submodule "app/files/taxonomies"]\n'
-            "\tpath = app/files/taxonomies\n"
-            "\turl = https://github.com/MISP/misp-taxonomies.git\n"
-        )
-        gitmodules_payload = {
-            "encoding": "base64",
-            "content": base64.b64encode(gitmodules_text.encode("utf-8")).decode(
-                "ascii"
-            ),
-        }
-        tree_payload = {
-            "sha": "f" * 40,
-            "truncated": False,
-            "tree": [
-                {
-                    "path": "app/files/taxonomies",
-                    "mode": "160000",
-                    "type": "commit",
-                    "sha": MISP_OLD_TAXONOMIES_GITLINK,
-                },
-            ],
-        }
-
-        def fake_fetch(url, token=None):
-            if url.endswith("/contents/.gitmodules?ref=v3.1.0"):
-                return gitmodules_payload
-            if url.endswith("/git/trees/v3.1.0?recursive=1"):
-                return tree_payload
-            raise AssertionError(f"unexpected fetch: {url}")
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(tmpdir, "misp.rb", SAMPLE_MISP_FORMULA)
-            with (
-                patch(
-                    "update_formulae.get_latest_release",
-                    return_value={"tag_name": "v3.1.0", "assets": []},
-                ),
-                patch("update_formulae.fetch_json", side_effect=fake_fetch),
-                patch(
-                    "update_formulae.download_and_compute_sha256",
-                    return_value=new_digest,
-                ),
-            ):
-                changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "MISP/MISP", dry_run=False
-                )
-            self.assertFalse(changed)
-            self.assertEqual(
-                formula_file.read_text(encoding="utf-8"), SAMPLE_MISP_FORMULA
-            )
 
     def test_bundle_version_parser_picks_newest_livecheck_tag(self):
         data = {
@@ -1219,16 +918,16 @@ end
         )
 
     def test_update_bundle_release_formula_rewrites_vendor_url_and_sha(self):
-        # Regression for stremio-service: the GitHub release updater can
-        # only rewrite github.com tag-archive URLs, so the dl.strem.io
-        # bundle URL never advanced. The bundle strategy must select
+        # Regression for direct-bundle formulae: the GitHub release updater
+        # can only rewrite github.com tag-archive URLs, so a vendor-hosted
+        # bundle URL never advances. The bundle strategy must select
         # the newest livecheck version, substitute it into the vendor
         # URL, and hash the published bundle (without sending the
         # GitHub token to the vendor host).
         new_digest = "d" * 64
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+                tmpdir, "bundle-app.rb", SAMPLE_BUNDLE_FORMULA
             )
             with (
                 patch(
@@ -1252,22 +951,22 @@ end
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
             self.assertIn(
-                'url "https://dl.strem.io/server/v4.24.0/desktop/server.js"',
+                'url "https://downloads.example.org/server/v4.24.0/desktop/server.js"',
                 updated,
             )
             self.assertIn(f'sha256 "{new_digest}"', updated)
             self.assertNotIn("v4.23.0/desktop/server.js", updated)
             fetch.assert_called_once_with(
-                "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100"
+                "https://hub.docker.com/v2/repositories/example/bundle-app/tags?page_size=100"
             )
             download.assert_called_once_with(
-                "https://dl.strem.io/server/v4.24.0/desktop/server.js"
+                "https://downloads.example.org/server/v4.24.0/desktop/server.js"
             )
 
     def test_update_bundle_release_formula_no_advance_leaves_unchanged(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+                tmpdir, "bundle-app.rb", SAMPLE_BUNDLE_FORMULA
             )
             with (
                 patch(
@@ -1291,7 +990,7 @@ end
         new_digest = "e" * 64
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+                tmpdir, "bundle-app.rb", SAMPLE_BUNDLE_FORMULA
             )
             with (
                 patch("update_formulae.fetch_json") as fetch,
@@ -1306,7 +1005,7 @@ end
             self.assertTrue(changed)
             fetch.assert_not_called()
             self.assertIn(
-                "https://dl.strem.io/server/v4.25.0/desktop/server.js",
+                "https://downloads.example.org/server/v4.25.0/desktop/server.js",
                 formula_file.read_text(encoding="utf-8"),
             )
 
@@ -1346,7 +1045,7 @@ end
 
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+                tmpdir, "mojang-server.rb", SAMPLE_MOJANG_FORMULA
             )
             with (
                 patch("update_formulae.fetch_json", side_effect=fake_fetch) as fetch,
@@ -1466,7 +1165,7 @@ end
 
                 with tempfile.TemporaryDirectory() as tmpdir:
                     formula_file = self._write_formula(
-                        tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+                        tmpdir, "mojang-server.rb", SAMPLE_MOJANG_FORMULA
                     )
                     with (
                         patch("update_formulae.fetch_json", side_effect=fake_fetch),
@@ -1497,7 +1196,7 @@ end
         }
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+                tmpdir, "mojang-server.rb", SAMPLE_MOJANG_FORMULA
             )
             with (
                 patch("update_formulae.fetch_json", return_value=manifest) as fetch,
@@ -1544,7 +1243,7 @@ end
 
                 with tempfile.TemporaryDirectory() as tmpdir:
                     formula_file = self._write_formula(
-                        tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+                        tmpdir, "mojang-server.rb", SAMPLE_MOJANG_FORMULA
                     )
                     with (
                         patch("update_formulae.fetch_json", side_effect=fake_fetch),
@@ -1586,7 +1285,7 @@ end
 
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "minecraft-server.rb", SAMPLE_MOJANG_FORMULA
+                tmpdir, "mojang-server.rb", SAMPLE_MOJANG_FORMULA
             )
             with (
                 patch("update_formulae.fetch_json", side_effect=fake_fetch),
@@ -1888,22 +1587,30 @@ end
             self.assertNotIn("already at", output)
 
     def test_config_excludes_autoupdate_false_packages(self):
-        # CodeRabbit PR #254: tryton tracks the develop branch for
-        # check_upstreams change detection but must not be scheduled
-        # through the generic GitHub commit-archive updater (it would
-        # pair the PyPI sdist url with a GitHub archive sha256).
-        config = update_formulae.load_config_from_ledger()
-        self.assertNotIn("tryton", config)
-        pins = json.loads(
-            (
-                Path(__file__).resolve().parent.parent
-                / ".github"
-                / "upstream-pins.json"
-            ).read_text(encoding="utf-8")
+        # Packages opted out with "autoupdate": false are still tracked by
+        # check_upstreams.py but must not be scheduled through the generic
+        # updater (for example, a commit-tracked PyPI sdist would pair its
+        # sdist URL with a GitHub archive sha256).
+        ledger = json.dumps(
+            {
+                "packages": {
+                    "enabled-app": {"track": "release", "repo": "example/enabled"},
+                    "disabled-app": {
+                        "track": "commit",
+                        "branch": "main",
+                        "autoupdate": False,
+                        "repo": "example/disabled",
+                    },
+                }
+            }
         )
-        self.assertEqual(pins["packages"]["tryton"]["track"], "commit")
-        self.assertEqual(pins["packages"]["tryton"]["branch"], "develop")
-        self.assertIs(pins["packages"]["tryton"]["autoupdate"], False)
+        with (
+            patch("update_formulae.os.path.exists", return_value=True),
+            patch("builtins.open", return_value=io.StringIO(ledger)),
+        ):
+            config = update_formulae.load_config_from_ledger()
+        self.assertIn("enabled-app", config)
+        self.assertNotIn("disabled-app", config)
 
     def test_config_empty_when_all_packages_opt_out(self):
         # An all-disabled ledger is still a successfully parsed ledger:
@@ -1924,19 +1631,19 @@ end
         # replace; rewriting only its first sha256 would leave url and
         # checksum describing different archives.
         sha = "98e9870a8efb96f1a7f026764ccd6309f1fde465"
-        pypi_formula = """class Tryton < Formula
+        pypi_formula = """class PypiApp < Formula
   url "https://files.pythonhosted.org/packages/ab/ee/8020e85fd1cf695e9aac4b7d66fbe504ca2ff0ac23bbf819c5af1cba4186/trytond-8.2.5.tar.gz"
   sha256 "6e7f9fbe8745bc51c9de66d397a2abb346457152c9df1596e79f61aa32e4d704"
   license "GPL-3.0-or-later"
 end
 """
         with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(tmpdir, "tryton.rb", pypi_formula)
+            formula_file = self._write_formula(tmpdir, "pypi-app.rb", pypi_formula)
             commit = _commit_payload(sha, "2026-11-26T08:46:36Z")
             with patch("update_formulae.get_commit", return_value=commit):
                 changed = update_formulae.update_upstream_commit_formula(
                     str(formula_file),
-                    "tryton/trytond",
+                    "example/pypi-app",
                     branch="develop",
                     commit_sha=sha,
                     sha256_digest="a" * 64,
@@ -1945,18 +1652,17 @@ end
             self.assertFalse(changed)
             self.assertEqual(formula_file.read_text(encoding="utf-8"), pypi_formula)
 
-    def test_update_upstream_release_formula_mantisbt_release_tag(self):
-        # MantisBT tags are release-<version> (no GitHub Release
-        # objects) and brew derives the version from the tag URL (an
-        # explicit version line is audit-redundant), so the bump must
-        # strip the release- prefix via _release_version (which
-        # sync_packages_entry relies on to derive the version) and
-        # advance url and checksum together.
+    def test_update_upstream_release_formula_release_prefix_tag(self):
+        # Tags using release-<version> (no GitHub Release objects) let
+        # brew derive the version from the tag URL (an explicit version
+        # line is audit-redundant), so the bump must strip the release-
+        # prefix via _release_version (which sync_packages_entry relies
+        # on to derive the version) and advance url and checksum together.
         new_tag = "release-2.29.1"
         new_digest = "c" * 64
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+                tmpdir, "release-prefix.rb", SAMPLE_RELEASE_PREFIX_FORMULA
             )
             with (
                 patch(
@@ -1969,7 +1675,7 @@ end
                 ),
             ):
                 changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                    str(formula_file), "example/release-prefix", dry_run=False
                 )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
@@ -1980,7 +1686,7 @@ end
         self.assertEqual(update_formulae._release_version(new_tag), "2.29.1")
 
     def test_update_upstream_release_formula_tag_only_fallback(self):
-        # CodeRabbit PR #250: mantisbt/mantisbt publishes release-*
+        # CodeRabbit PR #250: example/release-prefix publishes release-*
         # tags with no Release objects, so /releases/latest 404s and
         # a targeted autobump would record no change. The updater must
         # fall back to the tags API (the same source the formula
@@ -1992,13 +1698,13 @@ end
         new_digest = "d" * 64
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+                tmpdir, "release-prefix.rb", SAMPLE_RELEASE_PREFIX_FORMULA
             )
             with (
                 patch(
                     "update_formulae.get_latest_release",
                     side_effect=urllib.error.HTTPError(
-                        "https://api.github.com/repos/mantisbt/mantisbt/releases/latest",
+                        "https://api.github.com/repos/example/release-prefix/releases/latest",
                         404,
                         "Not Found",
                         {},
@@ -2018,7 +1724,7 @@ end
                 ),
             ):
                 changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                    str(formula_file), "example/release-prefix", dry_run=False
                 )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
@@ -2035,13 +1741,13 @@ end
 
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+                tmpdir, "release-prefix.rb", SAMPLE_RELEASE_PREFIX_FORMULA
             )
             with (
                 patch(
                     "update_formulae.get_latest_release",
                     side_effect=urllib.error.HTTPError(
-                        "https://api.github.com/repos/mantisbt/mantisbt/releases/latest",
+                        "https://api.github.com/repos/example/release-prefix/releases/latest",
                         404,
                         "Not Found",
                         {},
@@ -2062,7 +1768,7 @@ end
                 ),
             ):
                 changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                    str(formula_file), "example/release-prefix", dry_run=False
                 )
             self.assertTrue(changed)
             updated = formula_file.read_text(encoding="utf-8")
@@ -2087,7 +1793,7 @@ end
             raise AssertionError(f"unexpected tags page: {url}")
 
         with patch("update_formulae.fetch_json", side_effect=fake_fetch):
-            resolved = update_formulae.resolve_tag_release("mantisbt/mantisbt")
+            resolved = update_formulae.resolve_tag_release("example/release-prefix")
         self.assertEqual(resolved, "release-2.30.0")
         self.assertTrue(calls[0].endswith("?per_page=100&page=1"), calls[0])
         self.assertTrue(calls[1].endswith("?per_page=100&page=2"), calls[1])
@@ -2116,13 +1822,13 @@ end
 
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "mantisbt.rb", SAMPLE_MANTISBT_FORMULA
+                tmpdir, "release-prefix.rb", SAMPLE_RELEASE_PREFIX_FORMULA
             )
             with (
                 patch(
                     "update_formulae.get_latest_release",
                     side_effect=urllib.error.HTTPError(
-                        "https://api.github.com/repos/mantisbt/mantisbt/releases/latest",
+                        "https://api.github.com/repos/example/release-prefix/releases/latest",
                         404,
                         "Not Found",
                         {},
@@ -2135,13 +1841,13 @@ end
                 ) as mock_download,
             ):
                 changed = update_formulae.update_upstream_release_formula(
-                    str(formula_file), "mantisbt/mantisbt", dry_run=False
+                    str(formula_file), "example/release-prefix", dry_run=False
                 )
             self.assertFalse(changed)
             mock_download.assert_not_called()
             self.assertEqual(
                 formula_file.read_text(encoding="utf-8"),
-                SAMPLE_MANTISBT_FORMULA,
+                SAMPLE_RELEASE_PREFIX_FORMULA,
             )
 
     def test_update_upstream_commit_formula_uses_monotonic_version(self):
@@ -2332,7 +2038,7 @@ end
         # target outside it) must be refused untouched.
         with tempfile.TemporaryDirectory() as tmpdir:
             formula_file = self._write_formula(
-                tmpdir, "stremio-service.rb", SAMPLE_BUNDLE_FORMULA
+                tmpdir, "bundle-app.rb", SAMPLE_BUNDLE_FORMULA
             )
             other = Path(tmpdir) / "elsewhere"
             other.mkdir()
@@ -2348,11 +2054,11 @@ end
         # The livecheck URL comes from formula content: only https
         # listings on allowlisted registries may be fetched (SSRF guard).
         formula = SAMPLE_BUNDLE_FORMULA.replace(
-            "https://hub.docker.com/v2/repositories/stremio/server/tags?page_size=100",
+            "https://hub.docker.com/v2/repositories/example/bundle-app/tags?page_size=100",
             "https://example.com/tags.json",
         )
         with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(tmpdir, "stremio-service.rb", formula)
+            formula_file = self._write_formula(tmpdir, "bundle-app.rb", formula)
             with patch("update_formulae.fetch_json") as fetch:
                 changed = update_formulae.update_bundle_release_formula(
                     str(formula_file), dry_run=False, base_dir=tmpdir
@@ -2599,16 +2305,16 @@ class TestSyncPackagesEntry(unittest.TestCase):
             self.assertEqual(packages.read_text(encoding="utf-8"), before)
 
     def test_syncs_registry_version_from_github_release_url(self):
-        # Peergos regression (PR #178): the formula has no explicit
+        # Release-asset regression (PR #178): the formula has no explicit
         # version; its version is derived from the GitHub release-asset
         # jar URL (releases/download/v<version>/...), so a release bump
         # that only rewrites that URL must still sync the registry.
         with tempfile.TemporaryDirectory() as td:
             formula, packages = self._write(
                 Path(td),
-                "class Peergos < Formula\n"
-                '  url "https://github.com/Peergos/web-ui/releases/download/'
-                'v1.47.0/Peergos.jar"\n'
+                "class ReleaseAssetApp < Formula\n"
+                '  url "https://github.com/example/release-asset/releases/download/'
+                'v1.47.0/release-asset.jar"\n'
                 '  sha256 "35be6854eac1282b9e057967b45c6eff44ddeb1e1ec0cd508fc566e49efe5bb4"\n'
                 "end\n",
                 "1.46.0",
@@ -2990,13 +2696,15 @@ end
 """
         new_digest = "a" * 64
         with tempfile.TemporaryDirectory() as tmpdir:
-            formula_file = self._write_formula(
-                tmpdir, "lightrag.rb", lightrag_formula
-            )
+            formula_file = self._write_formula(tmpdir, "lightrag.rb", lightrag_formula)
             with (
                 patch(
                     "update_formulae.get_latest_release",
-                    return_value={"tag_name": "v1.5.9rc2", "prerelease": False, "assets": []},
+                    return_value={
+                        "tag_name": "v1.5.9rc2",
+                        "prerelease": False,
+                        "assets": [],
+                    },
                 ) as mock_rel,
                 patch("update_formulae.download_and_compute_sha256") as mock_dl,
             ):
@@ -3012,7 +2720,11 @@ end
             with (
                 patch(
                     "update_formulae.get_latest_release",
-                    return_value={"tag_name": "v1.5.9", "prerelease": False, "assets": []},
+                    return_value={
+                        "tag_name": "v1.5.9",
+                        "prerelease": False,
+                        "assets": [],
+                    },
                 ),
                 patch(
                     "update_formulae.download_and_compute_sha256",
@@ -3036,11 +2748,23 @@ end
 end
 """
         cases = (
-            ("api-prerelease", {"tag_name": "v1.5.9", "prerelease": True, "assets": []}),
+            (
+                "api-prerelease",
+                {"tag_name": "v1.5.9", "prerelease": True, "assets": []},
+            ),
             ("rc-suffix", {"tag_name": "v1.5.9rc2", "prerelease": False, "assets": []}),
-            ("alpha-suffix", {"tag_name": "v1.5.9-alpha.1", "prerelease": False, "assets": []}),
-            ("beta-suffix", {"tag_name": "v1.5.9-beta2", "prerelease": False, "assets": []}),
-            ("pre-suffix", {"tag_name": "v1.5.9pre1", "prerelease": False, "assets": []}),
+            (
+                "alpha-suffix",
+                {"tag_name": "v1.5.9-alpha.1", "prerelease": False, "assets": []},
+            ),
+            (
+                "beta-suffix",
+                {"tag_name": "v1.5.9-beta2", "prerelease": False, "assets": []},
+            ),
+            (
+                "pre-suffix",
+                {"tag_name": "v1.5.9pre1", "prerelease": False, "assets": []},
+            ),
         )
         for label, payload in cases:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as tmpdir:
@@ -3063,10 +2787,10 @@ end
             (
                 "airconnect.rb",
                 "philippe44/AirConnect",
-                'class Airconnect < Formula\n'
+                "class Airconnect < Formula\n"
                 '  url "https://github.com/philippe44/AirConnect/releases/download/1.12.7/AirConnect-1.12.7.zip"\n'
                 f'  sha256 "{"1" * 64}"\n'
-                'end\n',
+                "end\n",
                 "1.12.8",
                 [{"name": "AirConnect-1.12.8.zip", "digest": "sha256:" + "a" * 64}],
                 "1.12.8/AirConnect-1.12.8.zip",
@@ -3075,10 +2799,10 @@ end
             (
                 "libosmos.rb",
                 "mrsirg97-rgb/libosmos",
-                'class Libosmos < Formula\n'
+                "class Libosmos < Formula\n"
                 '  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.30.0/osmos-0.30.0.tar.gz"\n'
                 f'  sha256 "{"1" * 64}"\n'
-                'end\n',
+                "end\n",
                 "v0.31.0",
                 [{"name": "osmos-0.31.0.tar.gz", "digest": "sha256:" + "b" * 64}],
                 "v0.31.0/osmos-0.31.0.tar.gz",
@@ -3087,10 +2811,10 @@ end
             (
                 "owntone.rb",
                 "owntone/owntone-server",
-                'class Owntone < Formula\n'
+                "class Owntone < Formula\n"
                 '  url "https://github.com/owntone/owntone-server/releases/download/29.4/owntone-29.4.tar.xz"\n'
                 f'  sha256 "{"1" * 64}"\n'
-                'end\n',
+                "end\n",
                 "29.5",
                 [{"name": "owntone-29.5.tar.xz", "digest": "sha256:" + "c" * 64}],
                 "29.5/owntone-29.5.tar.xz",
@@ -3099,10 +2823,10 @@ end
             (
                 "rtorrent.rb",
                 "rakshasa/rtorrent",
-                'class Rtorrent < Formula\n'
+                "class Rtorrent < Formula\n"
                 '  url "https://github.com/rakshasa/rtorrent/releases/download/v0.16.29/rtorrent-0.16.29.tar.gz"\n'
                 f'  sha256 "{"1" * 64}"\n'
-                'end\n',
+                "end\n",
                 "v0.16.30",
                 [{"name": "rtorrent-0.16.30.tar.gz", "digest": "sha256:" + "d" * 64}],
                 "v0.16.30/rtorrent-0.16.30.tar.gz",
@@ -3111,30 +2835,45 @@ end
             (
                 "stump.rb",
                 "stumpapp/stump",
-                'class Stump < Formula\n'
+                "class Stump < Formula\n"
                 '  url "https://github.com/stumpapp/stump/releases/download/v0.1.16/linux-build-results.zip"\n'
                 f'  sha256 "{"1" * 64}"\n'
-                '  on_macos do\n'
+                "  on_macos do\n"
                 '    url "https://github.com/stumpapp/stump/releases/download/v0.1.16/macos-arm-build-results.zip"\n'
                 f'    sha256 "{"2" * 64}"\n'
-                '  end\n'
-                'end\n',
+                "  end\n"
+                "end\n",
                 "v0.1.17",
                 [
                     {"name": "linux-build-results.zip", "digest": "sha256:" + "e" * 64},
-                    {"name": "macos-arm-build-results.zip", "digest": "sha256:" + "f" * 64},
+                    {
+                        "name": "macos-arm-build-results.zip",
+                        "digest": "sha256:" + "f" * 64,
+                    },
                 ],
                 "v0.1.17/linux-build-results.zip",
                 "e" * 64,
             ),
         )
-        for fname, repo, content, new_tag, assets, expected_url_part, expected_sha in cases:
+        for (
+            fname,
+            repo,
+            content,
+            new_tag,
+            assets,
+            expected_url_part,
+            expected_sha,
+        ) in cases:
             with self.subTest(formula=fname), tempfile.TemporaryDirectory() as tmpdir:
                 formula_file = self._write_formula(tmpdir, fname, content)
                 with (
                     patch(
                         "update_formulae.get_latest_release",
-                        return_value={"tag_name": new_tag, "prerelease": False, "assets": assets},
+                        return_value={
+                            "tag_name": new_tag,
+                            "prerelease": False,
+                            "assets": assets,
+                        },
                     ),
                     patch("update_formulae.download_and_compute_sha256") as mock_dl,
                 ):
@@ -3178,7 +2917,11 @@ end
             with (
                 patch(
                     "update_formulae.get_latest_release",
-                    return_value={"tag_name": "v4.4.20", "prerelease": False, "assets": []},
+                    return_value={
+                        "tag_name": "v4.4.20",
+                        "prerelease": False,
+                        "assets": [],
+                    },
                 ),
                 patch(
                     "update_formulae.download_and_compute_sha256",
@@ -3218,7 +2961,11 @@ end
             with (
                 patch(
                     "update_formulae.get_latest_release",
-                    return_value={"tag_name": "v0.26.4", "prerelease": False, "assets": []},
+                    return_value={
+                        "tag_name": "v0.26.4",
+                        "prerelease": False,
+                        "assets": [],
+                    },
                 ),
                 patch("update_formulae.download_and_compute_sha256") as mock_dl,
             ):
@@ -3234,7 +2981,11 @@ end
             with (
                 patch(
                     "update_formulae.get_latest_release",
-                    return_value={"tag_name": "v0.26.5", "prerelease": False, "assets": []},
+                    return_value={
+                        "tag_name": "v0.26.5",
+                        "prerelease": False,
+                        "assets": [],
+                    },
                 ),
                 patch(
                     "update_formulae.download_and_compute_sha256",
@@ -3280,17 +3031,17 @@ end
             formula_dir = tmp / "Formula"
             formula_dir.mkdir()
             (formula_dir / "alpha.rb").write_text(
-                'class Alpha < Formula\n'
+                "class Alpha < Formula\n"
                 '  url "https://github.com/org/alpha/archive/refs/tags/v1.0.0.tar.gz"\n'
                 f'  sha256 "{"1" * 64}"\n'
-                'end\n',
+                "end\n",
                 encoding="utf-8",
             )
             (formula_dir / "broken.rb").write_text(
-                'class Broken < Formula\n'
+                "class Broken < Formula\n"
                 '  url "https://github.com/org/broken/archive/refs/tags/v1.0.0.tar.gz"\n'
                 f'  sha256 "{"2" * 64}"\n'
-                'end\n',
+                "end\n",
                 encoding="utf-8",
             )
             output_json = tmp / "updated.json"
@@ -3503,7 +3254,9 @@ end
             )
             self.assertFalse(changed)
             self.assertEqual(len(builder_errors), 1)
-            self.assertIn("rocmfpx-b1136-ubuntu-rocm-gfx1150-x64.zip", builder_errors[0])
+            self.assertIn(
+                "rocmfpx-b1136-ubuntu-rocm-gfx1150-x64.zip", builder_errors[0]
+            )
             self.assertEqual(
                 builder_file.read_text(encoding="utf-8"), SAMPLE_ROCMFPX_FORMULA
             )

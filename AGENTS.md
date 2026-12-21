@@ -4,6 +4,22 @@
 > `GEMINI.md` are thin pointers to this file; if any summary disagrees with
 > this file, this file (and the project's own docs) wins.
 
+## Scope: Linux `x86_64` compiled / AI / ROCm factory
+
+Phase 3B restored the tap to a **Linux `x86_64`-only compiled, AI/ROCm build
+factory** with 39 kept formulae: compiled/binary/AI/ROCm packages plus the
+three allowlisted `script_only` AI/Elixir wrappers (`artlite`, `kyojin`,
+`keila`). Migrated self-hosted web/interpreted apps are purged here and use
+native installers in [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE).
+
+- **Policy:** Do not add a new `script_only: true` web/interpreted app unless
+  it is explicitly allowlisted for AI/Elixir packaging (`artlite`, `kyojin`,
+  `keila`).
+- **CI gate:**
+  `tests/test_standalone_pkg.py::TestPackagesJson::test_no_unallowlisted_script_only_packages`
+  asserts the registered `script_only` set is a subset of
+  `{"artlite", "kyojin", "keila"}`.
+
 ## Two-repo architecture (`homebrew-tap` ↔ `ProxmoxVE`)
 
 `Heretek-AI/homebrew-tap` is the **automated build factory** paired with
@@ -65,7 +81,7 @@ or `.github/actions/standalone-publish-shape/action.yml`.
 | `formula` | string | Backing `Formula/<name>.rb` (defaults to package key). |
 | `version` | string | Fallback release version (formula version/tag takes precedence). |
 | `arch` | string | Target arch (`linux-x86_64`). |
-| `script_only` | bool | Pass `--script-only` (`--allow-no-elf`) for shell-wrapper / text-keg packages. ELF checks still run on any ELFs present. |
+| `script_only` | bool | Pass `--script-only` (`--allow-no-elf`) for shell-wrapper / text-keg packages. ELF checks still run on any ELFs present. Only `artlite`, `kyojin`, and `keila` are allowlisted; new web/interpreted `script_only` packages are rejected by the CI gate. |
 | `rocm_coinstall` | bool | Stage `rocm-runtime` keg and pass `--with-rocm-runtime` (`libosmos`, `gufo`, `crucible`). |
 | `stage_brew_libs` | string[] | Brew kegs whose `lib/*.so*` must be copied into `<prefix>/lib/` before packaging (e.g. `keila`). |
 | `validator_brew_deps` | string[] | Brew dep kegs whose `lib/` dirs are added to `LD_LIBRARY_PATH` during CI validation only (when the host LXC supplies distro libs). |
@@ -138,15 +154,20 @@ or `.github/actions/standalone-publish-shape/action.yml`.
 - The standalone test suite (`tests/test_standalone_pkg.py`) MUST stay
   **stdlib-only** (never add top-level `import yaml` or other non-stdlib
   imports) so `build-standalone.yml` runs without pip installs.
+- The `script_only` allowlist (`artlite`, `kyojin`, `keila`) is enforced by
+  `test_no_unallowlisted_script_only_packages`; purge migrated
+  web/interpreted formulae instead of re-adding them here.
 - Never commit machine-local paths; lefthook `no-local-paths` enforces this.
 
 ## Completion gates
 
 ```bash
 python3 -B -m unittest discover -s tests -p 'test_standalone_pkg.py' -v
+python3 -B -m unittest discover -s tests -v
 python3 scripts/pin_sync.py --check
-shellcheck pkg/build-standalone.sh scripts/test_local_tap.sh
-jq empty pkg/packages.json
+python3 scripts/generate_readme.py --check
+shellcheck pkg/build-standalone.sh scripts/test_local_tap.sh scripts/lab_standalone_test.sh scripts/lab_formula_test.sh
+jq empty pkg/packages.json .github/upstream-pins.json .github/validation-specs.json scripts/port_registry.json
 git diff --check
 ```
 
