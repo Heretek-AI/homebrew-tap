@@ -12,6 +12,9 @@ class Readur < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "c4d01dba003a37dfb1e5dd4985c201bae9034808d2d5be81a366e55730bbe586"
+    sha256 cellar: :any, x86_64_linux: "f53e608ff88e3bcd862c751bfa14aa5bb5a1d64a40b99be50cfcfae3a5245464"
   end
 
   # Honest assessment, verified against the pinned v3.1.6 tarball:
