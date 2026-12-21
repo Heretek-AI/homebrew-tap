@@ -12,6 +12,9 @@ class YacReaderLibrary < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
+    rebuild 1
+    manifest_sha256 "b25f124571cdab41613c69ed258a24e24693588a2f9742cf7e5a691cde4548a6"
+    sha256 x86_64_linux: "02b8dd9a7f6e3f7ef8f1109d8c727760b46d99310ba753a0234805479bbdbc93"
   end
 
   depends_on "cmake" => :build

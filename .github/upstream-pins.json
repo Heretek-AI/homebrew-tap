@@ -309,7 +309,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "3e299bcb3628d59ed396aece41ce48516868d739ceeef4932a88e908720b8005",
+      "formula_sha256": "04a4c19e5c9232d82270c7637026f7d5f8bba6e31005d5f56d2888f3b5be0299",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -827,7 +827,7 @@
       "branch": "develop",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "4fc163343c9bd7eb3a8966b947ed2f048de9bb0290888879924c6f218c549142",
+      "formula_sha256": "974d50ecf93900656256aa99fd6fe16b2fb26a2d9a038166bad55cd7079725d4",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -1244,7 +1244,7 @@
       "repo": "artlite-project/artlite",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "86230062da1e43fef70b2c2c846a02769c24610a1ac03af1b30d891904c7b600",
+      "formula_sha256": "777854d04281eb73b3cf9826b97424c7c0d0eb7167ca12057d1874139c95e399",
       "variants": {
         "cpu": {
           "status": "enabled",
@@ -1399,7 +1399,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 180,
-      "formula_sha256": "a7a112e8014bd2592f4b6eb2c77dbc36defbb898e610aa3c83137e91d951510a",
+      "formula_sha256": "b391c9b61807a3c197de2eb2efc0690e54394ff593cc0be5d901680ed32307a0",
       "variants": {
         "cpu": {
           "status": "enabled",
