@@ -15,8 +15,8 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FORMULA = REPO_ROOT / "Formula" / "artlite.rb"
-FORMULA_VERSION = "0.1.0.20261216150617-git865b3b1"
-COMMIT = "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40"
+FORMULA_VERSION = "0.1.0.20261219074115-gitc39d48c"
+COMMIT = "c39d48c0a9cb8b107a060b29b98de989c3b7c6cc"
 RUNTIME_ID = "runtime-test"
 
 

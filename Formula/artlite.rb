@@ -28,7 +28,7 @@ class Artlite < Formula
   def upstream_commit
     return Utils.safe_popen_read("git", "-C", buildpath, "rev-parse", "HEAD").strip if build.head?
 
-    "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40"
+    "c39d48c0a9cb8b107a060b29b98de989c3b7c6cc"
   end
 
   def variant_key
