@@ -1,10 +1,9 @@
 class Readur < Formula
   desc "Document management and OCR platform with full-text search"
   homepage "https://github.com/readur/readur"
-  url "https://github.com/readur/readur/archive/refs/tags/v3.1.6.tar.gz"
-  sha256 "feda00b8d19434cdedb1e5871ecf93484db92be2ea8bfe16f9fcdfd2990be34a"
+  url "https://github.com/readur/readur/archive/refs/tags/v3.1.7.tar.gz"
+  sha256 "3951abacc2c659fddeff0a931628998cd4a5dbc49cd3ba4746d8e0bae6f2b714"
   license "MIT"
-  revision 1
 
   livecheck do
     url :stable

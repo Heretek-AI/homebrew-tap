@@ -1762,7 +1762,7 @@ class TestPackagesJson(unittest.TestCase):
 
     def test_readur_standalone_registration_and_relocation(self):
         # Readur combines a Rust/Axum server (libexec/readur-bin, built
-        # with cargo from the pinned v3.1.6 source tarball) with a Vite
+        # with cargo from the pinned v3.1.7 source tarball) with a Vite
         # frontend built by npm and staged under libexec/frontend/dist.
         # The launcher bin/readur is a self-locating script, so the
         # standalone package pins the launcher plus the ELF, carries no
@@ -1774,7 +1774,7 @@ class TestPackagesJson(unittest.TestCase):
         formula = (REPO_ROOT / "Formula" / "readur.rb").read_text(encoding="utf-8")
         self.assertEqual(entry["formula"], "readur")
         self.assertEqual(entry["repo"], "readur/readur")
-        self.assertEqual(entry["version"], "3.1.6_1")
+        self.assertEqual(entry["version"], "3.1.7")
         self.assertEqual(entry["arch"], "linux-x86_64")
         self.assertEqual(entry["rpath_mode"], "origin")
         self.assertEqual(entry["binaries"], ["bin/readur", "libexec/readur-bin"])
@@ -1791,11 +1791,11 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(pins["packages"]["readur"]["branch"], "main")
         # Source tarball pin, build recipe and runtime dependencies.
         self.assertIn(
-            "https://github.com/readur/readur/archive/refs/tags/v3.1.6.tar.gz",
+            "https://github.com/readur/readur/archive/refs/tags/v3.1.7.tar.gz",
             formula,
         )
         self.assertIn(
-            'sha256 "feda00b8d19434cdedb1e5871ecf93484db92be2ea8bfe16f9fcdfd2990be34a"',
+            'sha256 "3951abacc2c659fddeff0a931628998cd4a5dbc49cd3ba4746d8e0bae6f2b714"',
             formula,
         )
         self.assertIn('license "MIT"', formula)
