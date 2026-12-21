@@ -1658,8 +1658,8 @@ class TestPackagesJson(unittest.TestCase):
 
     def test_crucible_standalone_registration_and_rocm_coinstall(self):
         # Crucible is a native C++/HIP + Rust engine built from the pinned
-        # upstream commit 9dfc8dc. The standalone registration must list the
-        # server and all five model plugins, co-install rocm-runtime through
+        # upstream commit 700d9f1. The standalone registration must list the
+        # server and all six model plugins, co-install rocm-runtime through
         # the composite action (its plugins NEED libamdhip64.so), and keep
         # upstream's <exe_dir>/../lib/crucible/ plugin discovery working via
         # the relative lib/crucible symlinks under the standalone layout.
@@ -1695,7 +1695,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertIsNotNone(version_commit, formula_version)
         self.assertTrue(source_commit.startswith(version_commit.group(1)))
         self.assertIn(f"/archive/{source_commit}.tar.gz", formula)
-        families = ["qwen4", "flashnext", "glm5next", "inkling2", "deepseekv41"]
+        families = ["qwen4", "flashnext", "glm5next", "inkling2", "deepseekv41", "nemochonk"]
         self.assertEqual(entry["binaries"], ["bin/crucible"])
         self.assertEqual(
             entry["libraries"], [f"lib/libcrucible_{family}.so" for family in families]
@@ -1718,6 +1718,7 @@ class TestPackagesJson(unittest.TestCase):
             "crucible_plugin_glm5next",
             "crucible_plugin_inkling2",
             "crucible_plugin_deepseekv41",
+            "crucible_plugin_nemochonk",
         ):
             self.assertIn(target, formula)
         self.assertIn("CRUCIBLE_STATIC_CODECS", formula)

@@ -1283,7 +1283,7 @@
       "branch": "main",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "da5d7f77f7cb36eb1c4d5eb4ab1e009cc83a4347b82e96ae50c116d42d323628",
+      "formula_sha256": "fd17558ac4e147b2b42e67ff50abdb3c4d2b470bcce026e43f8f112c79d1dd72",
       "variants": {
         "rocm": {
           "status": "enabled",
@@ -1294,7 +1294,7 @@
           "amdgpu_targets": "gfx1151",
           "rocm_family": "gfx1151",
           "hw_validate": false,
-          "last_built_commit": "9dfc8dc7debf950ebaa06aa4653cc9f94b174d65",
+          "last_built_commit": "700d9f11574eb91c62dc5016c0b16e6a63d14ca1",
           "last_rocm_stamp": null,
           "last_success_at": null
         },

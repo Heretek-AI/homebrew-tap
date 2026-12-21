@@ -405,7 +405,7 @@
     "crucible": {
       "formula": "crucible",
       "repo": "jaedync/crucible-strix-halo",
-      "version": "0.44.32.20261216101800-git9dfc8dc",
+      "version": "0.51.1.20261220120856-git700d9f1",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
@@ -417,9 +417,10 @@
         "lib/libcrucible_flashnext.so",
         "lib/libcrucible_glm5next.so",
         "lib/libcrucible_inkling2.so",
-        "lib/libcrucible_deepseekv41.so"
+        "lib/libcrucible_deepseekv41.so",
+        "lib/libcrucible_nemochonk.so"
       ],
-      "note": "Native C++20/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo (gfx1151) serving OpenAI and Anthropic APIs with MTP/DFlash2 speculative decoding and a tiered memory/SSD KV cache, built from the pinned upstream commit 9dfc8dc (VERSION 0.44.32) mirroring upstream's Dockerfile plugin builds (CMake/Ninja gfx1151 portable libcrucible_qwen4/flashnext/glm5next/inkling2/deepseekv41.so targets with CRUCIBLE_EMBED_RPATH=OFF) and the zero-Python Rust crucible server (cargo install --locked --offline against rust/Cargo.lock with CRUCIBLE_STATIC_CODECS=1 linking Homebrew's static jpeg-turbo/webp/zlib archives, so bin/crucible needs only core glibc/libm/libgcc_s and no distro libjpeg/libwebp/libz SONAME). The five plugins install as lib/libcrucible_*.so with RPATH normalized to the shared heretek-ai/tap/rocm-runtime 10.3.0a20261126 keg plus lib/crucible/ relative symlinks for upstream's <exe_dir>/../lib/crucible/ auto-discovery without CRUCIBLE_PLUGIN_DIR. Standalone publish builds with --with-rocm-runtime so the rocm-runtime libraries co-install under lib/ and every ELF resolves DT_NEEDED via $ORIGIN/../lib (bin/) or $ORIGIN (lib/). Requires AMD Strix Halo (gfx1151, Ryzen AI Max+ 395) with 96-128 GB unified memory and amdgpu.gttsize/ttm.pages_limit kernel parameters; model weights are not bundled (download a checkpoint such as ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw via crucible pull or Hugging Face before first serve). Defaults to 127.0.0.1:18159 in the tap service (upstream default is 127.0.0.1:8790) with CRUCIBLE_PLE_HOST=1; non-loopback binds require --api-key-file (the ProxmoxVE installer generates /opt/crucible/api-key). The ProxmoxVE tap-pkg contract installs the standalone tarball under /opt/crucible/current with bin/crucible + lib/libcrucible_*.so.",
+      "note": "Native C++20/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo (gfx1151) serving OpenAI and Anthropic APIs with MTP/DFlash2 speculative decoding and a tiered memory/SSD KV cache, built from the pinned upstream commit 700d9f1 (VERSION 0.51.1) mirroring upstream's Dockerfile plugin builds (CMake/Ninja gfx1151 portable libcrucible_qwen4/flashnext/glm5next/inkling2/deepseekv41/nemochonk.so targets with CRUCIBLE_EMBED_RPATH=OFF) and the zero-Python Rust crucible server (cargo install --locked --offline against rust/Cargo.lock with CRUCIBLE_STATIC_CODECS=1 linking Homebrew's static jpeg-turbo/webp/zlib archives, so bin/crucible needs only core glibc/libm/libgcc_s and no distro libjpeg/libwebp/libz SONAME). The six plugins install as lib/libcrucible_*.so with RPATH normalized to the shared heretek-ai/tap/rocm-runtime 10.3.0a20261126 keg plus lib/crucible/ relative symlinks for upstream's <exe_dir>/../lib/crucible/ auto-discovery without CRUCIBLE_PLUGIN_DIR. Standalone publish builds with --with-rocm-runtime so the rocm-runtime libraries co-install under lib/ and every ELF resolves DT_NEEDED via $ORIGIN/../lib (bin/) or $ORIGIN (lib/). Requires AMD Strix Halo (gfx1151, Ryzen AI Max+ 395) with 96-128 GB unified memory and amdgpu.gttsize/ttm.pages_limit kernel parameters; model weights are not bundled (download a checkpoint such as ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw via crucible pull or Hugging Face before first serve). Defaults to 127.0.0.1:18159 in the tap service (upstream default is 127.0.0.1:8790) with CRUCIBLE_PLE_HOST=1; non-loopback binds require --api-key-file (the ProxmoxVE installer generates /opt/crucible/api-key). The ProxmoxVE tap-pkg contract installs the standalone tarball under /opt/crucible/current with bin/crucible + lib/libcrucible_*.so.",
       "rocm_coinstall": true,
       "skip_shadow_reason": "Requires host ROCm 10.2+ SDK (hipcc/hip_runtime.h), unavailable on ubuntu-latest"
     },

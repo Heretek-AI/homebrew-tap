@@ -1,9 +1,9 @@
 class Crucible < Formula
   desc "Native C++/HIP and Rust EXL3/FP8 inference engine for AMD Strix Halo"
   homepage "https://github.com/jaedync/crucible-strix-halo"
-  url "https://github.com/jaedync/crucible-strix-halo/archive/9dfc8dc7debf950ebaa06aa4653cc9f94b174d65.tar.gz"
-  version "0.44.32.20261216101800-git9dfc8dc"
-  sha256 "612f87dca9261626ba294c2beafdf45ce60c161ca0b65cceb22892424bbbf07d"
+  url "https://github.com/jaedync/crucible-strix-halo/archive/700d9f11574eb91c62dc5016c0b16e6a63d14ca1.tar.gz"
+  version "0.51.1.20261220120856-git700d9f1"
+  sha256 "0084e8a4fc6d0165d3963393da3557cfd13411c17c35352277787d260c3b30ea"
   license "Apache-2.0"
   head "https://github.com/jaedync/crucible-strix-halo.git", branch: "main"
 
@@ -59,7 +59,7 @@ class Crucible < Formula
     ENV.prepend_path "PATH", "#{rocm}/lib/llvm/bin"
     ENV.prepend_path "PATH", "#{rocm}/llvm/bin"
 
-    plugin_families = %w[qwen4 flashnext glm5next inkling2 deepseekv41]
+    plugin_families = %w[qwen4 flashnext glm5next inkling2 deepseekv41 nemochonk]
     cmake_args = %W[
       -G Ninja
       -DROCM_PATH=#{rocm}
@@ -82,13 +82,15 @@ class Crucible < Formula
            "-DQWEN4_MODEL_TARGET=OFF"
     system "cmake", "--build", "build/flashnext", "--target", "crucible_plugin",
            "crucible_plugin_glm5next", "crucible_plugin_inkling2",
-           "crucible_plugin_deepseekv41", "--parallel", jobs.to_s
+           "crucible_plugin_deepseekv41", "crucible_plugin_nemochonk",
+           "--parallel", jobs.to_s
 
     lib.install "build/qwen4/lib/libcrucible_qwen4.so",
                 "build/flashnext/lib/libcrucible_flashnext.so",
                 "build/flashnext/lib/libcrucible_glm5next.so",
                 "build/flashnext/lib/libcrucible_inkling2.so",
-                "build/flashnext/lib/libcrucible_deepseekv41.so"
+                "build/flashnext/lib/libcrucible_deepseekv41.so",
+                "build/flashnext/lib/libcrucible_nemochonk.so"
 
     # Plugins are loaded both from lib/ and through upstream's
     # lib/crucible/ discovery symlinks. glibc expands $ORIGIN from the
@@ -163,9 +165,10 @@ class Crucible < Formula
     <<~EOS
       crucible is a native C++/HIP and Rust EXL3/FP8 inference engine for AMD
       Strix Halo (gfx1151, Ryzen AI Max+ 395) with 96 to 128 GB unified memory.
-      It serves OpenAI and Anthropic APIs and loads its five model plugins
+      It serves OpenAI and Anthropic APIs and loads its six model plugins
       (libcrucible_qwen4.so, libcrucible_flashnext.so, libcrucible_glm5next.so,
-      libcrucible_inkling2.so, libcrucible_deepseekv41.so) from lib/ (the
+      libcrucible_inkling2.so, libcrucible_deepseekv41.so,
+      libcrucible_nemochonk.so) from lib/ (the
       lib/crucible/ symlinks match upstream's auto-discovery path).
 
       Model weights are not included; download a checkpoint separately (for
@@ -212,7 +215,7 @@ class Crucible < Formula
 
   test do
     assert_predicate bin/"crucible", :executable?
-    plugin_families = %w[qwen4 flashnext glm5next inkling2 deepseekv41]
+    plugin_families = %w[qwen4 flashnext glm5next inkling2 deepseekv41 nemochonk]
     plugin_families.each do |family|
       assert_path_exists lib/"libcrucible_#{family}.so"
       assert_path_exists lib/"crucible/libcrucible_#{family}.so"
