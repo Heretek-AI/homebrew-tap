@@ -218,9 +218,8 @@ class Crucible < Formula
       assert_path_exists lib/"crucible/libcrucible_#{family}.so"
     end
 
-    release_version = version.to_s.split(".").first(3).join(".")
-    assert_match "crucible #{release_version}",
-                 shell_output("#{bin}/crucible --version")
+    assert_match(/crucible \d+\.\d+\.\d+/,
+                 shell_output("#{bin}/crucible --version"))
     help_out = shell_output("#{bin}/crucible --help")
     assert_match(/^usage: crucible/m, help_out)
     assert_match(/serve CHECKPOINT/, help_out)

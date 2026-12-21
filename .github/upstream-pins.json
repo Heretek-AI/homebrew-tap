@@ -1283,7 +1283,7 @@
       "branch": "main",
       "track": "commit",
       "timeout_minutes": 120,
-      "formula_sha256": "3cc74fd8de81ea2ac3cfb3461bc69171bc36f8e0ea56422b627cfe9d4459bb94",
+      "formula_sha256": "31b4d7808f7d7ab0838a4a3a507a19ea35b69ceb8dd648141ad97e47a04a1370",
       "variants": {
         "rocm": {
           "status": "enabled",
