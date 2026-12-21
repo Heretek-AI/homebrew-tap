@@ -38,7 +38,8 @@
         "lib/libosmos.a"
       ],
       "note": "Build-manifest records the shared rocm-runtime link; standalone binaries use $ORIGIN/../lib RPATH.",
-      "rocm_coinstall": true
+      "rocm_coinstall": true,
+      "skip_shadow_reason": "Requires host ROCm 10.2+ SDK (hipcc/hip_runtime.h), unavailable on ubuntu-latest"
     },
     "gufo": {
       "formula": "gufo",
