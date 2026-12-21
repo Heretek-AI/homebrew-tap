@@ -12,9 +12,8 @@ class Libosmos < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    rebuild 1
-    manifest_sha256 "73b14b9a3c772a87c8b7209798f431709663be29cb7262fcfdd30a3c9c126333"
-    sha256 cellar: :any, x86_64_linux: "01a6bfceabbb41ce4d5b1ca0cd2ecd20467bbb5228ace069c097fd83f94e2517"
+    manifest_sha256 "43e21c00e4b27a61600570fbe18575be600e93ff14672f18590fe06f3004c375"
+    sha256 cellar: :any, x86_64_linux: "aacfcde3ca590b986b798bef4924a13e71447f10bcfd559541e63041486c8678"
   end
 
   option "with-npu", "Enable AMD XDNA NPU support (NPU=1)"
