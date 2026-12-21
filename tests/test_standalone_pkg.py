@@ -1065,11 +1065,11 @@ class TestPackagesJson(unittest.TestCase):
         self.assertNotIn("rocm_version", entry)
         self.assertIn(
             "https://github.com/artlite-project/artlite/archive/"
-            "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40.tar.gz",
+            "c39d48c0a9cb8b107a060b29b98de989c3b7c6cc.tar.gz",
             formula,
         )
         self.assertIn(
-            'sha256 "01ed3f98c0112e99931ff99bf298b8a664af7b4bba172c3990398233f24283bd"',
+            'sha256 "a98dd97bd15d83a2e7428004582097d34ab0597f4211035ba19f10fc7d354677"',
             formula,
         )
         for fragment in (
@@ -1124,7 +1124,7 @@ class TestPackagesJson(unittest.TestCase):
         self.assertEqual(pin["branch"], "main")
         self.assertEqual(
             pin["variants"]["cpu"]["last_built_commit"],
-            "865b3b1983da71a5904ef2ba5d4a3cb9b7466c40",
+            "c39d48c0a9cb8b107a060b29b98de989c3b7c6cc",
         )
         self.assertEqual(pin["variants"]["cpu"]["status"], "enabled")
         specs = json.loads(
