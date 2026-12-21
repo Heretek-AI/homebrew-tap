@@ -175,7 +175,7 @@
     "yac-reader-library": {
       "formula": "yac-reader-library",
       "repo": "YACReader/yacreader",
-      "version": "10.5.1_1",
+      "version": "10.6.0",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
