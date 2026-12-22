@@ -12,8 +12,8 @@ class Rtorrent < Formula
 
   bottle do
     root_url "https://ghcr.io/v2/heretek-ai/tap"
-    manifest_sha256 "1676bd0c24546df08127495f3d312d792c0da98fa2d4697d8058a297e9ab48c0"
-    sha256 cellar: :any, x86_64_linux: "7c3e774bc6e7c5c39e394978e75820f83c6e70fd3a13873dcdf6dd1bc3b1d616"
+    manifest_sha256 "23edfc0c547f6fa0811a06d6edd8e93a0af35f073c7dd5ce09df715c84e73f2b"
+    sha256 cellar: :any, x86_64_linux: "5f83920cc73ead837190c0d3f4788cecaba1458b32e1a5c36e7e16438433b22c"
   end
 
   depends_on "autoconf" => :build
