@@ -309,7 +309,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 60,
-      "formula_sha256": "6d5c836f55beaac64e0fc376f1e49e3b5895e2631cab750cf247ba0b6f4e6279",
+      "formula_sha256": "7c191c5610ccfc4e5beb22e740b5448dd2e69299a6196fcd4be9ed07203ff3ed",
       "variants": {
         "rocm": {
           "status": "enabled",
