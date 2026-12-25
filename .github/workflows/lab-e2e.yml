@@ -166,7 +166,7 @@ jobs:
                 return;
               }
               if (!formulae.length) {
-                plan.errors.push('no formula target resolved; pass formula names like `stump` or `Formula/stump.rb`');
+                plan.errors.push('no formula target resolved; pass formula names like `distributed-llama` or `Formula/distributed-llama.rb`');
                 return;
               }
               formulae = [...new Set(formulae)];
@@ -223,8 +223,8 @@ jobs:
                     f.filename === '.github/workflows/lab-test-worker.yml'
                   ));
                 if (!infraChanged) return finish('no formula targets changed');
-                formulae = ['stump'];
-                plan.notes.push('build/script-only change: running smoke Formula/stump.rb');
+                formulae = ['distributed-llama'];
+                plan.notes.push('build/script-only change: running smoke Formula/distributed-llama.rb');
               }
               await buildPlan({
                 repoFullName: `${owner}/${repo}`,

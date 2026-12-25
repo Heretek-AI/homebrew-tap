@@ -1,6 +1,6 @@
 ---
 name: standalone-pkg-pipeline
-description: Build, validate, or review the dual-output standalone packaging pipeline (pkg/, build-standalone workflow, standalone-publish-shape action, manifest.json contract v1) for Heretek-AI/ProxmoxVE consumption. Use when adding/updating packages in pkg/packages.json or touching standalone build/release workflows.
+description: Build, validate, or review the dual-output standalone packaging pipeline (pkg/, build-standalone workflow, standalone-publish-shape action, manifest.json contract v1) for optional Heretek AI overlay consumption. Use when adding/updating packages in pkg/packages.json or touching standalone build/release workflows.
 license: MIT
 compatibility: opencode claude codex copilot
 metadata:
@@ -13,7 +13,7 @@ metadata:
 
 `Heretek-AI/homebrew-tap` builds Formulae into dual outputs: Homebrew
 bottles (GHCR) and relocatable Linux `x86_64` `.tar.zst` packages consumed
-by [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE) via
+by Heretek AI overlays in [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE) via
 `heretek/lib/tap-pkg.func`. Contract: `docs/ARCHITECTURE_SPEC.md`.
 
 ## Adding a new standalone package
@@ -39,7 +39,7 @@ by [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE) via
    additionally reconciles only registered packages whose current
    `<pkg>-<version>` release is missing or incomplete.
 6. Only **after** `<pkg>-<version>` is live with all 3 assets, open/merge the
-   companion `Heretek-AI/ProxmoxVE` PR calling `tap_pkg_install <pkg>`.
+   optional companion overlay update in `Heretek-AI/ProxmoxVE` calling `tap_pkg_install <pkg>`.
    Legacy `<pkg>-latest` tags are frozen by GitHub immutable releases;
    `tap-pkg.func` resolves the registry version to the versioned release.
 

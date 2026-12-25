@@ -25,43 +25,23 @@ import re
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
-# Phase 3B scope gate: script_only is allowlisted for the three kept
-# AI/Elixir packages only; web/interpreted apps use native ProxmoxVE installers.
-SCRIPT_ONLY_PACKAGES = {"artlite", "keila", "kyojin"}
+# Scope gate: script_only is allowlisted for the two kept AI wrapper packages;
+# standard web/interpreted app formulae were pruned in feat/decouple-proxmoxve.
+SCRIPT_ONLY_PACKAGES = {"artlite", "kyojin"}
 
 ROCM_COINSTALL_PACKAGES = {"libosmos", "gufo", "crucible"}
 
-OPENSSL4 = "openssl@4"
-
 STAGE_BREW_LIBS = {
     "gufo": ["icu4c@79", "opus"],
-    "keila": [OPENSSL4, "ncurses", "zlib-ng-compat"],
 }
 
-VALIDATOR_BREW_DEPS = {
-    "mythtv": [
-        "qtbase", "qt-mariadb", "mariadb-connector-c", "exiv2", "fontconfig",
-        "freetype", "gnutls", "lame", "libass", "libbluray", "libsamplerate",
-        "libxml2", "libudfread", "libzip", "mesa", OPENSSL4, "sound-touch",
-        "systemd", "taglib", "vulkan-loader", "xz", "zlib-ng-compat", "aom", "bzip2",
-        "dav1d", "x264", "x265",
-    ],
-    "owntone": [
-        "avahi", "confuse", "curl", "ffmpeg@7", "json-c", "libevent",
-        "libgcrypt", "libgpg-error", "libplist", "libsodium", "libunistring",
-        "libwebsockets", "libxml2", "protobuf-c", "sqlite", "util-linux", "zlib-ng-compat",
-    ],
-    "readur": ["openssl@3", "tesseract", "leptonica"],
-    "yac-reader-library": ["qtbase", "qt5compat", "poppler-qt6", "mesa", "libarchive"],
-}
+VALIDATOR_BREW_DEPS = {}
 
 SKIP_SHADOW_REASON = {
     "crucible": "Requires host ROCm 10.2+ SDK (hipcc/hip_runtime.h), unavailable on ubuntu-latest",
 }
 
-BOOT_PROBES = {
-    "stump": {"bin": "bin/stump_server", "args": ["--version"], "expect_version": True},
-}
+BOOT_PROBES = {}
 
 
 def resolve_under(base: Path, rel: str) -> Path:

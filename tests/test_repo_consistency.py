@@ -373,9 +373,10 @@ class TestRepoConsistency(unittest.TestCase):
                     "--fetch-retries=5 --fetch-retry-mintimeout=20000 "
                     "--fetch-retry-maxtimeout=120000 (CONTRIBUTING.md npm standard)",
                 )
-        self.assertGreater(
-            checked, 0, "expected at least one npm ci/install in Formula/*.rb"
-        )
+        # The AI/ROCm-only formula set no longer runs npm ci/install in any
+        # Formula/*.rb; the synthetic checker tests below still prove the
+        # hardening validator catches gaps whenever an npm formula is added.
+        self.assertEqual(checked, 0)
 
     def test_npm_hardening_checker_flags_synthetic_gap(self) -> None:
         # Unit-test the checker itself (fail-before proof for the test above).

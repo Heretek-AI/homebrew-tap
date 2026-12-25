@@ -3,7 +3,7 @@ name: Build Standalone Packages
 # Dual-output standalone pipeline (docs/ARCHITECTURE_SPEC.md contract v1):
 # builds relocatable Linux x86_64 .tar.zst packages with $ORIGIN/../lib RPATHs
 # and publishes them to immutable GitHub Releases (<pkg>-<version>)
-# alongside SHA256SUMS + manifest.json for Heretek-AI/ProxmoxVE consumption.
+# alongside SHA256SUMS + manifest.json for optional AI/ROCm command consumption.
 #
 # Key design properties:
 # 1. Data-driven: all per-package flags (script_only, rocm_coinstall,
@@ -322,13 +322,13 @@ jobs:
           if [ -n "${detected}" ]; then
             skip_reason="$(jq -r --arg pkg "${detected}" '.packages[$pkg].skip_shadow_reason // empty' pkg/packages.json)"
             if [ -n "${skip_reason}" ]; then
-              echo "::notice::Skipping shadow build for '${detected}' (${skip_reason}); falling back to 'stump'."
+              echo "::notice::Skipping shadow build for '${detected}' (${skip_reason}); falling back to 'distributed-llama'."
               detected=""
             fi
           fi
           if [ -z "${detected}" ]; then
-            detected="stump"
-            echo "::notice::Shadow-building representative package 'stump'."
+            detected="distributed-llama"
+            echo "::notice::Shadow-building representative package 'distributed-llama'."
           else
             echo "::notice::Shadow-building changed package '${detected}'."
           fi

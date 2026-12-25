@@ -30,186 +30,35 @@
       "configurable": true,
       "notes": "Set with the documented positional bind 127.0.0.1:18011; hipfire serve has no --port flag. Upstream default is 11435."
     },
-    "hickory-dns": {
-      "port": 18053,
-      "executable": "hickory-dns",
-      "configurable": true,
-      "notes": "Set in the editable etc/hickory-dns/named.toml (listen_addrs_ipv4 = [\"127.0.0.1\"], listen_port = 18053; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/hickory-dns/named.toml -z var/hickory-dns. Upstream default binds 0.0.0.0:53."
-    },
-    "pgbackweb": {
-      "port": 18015,
-      "executable": "pgbackweb",
-      "configurable": true,
-      "notes": "Set with PBW_LISTEN_HOST=127.0.0.1 PBW_LISTEN_PORT=18015 in the service environment. Upstream default is 0.0.0.0:8085."
-    },
-    "crawlab": {
-      "port": 18019,
-      "executable": "crawlab server",
-      "configurable": true,
-      "notes": "Set with CRAWLAB_SERVER_HOST=127.0.0.1 CRAWLAB_SERVER_PORT=18019 in the service environment (gRPC pinned to 127.0.0.1:9666 via CRAWLAB_GRPC_SERVER_ADDRESS). Upstream default is 0.0.0.0:8000."
-    },
-    "lemmy": {
-      "port": 18036,
-      "executable": "lemmy_server",
-      "configurable": true,
-      "notes": "Set bind = \"127.0.0.1\" and port = 18036 in the editable etc/lemmy/config.hjson (the pkgshare copy is the pristine packaged sample); the service block passes it via LEMMY_CONFIG_LOCATION. Upstream default binds 0.0.0.0:8536."
-    },
-    "kanidm": {
-      "port": 18044,
-      "executable": "kanidmd server",
-      "configurable": true,
-      "notes": "Set in the editable etc/kanidm/server.toml (bindaddress = \"127.0.0.1:18044\"; the pkgshare copy is the pristine packaged sample); the service block passes -c etc/kanidm/server.toml. Upstream default binds [::]:443."
-    },
-    "mcaptcha": {
-      "port": 18018,
-      "executable": "mcaptcha",
-      "configurable": true,
-      "notes": "Set in the editable etc/mcaptcha/config.toml (ip = \"127.0.0.1\", port = 18018; the pkgshare copy is the pristine packaged sample); the service sets MCAPTCHA_CONFIG. Upstream default is 0.0.0.0:7000."
-    },
-    "fider": {
-      "port": 18026,
-      "executable": "fider",
-      "configurable": true,
-      "notes": "Set with HOST=127.0.0.1 PORT=18026 in the service environment. Upstream default binds all interfaces on port 3000. Next free sequential tap-facing port after peergos 18023 (18024 gamevault PR #175, 18025 yac-reader-library PR #181; 18022 is openregex's internal backend port, so fider must not use it)."
-    },
-    "stump": {
-      "port": 18027,
-      "executable": "stump_server",
-      "configurable": true,
-      "notes": "Set with STUMP_IP=127.0.0.1 STUMP_PORT=18027 in the service environment (environment overrides var/stump/Stump.toml; STUMP_CONFIG_DIR=var/stump, STUMP_CLIENT_DIR=share/stump/client). Upstream default is 0.0.0.0:10801. 18027 is the next free tap port: main uses 18021 openregex (18022 is its internal backend, not a tap-facing port), 18023 peergos and 18026 fider, and open branches claim 18024 (feat/gamevault-standalone) and 18025 (feat/yac-reader-library-standalone)."
-    },
-    "photoview": {
-      "port": 18054,
-      "executable": "photoview",
-      "configurable": true,
-      "notes": "Set with PHOTOVIEW_LISTEN_IP=127.0.0.1 PHOTOVIEW_LISTEN_PORT=18054 in the service environment; upstream passes only the port to ListenAndServe, so the port always binds 0.0.0.0 and the IP variable only composes URLs/logging (no loopback-only bind is possible). Upstream Docker default port is 80 (4001 without the served UI). Front with a TLS reverse proxy and/or host firewall."
-    },
-    "photo-gallery": {
-      "port": 18028,
-      "executable": "photo-gallery",
-      "configurable": true,
-      "notes": "Set with -H 127.0.0.1 -p 18028 in the service block, plus one default collection (-c name=Photos,path=<var>/photo-gallery/photos,thumbs=<var>/photo-gallery/thumbs). Upstream default binds localhost:3080. Next free sequential tap-facing port after stump 18027 (open PR #183; 18024 gamevault PR #175, 18025 yac-reader-library PR #181, 18026 fider)."
-    },
-    "yac-reader-library": {
-      "port": 18025,
-      "executable": "YACReaderLibraryServer start",
-      "configurable": true,
-      "notes": "Set in the seeded var/YACReader/YACReaderLibrary/YACReaderLibrary.ini ([listener] host = \"127.0.0.1\", port = 18025; the share/yac-reader-library copy is the pristine packaged sample); the service sets XDG_DATA_HOME=var so the server reads that file. Upstream has no --host flag (--port is temporary) and defaults to any-address 8080. Renumbered from 18023 after peergos (#178) merged on that port; 18022 is openregex's internal backend port, 18024 is claimed by gamevault PR #175 and 18026 is fider (#179), so yac-reader-library uses 18025."
-    },
-    "prefetcharr": {
-      "port": 18045,
-      "executable": "prefetcharr --config",
-      "configurable": false,
-      "notes": "Reserved only: prefetcharr binds no socket (periodic outbound poller toward the configured Sonarr and Jellyfin/Emby/Plex/Tautulli hosts; the only TcpListener upstream is the #[cfg(test)] fake_sonarr stub), so nothing listens on 18045; the service runs `prefetcharr --config etc/prefetcharr/config.toml`. Renumbered from 18043: three wave50 leaves pushed after this branch's first census claim 18043 (error-pages PR #222, whisper-asr-webservice PR #223, soularr PR #224). 18045 is the next free tap-facing port in the live census: main holds 18039 nutify, 18044 kanidm (held), 18053 hickory-dns and 18054 photoview; open branches claim 18040 keila (PR #207), 18041 claper (PR #209), 18042 taggarr (PR #208, likewise reserved-only for its socketless Sonarr daemon) and 18043 error-pages (PR #222) / whisper-asr-webservice (PR #223) / soularr (PR #224), plus 18028 photo-gallery (merged #184), 18030 dasharr (PR #191; 18031 internal), 18033 mybibliotheca (merged #206), 18034 icecast (PR #197) and 18035 rybbit (PR #199; 18037/18038 internal). 18022 is openregex's internal backend port."
-    },
     "lightrag": {
       "port": 18055,
       "executable": "lightrag-server",
       "configurable": true,
       "notes": "Set with HOST=127.0.0.1 PORT=18055 in the service environment (launcher defaults; upstream --host/--port flags and env vars exist). Upstream default is 0.0.0.0:9621 with authentication off, so the loopback bind is the safe default and a non-loopback HOST requires LIGHTRAG_API_KEY or AUTH_ACCOUNTS+TOKEN_SECRET in var/lightrag/.env. 18055 is the next free sequential tap-facing port in the live census (verified 2026-12-16 against main and every open-PR branch registry): 18043 error-pages (PR #222, earliest pushed, keeps it), 18044 kanidm and 18045 prefetcharr (main), 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (renumber in flight, documented in sibling registries), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18053 hickory-dns and 18054 photoview (main); no live registry claims 18055. Renumbered from 18043 after error-pages PR #222 claimed it. 18022/18031/18037/18038 are internal ports of openregex/dasharr/rybbit, not tap-facing. An external LLM and embedding endpoint are required (operator .env under var/lightrag, mode 600); neither is bundled."
     },
-    "error-pages": {
-      "port": 18043,
-      "executable": "error-pages",
-      "configurable": true,
-      "notes": "Set with HTTP_ADDR=127.0.0.1 HTTP_PORT=18043 in the service environment. Upstream default is 0.0.0.0:8080. 18043 is the next free sequential tap-facing port after taggarr 18042 (PR #208; 18040 keila PR #207, 18041 claper PR #209, 18039 nutify on main, 18044 kanidm on main; 18030/18031 are dasharr PR #191 tap-facing/internal, 18033 mybibliotheca PR #206, 18034 icecast PR #197, 18035 rybbit PR #199 with internal 18037/18038, 18036 lemmy on main; verified against main and all open-PR registries, none claim 18043)."
-    },
-    "rybbit": {
-      "port": 18035,
-      "executable": "rybbit",
-      "configurable": true,
-      "notes": "Set with RYBBIT_HOST=127.0.0.1 RYBBIT_PORT=18035 in the service environment (embedded nginx frontend; upstream's Caddy fronts backend 3001 + client 3002). The nginx proxies /api/* and /.well-known/* to the internal backend on 127.0.0.1:18037 (patched at build time; upstream hardcodes 0.0.0.0:3001 with no env knob) and everything else to the internal client on 127.0.0.1:18038 (RYBBIT_CLIENT_PORT; neither internal port is tap-facing). Renumbered from 18028 after photo-gallery (PR #184) claimed 18028, mermaid-live-editor (PR #185) claimed 18029 (rybbit's former internal backend port), and dasharr (PR #191) claimed 18030 (rybbit's former internal client port; dasharr's internal backend is 18031, icecast PR #197 is renumbering off 18030 to 18033, nutify is renumbering off 18030 to 18034, and phanpy PR #198 claimed 18032), so rybbit uses the next free sequential tap-facing port 18035 and skips merged lemmy 18036 for its internal backend/client ports 18037/18038 (neither internal port is tap-facing)."
-    },
-    "icecast": {
-      "port": 18034,
-      "executable": "icecast",
-      "configurable": true,
-      "notes": "Set in the editable var/icecast/icecast.xml (`<bind-address>`127.0.0.1`</bind-address>`, `<port>`18034`</port>`; the pkgshare copy is the pristine password-free packaged sample; the launcher seeds the editable copy on first run with generated passwords, mode 600); the service block passes -c var/icecast/icecast.xml. Upstream default binds all interfaces on port 8000. Renumbered from 18030 after dasharr (PR #191) claimed 18030 (18031 is dasharr's internal backend port, not a tap-facing port), phanpy (PR #198) claimed 18032 and mybibliotheca's staged package claims 18033, so icecast uses the next free sequential tap-facing port 18034 (18028 photo-gallery PR #184, 18029 mermaid-live-editor PR #185)."
-    },
-    "notifuse": {
-      "port": 18061,
-      "executable": "notifuse",
-      "configurable": true,
-      "notes": "Set with SERVER_HOST=127.0.0.1 SERVER_PORT=18061 in the service environment (launcher cds into libexec/notifuse-app and execs the server). Upstream default binds 0.0.0.0:8080. The optional inbound SMTP bridge (SMTP_BRIDGE_PORT, default 587) is off by default and is not set by the service. Renumbered from 18057: inbox-zero (PR #251, lower number and pushed first) also claimed 18057 and keeps it. 18061 is the first free tap-facing port at or above 18061 in the live census (verified against main and every open branch registry, plus the tryton/timetracker bookshelf/librebooking worktrees): main holds 18043 error-pages, 18044 kanidm, 18045 prefetcharr (reserved-only), 18053 hickory-dns, 18054 photoview and 18055 lightrag; open branches claim 18046 whisper-asr-webservice (PR #223), 18047 soularr (PR #224), 18048 gamehub-backlog (PR #239), 18049 stremio-service (PR #229), 18050 itop (PR #228), 18051 get-iplayer (PR #227), 18052 redmine (PR #230), 18056 overtalkerr (PR #248), 18057 inbox-zero (PR #251) and 18058 immich-power-tools (PR #252), with 18059 tryton (PR #254) and 18060 timetracker (PR #253) reserved ahead of this PR by the parent stagger, plus 18030 dasharr (PR #191; 18031 internal), 18034 icecast (PR #197), 18035 rybbit (PR #199; 18037/18038 internal), 18039 nutify and 18040 keila (PR #207)/18041 claper (PR #209)/18042 taggarr (PR #208); no live registry claims 18061. 18022 is openregex's internal backend port."
-    },
-    "keila": {
-      "port": 18040,
-      "executable": "keila",
-      "host": "0.0.0.0",
-      "configurable": true,
-      "notes": "Set with PORT=18040 in the service environment (the service default; direct starts use the upstream port 4000 unless the caller sets PORT=18040). Upstream has no host knob (Phoenix endpoint http port only, so no loopback bind is possible); upstream default port is 4000. Front with a TLS reverse proxy and restrict PORT with a host firewall. 18040 is the next free sequential tap-facing port after nutify 18039 on main: 18037/18038 are rybbit PR #199 internal backend/client loopback ports (not tap-facing), and 18031 is dasharr PR #191 internal backend. (Originally drafted on 18037 before rybbit's renumbering landed; it collided with rybbit internal 18037.)"
-    },
-    "bookshelf": {
-      "port": 18153,
-      "executable": "bookshelf",
-      "configurable": true,
-      "notes": "Set with Readarr__Server__BindAddress=127.0.0.1 and Readarr__Server__Port=18153 in the service environment (launcher defaults match; environment values override config.xml). Upstream default binds * on port 8787. Assigned port 18153 by the wave worktree ledger (unique among registered services; main's 18055 is lightrag and 18056 is overtalkerr). Embedded SQLite databases live under var/bookshelf by default; PostgreSQL is optional and external via Readarr__Postgres__* variables (create readarr-main, readarr-log and readarr-cache beforehand; on multi-user hosts keep Readarr__Postgres__Password out of the brew-services env file, since Homebrew copies its values into the mode-0644 generated systemd user unit, and run bookshelf directly from a shell-sourced mode-600 env file instead, never storing the password in config.xml). Complete the first-run setup in the web UI immediately, enable authentication before any non-loopback use and front the loopback port with a TLS reverse proxy; a fresh install has no authentication method and accepts anonymous requests until one is set."
-    },
-    "owntone": {
-      "port": 18104,
-      "executable": "owntone",
-      "configurable": true,
-      "notes": "Set in the editable var/owntone/owntone.conf seeded on first run from the pristine pkgshare sample (`general { bind_address = \"127.0.0.1\" }` and `library { port = 18104 }`); the service block passes OWNTONE_VAR=var/owntone and OWNTONE_CONFIG=var/owntone/owntone.conf and runs owntone -f. Upstream defaults to all interfaces on port 3689. The sample also enables the upstream-default loopback websocket (3688) and MPD (6600) listeners; neither is tap-facing and both can be disabled by setting their port to 0 in the config. 18104 is assigned to this wave54c leaf (issue #573) and is unique in this registry."
-    },
-    "brave-sync-server": {
-      "port": 18110,
-      "executable": "brave-sync-server",
-      "configurable": true,
-      "notes": "Set with BRAVE_SYNC_SERVER_HOST=127.0.0.1 BRAVE_SYNC_SERVER_PORT=18110 in the editable var/brave-sync-server/brave-sync-server.env (launcher defaults; GOSYNC_LISTEN_ADDR overrides both). Upstream server/server.go hardcodes port ':8295' on all interfaces with no env knob, so the formula patches that single line to read GOSYNC_LISTEN_ADDR (falling back to upstream's ':8295'); the launcher composes GOSYNC_LISTEN_ADDR from HOST:PORT and defaults loopback 127.0.0.1:18110. Requires external DynamoDB (AWS_ENDPOINT/AWS_* + TABLE_NAME, upstream schema schema/dynamodb/table.json incl. ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) and Redis (REDIS_URL parsed as an address list with no AUTH; ENV=local selects the standalone client); neither datastore is bundled by the formula, while the LXC installer provisions DynamoDB Local and loopback Redis in-container. Upstream default is all interfaces on 8295."
-    },
-    "gerbera": {
-      "port": 18107,
-      "executable": "gerbera",
-      "configurable": true,
-      "notes": "Set in the editable var/gerbera/config.xml (`<ip>127.0.0.1</ip>`, `<port>18107</port>`; the pkgshare copy is the pristine packaged sample, and the launcher seeds the editable copy on first run with a generated admin password, mode 600); the brew service runs the launcher which passes -c var/gerbera/config.xml. Upstream Gerbera documents ports >=49152 and defaults to an auto-selected port on a network interface, but libupnp 22.4.1 removed the >=49152 restriction and this pinned 3.3.0 build binds 127.0.0.1:18107 (verified). UI accounts are enabled (admin + generated password). SSDP discovery uses UDP 1900 and a loopback bind does not advertise on the LAN; set <ip> to a specific LAN interface address (Gerbera cannot bind 0.0.0.0). 18107 is the second-wave tap assignment for ProxmoxVE issue #553 (wave54c, 18000-18199 reserved range)."
-    },
     "crucible": {
       "port": 18159,
       "executable": "crucible serve",
       "configurable": true,
-      "notes": "Set with --host 127.0.0.1 --port 18159 in the formula service block (crucible serve <checkpoint>; upstream default is 127.0.0.1:8790). The service expects the model checkpoint at var/crucible/model and sets CRUCIBLE_PLE_HOST=1; no model weights are bundled. The standalone ProxmoxVE installer uses its own crucible-serve systemd wrapper with CRUCIBLE_PORT (upstream default 8790) under /opt/crucible/current, where bin/crucible auto-discovers lib/libcrucible_*.so through the lib/crucible/ relative symlinks. Reassigned from 18065 to 18159 on 2026-12-16 to resolve the port collision with open PRs #273 artlite and #274 glass-keep, both of which claimed 18065; glass-keep keeps 18065 because its ProxmoxVE installer already targets that port, so crucible moves to 18159."
+      "notes": "Set with --host 127.0.0.1 --port 18159 in the formula service block (crucible serve <checkpoint>; upstream default is 127.0.0.1:8790). The service expects the model checkpoint at var/crucible/model and sets CRUCIBLE_PLE_HOST=1; no model weights are bundled. The standalone package installs under /opt/crucible/current with bin/crucible and lib/libcrucible_*.so (auto-discovered through lib/crucible/ relative symlinks). Reassigned from 18065 to 18159 on 2026-12-16 to resolve the port collision with artlite and glass-keep; artlite moved to 18160."
     },
     "artlite": {
       "port": 18160,
       "executable": "artlite-server",
       "configurable": true,
-      "notes": "Set with ARTLITE_HOST=127.0.0.1 ARTLITE_PORT=18160 in the service environment (wrapper defaults passed to upstream as --host/--port; explicit --host/--port flags win). Router mode serves every GGUF model under var/artlite/models (ARTLITE_MODELS_DIR override; upstream default ~/.artlite/models) and the server API has no API key by default. Upstream default is 127.0.0.1:8080. Renumbered from 18065 to 18160 to resolve a wave53c port collision: crucible (PR #264) moved from 18065 to 18159 and glass-keep (PR #274) keeps 18065 because its ProxmoxVE installer already targets 18065. 18160 is the next free sequential tap-facing port after 18159. Requires an AMD XDNA 2 NPU (/dev/accel/accel0, amdxdna), Python 3.12-3.14, uv, cmake >= 3.20, a C++23 compiler, pkg-config and libdrm development files for first-run uv sync; no models are bundled."
-    },
-    "airconnect": {
-      "port": 18108,
-      "executable": "airupnp / aircast",
-      "configurable": false,
-      "notes": "Reserved only: AirConnect is an AirPlay discovery/bridge daemon with no web UI or fixed management HTTP listener, so nothing binds 18108. It listens for mDNS on UDP 5353, opens the UPnP discovery socket at/above UDP 49152, and allocates dynamic RTSP/HTTP/RTP ports per bridged player; it must sit on the same LAN segment as the players and AirPlay clients (multicast/NAT requirements are documented in the formula caveats). AirConnect has no host/port knob for 18108; upstream -b selects the network interface/UPnP port. 18108 is registry bookkeeping only (assigned by the issue #552 wave), not a tap-facing bind."
+      "notes": "Set with ARTLITE_HOST=127.0.0.1 ARTLITE_PORT=18160 in the service environment (wrapper defaults passed to upstream as --host/--port; explicit --host/--port flags win). Router mode serves every GGUF model under var/artlite/models (ARTLITE_MODELS_DIR override; upstream default ~/.artlite/models) and the server API has no API key by default. Upstream default is 127.0.0.1:8080. 18160 is a sequential tap-facing port reserved after crucible's reassignment to 18159. Requires an AMD XDNA 2 NPU (/dev/accel/accel0, amdxdna), Python 3.12-3.14, uv, cmake >= 3.20, a C++23 compiler, pkg-config and libdrm development files for first-run uv sync; no models are bundled."
     },
     "distributed-llama": {
       "port": 18135,
       "executable": "distributed-llama",
       "configurable": true,
-      "notes": "Set with DLLAMA_HOST=127.0.0.1 DLLAMA_PORT=18135 in the service environment (launcher defaults; dllama-api also accepts --host/--port). Upstream dllama-api default is 0.0.0.0:9990. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. Model weights and tokenizers are not bundled (operator-supplied DLLAMA_MODEL/DLLAMA_TOKENIZER). Assigned 18135 for ProxmoxVE issue #416 in the wave54c extended reserve 18100-18199; the original 18000-18099 block is held by earlier waves."
-    },
-    "readur": {
-      "port": 18133,
-      "executable": "readur",
-      "configurable": true,
-      "notes": "Set with SERVER_ADDRESS=127.0.0.1:18133 or SERVER_HOST=127.0.0.1 SERVER_PORT=18133 in the service environment (launcher defaults match; SERVER_ADDRESS is upstream's combined host:port override). Upstream default is 0.0.0.0:8000. Requires an external PostgreSQL (DATABASE_URL or POSTGRES_* via the service env file); embedded SQLx migrations run at startup. OCR needs tesseract, leptonica, poppler and ocrmypdf on PATH; legacy .doc needs optional antiword/catdoc (not Homebrew formulae). The standalone package pins exact version 3.1.6 because the per-package releases-shaped manifest makes latest resolution fail closed."
-    },
-    "pydio-cells-home": {
-      "port": 18109,
-      "executable": "cells start",
-      "configurable": true,
-      "notes": "Set with CELLS_SITE_BIND=127.0.0.1:18109 and CELLS_SITE_NO_TLS=true in the service environment (the tap formula pins CELLS_WORKING_DIR to var/cells; config lives in that working dir's pydio.json). Upstream default is all interfaces on 8080 with a self-signed certificate. Honest bind limitation: upstream 4.4.19's Caddy adapter converts the site address into a host matcher and emits `listen :18109` in its generated Caddy JSON, so the gateway listener actually binds all interfaces despite the 127.0.0.1 site bind; restrict port 18109 with a host firewall and/or put a TLS reverse proxy in front. Internal Cells gRPC binds loopback 127.0.0.1. Requires an external MySQL 5.7+ (except 8.0.22) or MariaDB 10.3+ database. 18109 is assigned by the wave54c port map, extending the tap-facing reservation to 18100-18199."
+      "notes": "Set with DLLAMA_HOST=127.0.0.1 DLLAMA_PORT=18135 in the service environment (launcher defaults; dllama-api also accepts --host/--port). Upstream dllama-api default is 0.0.0.0:9990. The API has no authentication and no TLS listener; keep the loopback bind behind a TLS reverse proxy. Model weights and tokenizers are not bundled (operator-supplied DLLAMA_MODEL/DLLAMA_TOKENIZER). 18135 is reserved in the extended 18100-18199 block."
     },
     "chandra-ocr": {
       "port": 18147,
       "executable": "chandra_app",
       "configurable": true,
       "notes": "Set with CHANDRA_HOST=127.0.0.1 CHANDRA_PORT=18147 in the operator env file var/chandra-ocr/chandra-ocr.env (sourced by the launchers; the formula service block also pins 127.0.0.1:18147). Upstream viewer default is 127.0.0.1:8000. The viewer has NO authentication and serves plain HTTP, so keep it loopback or front it with a TLS reverse proxy. 18147 is this wave's assigned tap port. OCR inference is external: the default vllm method needs a reachable OpenAI-compatible vLLM server (VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME) serving datalab-to/chandra-ocr-2; no vLLM server, model weights, or hf extra (torch/transformers, multi-GB) are bundled. GET /info is the local liveness probe and works without a backend."
-    },
-    "mythtv": {
-      "port": 18146,
-      "executable": "mythbackend",
-      "configurable": true,
-      "notes": "Set with MYTHTV_HOST=127.0.0.1 MYTHTV_PORT=18146 MYTHTV_PROTOCOL_PORT=18147 in the service environment (mythbackend launcher defaults, passed as session -O overrides for ListenOnAllIps=0, AllowLinkLocal=0, IPv6Support=0, BackendServerIP/BackendStatusPort/BackendServerPort/MasterServerName). 18146 is the assigned tap-facing loopback port (HTTP status and services API, GET /Status/GetStatus); the Myth protocol listener on 127.0.0.1:18147 is internal and not tap-facing. Upstream defaults bind all interfaces on 6544 (status) and 6543 (protocol). MySQL/MariaDB and config.xml credentials are external/operator-supplied; the backend is headless (no mythfrontend GUI)."
     }
   }
 }

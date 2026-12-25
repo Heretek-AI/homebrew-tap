@@ -60,7 +60,7 @@ class TestCruciblePluginRpath(unittest.TestCase):
         self.assertIn("ubuntu-latest", reason)
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("skip_shadow_reason", workflow)
-        self.assertIn('detected="stump"', workflow)
+        self.assertIn('detected="distributed-llama"', workflow)
 
 
 class TestCrucibleManifestProvenance(unittest.TestCase):

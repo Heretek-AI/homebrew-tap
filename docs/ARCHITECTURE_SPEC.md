@@ -1,4 +1,4 @@
-# Architecture & Cross-Repo Contract Spec: `Heretek-AI/homebrew-tap` <-> `Heretek-AI/ProxmoxVE`
+# Standalone Package Architecture Spec: `Heretek-AI/homebrew-tap`
 
 ## 1. Goals
 
@@ -9,8 +9,8 @@
      - `<pkg>-<version>-linux-x86_64.tar.zst`
      - `SHA256SUMS`
      - `manifest.json` (contract v1)
-2. **Safe Root Consumption (`Heretek-AI/ProxmoxVE`):**
-   - Provide `heretek/lib/tap-pkg.func` sourced by Heretek `install/*-install.sh` and `update_script()` flows:
+2. **Optional Safe Root Consumption (Heretek AI overlays):**
+   - `heretek/lib/tap-pkg.func` in `Heretek-AI/ProxmoxVE` is sourced only by Heretek AI overlays (`gufo`, `chandra-ocr`, `airconnect`, `strix-inference`) — standard upstream-tracked apps do not depend on this tap:
      - Downloads `manifest.json` + tarball from `Heretek-AI/homebrew-tap` GitHub Releases.
      - Verifies SHA256 via `sha256sum --check` before extraction.
      - Installs into `/opt/<pkg>/releases/<version>/`, atomically swaps `/opt/<pkg>/current` (`ln -s` + `mv -Tf`), records `/opt/<pkg>/.previous`, and provides `tap_pkg_rollback <pkg>`.
@@ -22,7 +22,7 @@
 - Supporting Alpine/musl or `arm64` Linux standalone tarballs in v1 (deferred to v2 per-package matrix expansion).
 - Compiling models or downloading GGUF weights inside `homebrew-tap` (weights remain runtime-fetched by LXC services).
 
-## 3. Cross-Repo Contract (`manifest.json` Schema v1)
+## 3. Standalone Consumption Contract (`manifest.json` Schema v1)
 
 Published at `https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-<version>/manifest.json`. Legacy `<pkg>-latest` tags are immutable and no longer updated; `heretek/lib/tap-pkg.func` resolves the version pinned in `pkg/packages.json` to `<pkg>-<version>`.
 

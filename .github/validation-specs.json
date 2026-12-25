@@ -182,14 +182,6 @@
         "throughput_regex": "(?i)(osmos|0\\.18)"
       }
     },
-    "mcaptcha": {
-      "binaries": [
-        "bin/mcaptcha"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
     "hipfire": {
       "binaries": [
         "bin/hipfire"
@@ -267,157 +259,6 @@
         "throughput_regex": "(?i)(gufo version|[0-9.]+\\s*(tok/s|t/s))"
       }
     },
-    "hickory-dns": {
-      "binaries": [
-        "bin/hickory-dns"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/hickory-dns",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/hickory-dns",
-          "--help"
-        ],
-        "device_cmd": [
-          "bin/hickory-dns",
-          "--validate",
-          "-c",
-          "share/hickory-dns/named.toml",
-          "-z",
-          "."
-        ],
-        "device_ok_regex": "(?i)(configuration files are validated)"
-      }
-    },
-    "pgbackweb": {
-      "binaries": [
-        "bin/pgbackweb",
-        "libexec/change-password"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "crawlab": {
-      "binaries": [
-        "bin/crawlab"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/crawlab",
-          "--help"
-        ],
-        "help_cmd": [
-          "bin/crawlab",
-          "server",
-          "--help"
-        ]
-      }
-    },
-    "kanidm": {
-      "binaries": [
-        "bin/kanidmd",
-        "bin/kanidm",
-        "bin/kanidm_ssh_authorizedkeys_direct"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "lemmy": {
-      "binaries": [
-        "bin/lemmy_server"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "rtorrent": {
-      "binaries": [
-        "bin/rtorrent"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "fider": {
-      "binaries": [
-        "bin/fider",
-        "libexec/fider-app/fider"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "stump": {
-      "binaries": [
-        "bin/stump_server"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/stump_server",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/stump_server",
-          "--help"
-        ]
-      }
-    },
-    "photoview": {
-      "binaries": [
-        "bin/photoview"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "photo-gallery": {
-      "binaries": [
-        "bin/photo-gallery",
-        "libexec/photo-gallery-app/server/photo-gallery"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "yac-reader-library": {
-      "binaries": [
-        "bin/YACReaderLibraryServer"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/YACReaderLibraryServer",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/YACReaderLibraryServer",
-          "--help"
-        ]
-      }
-    },
-    "prefetcharr": {
-      "binaries": [
-        "bin/prefetcharr"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/prefetcharr",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/prefetcharr",
-          "--help"
-        ]
-      }
-    },
     "lightrag": {
       "binaries": [
         "bin/lightrag-server"
@@ -430,142 +271,6 @@
         ],
         "help_cmd": [
           "bin/lightrag-server",
-          "--help"
-        ]
-      }
-    },
-    "error-pages": {
-      "binaries": [
-        "bin/error-pages",
-        "bin/error-pages-builder"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/error-pages",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/error-pages",
-          "--help"
-        ]
-      }
-    },
-    "rybbit": {
-      "binaries": [
-        "bin/rybbit"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/rybbit",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/rybbit",
-          "--help"
-        ]
-      }
-    },
-    "icecast": {
-      "binaries": [
-        "bin/icecast",
-        "libexec/icecast.real"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/icecast",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/icecast",
-          "--help"
-        ]
-      }
-    },
-    "notifuse": {
-      "binaries": [
-        "bin/notifuse",
-        "libexec/notifuse-app/server"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "keila": {
-      "binaries": [
-        "bin/keila"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/keila",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/keila",
-          "--help"
-        ]
-      }
-    },
-    "bookshelf": {
-      "binaries": [
-        "bin/bookshelf",
-        "libexec/bookshelf",
-        "libexec/bin/Readarr"
-      ],
-      "cpu": {
-        "required_libs": []
-      }
-    },
-    "owntone": {
-      "binaries": [
-        "bin/owntone",
-        "libexec/owntone.real"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/owntone",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/owntone",
-          "--help"
-        ]
-      }
-    },
-    "brave-sync-server": {
-      "binaries": [
-        "bin/brave-sync-server",
-        "libexec/brave-sync-server.real"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/brave-sync-server",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/brave-sync-server",
-          "--help"
-        ]
-      }
-    },
-    "gerbera": {
-      "binaries": [
-        "bin/gerbera",
-        "libexec/gerbera.real"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/gerbera",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/gerbera",
           "--help"
         ]
       }
@@ -607,25 +312,6 @@
         ]
       }
     },
-    "airconnect": {
-      "binaries": [
-        "bin/airupnp",
-        "bin/aircast",
-        "libexec/airupnp.real",
-        "libexec/aircast.real"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/airupnp",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/airupnp",
-          "--help"
-        ]
-      }
-    },
     "distributed-llama": {
       "binaries": [
         "bin/distributed-llama",
@@ -644,39 +330,6 @@
         ]
       }
     },
-    "readur": {
-      "binaries": [
-        "bin/readur"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/readur",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/readur",
-          "--help"
-        ]
-      }
-    },
-    "pydio-cells-home": {
-      "binaries": [
-        "bin/cells",
-        "bin/cells-fuse"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/cells",
-          "version"
-        ],
-        "help_cmd": [
-          "bin/cells",
-          "--help"
-        ]
-      }
-    },
     "chandra-ocr": {
       "binaries": [
         "bin/chandra",
@@ -691,29 +344,6 @@
         ],
         "help_cmd": [
           "bin/chandra",
-          "--help"
-        ]
-      }
-    },
-    "mythtv": {
-      "binaries": [
-        "bin/mythbackend",
-        "bin/mythtv-setup",
-        "bin/mythfilldatabase",
-        "bin/mythmetadatalookup",
-        "bin/mythexternrecorder",
-        "bin/mythfilerecorder",
-        "bin/mythffmpeg",
-        "bin/mythffprobe"
-      ],
-      "cpu": {
-        "required_libs": [],
-        "version_cmd": [
-          "bin/mythbackend",
-          "--version"
-        ],
-        "help_cmd": [
-          "bin/mythbackend",
           "--help"
         ]
       }

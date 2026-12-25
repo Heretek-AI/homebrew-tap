@@ -6,55 +6,55 @@
 
 ## Scope: Linux `x86_64` compiled / AI / ROCm factory
 
-Phase 3B restored the tap to a **Linux `x86_64`-only compiled, AI/ROCm build
-factory** with 39 kept formulae: compiled/binary/AI/ROCm packages plus the
-three allowlisted `script_only` AI/Elixir wrappers (`artlite`, `kyojin`,
-`keila`). Migrated self-hosted web/interpreted apps are purged here and use
-native installers in [`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE).
+The tap is a **Linux `x86_64`-only compiled, AI/ROCm build factory** with 13
+kept formulae: ROCm/AI runtimes and inference engines plus the two allowlisted
+`script_only` AI wrappers (`artlite`, `kyojin`). Standard Proxmox VE app
+formulae and the stale `docs/*-assessment.md` files were pruned; standard apps
+live only in `Heretek-AI/ProxmoxVE`'s upstream-synced scripts.
 
 - **Policy:** Do not add a new `script_only: true` web/interpreted app unless
-  it is explicitly allowlisted for AI/Elixir packaging (`artlite`, `kyojin`,
-  `keila`).
+  it is explicitly allowlisted for AI packaging (`artlite`, `kyojin`).
 - **CI gate:**
   `tests/test_standalone_pkg.py::TestPackagesJson::test_no_unallowlisted_script_only_packages`
   asserts the registered `script_only` set is a subset of
-  `{"artlite", "kyojin", "keila"}`.
+  `{"artlite", "kyojin"}`.
 
-## Two-repo architecture (`homebrew-tap` ↔ `ProxmoxVE`)
+## Standalone packaging for AI/ROCm commands
 
-`Heretek-AI/homebrew-tap` is the **automated build factory** paired with
-[`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE). Its job
-is to compile heavy source-only projects once in GitHub Actions so Proxmox
-users never have to compile Rust, Go, C/C++, Elixir, or large Node/Python
-stacks inside LXCs.
+`Heretek-AI/homebrew-tap` is an independent **automated build factory** for
+heavy ROCm/AI source projects. It compiles them once in GitHub Actions so
+Linux users never have to compile Rust, C/C++, HIP, or large Python stacks
+locally. There is no mandatory sync trigger with standard Proxmox VE scripts;
+Heretek AI overlays (for example `gufo`, `chandra-ocr`, `airconnect`, and
+`strix-inference`) may optionally consume published standalone packages.
 
 ```text
 Formula/<pkg>.rb + pkg/packages.json
   ├─► Homebrew Bottle (GHCR)          → `brew install heretek-ai/tap/<pkg>`
   └─► Standalone .tar.zst + SHA256SUMS
       + manifest.json (schema v1)     → GitHub Releases (<pkg>-<version>)
-                                      → Consumed by Heretek-AI/ProxmoxVE via tap-pkg.func
+                                      → Optionally consumed by Heretek AI overlays via tap-pkg.func
 ```
 
 > **Terminology note:** CLI and server apps are **Homebrew Formulae**
 > (`Formula/<pkg>.rb`), not Casks (Casks are macOS GUI `.app` bundles;
-> this repo has no `Casks/`). Every Proxmox-targeted package is a Formula
-> registered in `pkg/packages.json` that produces a standalone `.tar.zst`
-> tarball on GitHub Releases.
+> this repo has no `Casks/`). Every standalone package is a Formula
+> registered in `pkg/packages.json` that produces a `.tar.zst` tarball on
+> GitHub Releases.
 
-### Cross-repo order of operations
+### Publishing order
 
-1. **Always land & publish here first** before opening or merging a
-   `Heretek-AI/ProxmoxVE` PR that calls `tap_pkg_install <pkg>`.
-2. Merging a PR that adds/updates `Formula/<pkg>.rb` or `pkg/packages.json`
+1. Merging a PR that adds/updates `Formula/<pkg>.rb` or `pkg/packages.json`
    **automatically builds and publishes** the immutable `<pkg>-<version>`
    release via `.github/workflows/build-standalone.yml` (no manual `pub-*`
    branches needed).
-3. Verify `<pkg>-<version>` carries all 3 assets (`manifest.json`,
-   `SHA256SUMS`, `<pkg>-<version>-linux-x86_64.tar.zst`) before referencing
-   `<pkg>` in `Heretek-AI/ProxmoxVE`. Legacy `<pkg>-latest` tags are frozen
-   by GitHub immutable releases; `tap-pkg.func` resolves the registry version
-   to the versioned release.
+2. Verify `<pkg>-<version>` carries all 3 assets (`manifest.json`,
+   `SHA256SUMS`, `<pkg>-<version>-linux-x86_64.tar.zst`).
+3. Heretek AI overlays in `Heretek-AI/ProxmoxVE` that call `tap_pkg_install
+   <pkg>` should reference a published package version. Standard
+   upstream-tracked Proxmox VE apps do not consume this tap. Legacy
+   `<pkg>-latest` tags are frozen by GitHub immutable releases;
+   `tap-pkg.func` resolves the registry version to the versioned release.
 
 ## Start here
 
@@ -65,8 +65,6 @@ Formula/<pkg>.rb + pkg/packages.json
 - Load `standalone-pkg-pipeline` when touching `pkg/`,
   `.github/workflows/build-standalone.yml`, or
   `.github/actions/standalone-publish-shape/`.
-- Load `cross-repo-contract-check` whenever a package is consumed by
-  `Heretek-AI/ProxmoxVE`.
 - Load `runtime-packaging-review` when a formula vendors a Python/GPU
   runtime, generates shell wrappers, or bootstraps on first use.
 
@@ -81,18 +79,18 @@ or `.github/actions/standalone-publish-shape/action.yml`.
 | `formula` | string | Backing `Formula/<name>.rb` (defaults to package key). |
 | `version` | string | Fallback release version (formula version/tag takes precedence). |
 | `arch` | string | Target arch (`linux-x86_64`). |
-| `script_only` | bool | Pass `--script-only` (`--allow-no-elf`) for shell-wrapper / text-keg packages. ELF checks still run on any ELFs present. Only `artlite`, `kyojin`, and `keila` are allowlisted; new web/interpreted `script_only` packages are rejected by the CI gate. |
+| `script_only` | bool | Pass `--script-only` (`--allow-no-elf`) for shell-wrapper / text-keg packages. ELF checks still run on any ELFs present. Only `artlite` and `kyojin` are allowlisted; new web/interpreted `script_only` packages are rejected by the CI gate. |
 | `rocm_coinstall` | bool | Stage `rocm-runtime` keg and pass `--with-rocm-runtime` (`libosmos`, `gufo`, `crucible`). |
-| `stage_brew_libs` | string[] | Brew kegs whose `lib/*.so*` must be copied into `<prefix>/lib/` before packaging (e.g. `keila`). |
+| `stage_brew_libs` | string[] | Brew kegs whose `lib/*.so*` must be copied into `<prefix>/lib/` before packaging (e.g. `gufo`). |
 | `validator_brew_deps` | string[] | Brew dep kegs whose `lib/` dirs are added to `LD_LIBRARY_PATH` during CI validation only (when the host LXC supplies distro libs). |
-| `skip_shadow_reason` | string | Non-empty if PR shadow-build on `ubuntu-latest` cannot compile this package (e.g. `crucible` needs host ROCm SDK); shadow job falls back to `stump`. |
+| `skip_shadow_reason` | string | Non-empty if PR shadow-build on `ubuntu-latest` cannot compile this package (e.g. `crucible` needs host ROCm SDK); shadow job falls back to `distributed-llama`. |
 | `boot_probe` | object | Optional `{ "bin": "bin/...", "args": ["--version"], "env": {...}, "expect_version": true }` for extract-and-boot smoke tests. |
 
 ### Workflow triggers (`build-standalone.yml`)
 
 - **`pull_request`**: runs `validate` (stdlib-only unit tests, ShellCheck,
   `jq`, dry-run smoke) + `shadow-publish` (non-publishing real build of one
-  changed registered package, or `stump` fallback, with `permissions: {}`).
+  changed registered package, or `distributed-llama` fallback, with `permissions: {}`).
 - **`push` to `main` only** (`branches: [main]`): runs `validate`, computes
   changed registered packages from `github.event.before..HEAD` (changed
   `Formula/*.rb` or existing `pkg/packages.json` entries), and automatically
@@ -154,7 +152,7 @@ or `.github/actions/standalone-publish-shape/action.yml`.
 - The standalone test suite (`tests/test_standalone_pkg.py`) MUST stay
   **stdlib-only** (never add top-level `import yaml` or other non-stdlib
   imports) so `build-standalone.yml` runs without pip installs.
-- The `script_only` allowlist (`artlite`, `kyojin`, `keila`) is enforced by
+- The `script_only` allowlist (`artlite`, `kyojin`) is enforced by
   `test_no_unallowlisted_script_only_packages`; purge migrated
   web/interpreted formulae instead of re-adding them here.
 - Never commit machine-local paths; lefthook `no-local-paths` enforces this.
