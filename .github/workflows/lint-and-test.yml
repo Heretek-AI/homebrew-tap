@@ -34,7 +34,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -198,7 +198,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Audit workflows with zizmor
         run: uvx --no-build "zizmor@1.33.1" --format=github --min-severity high .
