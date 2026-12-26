@@ -427,7 +427,7 @@
     "airconnect": {
       "formula": "airconnect",
       "repo": "philippe44/AirConnect",
-      "version": "1.12.7",
+      "version": "1.12.8",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
