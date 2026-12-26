@@ -1,8 +1,8 @@
 class Airconnect < Formula
   desc "AirPlay bridge to UPnP/Sonos and Chromecast players"
   homepage "https://github.com/philippe44/AirConnect"
-  url "https://github.com/philippe44/AirConnect/releases/download/1.12.7/AirConnect-1.12.7.zip"
-  sha256 "f8181e02005e09783c6ead3204430c4538d5257454781bb4a208ac3ce1530cc1"
+  url "https://github.com/philippe44/AirConnect/releases/download/1.12.8/AirConnect-1.12.8.zip"
+  sha256 "c2564d91fa2f64b2c0a0d28fa3a1b8fd42f2f13e72b2662cc7e49fd0ef42e70b"
   license "MIT"
 
   livecheck do
