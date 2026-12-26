@@ -26,7 +26,7 @@
     "libosmos": {
       "formula": "libosmos",
       "repo": "mrsirg97-rgb/libosmos",
-      "version": "0.35.2",
+      "version": "0.38.0",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
