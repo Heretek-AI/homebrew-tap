@@ -457,7 +457,7 @@
     "readur": {
       "formula": "readur",
       "repo": "readur/readur",
-      "version": "3.1.7",
+      "version": "3.2.0",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
