@@ -442,7 +442,7 @@
     "distributed-llama": {
       "formula": "distributed-llama",
       "repo": "b4rtaz/distributed-llama",
-      "version": "0.17.1_1",
+      "version": "0.17.3",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
