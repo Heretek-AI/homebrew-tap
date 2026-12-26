@@ -1,9 +1,9 @@
 class Artlite < Formula
   desc "AMD XDNA 2 NPU inference engine with MLIR-AIE JIT and OpenAI-compatible server"
   homepage "https://github.com/artlite-project/artlite"
-  url "https://github.com/artlite-project/artlite/archive/c39d48c0a9cb8b107a060b29b98de989c3b7c6cc.tar.gz"
-  version "0.1.0.20261219074115-gitc39d48c"
-  sha256 "a98dd97bd15d83a2e7428004582097d34ab0597f4211035ba19f10fc7d354677"
+  url "https://github.com/artlite-project/artlite/archive/803fd0d4e5aa916c179186fd53041b7163fe5f0c.tar.gz"
+  version "0.1.0.20261226110705-git803fd0d"
+  sha256 "d0f1b3ae42602287bfca751004bb95d4d443cd64f8b94474dda5a371cefddb38"
   license "LGPL-2.1-or-later"
   head "https://github.com/artlite-project/artlite.git", branch: "main"
 
