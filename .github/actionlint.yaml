@@ -4,7 +4,6 @@ self-hosted-runner:
     - stx-halo
     - rocm
     - gfx1151
-    - lab
 
 config-variables:
   - LLM_PROVIDER
