@@ -1017,7 +1017,7 @@
       "branch": "main",
       "track": "release",
       "timeout_minutes": 120,
-      "formula_sha256": "76f18966040c536e9080303b22210e8de13966a20ec5c95419577576e7b64cc4",
+      "formula_sha256": "fe1275481ef474a8953410fdb4f44692b6f4a1ae8a6c1ea1438fad1972ecd71c",
       "variants": {
         "cpu": {
           "status": "enabled",

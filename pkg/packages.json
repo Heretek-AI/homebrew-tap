@@ -269,7 +269,7 @@
     "notifuse": {
       "formula": "notifuse",
       "repo": "Notifuse/notifuse",
-      "version": "45.1",
+      "version": "46.0",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
