@@ -1,8 +1,8 @@
 class Rtorrent < Formula
   desc "Ncurses BitTorrent client based on libtorrent-rakshasa"
   homepage "https://github.com/rakshasa/rtorrent"
-  url "https://github.com/rakshasa/rtorrent/releases/download/v0.16.31/rtorrent-0.16.31.tar.gz"
-  sha256 "77b0f5dbc7a3b34ad1cd8054607f41930604c814696b7ae2dc50486772c565fa"
+  url "https://github.com/rakshasa/rtorrent/releases/download/v0.16.33/rtorrent-0.16.33.tar.gz"
+  sha256 "2ca0b3472d9de1d1f562787f2242a8803c3e767c37fc675919bbdfa0acd82b24"
   license "GPL-2.0-or-later"
 
   livecheck do
