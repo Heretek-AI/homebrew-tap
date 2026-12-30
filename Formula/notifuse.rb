@@ -1,8 +1,8 @@
 class Notifuse < Formula
   desc "Self-hosted newsletter, email marketing and transactional email platform"
   homepage "https://www.notifuse.com"
-  url "https://github.com/Notifuse/notifuse/archive/refs/tags/v45.1.tar.gz"
-  sha256 "61e5f7b68856a1fb15f2c04233b76b3691180dff4c688f70dab3a6e5117020fe"
+  url "https://github.com/Notifuse/notifuse/archive/refs/tags/v46.0.tar.gz"
+  sha256 "61eeaad98a3c927e5bedc26d90a011c83a21a5b4aa530a1ee9d2df62c2849b35"
   license all_of: ["BUSL-1.1", "AGPL-3.0-or-later"]
 
   livecheck do
