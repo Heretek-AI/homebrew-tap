@@ -1,10 +1,9 @@
 class DistributedLlama < Formula
   desc "Tensor-parallel LLM inference across networked machines (dllama)"
   homepage "https://github.com/b4rtaz/distributed-llama"
-  url "https://github.com/b4rtaz/distributed-llama/archive/refs/tags/v0.17.1.tar.gz"
-  sha256 "4f37f917e8525ccbe404010a29c4897db4a5a520d838b36c0ef16eb2963bb094"
+  url "https://github.com/b4rtaz/distributed-llama/archive/refs/tags/v0.17.3.tar.gz"
+  sha256 "75eddada1714879c9612dade96c9c40d2d499a5c818bf96fd0039c63bf56a7b1"
   license "MIT"
-  revision 1
 
   livecheck do
     url :stable
