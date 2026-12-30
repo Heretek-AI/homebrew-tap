@@ -1,8 +1,8 @@
 class Libosmos < Formula
   desc "HIP inference engine and OpenAI-compatible server for AMD Strix Halo"
   homepage "https://github.com/mrsirg97-rgb/libosmos"
-  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.35.2/osmos-0.35.2.tar.gz"
-  sha256 "a78e15c0d5f51522d76e80f402ed2f3f5043792d0af59b0107ac2f2601ff1393"
+  url "https://github.com/mrsirg97-rgb/libosmos/releases/download/v0.39.1/osmos-0.39.1.tar.gz"
+  sha256 "c72baa27d57a234dd444d8d5194be67df51370544a020141de51f08af7188dd1"
   license "MIT"
 
   livecheck do
