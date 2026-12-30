@@ -1244,7 +1244,7 @@
       "repo": "artlite-project/artlite",
       "branch": "main",
       "track": "commit",
-      "formula_sha256": "86230062da1e43fef70b2c2c846a02769c24610a1ac03af1b30d891904c7b600",
+      "formula_sha256": "5267b7397bc54b48da32fbfe2f9fbd3f87c19bb91aa83f0dd828cd8012943fbf",
       "variants": {
         "cpu": {
           "status": "enabled",
