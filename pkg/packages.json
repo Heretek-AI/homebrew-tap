@@ -144,7 +144,7 @@
     "fider": {
       "formula": "fider",
       "repo": "getfider/fider",
-      "version": "0.42.0_1",
+      "version": "0.43.0",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [
