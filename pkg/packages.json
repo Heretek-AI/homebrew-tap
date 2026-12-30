@@ -44,7 +44,7 @@
     "gufo": {
       "formula": "gufo",
       "repo": "gufo-org/gufo",
-      "version": "0.40.0",
+      "version": "0.45.0",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "rocm_version": "10.3.0a20261126",
