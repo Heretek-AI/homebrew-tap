@@ -359,7 +359,7 @@
     "gerbera": {
       "formula": "gerbera",
       "repo": "gerbera/gerbera",
-      "version": "3.3.0_1",
+      "version": "3.4.0",
       "arch": "linux-x86_64",
       "rpath_mode": "origin",
       "binaries": [

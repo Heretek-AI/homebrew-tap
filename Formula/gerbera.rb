@@ -1,10 +1,9 @@
 class Gerbera < Formula
   desc "UPnP/DLNA media server with web UI"
   homepage "https://gerbera.io/"
-  url "https://github.com/gerbera/gerbera/archive/refs/tags/v3.3.0.tar.gz"
-  sha256 "79db1b4d9fcfafe5cb6a30eb29174f912f1b2c04a644bd5fe5075bccad10eb97"
+  url "https://github.com/gerbera/gerbera/archive/refs/tags/v3.4.0.tar.gz"
+  sha256 "3d8e009f586c271d1e82ef9fbbb8b0a1ef465fd632e379c3f8f577c39aa0dc7f"
   license "GPL-2.0-only"
-  revision 1
 
   livecheck do
     url :stable
